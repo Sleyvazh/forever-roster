@@ -521,5 +521,6 @@
  "Seuls son créateur et les officiers peuvent poser le 2e tour.": "Only its creator and the officers can post the runoff.",
  "Clos d'abord le 1er tour.": "Close the first round first.",
  "Le 2e tour de ce sondage est déjà posé.": "The runoff of this poll is already posted.",
- "Il faut au moins deux choix qui ont des voix pour un 2e tour.": "A runoff needs at least two choices with votes."
+ "Il faut au moins deux choix qui ont des voix pour un 2e tour.": "A runoff needs at least two choices with votes.",
+ "Seuls son créateur et les officiers peuvent changer la fin de ce sondage.": "Only its creator and the officers can change the end of this poll."
 }

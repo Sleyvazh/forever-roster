@@ -437,5 +437,12 @@
  "Il est dans le salon des sondages : {channel}.": "It is in the polls channel: {channel}.",
  "Le 2e tour de ce sondage est déjà posé.": "The runoff of this poll is already posted.",
  "Fin : {why}.": "End: {why}.",
- "2e tour posé avec {n} choix.": "Runoff posted with {n} choices."
+ "2e tour posé avec {n} choix.": "Runoff posted with {n} choices.",
+ "Fin actuelle : {when}.": "Current end: {when}.",
+ "Changer la fin": "Change the end",
+ "Fin (vide : au premier créneau)": "End (empty: at the first slot)",
+ "Fin (vide : quand tu le closes)": "End (empty: when you close it)",
+ "Ex. samedi 23:59, dimanche 20:00, 2j, 48h": "E.g. saturday 23:59, sunday 20:00, 2d, 48h",
+ "Fin changée : {when}. Le message du sondage est à jour.": "End changed: {when}. The poll's message is up to date.",
+ "Ce sondage est clos.": "This poll is closed."
 }

@@ -7,7 +7,7 @@ import { membership } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import {
   closePoll, createPoll, createRunoff, deletePoll, groupPolls, identity, mayCreatePoll, pollsChannelOf, pollView, pollVoters, raidFromPoll, setChoices, setDates,
-  votesOf,
+  setPollEnd, votesOf,
   type PollView, type Voter,
 } from "../lib/polls";
 import { currentUser, requireAuth } from "../lib/session";
@@ -115,6 +115,16 @@ export async function pollRoutes(app: FastifyInstance) {
     const { role } = await forGroup(p.id, u.id);
     const r = await closePoll(db, req, p.pollId, { id: u.id, role }, p.id);
     return { already: r.already };
+  });
+
+  /** « Changer la fin » : créateur ou officier, sondage ouvert (null : jusqu'à ce qu'on le close). */
+  app.put("/:id/polls/:pollId/end", async (req) => {
+    const u = currentUser(req);
+    const p = parse(pid, req.params);
+    const { role } = await forGroup(p.id, u.id);
+    const body = parse(z.object({ closesAt: z.iso.datetime({ offset: true }).nullable() }), req.body);
+    const r = await setPollEnd(db, req, p.pollId, { id: u.id, role }, body, p.id);
+    return { closesAt: r.closesAt?.toISOString() ?? null };
   });
 
   app.delete("/:id/polls/:pollId", async (req) => {

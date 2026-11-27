@@ -1,7 +1,9 @@
+import { parseEnd } from "@forever/game-data";
 import { describe, expect, it } from "vitest";
 import type { PollView } from "../src/api";
 import {
-  ballotPanel, closeConfirm, createdReply, createModal, datesPanel, decodePollId, encodePollId, isPollId, parseDraft, raidCreatedReply, raidModal, renderPoll, runoffModal,
+  ballotPanel, closeConfirm, createdReply, createModal, datesPanel, decodePollId, encodePollId, endModal, endReply, isPollId, parseDraft, raidCreatedReply, raidModal, renderPoll,
+  runoffModal,
   voteReply, votersReply,
   type PollAction,
 } from "../src/polls-core";
@@ -41,7 +43,7 @@ describe("identifiants des boutons, menus et fenêtres", () => {
       { a: "new", kind: "choice", anonymous: false, multi: true, results: "end" }, { a: "new", kind: "dates" }, { a: "fix" },
       // Grand sondage : menus de « Voter » (4 au plus), « Effacer mes choix », 2e tour, « au plus N choix »
       { a: "pick", pollId: ID, menu: 0 }, { a: "pick", pollId: ID, menu: 3 }, { a: "ballot", pollId: ID }, { a: "clear", pollId: ID },
-      { a: "runoff", pollId: ID }, { a: "runoffmodal", pollId: ID }, { a: "new", kind: "choice", anonymous: true, multi: true, results: "end", max: 5 },
+      { a: "runoff", pollId: ID }, { a: "runoffmodal", pollId: ID }, { a: "end", pollId: ID }, { a: "endmodal", pollId: ID }, { a: "new", kind: "choice", anonymous: true, multi: true, results: "end", max: 5 },
     ];
     for (const x of all) {
       const id = encodePollId(x);
@@ -100,7 +102,7 @@ describe("message d'un sondage à choix", () => {
     });
     expect(who).toBe("**Quel donjon jeudi soir ?**\n\n1️⃣ **Scholomance** (2) : Kaelys, Passant ✱\n2️⃣ **Stratholme \\(vivants\\)** (0)\n3️⃣ **Pic Rochenoire** (0)\n4️⃣ **Hache\\-Tripes** (0)\n\n-# ✱ a répondu depuis Discord, sans compte du site");
     const c = closeConfirm(choice());
-    expect(c.content).toBe("Clore le sondage « Quel donjon jeudi soir ? » ? Les votes s'arrêtent et les résultats restent affichés.");
+    expect(c.content).toBe("Clore le sondage « Quel donjon jeudi soir ? » ? Les votes s'arrêtent et les résultats restent affichés.\nFin actuelle : **jeudi 26/11 à 18:00**.");
     expect(decodePollId(buttons(c)[0]!.custom_id!)).toEqual({ a: "closeok", pollId: ID });
   });
 });
@@ -275,5 +277,28 @@ describe("salon des sondages", () => {
     expect(createdReply(v, "fr", "300000000000000009")).not.toContain("<#");
     expect(createdReply(v, "fr", "300000000000000002")).toContain("Il est dans le salon des sondages : <#300000000000000009>.");
     expect(createdReply(v, "en", "300000000000000002")).toContain("It is in the polls channel: <#300000000000000009>.");
+  });
+});
+
+describe("changer la fin", () => {
+  it("« Clore le sondage » propose aussi « Changer la fin » ; la fenêtre reprend la fin actuelle, que le bot sait relire", () => {
+    const v = big({ hidden: false });
+    const c = closeConfirm(v, "fr");
+    expect(c.content).toBe("Clore le sondage « Nom de guilde · 1er tour » ? Les votes s'arrêtent et les résultats restent affichés.\nFin actuelle : **samedi 28/11 à 23:59**.");
+    expect(buttons(c).map(b => [b.label, decodePollId(b.custom_id!)])).toEqual([
+      ["Clore le sondage", { a: "closeok", pollId: ID }], ["Changer la fin", { a: "end", pollId: ID }],
+    ]);
+    expect(closeConfirm(choice({ closesAt: null }), "fr").content).toContain("Fin actuelle : **jusqu'à ce qu'il soit clos**.");
+    const m = endModal(v, "fr");
+    expect(decodePollId(m.custom_id)).toEqual({ a: "endmodal", pollId: ID });
+    const f = (m.components[0] as { components: { custom_id: string; label: string; value?: string; required?: boolean; placeholder?: string }[] }).components[0]!;
+    expect(f).toMatchObject({ custom_id: "end", label: "Fin (vide : quand tu le closes)", value: "Samedi 28/11 · 23:59", required: false });
+    expect(f.label.length).toBeLessThanOrEqual(45);
+    const back = parseEnd(f.value!, NOW, TZ);
+    expect(back.ok && back.at?.toISOString()).toBe(v.closesAt);
+    expect((endModal(dates(), "fr").components[0] as { components: { label: string }[] }).components[0]!.label).toBe("Fin (vide : au premier créneau)");
+    expect((endModal(choice({ closesAt: null }), "fr").components[0] as { components: { value?: string }[] }).components[0]!.value).toBeUndefined();
+    expect(endReply(v, "fr")).toBe("✅ Fin changée : **samedi 28/11 à 23:59**. Le message du sondage est à jour.");
+    expect(endReply(choice({ closesAt: null }), "en")).toBe("✅ End changed: **until it's closed**. The poll's message is up to date.");
   });
 });

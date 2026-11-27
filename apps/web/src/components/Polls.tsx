@@ -119,6 +119,7 @@ function PollCard({ groupId, poll: p, me, onChange, guard, onPick }: { groupId: 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [runoff, setRunoff] = useState(false);
+  const [endDlg, setEndDlg] = useState(false);
   const closed = !!p.closedAt;
   const base = `/groups/${groupId}/polls/${p.id}`;
   const mine = p.mine ?? { yes: [], maybe: [] };
@@ -225,6 +226,7 @@ function PollCard({ groupId, poll: p, me, onChange, guard, onPick }: { groupId: 
           {p.canRaid && !!p.best && <button type="button" className="btn sm primary" onClick={() => setRaid(true)}>{t("Créer le raid sur ★")}</button>}
           {p.canRunoff && <button type="button" className="btn sm primary" onClick={() => setRunoff(true)}>{t("2e tour avec les {n} premiers", { n: RUNOFF_SIZE })}</button>}
           {p.raid && <a className="btn sm" href={p.raid.url}>{t("Voir le raid")}</a>}
+          {ask === null && p.canClose && <button type="button" className="btn sm ghost" onClick={() => setEndDlg(true)}>🕐 {t("Changer la fin")}</button>}
           {ask === null && p.canClose && <button type="button" className="btn sm ghost" onClick={() => setAsk("close")}>🔒 {p.kind === "dates" ? t("Clore") : t("Clore le sondage")}</button>}
           {ask === null && p.canDelete && <button type="button" className="btn sm ghost" onClick={() => setAsk("delete")}>{t("Effacer")}</button>}
           {ask && <span className="row small pl-ask">
@@ -240,6 +242,7 @@ function PollCard({ groupId, poll: p, me, onChange, guard, onPick }: { groupId: 
 
       {notice && <div className="alert ok" role="status">{notice}</div>}
       {who && <Voters poll={p} data={who} />}
+      {endDlg && <EndDialog groupId={groupId} poll={p} onClose={() => setEndDlg(false)} onDone={async () => { setEndDlg(false); await onChange(); }} />}
       {runoff && <RunoffDialog groupId={groupId} poll={p} onClose={() => setRunoff(false)} onDone={async id => { setRunoff(false); await onChange(); onPick?.(id); }} />}
       {raid && <RaidDialog groupId={groupId} poll={p} onClose={() => setRaid(false)} onDone={async msg => {
         setRaid(false); setNotice(msg);
@@ -306,6 +309,52 @@ function BigChoices({ poll: p, mine, busy, onChoose }: { poll: Poll; mine: numbe
         {!list.length && <p className="hint">{onlyMine ? t("Tu n'as encore rien coché.") : t("Aucun choix ne correspond.")}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * « Changer la fin » (maquette du 27/11) : jusqu'à ce qu'on le close (disponibilités : au premier créneau), ou à une date ;
+ * fin actuelle préremplie. Le message Discord se met à jour.
+ */
+function EndDialog({ groupId, poll: p, onClose, onDone }: { groupId: string; poll: Poll; onClose: () => void; onDone: () => Promise<void> }) {
+  const today = dayOf(new Date().toISOString());
+  const dates = p.kind === "dates";
+  const z = p.closesAt ? zonedParts(new Date(p.closesAt)) : null;
+  const [endOn, setEndOn] = useState(!!p.closesAt);
+  const [end, setEnd] = useState<Slot>(z ? { day: dayOf(p.closesAt!), time: `${pad(z.hour)}:${pad(z.minute)}` } : { day: plusDays(today, 1), time: "21:00" });
+  const [err, setErr] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null); setSending(true);
+    try {
+      await put(`/groups/${groupId}/polls/${p.id}/end`, { closesAt: endOn ? isoAt(end.day, end.time) : null });
+      await onDone();
+    } catch (x) { setErr(errorOf(x)); setSending(false); }
+  };
+  const now = p.closesAt ? endText(p.closesAt) : t("jusqu'à ce qu'il soit clos");
+  return (
+    <Modal label="pl-end-t" onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <DialogHead id="pl-end-t" title={t("Changer la fin")} sub={t("{question} · fin actuelle : {when}", { question: p.question, when: now })} onClose={onClose} />
+        <div className="stack" style={{ gap: 6 }}><b className="pl-lb">{t("Fin")}</b>
+          <div className="row">
+            <div className="seg" role="group" aria-label={t("Fin")}>
+              <button type="button" className={!endOn ? "on" : ""} aria-pressed={!endOn} onClick={() => setEndOn(false)}>{dates ? t("Au premier créneau") : t("Quand je le clos")}</button>
+              <button type="button" className={endOn ? "on" : ""} aria-pressed={endOn} onClick={() => setEndOn(true)}>{t("Le")}</button>
+            </div>
+            {endOn && <><DateField value={end.day} min={today} onChange={day => setEnd(x => ({ ...x, day }))} /><TimeSelect value={end.time} onChange={time => setEnd(x => ({ ...x, time }))} /></>}
+          </div>
+        </div>
+        <p className="hint" style={{ margin: 0 }}>{endOn
+          ? t("Il se clôt tout seul à cette heure, 30 jours au plus après sa création ; sur Discord, son message se met à jour.")
+          : dates ? t("Il se clôt au premier créneau.") : t("Il se clôt tout seul au bout de 30 jours.")}</p>
+        {err && <div className="alert error" role="alert">{err}</div>}
+        <div className="row pl-acts">
+          <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
+          <button type="submit" className="btn primary" disabled={sending}>{t("Enregistrer")}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

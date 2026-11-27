@@ -92,7 +92,8 @@ export function TimeSelect({ value, onChange, placeholder, id }: { value: string
   return (
     <select id={id} className="dt-select num" value={value} onChange={e => e.target.value && onChange(e.target.value)} aria-label={id ? undefined : t("Heure")}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {QUARTERS.map(q => <option key={q} value={q}>{q}</option>)}
+      {/* Une heure hors quart d'heure (ex. 23:59, fin d'un sondage posée sur Discord) reste affichée telle quelle */}
+      {(QUARTERS.includes(value) || !/^\d{2}:\d{2}$/.test(value) ? QUARTERS : [...QUARTERS, value].sort()).map(q => <option key={q} value={q}>{q}</option>)}
     </select>
   );
 }

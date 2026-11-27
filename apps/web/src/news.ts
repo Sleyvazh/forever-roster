@@ -8,6 +8,8 @@ import { N } from "./i18n";
 export interface NewsItem { n: number; date: string; kind: "site" | "addon" | "bot"; version?: string; title: string; text: string }
 
 export const NEWS: NewsItem[] = [
+  { n: 82, date: "2026-11-27", kind: "bot", title: N("Sondages : changer la fin"),
+    text: N("Le créateur d'un sondage et les officiers peuvent maintenant changer sa fin tant qu'il est ouvert. Sur le site, « Changer la fin » est à côté de « Clore le sondage » ; sur Discord, « Clore le sondage » propose aussi « Changer la fin », où l'on tape par exemple « samedi 23:59 » (vide : jusqu'à ce qu'on le close). Le message du sondage se met à jour tout seul.") },
   { n: 81, date: "2026-11-27", kind: "bot", title: N("Sondages : jusqu'à 100 choix, un 2e tour et un salon à part"),
     text: N("Un sondage peut maintenant compter jusqu'à 100 choix, par exemple pour choisir un nom : colle la liste (un choix par ligne) et fixe le nombre de choix par personne (« Au plus 5 », ou l'option max de /sondage). Sur Discord, les choix sont listés par ordre alphabétique et « Voter » ouvre des menus de 25 ; sur le site, une recherche et « Mes choix » aident à s'y retrouver. À la fin, le classement complet s'affiche et « 2e tour avec les 5 premiers » pose un nouveau sondage, un seul choix par personne, entre les 5 premiers et leurs ex æquo. Les officiers peuvent aussi lier un salon des sondages (Administration › Discord) : tous les sondages y vont, où que /sondage soit tapé, et ceux en cours y sont déplacés.") },
   { n: 83, date: "2026-11-28", kind: "site", title: N("Quêtes de guilde : des services entre membres, avec leur récompense"),

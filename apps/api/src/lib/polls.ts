@@ -271,6 +271,30 @@ export async function closePoll(db: Db, req: FastifyRequest | null, pollId: stri
   return { poll: p ?? poll, already: false };
 }
 
+/**
+ * « Changer la fin » (site, et « Clore le sondage » → « Changer la fin » sur Discord ; demande de Flo du 27/11) :
+ * créateur ou officier, sondage ouvert. `closesAt` null : jusqu'à ce qu'on le close (disponibilités : au premier
+ * créneau). À venir, et au plus 30 jours après la création du sondage. Le message Discord est mis à jour.
+ */
+export async function setPollEnd(db: Db, req: FastifyRequest | null, pollId: string, by: { id: string; role: GroupRole | null }, input: { closesAt: string | null }, groupId?: string) {
+  const { poll } = await loadPoll(db, pollId, groupId);
+  if (poll.createdBy !== by.id && (!by.role || by.role === "member")) throw forbidden("Seuls son créateur et les officiers peuvent changer la fin de ce sondage.");
+  const now = new Date();
+  assertOpen(poll, now);
+  let closesAt = input.closesAt ? new Date(input.closesAt) : null;
+  if (closesAt && Number.isNaN(closesAt.getTime())) throw badRequest("Fin illisible.");
+  if (!closesAt && poll.kind === "dates") closesAt = new Date(poll.options[0]!.at!);
+  if (closesAt && closesAt.getTime() < now.getTime() + 60e3) throw badRequest("La fin du sondage est déjà passée.");
+  if (closesAt && closesAt.getTime() > poll.createdAt.getTime() + MAX_LIFE_MS) throw badRequest("Un sondage dure {n} jours au plus.", { n: POLL_MAX_DAYS });
+  const [p] = await db.update(polls).set({ closesAt, discordChangedAt: now }).where(and(eq(polls.id, poll.id), isNull(polls.closedAt))).returning();
+  if (!p) throw badRequest("Ce sondage est clos.");
+  await audit(db, req, "poll_end_changed", {
+    userId: by.id, groupId: poll.groupId, meta: { pollId: poll.id, question: poll.question, closesAt: closesAt?.toISOString() ?? null },
+  });
+  bus.group({ t: "polls", g: poll.groupId });
+  return p;
+}
+
 /** Effacer (site, officiers) : le message Discord est retiré par le bot (discord_deletions). */
 export async function deletePoll(db: Db, req: FastifyRequest | null, pollId: string, by: { id: string; role: GroupRole | null }, groupId: string) {
   const { poll } = await loadPoll(db, pollId, groupId);

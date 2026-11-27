@@ -8,7 +8,7 @@ import { groups, polls } from "./db/schema";
 import { forbidden, parse } from "./lib/http";
 import {
   closeDuePolls, closePoll, createPoll, createRunoff, loadPoll, mayCreatePoll, myVote, OUTBOX_WHERE, pollsChannelOf, pollView, pollViews, pollVoters, raidFromPoll,
-  setChoicesIn,
+  setChoicesIn, setPollEnd,
   setDates, voteChoice,
   type Voter,
 } from "./lib/polls";
@@ -151,6 +151,16 @@ export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
     const { user, role } = await memberOf(group.id, body.discordUserId);
     const r = await closePoll(db, req, id, { id: user.id, role });
     return { already: r.already, view: await view(id) };
+  });
+
+  /** « Changer la fin » (depuis la confirmation de « Clore le sondage ») : le sondage mis à jour. */
+  app.put("/internal/discord/polls/:id/end", async (req: FastifyRequest) => {
+    const { id } = parse(idParam, req.params);
+    const body = parse(z.object({ discordUserId: snowflake, closesAt: z.iso.datetime({ offset: true }).nullable() }), req.body);
+    const { group } = await loadPoll(db, id);
+    const { user, role } = await memberOf(group.id, body.discordUserId);
+    await setPollEnd(db, req, id, { id: user.id, role }, { closesAt: body.closesAt });
+    return { view: await view(id) };
   });
 
   /** « 2e tour avec les 5 premiers » : le nouveau sondage, posé dans le même salon. */

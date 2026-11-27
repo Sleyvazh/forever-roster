@@ -432,3 +432,43 @@ describe("salon des sondages", () => {
     expect(types).toEqual(expect.arrayContaining(["group_polls_linked", "group_polls_unlinked"]));
   });
 });
+
+describe("changer la fin", () => {
+  it("créateur ou officier, sondage ouvert, à venir, 30 jours au plus après la création ; message Discord mis à jour", async () => {
+    const s = await scene("Fins", [["Ana", "Kaelys", "Priest", "Holy"]]);
+    const ana = s.people.Kaelys!, lead = s.lead.discordId;
+    const v0 = (await s.create(lead, { kind: "choice", question: "Quand ?", options: [{ label: "A" }, { label: "B" }] })).json().view as View;
+    expect(v0.closesAt).toBeNull();
+    await bot("POST", `/internal/discord/polls/${v0.id}/published`, { channelId: s.channelId, messageId: "900000000000002001", changedAt: v0.changedAt });
+    const end = (who: string, closesAt: string | null, id = v0.id) => bot("PUT", `/internal/discord/polls/${id}/end`, { discordUserId: who, closesAt });
+    expect((await end(ana.discordId, inDays(2))).json().error).toBe("Seuls son créateur et les officiers peuvent changer la fin de ce sondage.");
+    expect((await end(lead, inDays(-1))).json().error).toBe("La fin du sondage est déjà passée.");
+    expect((await end(lead, inDays(31))).json().error).toBe("Un sondage dure 30 jours au plus.");
+    expect((await end(lead, inDays(2, 22))).json().view.closesAt).toBe(inDays(2, 22));
+    // Le message Discord est à remettre à jour (relève du bot), au même endroit
+    expect((await outbox()).find(p => p.id === v0.id)).toMatchObject({ closesAt: inDays(2, 22), messageId: "900000000000002001" });
+
+    // Site : un membre non ; « jusqu'à ce qu'on le close » (null)
+    const put = (x: Signed, closesAt: string | null, id = v0.id) => x.c.put(`/api/groups/${s.g.id}/polls/${id}/end`, { closesAt });
+    expect((await put(ana.s, null)).statusCode).toBe(403);
+    expect((await put(s.gm, null)).json()).toEqual({ closesAt: null });
+    expect((await view(v0.id)).closesAt).toBeNull();
+    // Un officier change la fin du sondage d'un membre
+    await s.gm.c.put(`/api/groups/${s.g.id}/creators`, { polls: "members" });
+    const byAna = (await s.create(ana.discordId, { kind: "choice", question: "Ana ?", options: [{ label: "A" }, { label: "B" }] })).json().view as View;
+    expect((await put(ana.s, inDays(1), byAna.id)).json()).toEqual({ closesAt: inDays(1) });
+    expect((await put(s.gm, inDays(3), byAna.id)).json()).toEqual({ closesAt: inDays(3) });
+    const types = (await db().select({ type: auditEvents.type }).from(auditEvents).where(eq(auditEvents.groupId, s.g.id))).map(e => e.type);
+    expect(types.filter(t => t === "poll_end_changed")).toHaveLength(4);
+
+    // Clos : plus de changement
+    await bot("POST", `/internal/discord/polls/${v0.id}/close`, { discordUserId: lead });
+    expect((await end(lead, inDays(2))).json().error).toBe("Ce sondage est clos.");
+    // Disponibilités : sans date, au premier créneau
+    const slots = [inDays(3), inDays(4)];
+    const d0 = (await s.create(lead, { kind: "dates", question: "Quel soir ?", options: slots.map(at => ({ label: "", at })) })).json().view as View;
+    expect(d0.closesAt).toBe(slots[0]);
+    expect((await end(lead, inDays(2), d0.id)).json().view.closesAt).toBe(inDays(2));
+    expect((await end(lead, null, d0.id)).json().view.closesAt).toBe(slots[0]);
+  });
+});

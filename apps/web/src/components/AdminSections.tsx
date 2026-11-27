@@ -52,7 +52,7 @@ export const EVENT_LABEL: Record<string, string> = {
   // Version anglaise (lot E6) : langue du bot sur Discord
   group_lang: N("a changé la langue du bot"),
   // Sondages (site, /sondage et /dispos)
-  poll_created: N("a posé un sondage"), poll_closed: N("a clos un sondage"), poll_deleted: N("a effacé un sondage"),
+  poll_created: N("a posé un sondage"), poll_closed: N("a clos un sondage"), poll_deleted: N("a effacé un sondage"), poll_end_changed: N("a changé la fin d'un sondage"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */
 const BOT_LANG: Record<"fr" | "en", string> = { fr: "Français", en: "English" };

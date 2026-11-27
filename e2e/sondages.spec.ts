@@ -232,6 +232,30 @@ test("grand sondage (liste collée, au plus N, recherche, classement, 2e tour) e
     await card.getByRole("button", { name: /^Tous/ }).click();
   });
 
+  await test.step("changer la fin : jusqu'à ce qu'il soit clos → demain 21:00, puis de nouveau sans date", async () => {
+    await expect(card.getByText(/jusqu'à ce qu'il soit clos/)).toBeVisible();
+    await card.getByRole("button", { name: /Changer la fin/ }).click();
+    const dlg = page.getByRole("dialog", { name: "Changer la fin" });
+    await expect(dlg.getByText("Nom de guilde · 1er tour · fin actuelle : jusqu'à ce qu'il soit clos")).toBeVisible();
+    await dlg.getByRole("button", { name: "Le", exact: true }).click();
+    await expect(dlg.getByLabel("Heure")).toHaveValue("21:00");
+    await dlg.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(dlg).toBeHidden();
+    await expect(card.getByText(/se termine \S+ \d{2}\/\d{2} à 21:00/)).toBeVisible();
+    const row = (await db.query("SELECT closes_at, discord_changed_at > created_at AS changed FROM polls WHERE group_id = $1", [group])).rows[0];
+    expect(row.closes_at).not.toBeNull();
+    expect(row.changed).toBe(true);
+    // Une fin posée sur Discord à 23:59 s'affiche telle quelle dans la fenêtre
+    await db.query("UPDATE polls SET closes_at = date_trunc('day', now() AT TIME ZONE 'Europe/Paris' + interval '1 day') AT TIME ZONE 'Europe/Paris' + interval '23 hours 59 minutes' WHERE group_id = $1", [group]);
+    await page.reload();
+    await card.getByRole("button", { name: /Changer la fin/ }).click();
+    await expect(dlg.getByLabel("Heure")).toHaveValue("23:59");
+    await dlg.getByRole("button", { name: "Quand je le clos" }).click();
+    await dlg.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(dlg).toBeHidden();
+    await expect(card.getByText(/jusqu'à ce qu'il soit clos/)).toBeVisible();
+  });
+
   await test.step("clos : classement, ✅ qualifiés ; 2e tour avec les 5 premiers", async () => {
     const pollId = (await db.query("SELECT id FROM polls WHERE group_id = $1", [group])).rows[0].id as string;
     // D'autres votes (joueurs Discord sans compte) : Écho 3, Aube 2, Milk me John 2, Bastion 1, Cendre 1, Dague 1

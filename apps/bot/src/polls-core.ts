@@ -49,7 +49,7 @@ const ROLE_WORDS: Record<PollRole, [string, string]> = { Tank: [N("{n} tank"), N
 export type PollAction =
   | { a: "vote"; pollId: string; optionId: number }
   | { a: "pick"; pollId: string; menu: number }
-  | { a: "me" | "who" | "close" | "closeok" | "raid" | "raidmodal" | "yes" | "maybe" | "ballot" | "clear" | "runoff" | "runoffmodal"; pollId: string }
+  | { a: "me" | "who" | "close" | "closeok" | "raid" | "raidmodal" | "yes" | "maybe" | "ballot" | "clear" | "runoff" | "runoffmodal" | "end" | "endmodal"; pollId: string }
   | { a: "new"; kind: "choice"; anonymous: boolean; multi: boolean; results: "live" | "end"; max?: number }
   | { a: "new"; kind: "dates" }
   | { a: "fix" };
@@ -57,6 +57,7 @@ export type PollAction =
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = {
   me: "me", who: "who", close: "cl", closeok: "clok", raid: "rd", raidmodal: "rdm", yes: "dy", maybe: "dm", ballot: "vo", clear: "clr", runoff: "r2", runoffmodal: "r2m",
+  end: "en", endmodal: "enm",
 } as const;
 const BY_CODE = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k])) as Record<string, Exclude<PollAction["a"], "vote" | "pick" | "new" | "fix">>;
 
@@ -323,12 +324,42 @@ export function votersReply(v: PollView, r: { options: { id: number; yes: PollVo
 }
 
 /** Confirmation avant de clore. */
+/** Fin d'un sondage, en clair : « samedi 28/11 à 23:59 », ou « jusqu'à ce qu'il soit clos ». */
+const endText = (v: Pick<PollView, "closesAt">, ui: Lang) => (v.closesAt ? pollEndText(new Date(v.closesAt), ui) : tr(ui, "jusqu'à ce qu'il soit clos"));
+
+/**
+ * « Clore le sondage » (créateur et officiers) : confirmation, et « Changer la fin » à côté (maquette du 27/11 : pas de
+ * bouton de plus sur le message du sondage).
+ */
 export function closeConfirm(v: PollView, ui: Lang = langOf(v.group)) {
   return {
-    content: tr(ui, "Clore le sondage {q} ? Les votes s'arrêtent et les résultats restent affichés.", { q: quote(ui, escapeMd(v.question)) }),
-    components: [{ type: ComponentType.ActionRow, components: [btn(encodePollId({ a: "closeok", pollId: v.id }), tr(ui, "Clore le sondage"), ButtonStyle.Danger, "🔒")] }] as Row[],
+    content: [
+      tr(ui, "Clore le sondage {q} ? Les votes s'arrêtent et les résultats restent affichés.", { q: quote(ui, escapeMd(v.question)) }),
+      tr(ui, "Fin actuelle : {when}.", { when: `**${endText(v, ui)}**` }),
+    ].join("\n"),
+    components: [{ type: ComponentType.ActionRow, components: [
+      btn(encodePollId({ a: "closeok", pollId: v.id }), tr(ui, "Clore le sondage"), ButtonStyle.Danger, "🔒"),
+      btn(encodePollId({ a: "end", pollId: v.id }), tr(ui, "Changer la fin"), ButtonStyle.Secondary, "🕐"),
+    ] }] as Row[],
   };
 }
+
+/** Fenêtre « Changer la fin » : la fin actuelle préremplie (telle que le bot l'écrit, il la relit). */
+export function endModal(v: PollView, ui: Lang = langOf(v.group)): APIModalInteractionResponseCallbackData {
+  return {
+    custom_id: encodePollId({ a: "endmodal", pollId: v.id }), title: tr(ui, "Changer la fin").slice(0, 45),
+    components: [
+      input("end", v.kind === "dates" ? tr(ui, "Fin (vide : au premier créneau)") : tr(ui, "Fin (vide : quand tu le closes)"), TextInputStyle.Short, {
+        required: false, max: 40, placeholder: tr(ui, "Ex. samedi 23:59, dimanche 20:00, 2j, 48h"),
+        ...(v.closesAt ? { value: slotText(new Date(v.closesAt), ui) } : {}),
+      }),
+    ],
+  };
+}
+
+/** Après « Changer la fin ». */
+export const endReply = (v: PollView, ui: Lang = langOf(v.group)) =>
+  `✅ ${tr(ui, "Fin changée : {when}. Le message du sondage est à jour.", { when: `**${endText(v, ui)}**` })}`;
 
 /* ---------- Fenêtres de saisie ---------- */
 

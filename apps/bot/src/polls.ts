@@ -6,7 +6,7 @@ import {
 import { ApiError, type InternalApi, type PollView, type RaidView } from "./api";
 import { langOf, remember, tr, type Lang } from "./i18n";
 import {
-  ballotPanel, closeConfirm, createdReply, createModal, elsewhere, datesPanel, decodePollId, encodePollId, parseDraft, runoffModal, raidCreatedReply, raidModal, renderPoll, slotError, voteReply, votersReply,
+  ballotPanel, closeConfirm, createdReply, createModal, elsewhere, datesPanel, decodePollId, encodePollId, endModal, endReply, parseDraft, runoffModal, raidCreatedReply, raidModal, renderPoll, slotError, voteReply, votersReply,
   type PollAction, type PollDraft,
 } from "./polls-core";
 import type { Row } from "./render";
@@ -160,6 +160,12 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
       if (v.runoffId) return fail(i, tr(langOf(v.group, lang), "Le 2e tour de ce sondage est déjà posé."));
       return i.showModal(runoffModal(v, langOf(v.group, lang)));
     }
+    if (x.a === "end") {
+      // Depuis la confirmation de « Clore le sondage » : la fenêtre d'abord (première réponse), fin actuelle préremplie
+      const v = await a.pollView(pollId);
+      if (v.closedAt) return fail(i, tr(langOf(v.group, lang), "Ce sondage est clos."));
+      return i.showModal(endModal(v, langOf(v.group, lang)));
+    }
     if (x.a === "clear") {
       // Depuis le panneau « Voter » (déjà visible par le joueur seul) : on le met à jour
       await i.deferUpdate();
@@ -239,6 +245,22 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
     const x = decodePollId(i.customId);
     if (!x) return;
     if (x.a === "new") return submitNew(i, x);
+    if (x.a === "endmodal") {
+      // La confirmation (visible du joueur seul) devient la réponse
+      if (i.isFromMessage()) await i.deferUpdate(); else await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const lang = replyLang(i, x.pollId);
+      const a = api.withLang(lang);
+      const end = parseEnd(i.fields.getTextInputValue("end") ?? "", new Date(), timeZone);
+      if (!end.ok) {
+        // Saisie illisible : la confirmation revient, avec la raison, pour réessayer
+        const v = await a.pollView(x.pollId);
+        const c = closeConfirm(v, langOf(v.group, lang));
+        return i.editReply({ ...c, content: `⚠️ ${tr(lang, "Fin : {why}.", { why: slotError(lang, end.reason) })}\n${c.content}` });
+      }
+      const r = await a.pollEnd(x.pollId, { discordUserId: i.user.id, closesAt: end.at?.toISOString() ?? null });
+      publishSoon(r.view);
+      return i.editReply({ content: endReply(r.view, langOf(r.view.group, lang)), components: [] });
+    }
     if (x.a === "runoffmodal") {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const lang = replyLang(i, x.pollId);
