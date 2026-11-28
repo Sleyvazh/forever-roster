@@ -4236,6 +4236,122 @@ local function councilAcks()
 end
 councilAcks()
 
+-- 8 quaterdecies. BiS et quêtes de guilde en jeu (Bis.lua, 1.7.8) : lignes W (listes BiS), V (provenances), J et K (quêtes)
+-- du FRG. Ma liste (prénom du perso connecté), l'équipement lu en direct, les objets qui manquent regroupés par lieu, ce
+-- qui tombe dans une instance pour moi et pour mon groupe, la ligne de la fiche du boss, les quêtes qui demandent un objet,
+-- et l'annonce de la BiS complète : par message d'addon à la guilde (BC), une seule fois, jamais si l'option est coupée.
+local function bisInGame()
+  local B = ns.Bis
+  assert(B and B.Mine and B.Count and B.ByPlace and B.ForInstance and B.ForBoss and B.IsMine and B.QuestsFor and B.CheckComplete, "Bis.lua chargé")
+  local keep = { UnitName = UnitName, GetInventoryItemID = GetInventoryItemID, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers,
+    groups = ForeverRosterDB.groups, noBisAnnounce = ForeverRosterDB.noBisAnnounce, issecretvalue = issecretvalue, IsInGuild = IsInGuild }
+  IsInGuild = function() return true end
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  ForeverRosterDB.groups = {}
+  local S = { me = "Tournicoti", party = {} }
+  UnitName = function(u)
+    if u == "player" or u == nil then return S.me end
+    local i = tonumber((u or ""):match("^party(%d)$"))
+    return i and S.party[i] or nil
+  end
+  IsInGroup = function() return #S.party > 0 end
+  GetNumGroupMembers = function() return #S.party > 0 and #S.party + 1 or 0 end
+  -- Inventaire : Tête 8345 (objectif), Dos 15138 (pas l'objectif), Taille 16712
+  local INV = { [1] = 8345, [15] = 15138, [6] = 16712 }
+  GetInventoryItemID = function(_, slot) return INV[slot] end
+  local frg = table.concat({
+    "FRG;1;g-bis;" .. time() .. ";Les Lanternes",
+    "W;Tournicoti;m;Feral Cat;0:8345:8345:0,3:13340:15138:0,7:280051:16712:0,13:13965:0:1",
+    "W;Gorrak;m;Fury;3:13340:0:0",
+    "V;8345;craft;0;;;Leatherworking",
+    "V;13340;drop;329;Stratholme;Baron Rivendare;",
+    "V;280051;quest;0;Blackrock Spire;Feralheart;",
+    "V;13965;drop;229;Upper Blackrock Spire;General Drakkisath;",
+    "J;q-1;collect;20 Cuir épais pour la guilde;Brisa;5 po;0;1;2;8169;20;;0",
+    "K;q-1;taken;Tournicoti",
+    "J;q-2;help;Escorte;Gorrak;Une bière;0;3;3;0;0;M'escorter en Stratholme;55",
+    "M;Tournicoti,Gorrak", "END;0" }, "\n")
+  ns.Group.Load(frg, true, true)
+
+  local mine = B.Mine()
+  check(mine and mine.spec == "Feral Cat", "ma liste BiS (Tournicoti)")
+  local have, total = B.Count()
+  check(have == 2 and total == 4, "2 / 4 : Tête portée, bijou obtenu (" .. tostring(have) .. " / " .. tostring(total) .. ")")
+  INV[15] = 13340
+  have, total = B.Count()
+  check(have == 3 and total == 4, "la cape équipée compte tout de suite (lue en direct)")
+  INV[15] = 15138
+  local places = B.ByPlace()
+  check(places[1] and places[1].label == "Stratholme" and places[1].mapId == 329 and #places[1].items == 1 and places[1].items[1].itemId == 13340,
+    "par lieu : Stratholme en premier")
+  local last = places[#places]
+  check(last and last.kind == "quest" and last.items[1].itemId == 280051, "par lieu : les quêtes ensuite")
+  check(#B.Missing() == 2, "deux objets manquent")
+  S.party = { "Gorrak Fendroc" }
+  local m, others = B.ForInstance(329, "Stratholme")
+  check(#m == 1 and m[1].itemId == 13340 and others.Gorrak == 1, "Stratholme : 1 objet pour moi, 1 pour Gorrak")
+  m = B.ForInstance(nil, "Stratholme")
+  check(#m == 1, "instance reconnue au nom quand la carte est inconnue")
+  m = B.ForInstance(229, "Pic Blackrock")
+  check(#m == 0, "rien qui manque au Pic (le bijou est obtenu)")
+  S.party = {}
+  check(#B.ForBoss("baron rivendare") == 1 and #B.ForBoss("General Drakkisath") == 0, "fiche du boss : Baron Rivendare, pas Drakkisath (obtenu)")
+  check(B.IsMine(13340) == 4 and B.IsMine(999) == nil, "objet de ma BiS : la cape au Dos")
+  local qs = B.QuestsFor(8169)
+  check(#qs == 1 and qs[1].giver == "Brisa" and qs[1].mine == true, "quête qui demande du Cuir épais, prise par moi")
+  check(#B.QuestsFor(4304) == 0, "aucune quête pour un autre objet")
+
+  -- BiS complète : une seule annonce, par message d'addon à la guilde
+  local sentBefore = #sent
+  B.CheckComplete()
+  check(#sent == sentBefore, "pas complète : rien ne part")
+  INV[15], INV[6] = 13340, 280051
+  B.CheckComplete()
+  local bc = {}
+  for i = sentBefore + 1, #sent do if sent[i].msg:match("^BC;") then bc[#bc + 1] = sent[i] end end
+  check(#bc == 1 and bc[1].msg == "BC;Tournicoti;Feral Cat;4" and bc[1].dist == "GUILD", "BiS complète : BC à la guilde (" .. tostring(bc[1] and bc[1].msg) .. ")")
+  B.CheckComplete()
+  local n = 0 for i = sentBefore + 1, #sent do if sent[i].msg:match("^BC;") then n = n + 1 end end
+  check(n == 1, "une seule annonce par perso et par spé")
+  -- Reçue d'un guildé : une ligne chez moi ; option coupée : ni envoi ni ligne
+  local p0 = #printed
+  fire("CHAT_MSG_ADDON", "FRoster", "BC;Gorrak;Fury;16", "GUILD", "Gorrak Fendroc")
+  local seen = false
+  for i = p0 + 1, #printed do if printed[i]:find("Gorrak") and printed[i]:find("16 / 16") then seen = true end end
+  check(seen, "annonce d'un guildé affichée")
+  ForeverRosterDB.noBisAnnounce = true
+  ns.charDB().bisDone = nil
+  sentBefore, p0 = #sent, #printed
+  B.CheckComplete()
+  fire("CHAT_MSG_ADDON", "FRoster", "BC;Gorrak;Fury;16", "GUILD", "Gorrak Fendroc")
+  check(#sent == sentBefore, "option coupée : pas d'envoi")
+  seen = false
+  for i = p0 + 1, #printed do if printed[i]:find("Gorrak") and printed[i]:find("16 / 16") then seen = true end end
+  check(not seen, "option coupée : pas de ligne à la réception")
+  ForeverRosterDB.noBisAnnounce = keep.noBisAnnounce
+
+  -- Valeur cachée du jeu : ignorée
+  local SECRET = {}
+  issecretvalue = function(v) return v == SECRET end
+  GetInventoryItemID = function(_, slot) if slot == 15 then return SECRET end return INV[slot] end
+  have = B.Count()
+  check(have == 3, "objet porté caché : compté comme absent, sans erreur")
+  issecretvalue = keep.issecretvalue
+  GetInventoryItemID = function(_, slot) return INV[slot] end
+
+  -- Perso sans liste
+  S.me = "Inconnu"
+  check(B.Mine() == nil and select(2, B.Count()) == 0 and #B.ByPlace() == 0 and B.IsMine(13340) == nil, "perso sans liste : rien, sans erreur")
+
+  check(errors() == before, "aucune erreur Lua (BiS en jeu)")
+  UnitName, GetInventoryItemID, IsInGroup, GetNumGroupMembers, IsInGuild = keep.UnitName, keep.GetInventoryItemID, keep.IsInGroup, keep.GetNumGroupMembers, keep.IsInGuild
+  ForeverRosterDB.groups = keep.groups
+  ns.charDB().bisDone = nil
+  assert(#failed == 0, "section 8 quaterdecies :\n  " .. table.concat(failed, "\n  "))
+end
+bisInGame()
+
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
 -- fichier, mêmes fonctions de compression), soit l'ancienne (addon/shared/Share.lua, celle de la 1.7.3 et de Roster),

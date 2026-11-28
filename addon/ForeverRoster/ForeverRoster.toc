@@ -29,6 +29,7 @@ Companion.lua
 UI.lua
 Raid.lua
 RaidUI.lua
+Bis.lua
 Test.lua
 Guild.lua
 BankRequests.lua
