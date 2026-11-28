@@ -30,6 +30,7 @@ UI.lua
 Raid.lua
 RaidUI.lua
 Bis.lua
+Hooks.lua
 Test.lua
 Guild.lua
 BankRequests.lua

@@ -264,7 +264,7 @@ refreshers.bis = function(p)
       local e = mine.slots[i]
       if e then
         local done = e.got or Bi.Equipped(i) == e.bis
-        rows.Add((done and (GREEN .. "✓ |r") or "") .. G.linkFor(e.bis) .. "  " .. INK .. L[Bi.SLOT_LABELS[i]] .. (mine.sources[e.bis] and ("  ·  " .. bisSource(mine.sources[e.bis])) or "") .. "|r")
+        rows.Add((done and "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t " or "") .. G.linkFor(e.bis) .. "  " .. INK .. L[Bi.SLOT_LABELS[i]] .. (mine.sources[e.bis] and ("  ·  " .. bisSource(mine.sources[e.bis])) or "") .. "|r")
       end
     end
   elseif p.view == "missing" then

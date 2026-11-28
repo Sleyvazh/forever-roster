@@ -479,11 +479,17 @@ function RA.ShowSheet(sheet, full)
   w.sheet, w.full = sheet, full and true or false
   w:SetWindowTitle(full and L("%s · fiche du boss", sheet.name) or L("%s · ta tâche", sheet.name))
   w.more:SetText(L["Voir la fiche"]) w.announce:SetText(L["Annoncer en /raid"])
-  w.mine:SetText(#mine > 0 and ("|cffffffff" .. table.concat(mine, " · ") .. "|r") or (INK .. L["Pas de tâche pour toi"] .. "|r"))
+  -- BiS en jeu (1.7.8) : une ligne « Pour ta BiS : … » en bas de la fiche, si ce boss donne un objet qui me manque
+  local bis = {}
+  for _, it in ipairs(ns.Bis and ns.Bis.ForBoss(sheet.name) or {}) do bis[#bis + 1] = ns.Group.linkFor(it.itemId) end
+  local bisLine = #bis > 0 and (GOLD .. L["Pour ta BiS :"] .. "|r " .. table.concat(bis, ", ")) or nil
+  w.mine:SetText((#mine > 0 and ("|cffffffff" .. table.concat(mine, " · ") .. "|r") or (INK .. L["Pas de tâche pour toi"] .. "|r"))
+    .. ((bisLine and not full) and ("\n" .. bisLine) or ""))
   w.announce:ClearAllPoints()
   if full then
     local lines = {}
     for _, l in ipairs(RA.SheetLines(sheet)) do lines[#lines + 1] = (l.label ~= "" and (INK .. L("%s :", l.label) .. " |r") or "") .. l.value end
+    if bisLine then lines[#lines + 1] = bisLine end
     w.text:SetText(table.concat(lines, "\n") .. "\n" .. INK .. L["Se ferme au début du combat · /fr boss pour la revoir"] .. "|r")
     w.text:Show() w.more:Hide()
     w.announce:SetPoint("BOTTOMLEFT", x, 12)
