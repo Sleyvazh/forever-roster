@@ -1,14 +1,15 @@
-import { buildRRG, dpsType, gameName, groupAddonExport, IMPORT_PARTS, outingDays, specDef, type Game, type GroupExportBis, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, buildRRG, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characterRecipes, characters, gameRecipes, groupCharacters, groupMembers, groups, outings, raids, raidSignups, softReserves } from "../db/schema";
+import { characterRecipes, characters, gameItems, gameRecipes, groupCharacters, itemOverrides, groupMembers, groups, outings, raids, raidSignups, softReserves } from "../db/schema";
 import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
+import { questsExport } from "../lib/quests";
 import { membership } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import { currentLines } from "../lib/professions";
@@ -37,6 +38,21 @@ const playedInGroup = (db: Db, groupId: string) => db.select({ userId: groupChar
   .innerJoin(characters, eq(characters.id, groupCharacters.characterId))
   .innerJoin(groupMembers, and(eq(groupMembers.groupId, groupCharacters.groupId), eq(groupMembers.userId, groupCharacters.userId)))
   .where(eq(groupCharacters.groupId, groupId));
+
+/**
+ * Provenance des objets visés pour le FRG (ligne V, 1.7.8) : correction d'un admin d'abord, puis table de départ par
+ * objet, puis par nom (table web). Lieu d'instance traduit en identifiant de carte quand on le connaît.
+ */
+export async function bisSourcesFor(db: Db, itemIds: number[]): Promise<GroupExportSource[]> {
+  if (!itemIds.length) return [];
+  const rows = await db.select({ id: gameItems.id, name: gameItems.name, override: itemOverrides.source }).from(gameItems)
+    .leftJoin(itemOverrides, eq(itemOverrides.itemId, gameItems.id)).where(inArray(gameItems.id, itemIds));
+  return rows.flatMap(r => {
+    const src = r.override ?? BIS_SOURCE_SEED[r.id] ?? BIS_SOURCE_BY_NAME[r.name];
+    if (!src) return [];
+    return [{ itemId: r.id, kind: src.kind, where: src.where, npc: src.npc, profession: src.profession, mapId: src.where ? instanceMapId(src.where) : null }];
+  }).sort((a, b) => itemIds.indexOf(a.itemId) - itemIds.indexOf(b.itemId));
+}
 
 /**
  * Données d'un groupe pour l'addon (format FRG v1, docs/addon-format.md) : raids à venir avec mon inscription,
@@ -81,7 +97,7 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
 
   // BiS : objet choisi dans la base, pas encore obtenu ni porté
   // Persos joués dans le groupe (les patrons, eux, comptent tous les persos des membres, comme les Artisans)
-  const gearRows = await db.select({ name: characters.name, gear: characters.gear }).from(characters)
+  const gearRows = await db.select({ name: characters.name, gear: characters.gear, spec: characters.spec1, main: groupCharacters.isMain }).from(characters)
     .innerJoin(groupCharacters, and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, groupId)));
   const bis = new Map<number, GroupExportBis>();
   for (const c of gearRows) {
@@ -92,6 +108,16 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
       b.characters.push(c.name);
     }
   }
+
+  // BiS en jeu (1.7.8) : liste W de chaque perso avec un objectif, et provenance V des objets visés
+  const bisLists: GroupExportBisList[] = gearRows.map(c => ({
+    name: c.name, main: c.main, spec: c.spec,
+    slots: GEAR_SLOTS.flatMap(slot => {
+      const e = c.gear?.[slot];
+      return e?.bisId ? [{ slot: slot as GearSlot, bisId: e.bisId, curId: e.curId ?? null, got: !!e.got }] : [];
+    }),
+  })).filter(l => l.slots.length);
+  const sources = await bisSourcesFor(db, [...new Set(bisLists.flatMap(l => l.slots.map(x => x.bisId)))]);
 
   // Lot C2 : réservations des raids en soft reserve (avec SR+) et persos des officiers (membres du conseil en jeu)
   const settings = await groupLootSettings(db, groupId);
@@ -145,7 +171,9 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     { members: played.map(c => c.name), sign: signer && !raidRows.some(r => r.lootMode === "softres" && r.srHidden) ? signer.sign : undefined },
     await outingsExport(db, groupId, new Date(now)),
     // Demandes de retrait à la banque (Q) et banquiers (H), addon 1.6.4 : les mêmes pour tous les membres, signées
-    await bankExport(db, groupId, new Date(now)));
+    await bankExport(db, groupId, new Date(now)),
+    // BiS et quêtes de guilde en jeu (1.7.8) : W, V, J et K, les mêmes pour tous les membres, signées
+    { bisLists, sources, quests: await questsExport(db, groupId, new Date(now)) });
   return { text, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };
 }
 

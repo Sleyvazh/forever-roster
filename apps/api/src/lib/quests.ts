@@ -1,11 +1,11 @@
 import {
   ACTIVE_TAKER, freePlaces, QUEST_KEEP_DAYS, QUEST_LIMITS, QUEST_REMIND_PAY_MS, QUEST_REMIND_VALIDATE_MS, questStateOf, reliability, rewardText, SEATED_TAKER,
-  type Game, type QuestState, type QuestType, type TakerState,
+  type Game, type GroupExportQuest, type QuestState, type QuestType, type TakerState,
 } from "@forever/game-data";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type { Db } from "../db/client";
-import { discordDeletions, gameItems, groups, questNotices, quests, questTakers, users, type QuestNoticeKind, type QuestNoticePayload, type QuestRewardItem, type Creators } from "../db/schema";
+import { characters, discordDeletions, gameItems, groupCharacters, groups, questNotices, quests, questTakers, users, type QuestNoticeKind, type QuestNoticePayload, type QuestRewardItem, type Creators } from "../db/schema";
 import { audit } from "./audit";
 import { bus } from "./events";
 import { fullNames } from "./guild";
@@ -476,6 +476,37 @@ export async function groupQuests(db: Db, groupId: string, originOf: OriginOf, n
   const views = await questViews(db, rows, originOf, now);
   return views.sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]
     || (a.state === "open" ? b.createdAt.localeCompare(a.createdAt) : b.updatedAt.localeCompare(a.updatedAt)));
+}
+
+/**
+ * Quêtes ouvertes (disponibles ou en cours) pour le FRG de l'addon (lignes J et K, 1.7.8), les 30 plus récentes : les mêmes
+ * pour tous les membres. Chaque preneur encore actif est nommé par les persos de son joueur joués dans la guilde (l'addon
+ * reconnaît le joueur à l'un d'eux).
+ */
+export async function questsExport(db: Db, groupId: string, now = new Date()): Promise<GroupExportQuest[]> {
+  const [g] = await db.select().from(groups).where(eq(groups.id, groupId));
+  if (!g || g.game !== "forever") return [];
+  const rows = await db.select().from(quests)
+    .where(and(eq(quests.groupId, groupId), isNull(quests.cancelledAt), isNull(quests.closedAt))).orderBy(desc(quests.createdAt)).limit(60);
+  if (!rows.length) return [];
+  const takers = await db.select().from(questTakers).where(inArray(questTakers.questId, rows.map(q => q.id))).orderBy(asc(questTakers.takenAt));
+  const open = rows.filter(q => {
+    const st = questStateOf(q, takers.filter(t => t.questId === q.id), now);
+    return st === "open" || st === "running";
+  }).slice(0, 30);
+  const userIds = [...new Set(takers.filter(t => open.some(q => q.id === t.questId) && ACTIVE_TAKER.includes(t.state)).map(t => t.userId))];
+  const persos = userIds.length ? await db.select({ userId: characters.userId, name: characters.name }).from(groupCharacters)
+    .innerJoin(characters, eq(characters.id, groupCharacters.characterId))
+    .where(and(eq(groupCharacters.groupId, groupId), inArray(characters.userId, userIds))) : [];
+  return open.map(q => {
+    const mine = takers.filter(t => t.questId === q.id);
+    return {
+      id: q.id, type: q.type, title: q.title, giver: q.creatorName, reward: rewardText(q.rewardCopper, q.rewardItems, q.rewardText, g.lang),
+      dueAt: q.dueAt ? Math.floor(q.dueAt.getTime() / 1000) : 0, free: freePlaces(q.places, mine), places: q.places,
+      itemId: q.objectiveItemId, qty: q.objectiveItemId ? q.objectiveQty ?? 1 : null, objective: q.objectiveText, minLevel: q.minLevel,
+      takers: mine.filter(t => ACTIVE_TAKER.includes(t.state)).map(t => ({ state: t.state, names: persos.filter(c => c.userId === t.userId).map(c => c.name) })),
+    };
+  });
 }
 
 /** Fiabilité des membres d'une guilde (fiche du joueur, Mon journal). */
