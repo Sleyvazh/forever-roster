@@ -2,6 +2,22 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.7.8
+
+- **Your BiS in game**: a new **BiS** tab shows the BiS goal you chose on your website sheet, sorted by place (dungeons and raids first, then quests, crafting and vendors), with what you wear read live in game. Filters: "Still missing" and "All". The tab's badge counts your equipped BiS items.
+- **At the right moment**: entering a dungeon, a banner lists what drops there for you, and for your group members ("Also for Gorrak (1)"); it closes at the first fight (never in raids). The boss sheet gets one "For your BiS:" line when that boss drops an item you still need. In the loot window, "BiS!" marks the item, and a chat line says "[item] is in your BiS: 13 / 16" (also when you equip it). At a vendor, a gold frame marks the items of your BiS. On the character sheet (C), BiS slots get a gold border and "BiS 12 / 16"; hovering a slot shows the check mark or your goal.
+- **BiS complete, Curator style**: when your whole BiS is equipped, a gold line congratulates you, and guildmates who have Forever Roster see "Thalwen completed their BiS (Feral Cat, 16 / 16)!" in their own chat. Nothing is written in guild chat in your name. Once per character and spec.
+- **Guild quests on the Home tab**: "My quests" (state and reward) and "Available quests" (giver, spots left), read-only; you take and turn them in on the website or with "Take" on Discord. Item tooltips show the guild quests that want the item, and picking one up says so in your chat (once per quest and session).
+- Options: "BiS banner when entering a dungeon" and "BiS complete announcement" (sending and receiving) can each be turned off.
+
+Français :
+
+- **Ta BiS en jeu** : un nouvel onglet **BiS** montre l'Objectif BiS choisi sur ta fiche du site, rangé par lieu (donjons et raids d'abord, puis quêtes, artisanat et vendeurs), avec ce que tu portes, lu en direct dans le jeu. Filtres « Il me manque » et « Tout ». La pastille de l'onglet compte tes objets BiS équipés.
+- **Au bon moment** : en entrant dans un donjon, un bandeau liste ce qui tombe ici pour toi, et pour les membres de ton groupe (« Aussi pour Gorrak (1) ») ; il se ferme au premier combat (jamais en raid). La fiche du boss a une ligne « Pour ta BiS : » quand ce boss donne un objet qui te manque. Dans la fenêtre de butin, « BiS ! » marque l'objet, et une ligne dans ton chat dit « [objet] est dans ta BiS : 13 / 16 » (aussi quand tu l'équipes). Chez un vendeur, un cadre doré marque les objets de ta BiS. Sur la feuille de personnage (C), les emplacements déjà BiS ont un liseré doré et « BiS 12 / 16 » ; au survol, la coche ou ton objectif.
+- **BiS complète, façon Curator** : quand toute ta BiS est équipée, une ligne dorée te félicite, et les guildés qui ont Forever Roster voient chez eux « Thalwen a complété sa BiS (Feral Félin, 16 / 16) ! ». Rien n'est écrit en ton nom dans le chat de guilde. Une fois par perso et par spé.
+- **Les quêtes de guilde sur l'Accueil** : « Mes quêtes » (état et récompense) et « Quêtes disponibles » (donneur, places restantes), en lecture seule ; on les prend et les rend sur le site ou avec « Prendre » sur Discord. L'infobulle d'un objet montre les quêtes de guilde qui le demandent, et le ramasser le dit dans ton chat (une fois par quête et par session).
+- Options : « Bandeau BiS en entrant dans un donjon » et « Annonce de BiS complète » (à l'envoi comme à la réception) se coupent chacune.
+
 ## 1.7.7
 
 - **Loot council: you know where your answer went**: your answer (BiS, Upgrade…) and your vote now get a receipt from each council member and the loot master. Without one, the addon sends it again for about a minute. A line in your chat says each time whether it reached the whole council, or who did not get it; if the loot master did not, it tells you the word to whisper to them.

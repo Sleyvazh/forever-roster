@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "27 novembre 2026";
+const UPDATED = "28 novembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
@@ -476,7 +476,11 @@ function PrivacyFr() {
           <li>
             <b>Ton addon</b> : « Copier pour le jeu » et Roster Companion mettent les données de tes guildes dans l'addon, sur ton
             ordinateur. L'addon peut les transmettre en jeu aux joueurs de ta guilde et de ton raid qui l'ont aussi ; chacun ne garde
-            que les guildes dont il fait partie. Tu peux couper ce partage dans les options de l'addon.
+            que les guildes dont il fait partie. Ces données comprennent l'Objectif BiS des persos des membres (avec ce que le site
+            sait de leur équipement et la provenance des objets visés) et les quêtes de guilde en cours (titre, donneur,
+            récompense, preneurs). Quand ta BiS est complète, l'addon le dit aux guildés qui l'ont (ton prénom en jeu, ta spé, le
+            nombre d'objets), sans rien écrire dans le chat de guilde. Tu peux couper ce partage dans les options de l'addon, et
+            l'annonce de BiS complète à part.
           </li>
           <li><b>GitHub</b> : Roster Companion y cherche ses mises à jour, sans y envoyer de données du site.</li>
         </ul>
