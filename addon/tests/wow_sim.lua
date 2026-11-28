@@ -4310,6 +4310,19 @@ local function bisInGame()
   check(shown("Baron Rivendare") and shown(L["porté :"]), "onglet BiS : provenance et objet porté")
   check(shown("2/4"), "barre latérale : 2/4")
   check(shown(L["Par lieu"]) and shown(L["Il me manque"]) and shown(L["Tout"]), "boutons Par lieu, Il me manque, Tout")
+  -- Objet pas encore dans le cache du jeu : lien provisoire, puis l'onglet se redessine quand le jeu l'a reçu
+  local savedTexts = {}
+  for k, v in pairs(TEXTS) do savedTexts[k] = v end
+  local realInfo = GetItemInfo
+  GetItemInfo = function() return nil end
+  wipe(TEXTS)
+  ns.UI.Refresh()
+  check(shown("objet 13340") and not shown("[Objet 13340]"), "objet pas en cache : nom provisoire")
+  GetItemInfo = realInfo
+  wipe(TEXTS)
+  fire("GET_ITEM_INFO_RECEIVED", 13340, true)
+  check(shown("[Objet 13340]"), "objet reçu du jeu : l'onglet BiS se redessine")
+  for k, v in pairs(savedTexts) do if TEXTS[k] == nil then TEXTS[k] = v end end
   ns.UI.pages.bis.view = "all"
   ns.UI.Refresh()
   check(shown(L["Tête"]) and shown(L["Bijou 2"]), "filtre « Tout » : les 4 emplacements")
@@ -4341,6 +4354,17 @@ local function bisInGame()
     local banner = H.Banner()
     local text = banner and banner.text and banner.text:GetText() or ""
     check(banner and banner:IsShown() and text:find("Objet 13340", 1, true) and text:find("Gorrak (1)", 1, true), "bandeau d'entrée : ma cape et Gorrak (" .. text .. ")")
+    -- Objet pas encore en cache à l'entrée : le bandeau reprend le vrai nom quand le jeu le reçoit
+    local realInfo = GetItemInfo
+    GetInstanceInfo = function() return "Kalimdor", "none", 0, "", 0, 0, false, 1 end
+    fire("PLAYER_ENTERING_WORLD")
+    GetInstanceInfo = function() return "Stratholme", "party", 1, "Normal", 5, 0, false, 329 end
+    GetItemInfo = function() return nil end
+    fire("PLAYER_ENTERING_WORLD")
+    check(banner.text:GetText():find("objet 13340", 1, true), "bandeau : nom provisoire")
+    GetItemInfo = realInfo
+    fire("GET_ITEM_INFO_RECEIVED", 13340, true)
+    check(banner.text:GetText():find("[Objet 13340]", 1, true), "bandeau : vrai nom une fois l'objet reçu")
     fire("PLAYER_REGEN_DISABLED")
     check(not banner:IsShown(), "bandeau fermé au premier combat")
     GetInstanceInfo = function() return "Molten Core", "raid", 9, "Normal", 40, 0, false, 409 end
@@ -4456,6 +4480,18 @@ local function bisInGame()
   GetInventoryItemID = function(_, slot) if slot == 15 then return SECRET end return INV[slot] end
   have = B.Count()
   check(have == 3, "objet porté caché : compté comme absent, sans erreur")
+  -- Nom d'instance et lien de butin cachés : rien d'affiché, aucune erreur
+  local hk2 = { GetInstanceInfo = GetInstanceInfo, GetNumLootItems = GetNumLootItems, GetLootSlotLink = GetLootSlotLink }
+  GetInstanceInfo = function() return SECRET, SECRET, 1, "", 5, 0, false, SECRET end
+  GetNumLootItems = function() return 1 end
+  GetLootSlotLink = function() return SECRET end
+  if ns.Hooks then ns.Hooks.Banner():Hide() end
+  local p1, e1 = #printed, errors()
+  fire("PLAYER_ENTERING_WORLD")
+  fire("LOOT_OPENED")
+  check(errors() == e1 and not (ns.Hooks and ns.Hooks.Banner():IsShown()), "instance et butin cachés : ni bandeau ni erreur")
+  for i = p1 + 1, #printed do check(not printed[i]:find(L["est dans ta BiS"] or "BiS", 1, true), "butin caché : pas de ligne") end
+  GetInstanceInfo, GetNumLootItems, GetLootSlotLink = hk2.GetInstanceInfo, hk2.GetNumLootItems, hk2.GetLootSlotLink
   issecretvalue = keep.issecretvalue
   GetInventoryItemID = function(_, slot) return INV[slot] end
 

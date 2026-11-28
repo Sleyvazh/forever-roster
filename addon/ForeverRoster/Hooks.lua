@@ -78,7 +78,13 @@ function H.CheckInstance()
   if bannerFor == key then return end
   bannerFor = key
   if ForeverRosterDB.noBisBanner then return end
-  local mine, others = B.ForInstance(tonumber(mapId), name)
+  H.ShowBanner(tonumber(mapId), name)
+end
+-- Texte du bandeau (refait quand un objet arrive du serveur : son vrai nom remplace « objet 12345 »)
+local bannerArgs
+function H.ShowBanner(mapId, name)
+  bannerArgs = { mapId, name }
+  local mine, others = B.ForInstance(mapId, name)
   local lines = {}
   if #mine > 0 then
     lines[#lines + 1] = GOLD .. L("Ici pour ta BiS (%d)", #mine) .. "|r"
@@ -97,6 +103,13 @@ end
 ns.on("PLAYER_ENTERING_WORLD", function() ns.safe(N("bandeau BiS"), H.CheckInstance) end)
 ns.on("ZONE_CHANGED_NEW_AREA", function() ns.safe(N("bandeau BiS"), H.CheckInstance) end)
 ns.on("PLAYER_REGEN_DISABLED", function() if banner and banner:IsShown() then banner:Hide() end end)
+local function itemArrived()
+  if banner and banner:IsShown() and bannerArgs then
+    C_Timer.After(0.3, function() if banner:IsShown() then ns.safe(N("bandeau BiS"), H.ShowBanner, bannerArgs[1], bannerArgs[2]) end end)
+  end
+end
+ns.on("GET_ITEM_INFO_RECEIVED", itemArrived)
+ns.on("ITEM_DATA_LOAD_RESULT", itemArrived)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Butin et équipement
