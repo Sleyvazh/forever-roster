@@ -39,6 +39,7 @@ local TABS = {
   { key = "enraid", label = N("En raid"), icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", sub = true },
   { key = "compo", label = N("Compo"), icon = "Interface\\Icons\\Ability_Warrior_RallyingCry", sub = true },
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
+  { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
   { key = "synchro", label = N("Synchro"), icon = "Interface\\Icons\\INV_Letter_15" },
   { key = "patrons", label = N("Patrons"), icon = "Interface\\Icons\\INV_Scroll_03" },
   { key = "options", label = N("Options"), icon = "Interface\\Icons\\INV_Misc_Gear_01", bottom = true },
@@ -217,6 +218,66 @@ refreshers.patrons = function(p)
   for itemId, on in pairs(marks) do
     if not any then rows.Header(L["Marqués en jeu (envoyés avec l'export)"]) any = true end
     rows.Add(G.linkFor(itemId) .. "  " .. (on and (GREEN .. L["recherché"] .. "|r") or (INK .. L["retiré"] .. "|r")), { { L["Annuler"], 100, function() marks[itemId] = nil U.Refresh() end } })
+  end
+  rows.Done()
+end
+
+-- Onglet BiS (1.7.8) : ma liste (Objectif BiS de la fiche du site), par lieu (défaut), ce qui manque, ou tout ; l'objet
+-- porté est lu dans le jeu (ns.Bis). Lecture seule : l'objectif se choisit sur le site.
+local BIS_VIEWS = { { key = "place", label = N("Par lieu") }, { key = "missing", label = N("Il me manque") }, { key = "all", label = N("Tout") } }
+local function bisSource(src)
+  if not src then return "" end
+  if src.kind == "craft" then return src.profession ~= "" and src.profession or L["Artisanat"] end
+  local parts = {}
+  if (src.where or "") ~= "" then parts[#parts + 1] = src.where end
+  if (src.npc or "") ~= "" then parts[#parts + 1] = src.npc end
+  if src.kind == "quest" then table.insert(parts, 1, L["quête"]) end
+  return table.concat(parts, " · ")
+end
+local function buildBis(p)
+  pageHint(p, L["Ton Objectif BiS, choisi sur la fiche du site. Ce que tu portes est lu dans le jeu."])
+  p.list = list(p, -40)
+  p.view = "place"
+end
+refreshers.bis = function(p)
+  local Bi, G, rows = ns.Bis, ns.Group, p.list
+  rows.Reset()
+  local mine = Bi and Bi.Mine()
+  if not mine then
+    rows.Add(INK .. L["Pas d'objectif BiS pour ce perso : choisis-le sur la fiche du site (Objectif BiS), puis synchro."] .. "|r")
+    rows.Done()
+    return
+  end
+  local GOLDC = { C.gold[1], C.gold[2], C.gold[3] }
+  local h, t = Bi.Count()
+  local views = {}
+  for _, v in ipairs(BIS_VIEWS) do
+    views[#views + 1] = { L[v.label], 120, function() p.view = v.key U.Refresh() end, { color = GOLDC, selected = p.view == v.key } }
+  end
+  rows.Add(GOLD .. L("%d / %d équipés", h, t) .. "|r" .. INK .. "  ·  " .. (mine.spec or "") .. "|r", views)
+  local function item(it)
+    local cur = it.cur and (L["porté :"] .. " " .. G.linkFor(it.cur)) or L["rien de porté"]
+    rows.Add(G.linkFor(it.itemId) .. "  " .. INK .. L[Bi.SLOT_LABELS[it.slot]] .. (it.source and ("  ·  " .. bisSource(it.source)) or "") .. "|r\n" .. INK .. cur .. "|r")
+  end
+  if p.view == "all" then
+    for i = 1, 17 do
+      local e = mine.slots[i]
+      if e then
+        local done = e.got or Bi.Equipped(i) == e.bis
+        rows.Add((done and (GREEN .. "✓ |r") or "") .. G.linkFor(e.bis) .. "  " .. INK .. L[Bi.SLOT_LABELS[i]] .. (mine.sources[e.bis] and ("  ·  " .. bisSource(mine.sources[e.bis])) or "") .. "|r")
+      end
+    end
+  elseif p.view == "missing" then
+    local miss = Bi.Missing()
+    if #miss == 0 then rows.Add(GREEN .. L["Tout est équipé."] .. "|r") end
+    for _, it in ipairs(miss) do item(it) end
+  else
+    local places = Bi.ByPlace()
+    if #places == 0 then rows.Add(GREEN .. L["Tout est équipé."] .. "|r") end
+    for _, pl in ipairs(places) do
+      rows.Header(pl.label .. "  (" .. #pl.items .. ")")
+      for _, it in ipairs(pl.items) do item(it) end
+    end
   end
   rows.Done()
 end
@@ -572,6 +633,12 @@ refreshers.options = function(p)
   local nudge = not ForeverRosterDB.noSyncNudge
   rows.Add(L["Rappel de synchro dans le chat"] .. "\n" .. INK .. L["(une fois par session, après un changement d'équipement)"] .. "|r",
     { switch(nudge, function() ForeverRosterDB.noSyncNudge = nudge or nil U.Refresh() end) })
+  rows.Header(L["BiS et quêtes de guilde"])
+  local banner, announce = not ForeverRosterDB.noBisBanner, not ForeverRosterDB.noBisAnnounce
+  rows.Add(L["Bandeau BiS en entrant dans un donjon"] .. "\n" .. INK .. L["(ce qui tombe ici pour toi et ton groupe ; se ferme au premier combat)"] .. "|r",
+    { switch(banner, function() ForeverRosterDB.noBisBanner = banner or nil U.Refresh() end) })
+  rows.Add(L["Annonce de BiS complète"] .. "\n" .. INK .. L["(la tienne part aux guildés qui ont l'addon ; celles des autres s'affichent chez toi)"] .. "|r",
+    { switch(announce, function() ForeverRosterDB.noBisAnnounce = announce or nil U.Refresh() end) })
   rows.Header(L["Présence et butin"])
   local rec, cur = ns.Recorder.Enabled(), ns.Recorder.Current()
   rows.Add(L["Relevé pendant les raids du site"] .. (cur and (GOLD .. "  · " .. L("en cours : %s", cur.name or "raid") .. "|r") or "") ..
@@ -701,11 +768,39 @@ refreshers.accueil = function(p)
     rows.Add(L["Données du site"] .. INK .. "  ·  " .. L["aucun groupe chargé"] .. "|r", { { L["Synchro"], 120, function() U.Show("synchro") end } })
   end
   if todo == 0 then rows.Add(INK .. L["Rien à faire pour l'instant."] .. "|r") end
+  -- Quêtes de guilde (1.7.8, lignes J et K du site) : en lecture seule
+  local me = G.First(UnitName("player"))
+  local mineQ, openQ = {}, {}
+  for _, g in ipairs(G.List()) do
+    for _, q in ipairs(g.quests or {}) do
+      local state
+      for _, t in ipairs(q.takers or {}) do for _, n in ipairs(t.names or {}) do if G.First(n) == me then state = t.state end end end
+      if state then mineQ[#mineQ + 1] = { q = q, state = state } elseif (q.free or 0) > 0 and G.First(q.giver) ~= me then openQ[#openQ + 1] = q end
+    end
+  end
+  if #mineQ > 0 or #openQ > 0 then
+    local STATE = { taken = N("Prise"), turned_in = N("Rendue, à valider"), validated = N("Validée, récompense à recevoir"), paid = N("Récompense remise") }
+    if #mineQ > 0 then
+      rows.Header(L["Mes quêtes"])
+      for i, x in ipairs(mineQ) do
+        if i > 3 then break end
+        rows.Add(GOLD .. "? |r" .. x.q.title .. INK .. "  ·  " .. L("pour %s", x.q.giver) .. "  ·  " .. (STATE[x.state] and L[STATE[x.state]] or x.state) .. "  ·  " .. x.q.reward .. "|r")
+      end
+    end
+    if #openQ > 0 then
+      rows.Header(L["Quêtes disponibles"])
+      for i, q in ipairs(openQ) do
+        if i > 3 then break end
+        rows.Add(GOLD .. "! |r" .. q.title .. INK .. "  ·  " .. L("de %s", q.giver) .. "  ·  " .. L("%d place(s) sur %d", q.free, q.places) .. "  ·  " .. q.reward .. "|r")
+      end
+    end
+    rows.Add(INK .. L["Pour prendre ou rendre une quête : Guilde › Quêtes sur le site, ou « Prendre » sur Discord."] .. "|r")
+  end
   rows.Done()
 end
 
 local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo,
-  patrons = buildPatrons, options = buildOptions }
+  patrons = buildPatrons, options = buildOptions, bis = buildBis }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
 -- officiers d'un groupe, ou quand une compo est chargée
@@ -767,6 +862,11 @@ local function layoutNav()
   local n = U.Unanswered()
   main.tabs.raids:SetBadge(n > 0 and (GOLD .. n .. "|r") or "")
   main.tabs.synchro:SetDot(pendingChars() > 0)
+  if main.tabs.bis then
+    local h, t = 0, 0
+    if ns.Bis then h, t = ns.Bis.Count() end
+    main.tabs.bis:SetBadge(t > 0 and (INK .. h .. "/" .. t .. "|r") or "")
+  end
   local last = ForeverRosterDB.lastLoad
   local ago
   if last and last.at then

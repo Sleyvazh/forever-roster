@@ -4241,7 +4241,7 @@ councilAcks()
 -- qui tombe dans une instance pour moi et pour mon groupe, la ligne de la fiche du boss, les quêtes qui demandent un objet,
 -- et l'annonce de la BiS complète : par message d'addon à la guilde (BC), une seule fois, jamais si l'option est coupée.
 local function bisInGame()
-  local B = ns.Bis
+  local B, L = ns.Bis, ns.L
   assert(B and B.Mine and B.Count and B.ByPlace and B.ForInstance and B.ForBoss and B.IsMine and B.QuestsFor and B.CheckComplete, "Bis.lua chargé")
   local keep = { UnitName = UnitName, GetInventoryItemID = GetInventoryItemID, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers,
     groups = ForeverRosterDB.groups, noBisAnnounce = ForeverRosterDB.noBisAnnounce, issecretvalue = issecretvalue, IsInGuild = IsInGuild }
@@ -4302,6 +4302,23 @@ local function bisInGame()
   check(#qs == 1 and qs[1].giver == "Brisa" and qs[1].mine == true, "quête qui demande du Cuir épais, prise par moi")
   check(#B.QuestsFor(4304) == 0, "aucune quête pour un autre objet")
 
+  -- Onglet BiS (par lieu) et Accueil (quêtes en lecture seule)
+  local function shown(pattern) for t in pairs(TEXTS) do if type(t) == "string" and t:find(pattern, 1, true) then return t end end end
+  ns.UI.Show("bis")
+  check(ForeverRosterDB.tab == "bis" and ns.UI.pages.bis and ns.UI.pages.bis:IsShown(), "onglet BiS ouvert")
+  check(shown("Stratholme  (1)") and shown(L["Quêtes"] .. "  (1)"), "onglet BiS : par lieu, Stratholme puis les quêtes")
+  check(shown("Baron Rivendare") and shown(L["porté :"]), "onglet BiS : provenance et objet porté")
+  check(shown("2/4"), "barre latérale : 2/4")
+  check(shown(L["Par lieu"]) and shown(L["Il me manque"]) and shown(L["Tout"]), "boutons Par lieu, Il me manque, Tout")
+  ns.UI.pages.bis.view = "all"
+  ns.UI.Refresh()
+  check(shown(L["Tête"]) and shown(L["Bijou 2"]), "filtre « Tout » : les 4 emplacements")
+  ns.UI.Show("accueil")
+  check(shown(L["Mes quêtes"]) and shown("20 Cuir épais pour la guilde") and shown(L["Quêtes disponibles"]) and shown("Escorte"), "Accueil : mes quêtes et quêtes disponibles")
+  check(shown(L["Pour prendre ou rendre une quête : Guilde › Quêtes sur le site, ou « Prendre » sur Discord."]), "Accueil : renvoi au site")
+  ns.UI.Show("options")
+  check(shown(L["Bandeau BiS en entrant dans un donjon"]) and shown(L["Annonce de BiS complète"]), "Options : bandeau et annonce")
+
   -- BiS complète : une seule annonce, par message d'addon à la guilde
   local sentBefore = #sent
   B.CheckComplete()
@@ -4342,6 +4359,8 @@ local function bisInGame()
 
   -- Perso sans liste
   S.me = "Inconnu"
+  ns.UI.Show("bis")
+  check(shown(L["Pas d'objectif BiS pour ce perso : choisis-le sur la fiche du site (Objectif BiS), puis synchro."]), "onglet BiS sans liste : la consigne")
   check(B.Mine() == nil and select(2, B.Count()) == 0 and #B.ByPlace() == 0 and B.IsMine(13340) == nil, "perso sans liste : rien, sans erreur")
 
   check(errors() == before, "aucune erreur Lua (BiS en jeu)")
@@ -5105,7 +5124,7 @@ assert(export:find("\nR;Leatherworking;s2152\n"), "patron dans l'export")
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",
-  "Les Lanternes", "Matériaux" }
+  "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière" }
 LOCALE_AUDIT.check("ForeverRoster", FIXTURES)
 print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
 print("wow_sim : tout est bon ; partage : vraie signature du site vérifiée (" .. shareChecks .. " fois)")
