@@ -110,6 +110,14 @@ local SNS = {}
 for _, path in ipairs({ "addon/shared/Crypto.lua", "addon/shared/SiteKey.lua", "addon/tests/fixtures/SiteKeyTest.lua", "addon/shared/Share.lua" }) do
   assert(loadfile(path))("ForeverRoster", SNS)
 end
+-- 1.7.8 : une ligne W, V, J ou K abîmée est ignorée sans erreur
+do
+  local list = F.ParseFRG("FRG;1;g-1;0;Essai\nW;Bob;m;Fury;zz\nW;;m;Fury;0:1:0:0\nW;Ana;a;Frost;99:5:0:0,2:7:0:1\nV;abc;drop\nV;7;inconnu;0;;;\nJ;;collect\nJ;q1;bizarre;T\nK;q2;taken;Ana\nEND;0")
+  local g = list and list[1]
+  check(g and g.bisLists.Bob == nil and g.bisLists[""] == nil, "W abîmée ignorée")
+  check(g and g.bisLists.Ana and g.bisLists.Ana.slots[3] and g.bisLists.Ana.slots[3].got == true and g.bisLists.Ana.slots[100] == nil, "W : emplacement hors liste ignoré")
+  check(g and next(g.sources) == nil and #g.quests == 0, "V et J abîmées ignorées, K sans quête ignorée")
+end
 local verified = 0
 local siteFRG = read("addon/tests/sample.frg")
 if siteFRG then
@@ -131,6 +139,25 @@ if siteFRG then
       check(#grp.requests == 2 and a and a.who == "Nessa" and a.itemId == 8170 and a.n == 10 and a.status == "pending" and a.by == ""
         and b and b.who == "Vex" and b.itemId == 10940 and b.n == 5 and b.status == "prepared" and b.by == "Kaeldra"
         and #grp.bankers == 1 and grp.bankers[1] == "Gorrak", "sample.frg : demandes de retrait et banquier du site")
+    end
+    -- BiS et quêtes en jeu (1.7.8) : W listes BiS, V provenances, J quêtes, K preneurs ; tables vides sans elles
+    check(type(grp.bisLists) == "table" and type(grp.sources) == "table" and type(grp.quests) == "table", "sample.frg : tables W, V, J (" .. grp.id .. ")")
+    if grp.id == "4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b" then
+      local t = grp.bisLists.Thalwen
+      check(t and t.main == true and t.spec == "Feral Cat", "sample.frg : liste W de Thalwen")
+      check(t and t.slots[1] and t.slots[1].bis == 8345 and t.slots[1].cur == 8345 and t.slots[4].bis == 13340 and t.slots[4].cur == 15138
+        and t.slots[14].bis == 13965 and t.slots[14].cur == nil and t.slots[14].got == true and t.slots[2] == nil, "sample.frg : emplacements de Thalwen (1 = Tête, 4 = Dos)")
+      check(grp.bisLists.Brindille and grp.bisLists.Brindille.slots[4].cur == nil, "sample.frg : objet porté 0 = rien")
+      local v = grp.sources[13340]
+      check(v and v.kind == "drop" and v.mapId == 329 and v.where == "Stratholme" and v.npc == "Baron Rivendare", "sample.frg : provenance V de la cape")
+      check(grp.sources[8345] and grp.sources[8345].mapId == nil and grp.sources[8345].profession == "Leatherworking", "sample.frg : provenance d'artisanat")
+      local q = grp.quests[1]
+      check(#grp.quests == 1 and q.id == "0c1d2e3f-0000-4000-8000-000000000001" and q.type == "collect" and q.giver == "Brisa"
+        and q.reward == "5 po" and q.due == 1794086400 and q.free == 1 and q.places == 2 and q.itemId == 8169 and q.qty == 20 and q.minLevel == nil,
+        "sample.frg : quête J")
+      check(q and #q.takers == 1 and q.takers[1].state == "taken" and q.takers[1].names[1] == "Thalwen", "sample.frg : preneur K")
+    else
+      check(next(grp.bisLists) == nil and next(grp.sources) == nil and #grp.quests == 0, "sample.frg : groupe sans BiS ni quêtes")
     end
     if grp.text and SNS.Crypto and SNS.Crypto.VerifyRSA then
       local ok, why = SNS.Share.Verify(grp.text, "FRG")
