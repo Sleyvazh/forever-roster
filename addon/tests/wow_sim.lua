@@ -4223,7 +4223,9 @@ local function councilAcks()
 
   -- j. Groupe quitté : plus rien en attente
   RA.Respond({ sid = "s8", itemId = 18814, ml = "Kaeldra", at = time() }, "bis", "")
-  IsInGroup = function() return false end
+  -- (hors raid aussi : les autres addons qui suivent l'entrée en raid, Companion.lua et Raid.lua, repartent de « pas en
+  -- raid », comme avant cette section)
+  IsInGroup, IsInRaid = function() return false end, function() return false end
   fire("GROUP_ROSTER_UPDATE")
   check(#RA.wire.groups == 0, "groupe quitté : suivi oublié")
   advance(120)
