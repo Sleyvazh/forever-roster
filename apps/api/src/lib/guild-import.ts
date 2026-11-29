@@ -21,6 +21,8 @@ import { addonText, colon, type Lang, tr, trn } from "./i18n";
  * - le lien se fait tout seul au premier relevé d'un officier (ou du propriétaire) quand il n'a qu'une guilde Forever
  *   sans lien ; s'il en a plusieurs, la guilde du jeu est proposée dans l'Administration de chacune. Un lien fait avant
  *   la sortie (bêta) est remplacé par le premier relevé d'une autre guilde du jeu envoyé par un officier après la sortie ;
+ * - royaume vide d'un côté (le client de Forever ne le donne plus aux addons, vu le 29/11 : relevés ignorés depuis le
+ *   21/11) : la guilde liée qui a le même nom et la même faction est la bonne ; le royaume connu est gardé ;
  * - la liste la plus récente (heure de l'en-tête) l'emporte ; une liste complète (lignes M = membres du jeu) marque les
  *   absents comme partis ; les notes d'officier ne sont gardées que d'un officier du site dont l'en-tête dit 1 ;
  * - journal dédoublonné (dates à l'heure près), niveaux (date exacte des lignes U, sinon date du relevé) et XP (lignes P) ;
@@ -325,6 +327,13 @@ export async function importGuildText(db: Db, user: User, text: string, lang: La
   return { results: await importGuildExports(db, user, r.blocks, new Date(), lang), errors: r.errors.map(e => addonText(lang, e)) };
 }
 
+/**
+ * Même guilde du jeu, royaume manquant d'un côté : même nom, même faction, et le royaume vide dans le relevé ou dans le
+ * lien. Deux royaumes connus et différents restent deux guildes.
+ */
+export const sameGameGuild = (gg: Pick<GuildRow, "name" | "realm" | "faction">, g: Pick<GuildExport, "name" | "realm" | "faction">) =>
+  gg.name === g.name && gg.faction === g.faction && (!g.realm || !gg.realm);
+
 export async function importGuildExports(db: Db, user: User, blocks: readonly GuildBlock[], now: Date = new Date(), lang: Lang = "fr"): Promise<ImportResult[]> {
   if (!blocks.length) return [];
   const out: ImportResult[] = [];
@@ -336,6 +345,16 @@ export async function importGuildExports(db: Db, user: User, blocks: readonly Gu
     const base = { key: `frl:${key}`, kind: "guild" as const, name: tr(lang, "Guilde {name}", { name: g.name }) };
     try {
       let targets = mine.filter(m => m.gg?.key === key);
+      if (!targets.length) {
+        targets = mine.filter(m => m.gg && sameGameGuild(m.gg, g));
+        // Lien sans royaume, relevé avec : le lien reprend le royaume (et sa clé)
+        for (const t of targets) {
+          if (g.realm && !t.gg!.realm) {
+            const [row] = await db.update(gameGuilds).set({ realm: g.realm, key }).where(eq(gameGuilds.groupId, t.id)).returning();
+            if (row) t.gg = row;
+          }
+        }
+      }
       const linked: string[] = [];
       if (!targets.length) {
         // Premier relevé d'un officier : lien automatique s'il n'a qu'une guilde Forever sans lien, sinon proposé à chacune

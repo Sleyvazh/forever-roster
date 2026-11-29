@@ -13,7 +13,7 @@ export interface M { name: string; cls?: string; level: number; rank?: string; r
 export const m = (name: string, level: number, more: Partial<M> = {}): M => ({ name, level, guid: guid(), ...more });
 
 /** Bloc FRL comme l'addon 1.6.2 l'écrit (docs/addon-format.md), scellé comme l'addon 1.6.5. */
-export function frl(o: { guild?: string; at: number; by?: string; officer?: boolean; total?: number; members?: M[]; journal?: { at: number; events: (string | number)[][] }; bank?: string[]; xp?: (string | number)[][]; levels?: (string | number)[][] }) {
+export function frl(o: { guild?: string; realm?: string; at: number; by?: string; officer?: boolean; total?: number; members?: M[]; journal?: { at: number; events: (string | number)[][] }; bank?: string[]; xp?: (string | number)[][]; levels?: (string | number)[][] }) {
   const members = o.members ?? [];
   const lines = [
     ...members.map(x => ["M", x.name, (x.cls ?? "WARRIOR").toUpperCase(), x.level, x.rank ?? "Membre", x.ri ?? 3, x.online ? 1 : 0, x.online ? 0 : x.hours === null ? "" : x.hours ?? 2, x.note ?? "", x.onote ?? "", x.guid].join(";")),
@@ -22,7 +22,7 @@ export function frl(o: { guild?: string; at: number; by?: string; officer?: bool
     ...(o.xp ?? []).map(x => ["P", ...x].join(";")),
     ...(o.levels ?? []).map(x => ["U", ...x].join(";")),
   ];
-  return sealText([`FRL;1;${o.guild ?? "Les Lanternes"};Horde;${o.at};${o.by ?? "Morwen Cendrevoile"};${o.officer === false ? 0 : 1};Officier;${o.total ?? members.length};Forever EU;1.6.2`, ...lines, `END;${lines.length}`].join("\n"));
+  return sealText([`FRL;1;${o.guild ?? "Les Lanternes"};Horde;${o.at};${o.by ?? "Morwen Cendrevoile"};${o.officer === false ? 0 : 1};Officier;${o.total ?? members.length};${o.realm ?? "Forever EU"};1.6.2`, ...lines, `END;${lines.length}`].join("\n"));
 }
 /** En-tête FRC : nouveau (GUID et nom complet) ou ancien (addon 1.6.1) ; scellé. */
 export const frc = (first: string, cls: string, race: string, level: number, g?: string, full?: string) =>

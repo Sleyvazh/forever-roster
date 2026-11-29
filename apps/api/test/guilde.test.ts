@@ -1,7 +1,7 @@
 import { addDays, atTime, LAUNCH_AT, outingDays, type GuildBankResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse, type GuildRaceResponse } from "@forever/game-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { characters, groupCharacters, groups, guildBankLog, guildEvents, guildLevels, guildLinkProposals, guildLinks, guildMembers, guildPlayers, outings } from "../src/db/schema";
+import { characters, gameGuilds, groupCharacters, groups, guildBankLog, guildEvents, guildLevels, guildLinkProposals, guildLinks, guildMembers, guildPlayers, outings } from "../src/db/schema";
 import { purgeOldData } from "../src/lib/purges";
 import { DAY, frc, frl, guid, HOUR, m, NOW, paste as pasteAs, scene as sceneOf, type Signed } from "./guild-helpers";
 import { setup, signedIn, type TestEnv } from "./helpers";
@@ -104,6 +104,37 @@ describe("relevé de la guilde (FRL) : lien et règles d'envoi", () => {
     expect(await db().select().from(guildMembers).where(eq(guildMembers.groupId, s.g.id))).toEqual([]);
     expect((await s.get<GuildLinkResponse>(s.owner, "/guild/link")).link).toBeNull();
     expect((await paste(s.owner, frl({ at: NOW(), members: [K] }))).results[0]!.status).toBe("updated");
+  });
+
+  it("royaume vide dans le relevé (client de Forever, 29/11) : la guilde liée de même nom et même faction, royaume gardé", async () => {
+    const s = await scene("Les Marches", ["Ana"]);
+    const A = m("Aeledas Ombreterre", 17), B = m("Blue Berline", 52, { cls: "SHAMAN" });
+    const T = NOW() - 3 * HOUR;
+    // Lien fait avec le royaume (comme le 21/11)
+    let r = await paste(s.owner, frl({ guild: "Les Marches", at: T, members: [A, B] }));
+    expect(r.results[0]).toMatchObject({ status: "updated" });
+    // Le jeu ne donne plus le royaume : relevé appliqué quand même, par un officier comme par un membre
+    r = await paste(s.owner, frl({ guild: "Les Marches", realm: "", at: T + HOUR, members: [{ ...A, level: 18 }, { ...B, level: 53 }] }));
+    expect(r.results[0]).toMatchObject({ kind: "guild", status: "updated", message: "liste de 2 membres (complète)" });
+    expect(charOf(await s.guild(), "Blue Berline").level).toBe(53);
+    r = await paste(s.p.Ana!, frl({ guild: "Les Marches", realm: "", at: T + 2 * HOUR, members: [{ ...A, level: 19 }, { ...B, level: 53 }] }));
+    expect(r.results[0]).toMatchObject({ status: "updated" });
+    expect(charOf(await s.guild(), "Aeledas Ombreterre").level).toBe(19);
+    // Le lien garde son royaume ; le relevé avec royaume passe toujours
+    expect((await s.get<GuildLinkResponse>(s.owner, "/guild/link")).link).toMatchObject({ name: "Les Marches", realm: "Forever EU", roster: { by: "Morwen Cendrevoile" } });
+    r = await paste(s.owner, frl({ guild: "Les Marches", at: T + 2 * HOUR + 600, members: [{ ...A, level: 20 }, B] }));
+    expect(charOf(await s.guild(), "Aeledas Ombreterre").level).toBe(20);
+    // Autre nom, ou autre royaume connu : toujours une autre guilde
+    r = await paste(s.owner, frl({ guild: "Autre Nom", realm: "", at: NOW(), members: [A] }));
+    expect(r.results[0]).toMatchObject({ status: "ignored" });
+    r = await paste(s.owner, frl({ guild: "Les Marches", realm: "Autre Royaume", at: NOW(), members: [A] }));
+    expect(r.results[0]).toMatchObject({ status: "ignored", message: "ignoré : « Les Marches » est liée à la guilde du jeu Les Marches, pas à Les Marches" });
+    // Lien sans royaume (fait pendant que le jeu ne le donnait pas) : un relevé avec royaume le complète
+    await db().update(gameGuilds).set({ realm: "", key: "Les Marches--Horde" }).where(eq(gameGuilds.groupId, s.g.id));
+    r = await paste(s.owner, frl({ guild: "Les Marches", at: NOW(), members: [{ ...A, level: 21 }, B] }));
+    expect(r.results[0]).toMatchObject({ status: "updated" });
+    expect((await s.get<GuildLinkResponse>(s.owner, "/guild/link")).link).toMatchObject({ realm: "Forever EU" });
+    expect((await db().select({ key: gameGuilds.key }).from(gameGuilds).where(eq(gameGuilds.groupId, s.g.id)))[0]!.key).toBe("Les Marches-Forever EU-Horde");
   });
 
   it("officier de deux guildes sans lien : guilde du jeu proposée dans chacune, liée à la main avec le relevé gardé", async () => {
