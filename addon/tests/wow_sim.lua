@@ -4238,6 +4238,284 @@ local function councilAcks()
 end
 councilAcks()
 
+-- 8 quaterdecies. BiS et quêtes de guilde en jeu (Bis.lua, 1.7.8) : lignes W (listes BiS), V (provenances), J et K (quêtes)
+-- du FRG. Ma liste (prénom du perso connecté), l'équipement lu en direct, les objets qui manquent regroupés par lieu, ce
+-- qui tombe dans une instance pour moi et pour mon groupe, la ligne de la fiche du boss, les quêtes qui demandent un objet,
+-- et l'annonce de la BiS complète : par message d'addon à la guilde (BC), une seule fois, jamais si l'option est coupée.
+local function bisInGame()
+  local B, L = ns.Bis, ns.L
+  assert(B and B.Mine and B.Count and B.ByPlace and B.ForInstance and B.ForBoss and B.IsMine and B.QuestsFor and B.CheckComplete, "Bis.lua chargé")
+  local keep = { UnitName = UnitName, GetInventoryItemID = GetInventoryItemID, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers,
+    groups = ForeverRosterDB.groups, noBisAnnounce = ForeverRosterDB.noBisAnnounce, issecretvalue = issecretvalue, IsInGuild = IsInGuild }
+  IsInGuild = function() return true end
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  ForeverRosterDB.groups = {}
+  local S = { me = "Tournicoti", party = {} }
+  UnitName = function(u)
+    if u == "player" or u == nil then return S.me end
+    local i = tonumber((u or ""):match("^party(%d)$"))
+    return i and S.party[i] or nil
+  end
+  IsInGroup = function() return #S.party > 0 end
+  GetNumGroupMembers = function() return #S.party > 0 and #S.party + 1 or 0 end
+  -- Inventaire : Tête 8345 (objectif), Dos 15138 (pas l'objectif), Taille 16712
+  local INV = { [1] = 8345, [15] = 15138, [6] = 16712 }
+  GetInventoryItemID = function(_, slot) return INV[slot] end
+  local frg = table.concat({
+    "FRG;1;g-bis;" .. time() .. ";Les Lanternes",
+    "W;Tournicoti;m;Feral Cat;0:8345:8345:0,3:13340:15138:0,7:280051:16712:0,13:13965:0:1",
+    "W;Gorrak;m;Fury;3:13340:0:0",
+    "V;8345;craft;0;;;Leatherworking",
+    "V;13340;drop;329;Stratholme;Baron Rivendare;",
+    "V;280051;quest;0;Blackrock Spire;Feralheart;",
+    "V;13965;drop;229;Upper Blackrock Spire;General Drakkisath;",
+    "J;q-1;collect;20 Cuir épais pour la guilde;Brisa;5 po;0;1;2;8169;20;;0",
+    "K;q-1;taken;Tournicoti",
+    "J;q-2;help;Escorte;Gorrak;Une bière;0;3;3;0;0;M'escorter en Stratholme;55",
+    "M;Tournicoti,Gorrak", "END;0" }, "\n")
+  ns.Group.Load(frg, true, true)
+
+  local mine = B.Mine()
+  check(mine and mine.spec == "Feral Cat", "ma liste BiS (Tournicoti)")
+  local have, total = B.Count()
+  check(have == 2 and total == 4, "2 / 4 : Tête portée, bijou obtenu (" .. tostring(have) .. " / " .. tostring(total) .. ")")
+  INV[15] = 13340
+  have, total = B.Count()
+  check(have == 3 and total == 4, "la cape équipée compte tout de suite (lue en direct)")
+  INV[15] = 15138
+  local places = B.ByPlace()
+  check(places[1] and places[1].label == "Stratholme" and places[1].mapId == 329 and #places[1].items == 1 and places[1].items[1].itemId == 13340,
+    "par lieu : Stratholme en premier")
+  local last = places[#places]
+  check(last and last.kind == "quest" and last.items[1].itemId == 280051, "par lieu : les quêtes ensuite")
+  check(#B.Missing() == 2, "deux objets manquent")
+  S.party = { "Gorrak Fendroc" }
+  local m, others = B.ForInstance(329, "Stratholme")
+  check(#m == 1 and m[1].itemId == 13340 and others.Gorrak == 1, "Stratholme : 1 objet pour moi, 1 pour Gorrak")
+  m = B.ForInstance(nil, "Stratholme")
+  check(#m == 1, "instance reconnue au nom quand la carte est inconnue")
+  m = B.ForInstance(229, "Pic Blackrock")
+  check(#m == 0, "rien qui manque au Pic (le bijou est obtenu)")
+  S.party = {}
+  check(#B.ForBoss("baron rivendare") == 1 and #B.ForBoss("General Drakkisath") == 0, "fiche du boss : Baron Rivendare, pas Drakkisath (obtenu)")
+  check(B.IsMine(13340) == 4 and B.IsMine(999) == nil, "objet de ma BiS : la cape au Dos")
+  local qs = B.QuestsFor(8169)
+  check(#qs == 1 and qs[1].giver == "Brisa" and qs[1].mine == true, "quête qui demande du Cuir épais, prise par moi")
+  check(#B.QuestsFor(4304) == 0, "aucune quête pour un autre objet")
+
+  -- Onglet BiS (par lieu) et Accueil (quêtes en lecture seule)
+  local function shown(pattern) for t in pairs(TEXTS) do if type(t) == "string" and t:find(pattern, 1, true) then return t end end end
+  ns.UI.Show("bis")
+  check(ForeverRosterDB.tab == "bis" and ns.UI.pages.bis and ns.UI.pages.bis:IsShown(), "onglet BiS ouvert")
+  check(shown("Stratholme  (1)") and shown(L["Quêtes"] .. "  (1)"), "onglet BiS : par lieu, Stratholme puis les quêtes")
+  check(shown("Baron Rivendare") and shown(L["porté :"]), "onglet BiS : provenance et objet porté")
+  check(shown("2/4"), "barre latérale : 2/4")
+  check(shown(L["Par lieu"]) and shown(L["Il me manque"]) and shown(L["Tout"]), "boutons Par lieu, Il me manque, Tout")
+  -- Objet pas encore dans le cache du jeu : lien provisoire, puis l'onglet se redessine quand le jeu l'a reçu
+  local savedTexts = {}
+  for k, v in pairs(TEXTS) do savedTexts[k] = v end
+  local realInfo = GetItemInfo
+  GetItemInfo = function() return nil end
+  wipe(TEXTS)
+  ns.UI.Refresh()
+  check(shown("objet 13340") and not shown("[Objet 13340]"), "objet pas en cache : nom provisoire")
+  GetItemInfo = realInfo
+  wipe(TEXTS)
+  fire("GET_ITEM_INFO_RECEIVED", 13340, true)
+  check(shown("[Objet 13340]"), "objet reçu du jeu : l'onglet BiS se redessine")
+  for k, v in pairs(savedTexts) do if TEXTS[k] == nil then TEXTS[k] = v end end
+  ns.UI.pages.bis.view = "all"
+  ns.UI.Refresh()
+  check(shown(L["Tête"]) and shown(L["Bijou 2"]), "filtre « Tout » : les 4 emplacements")
+  local glyph = false
+  for t in pairs(TEXTS) do if type(t) == "string" and t:find("\226\156\147", 1, true) then glyph = true end end
+  check(not glyph, "pas de caractère ✓ (absent de la police du jeu) : la coche est une texture")
+  ns.UI.Show("accueil")
+  check(shown(L["Mes quêtes"]) and shown("20 Cuir épais pour la guilde") and shown(L["Quêtes disponibles"]) and shown("Escorte"), "Accueil : mes quêtes et quêtes disponibles")
+  check(shown(L["Pour prendre ou rendre une quête : Guilde › Quêtes sur le site, ou « Prendre » sur Discord."]), "Accueil : renvoi au site")
+  ns.UI.Show("options")
+  check(shown(L["Bandeau BiS en entrant dans un donjon"]) and shown(L["Annonce de BiS complète"]), "Options : bandeau et annonce")
+
+
+  -- Les moments du jeu (Hooks.lua) : bandeau d'entrée de donjon, fiche du boss, butin, équipement, vendeur, feuille de
+  -- perso, objet de quête ramassé, infobulles
+  local H = ns.Hooks
+  check(H and H.Banner and H.LootMark and H.MerchantMark and H.SlotMark and H.PaintPaperDoll, "Hooks.lua chargé")
+  local hk = { GetInstanceInfo = GetInstanceInfo, GetNumLootItems = GetNumLootItems, GetLootSlotLink = GetLootSlotLink,
+    GetMerchantNumItems = GetMerchantNumItems, GetMerchantItemLink = GetMerchantItemLink, MERCHANT_ITEMS_PER_PAGE = MERCHANT_ITEMS_PER_PAGE }
+  local function link(id) return "|cff0070dd|Hitem:" .. id .. "::::::::60:::::|h[Objet " .. id .. "]|h|r" end
+  local function said(pattern, from)
+    for i = from or 1, #printed do if printed[i]:find(pattern, 1, true) then return printed[i] end end
+  end
+  if H then
+    -- Bandeau : Stratholme (donjon, carte 329), avec Gorrak dans le groupe ; se ferme au premier combat ; rien en raid
+    S.party = { "Gorrak Fendroc" }
+    GetInstanceInfo = function() return "Stratholme", "party", 1, "Normal", 5, 0, false, 329 end
+    fire("PLAYER_ENTERING_WORLD")
+    local banner = H.Banner()
+    local text = banner and banner.text and banner.text:GetText() or ""
+    check(banner and banner:IsShown() and text:find("Objet 13340", 1, true) and text:find("Gorrak (1)", 1, true), "bandeau d'entrée : ma cape et Gorrak (" .. text .. ")")
+    -- Objet pas encore en cache à l'entrée : le bandeau reprend le vrai nom quand le jeu le reçoit
+    local realInfo = GetItemInfo
+    GetInstanceInfo = function() return "Kalimdor", "none", 0, "", 0, 0, false, 1 end
+    fire("PLAYER_ENTERING_WORLD")
+    GetInstanceInfo = function() return "Stratholme", "party", 1, "Normal", 5, 0, false, 329 end
+    GetItemInfo = function() return nil end
+    fire("PLAYER_ENTERING_WORLD")
+    check(banner.text:GetText():find("objet 13340", 1, true), "bandeau : nom provisoire")
+    GetItemInfo = realInfo
+    fire("GET_ITEM_INFO_RECEIVED", 13340, true)
+    check(banner.text:GetText():find("[Objet 13340]", 1, true), "bandeau : vrai nom une fois l'objet reçu")
+    fire("PLAYER_REGEN_DISABLED")
+    check(not banner:IsShown(), "bandeau fermé au premier combat")
+    GetInstanceInfo = function() return "Molten Core", "raid", 9, "Normal", 40, 0, false, 409 end
+    fire("PLAYER_ENTERING_WORLD")
+    check(not H.Banner():IsShown(), "pas de bandeau en raid")
+    ForeverRosterDB.noBisBanner = true
+    GetInstanceInfo = function() return "Stratholme", "party", 1, "Normal", 5, 0, false, 329 end
+    fire("PLAYER_ENTERING_WORLD")
+    check(not H.Banner():IsShown(), "bandeau coupé dans les Options")
+    ForeverRosterDB.noBisBanner = nil
+    S.party = {}
+
+    -- Fiche du boss : une ligne « Pour ta BiS » quand le boss a quelque chose pour moi
+    ns.Raid.ShowSheet({ name = "Baron Rivendare", rows = {} }, true)
+    local w = ns.Raid.sheetWindow()
+    local sheetText = w and (w.mine:GetText() .. "\n" .. w.text:GetText()) or ""
+    check(sheetText:find(L["Pour ta BiS :"], 1, true) and sheetText:find("Objet 13340", 1, true), "fiche du boss : ligne BiS")
+    ns.Raid.ShowSheet({ name = "Ragnaros", rows = {} }, true)
+    check(not (w.mine:GetText() .. w.text:GetText()):find(L["Pour ta BiS :"], 1, true), "fiche d'un boss sans objet pour moi : pas de ligne")
+    ns.Raid.HideSheet()
+
+    -- Butin : « BiS ! » sur le bouton, une ligne dans le chat
+    LootButton1, LootButton2 = CreateFrame(), CreateFrame()
+    GetNumLootItems = function() return 2 end
+    GetLootSlotLink = function(i) return link(i == 1 and 13340 or 2589) end
+    local p0 = #printed
+    fire("LOOT_OPENED")
+    check(H.LootMark(1) and H.LootMark(1):IsShown() and not (H.LootMark(2) and H.LootMark(2):IsShown()), "fenêtre de butin : « BiS ! » sur la cape seulement")
+    check(said(L("%s est dans ta BiS : %d / %d", link(13340), 2, 4), p0 + 1), "butin : ligne dans le chat")
+    fire("LOOT_OPENED")
+    GetLootSlotLink = function(i) return link(i == 1 and 8345 or 2589) end
+    fire("LOOT_OPENED")
+    check(not H.LootMark(1):IsShown(), "objet déjà porté : pas de « BiS ! »")
+    -- Équipement : la ligne dit où en est la BiS
+    INV[15] = 13340
+    p0 = #printed
+    fire("PLAYER_EQUIPMENT_CHANGED", 15)
+    check(said("3 / 4", p0 + 1), "cape équipée : 3 / 4 dans le chat")
+    INV[15] = 15138
+
+    -- Vendeur : cadre doré sur l'objet de ma BiS, une ligne à l'ouverture
+    MerchantItem1ItemButton, MerchantItem2ItemButton, MerchantItem3ItemButton = CreateFrame(), CreateFrame(), CreateFrame()
+    MERCHANT_ITEMS_PER_PAGE = 10
+    GetMerchantNumItems = function() return 3 end
+    GetMerchantItemLink = function(i) return link(({ 2589, 280051, 4304 })[i]) end
+    p0 = #printed
+    fire("MERCHANT_SHOW")
+    check(H.MerchantMark(2) and H.MerchantMark(2):IsShown() and not (H.MerchantMark(1) and H.MerchantMark(1):IsShown()), "vendeur : cadre sur l'objet de ma BiS")
+    check(said("Objet 280051", p0 + 1), "vendeur : ligne dans le chat")
+
+    -- Feuille de perso : liseré sur les emplacements déjà BiS (Tête), pas sur les autres (Dos)
+    CharacterHeadSlot, CharacterBackSlot, CharacterWaistSlot, CharacterTrinket1Slot = CreateFrame(), CreateFrame(), CreateFrame(), CreateFrame()
+    H.PaintPaperDoll()
+    check(H.SlotMark(1) and H.SlotMark(1):IsShown() and H.SlotMark(14) and H.SlotMark(14):IsShown() and not (H.SlotMark(4) and H.SlotMark(4):IsShown()),
+      "feuille de perso : Tête et Bijou 2 marqués, pas le Dos")
+
+    -- Objet de quête ramassé : une ligne, une seule fois par quête et par session
+    p0 = #printed
+    fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(8169) .. "x5.", "Tournicoti")
+    fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(8169) .. "x5.", "Tournicoti")
+    local n = 0
+    for i = p0 + 1, #printed do if printed[i]:find("Brisa", 1, true) and printed[i]:find("20", 1, true) then n = n + 1 end end
+    check(n == 1, "objet de quête ramassé : une ligne (" .. n .. ")")
+
+    -- Infobulles : ma BiS et la quête
+    local lines = {}
+    local tip = { AddLine = function(_, t) lines[#lines + 1] = t or "" end, Show = function() end }
+    ns.Group.addTooltipLines(tip, 13340)
+    local all = table.concat(lines, "\n")
+    check(all:find(L("Ta BiS (%s)", L["Dos"]), 1, true), "infobulle : ta BiS (Dos)")
+    lines = {}
+    ns.Group.addTooltipLines(tip, 8169)
+    all = table.concat(lines, "\n")
+    check(all:find("Brisa", 1, true) and all:find("20", 1, true) and all:find("5 po", 1, true), "infobulle : quête de guilde")
+  end
+  GetInstanceInfo, GetNumLootItems, GetLootSlotLink, GetMerchantNumItems, GetMerchantItemLink = hk.GetInstanceInfo, hk.GetNumLootItems, hk.GetLootSlotLink, hk.GetMerchantNumItems, hk.GetMerchantItemLink
+  MERCHANT_ITEMS_PER_PAGE = hk.MERCHANT_ITEMS_PER_PAGE
+  LootButton1, LootButton2, MerchantItem1ItemButton, MerchantItem2ItemButton, MerchantItem3ItemButton = nil, nil, nil, nil, nil
+  CharacterHeadSlot, CharacterBackSlot, CharacterWaistSlot, CharacterTrinket1Slot = nil, nil, nil, nil
+
+  -- BiS complète : une seule annonce, par message d'addon à la guilde. On regarde ce que l'addon confie à sa file
+  -- d'envoi de basse priorité : la file elle-même (débit, combat, renvois) a ses propres tests, et son allocation
+  -- dépend de l'horloge laissée par les sections d'avant
+  local realSendLow, sent = ns.Raid.SendLow, {}
+  ns.Raid.SendLow = function(msg, dist, target) sent[#sent + 1] = { msg = msg, dist = dist, target = target } return true end
+  local sentBefore = #sent
+  B.CheckComplete()
+  check(#sent == sentBefore, "pas complète : rien ne part")
+  INV[15], INV[6] = 13340, 280051
+  B.CheckComplete()
+  local bc = {}
+  for i = sentBefore + 1, #sent do if sent[i].msg:match("^BC;") then bc[#bc + 1] = sent[i] end end
+  check(#bc == 1 and bc[1].msg == "BC;Tournicoti;Feral Cat;4" and bc[1].dist == "GUILD", "BiS complète : BC à la guilde (" .. tostring(bc[1] and bc[1].msg) .. ")")
+  B.CheckComplete()
+  local n = 0 for i = sentBefore + 1, #sent do if sent[i].msg:match("^BC;") then n = n + 1 end end
+  check(n == 1, "une seule annonce par perso et par spé")
+  -- Reçue d'un guildé : une ligne chez moi ; option coupée : ni envoi ni ligne
+  local p0 = #printed
+  fire("CHAT_MSG_ADDON", "FRoster", "BC;Gorrak;Fury;16", "GUILD", "Gorrak Fendroc")
+  local seen = false
+  for i = p0 + 1, #printed do if printed[i]:find("Gorrak") and printed[i]:find("16 / 16") then seen = true end end
+  check(seen, "annonce d'un guildé affichée")
+  ForeverRosterDB.noBisAnnounce = true
+  ns.charDB().bisDone = nil
+  sentBefore, p0 = #sent, #printed
+  B.CheckComplete()
+  fire("CHAT_MSG_ADDON", "FRoster", "BC;Gorrak;Fury;16", "GUILD", "Gorrak Fendroc")
+  check(#sent == sentBefore, "option coupée : pas d'envoi")
+  seen = false
+  for i = p0 + 1, #printed do if printed[i]:find("Gorrak") and printed[i]:find("16 / 16") then seen = true end end
+  check(not seen, "option coupée : pas de ligne à la réception")
+  ForeverRosterDB.noBisAnnounce = keep.noBisAnnounce
+  ns.Raid.SendLow = realSendLow
+
+  -- Valeur cachée du jeu : ignorée
+  local SECRET = {}
+  issecretvalue = function(v) return v == SECRET end
+  GetInventoryItemID = function(_, slot) if slot == 15 then return SECRET end return INV[slot] end
+  have = B.Count()
+  check(have == 3, "objet porté caché : compté comme absent, sans erreur")
+  -- Nom d'instance et lien de butin cachés : rien d'affiché, aucune erreur
+  local hk2 = { GetInstanceInfo = GetInstanceInfo, GetNumLootItems = GetNumLootItems, GetLootSlotLink = GetLootSlotLink }
+  GetInstanceInfo = function() return SECRET, SECRET, 1, "", 5, 0, false, SECRET end
+  GetNumLootItems = function() return 1 end
+  GetLootSlotLink = function() return SECRET end
+  if ns.Hooks then ns.Hooks.Banner():Hide() end
+  local p1, e1 = #printed, errors()
+  fire("PLAYER_ENTERING_WORLD")
+  fire("LOOT_OPENED")
+  check(errors() == e1 and not (ns.Hooks and ns.Hooks.Banner():IsShown()), "instance et butin cachés : ni bandeau ni erreur")
+  for i = p1 + 1, #printed do check(not printed[i]:find(L["est dans ta BiS"] or "BiS", 1, true), "butin caché : pas de ligne") end
+  GetInstanceInfo, GetNumLootItems, GetLootSlotLink = hk2.GetInstanceInfo, hk2.GetNumLootItems, hk2.GetLootSlotLink
+  issecretvalue = keep.issecretvalue
+  GetInventoryItemID = function(_, slot) return INV[slot] end
+
+  -- Perso sans liste
+  S.me = "Inconnu"
+  ns.UI.Show("bis")
+  check(shown(L["Pas d'objectif BiS pour ce perso : choisis-le sur la fiche du site (Objectif BiS), puis synchro."]), "onglet BiS sans liste : la consigne")
+  check(B.Mine() == nil and select(2, B.Count()) == 0 and #B.ByPlace() == 0 and B.IsMine(13340) == nil, "perso sans liste : rien, sans erreur")
+
+  check(errors() == before, "aucune erreur Lua (BiS en jeu)")
+  UnitName, GetInventoryItemID, IsInGroup, GetNumGroupMembers, IsInGuild = keep.UnitName, keep.GetInventoryItemID, keep.IsInGroup, keep.GetNumGroupMembers, keep.IsInGuild
+  ForeverRosterDB.groups = keep.groups
+  ns.charDB().bisDone = nil
+  assert(#failed == 0, "section 8 quaterdecies :\n  " .. table.concat(failed, "\n  "))
+end
+bisInGame()
+
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
 -- fichier, mêmes fonctions de compression), soit l'ancienne (addon/shared/Share.lua, celle de la 1.7.3 et de Roster),
@@ -4991,7 +5269,7 @@ assert(export:find("\nR;Leatherworking;s2152\n"), "patron dans l'export")
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",
-  "Les Lanternes", "Matériaux" }
+  "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière" }
 LOCALE_AUDIT.check("ForeverRoster", FIXTURES)
 print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
 print("wow_sim : tout est bon ; partage : vraie signature du site vérifiée (" .. shareChecks .. " fois)")

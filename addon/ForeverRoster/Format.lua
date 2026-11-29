@@ -148,6 +148,38 @@ end
 -- et banquiers (ligne H) : H;<prénom>,<prénom>… Aucun champ personnel : le même texte pour tous les membres, signé. Ligne sans
 -- identifiant ni demandeur, objet ou quantité illisibles, étape inconnue (close : le site ne l'écrit pas) : sautée.
 local REQUEST_STATUS = { pending = true, prepared = true }
+-- BiS et quêtes de guilde en jeu (1.7.8) : W liste BiS d'un perso (« slot:bis:porté:obtenu », slot 0-16 dans l'ordre de
+-- la feuille du site, rangé ici en 1-17), V provenance d'un objet visé, J quête ouverte, K preneur (persos de son joueur)
+local MAX_BIS_LISTS, MAX_SOURCES, MAX_QUESTS, MAX_TAKERS = 300, 2000, 30, 40
+local SOURCE_KINDS = { drop = true, quest = true, craft = true, vendor = true, reputation = true, pvp = true, world = true, raid = true, other = true }
+local function bisList(f)
+  local name = utf8txt(f[2], 40)
+  if name == "" then return nil end
+  local slots, any = {}, false
+  for part in plain(f[5]):gmatch("[^,]+") do
+    local i, bis, cur, got = part:match("^(%d+):(%d+):(%d+):([01])$")
+    i, bis, cur = tonumber(i), tonumber(bis), tonumber(cur)
+    if i and i >= 0 and i <= 16 and bis and bis > 0 then
+      slots[i + 1] = { bis = bis, cur = (cur and cur > 0) and cur or nil, got = got == "1" }
+      any = true
+    end
+  end
+  if not any then return nil end
+  return name, { main = f[3] == "m", spec = txt(f[4], 40), slots = slots }
+end
+local function source(f)
+  local id = tonumber(f[2])
+  if not id or not SOURCE_KINDS[f[3] or ""] then return nil end
+  local map = tonumber(f[4])
+  return id, { kind = f[3], mapId = (map and map > 0) and map or nil, where = txt(f[5], 60), npc = txt(f[6], 60), profession = txt(f[7], 40) }
+end
+local QUEST_TYPES = { collect = true, craft = true, dungeon = true, help = true, other = true }
+local function quest(f)
+  if not f[2] or f[2] == "" or not QUEST_TYPES[f[3] or ""] then return nil end
+  local n = function(i) local v = tonumber(f[i]) return (v and v > 0) and v or nil end
+  return { id = txt(f[2], 40), type = f[3], title = txt(f[4], 80), giver = utf8txt(f[5], 40), reward = txt(f[6], 120), due = n(7),
+    free = tonumber(f[8]) or 0, places = tonumber(f[9]) or 1, itemId = n(10), qty = n(11), objective = txt(f[12], 120), minLevel = n(13), takers = {} }
+end
 local MAX_REQUESTS = 40
 local function request(f)
   local id, who = utf8txt(f[2], 40), utf8txt(f[3], 40)
@@ -174,7 +206,7 @@ function F.ParseFRG(text)
       if tonumber(f[2]) ~= 1 then return nil, L("Version non gérée (%s) : mets l'addon à jour.", tostring(f[2])) end
       cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = txt(f[5], 60), raids = {}, patterns = {}, bis = {},
         reserves = {}, officers = {}, consumables = {}, bosses = {}, council = {}, roster = {}, counts = nil, outings = {}, signups = {},
-        requests = {}, bankers = {} }, nil, 0, { line }
+        requests = {}, bankers = {}, bisLists = {}, sources = {}, quests = {} }, nil, 0, { line }
     elseif cur and f[1] == "M" and count == nil then
       cur.members = names(f[2], 1000)
     elseif cur and f[1] == "Z" and count == nil then
@@ -238,6 +270,23 @@ function F.ParseFRG(text)
         local again = false
         for _, x in ipairs(cur.requests) do if x.id == r.id then again = true break end end
         if not again then cur.requests[#cur.requests + 1] = r end
+      end
+    elseif cur and f[1] == "W" and count == nil then
+      local name, l = bisList(f)
+      local n0 = 0 for _ in pairs(cur.bisLists) do n0 = n0 + 1 end
+      if name and n0 < MAX_BIS_LISTS then cur.bisLists[name] = l end
+    elseif cur and f[1] == "V" and count == nil then
+      local id, v = source(f)
+      if id and (cur.nSources or 0) < MAX_SOURCES then cur.sources[id] = v cur.nSources = (cur.nSources or 0) + 1 end
+    elseif cur and f[1] == "J" and count == nil then
+      local q = #cur.quests < MAX_QUESTS and quest(f)
+      if q then cur.quests[#cur.quests + 1] = q end
+    elseif cur and f[1] == "K" and count == nil then
+      for _, q in ipairs(cur.quests) do
+        if q.id == f[2] and #q.takers < MAX_TAKERS and (f[3] or "") ~= "" then
+          q.takers[#q.takers + 1] = { state = txt(f[3], 20), names = people(f[4], 20) }
+          break
+        end
       end
     elseif cur and f[1] == "H" and count == nil then
       -- Banquiers (1.6.4), hors du compte de END : prénoms

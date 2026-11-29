@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "November 27, 2026";
+const UPDATED = "November 28, 2026";
 
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
 
@@ -447,7 +447,10 @@ export function PrivacyEn() {
           <li>
             <b>Your addon</b>: "Copy for the game" and Roster Companion put your guilds' data in the addon, on your computer. The addon
             can pass it on in game to the players of your guild and raid who have it too; each one keeps only the guilds they belong
-            to. You can turn this sharing off in the addon's options.
+            to. This data includes the BiS goal of members' characters (with what the website knows of their gear and where the
+            items come from) and the open guild quests (title, giver, reward, takers). When your BiS is complete, the addon tells
+            guildmates who have it (your in-game first name, your spec, the number of items), without writing anything in guild
+            chat. You can turn this sharing off in the addon's options, and the BiS complete announcement separately.
           </li>
           <li><b>GitHub</b>: Roster Companion checks for its updates there, without sending any website data.</li>
         </ul>

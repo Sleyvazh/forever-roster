@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupAddonExport, MAX_SIGNUP_BYTES, signupsLine, type GroupExportBank, type GroupExportOuting, type GroupExportRaid, type GroupExportSignup } from "./addon";
+import { groupAddonExport, MAX_SIGNUP_BYTES, type GroupExportExtras, signupsLine, type GroupExportBank, type GroupExportOuting, type GroupExportRaid, type GroupExportSignup } from "./addon";
 import { buildRRG, type RosterGroupRaid } from "./roster-addon";
 import { canonicalGroupBlock, groupBlockSignature, sealGroupBlock, splitGroupBlocks, type GroupBlockSigner } from "./share";
 import { TEST_KEY_ID, testSigner, verifyWithTestKey } from "./test-signer";
@@ -25,7 +25,7 @@ const SIGNUPS: GroupExportSignup[] = [
 ];
 
 /** FRG d'un joueur : `me` donne son inscription (statut, perso) à chaque raid. */
-const frg = (me: [GroupExportRaid["status"], string | null][], sign?: GroupBlockSigner, outings: GroupExportOuting[] = [], bank?: GroupExportBank) =>
+const frg = (me: [GroupExportRaid["status"], string | null][], sign?: GroupBlockSigner, outings: GroupExportOuting[] = [], bank?: GroupExportBank, extras?: GroupExportExtras) =>
   groupAddonExport(G1, AT, [
     { id: R1, name: "Molten Core", at: AT + 86400, status: me[0]![0], character: me[0]![1], lootMode: "softres", signups: SIGNUPS,
       reserves: [{ itemId: 18814, by: [{ name: "Greta Coulé", bonus: 10 }, { name: "Thalwen", bonus: 0 }] }] },
@@ -35,7 +35,7 @@ const frg = (me: [GroupExportRaid["status"], string | null][], sign?: GroupBlock
   [{ itemId: 16866, characters: ["Thalwen"] }],
   ["Thalwen"],
   { short: "saison", label: "depuis le 05/10/2026", entries: [{ names: ["Greta Coulé", "Brindille"], n: 2 }, { names: ["Thalwen"], n: 1 }] },
-  { members: ["Thalwen", "Greta Coulé", "Brindille", "Tournicoti", "Greta Coulé"], sign }, outings, bank);
+  { members: ["Thalwen", "Greta Coulé", "Brindille", "Tournicoti", "Greta Coulé"], sign }, outings, bank, extras);
 
 /** Les deux sorties de l'échantillon du contrat (lignes X), mises dans sample.frg pour les tests Lua. */
 const OUTINGS: GroupExportOuting[] = [
@@ -54,6 +54,27 @@ const BANK: GroupExportBank = {
     { id: "0b5a1c2d-0000-4000-8000-000000000002", who: "Vex Ombrelame", itemId: 10940, quantity: 5, status: "prepared", by: "Kaeldra" },
   ],
   bankers: ["Gorrak Fendroc"],
+};
+
+/** BiS et quêtes en jeu (lignes W, V, J, K, addon 1.7.8) de l'échantillon du contrat, mises dans sample.frg pour les tests Lua. */
+const EXTRAS: GroupExportExtras = {
+  bisLists: [
+    { name: "Thalwen", main: true, spec: "Feral Cat", slots: [
+      { slot: "Head", bisId: 8345, curId: 8345, got: false }, { slot: "Back", bisId: 13340, curId: 15138, got: false },
+      { slot: "Waist", bisId: 280051, curId: 16712, got: false }, { slot: "Trinket 2", bisId: 13965, curId: null, got: true }] },
+    { name: "Brindille", main: true, spec: "Frost", slots: [{ slot: "Back", bisId: 13340, curId: 0, got: false }] },
+  ],
+  sources: [
+    { itemId: 8345, kind: "craft", profession: "Leatherworking" },
+    { itemId: 13340, kind: "drop", where: "Stratholme", npc: "Baron Rivendare", mapId: 329 },
+    { itemId: 280051, kind: "quest", where: "Blackrock Spire", npc: "Feralheart" },
+    { itemId: 13965, kind: "drop", where: "Upper Blackrock Spire", npc: "General Drakkisath", mapId: 229 },
+  ],
+  quests: [{
+    id: "0c1d2e3f-0000-4000-8000-000000000001", type: "collect", title: "20 Cuir épais pour la guilde", giver: "Brisa Fendlune", reward: "5 po",
+    dueAt: 1794086400, free: 1, places: 2, itemId: 8169, qty: 20, objective: "", minLevel: null,
+    takers: [{ names: ["Thalwen"], state: "taken" }],
+  }],
 };
 
 const rrgRaid = (status: RosterGroupRaid["status"], character: RosterGroupRaid["character"]): RosterGroupRaid =>
@@ -242,7 +263,7 @@ describe("exemple partagé avec les tests Lua de l'addon", () => {
   it("écrit addon/tests/sample.frg : deux groupes signés avec la clé de test du site (déterministe)", async () => {
     const { sign } = await testSigner();
     const two = groupAddonExport(G2, AT, [{ id: R2, name: "Onyxia", at: 0, status: null, character: null, lootMode: "journal" }], [], [], [], undefined, { members: ["Brindille", "Tournicoti"], sign });
-    const text = `${frg([["present", "Greta Coulé"], ["late", "Thalwen"]], sign, OUTINGS, BANK)}\n${two}\n`;
+    const text = `${frg([["present", "Greta Coulé"], ["late", "Thalwen"]], sign, OUTINGS, BANK, EXTRAS)}\n${two}\n`;
     (await fs()).writeFileSync(sample("sample.frg"), text);
     expect(splitGroupBlocks(text, "FRG").length).toBe(2);
   });

@@ -531,11 +531,37 @@ function G.Announce(itemId, link)
 end
 
 -- Infobulles : lignes « Forever Roster » sur les patrons suivis, les BiS et les patrons marqués en jeu
+-- BiS en jeu (1.7.8) : « Ta BiS (Dos) » (coche si déjà obtenue ou portée) et les quêtes de guilde qui demandent l'objet
+local CHECK = " |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
+local function bisAndQuestLines(tooltip, itemId)
+  local Bi = ns.Bis
+  if not Bi then return end
+  local slot = Bi.IsMine(itemId)
+  if slot then
+    local e = Bi.Mine().slots[slot]
+    tooltip:AddLine(GOLD .. L("Ta BiS (%s)", L[Bi.SLOT_LABELS[slot]]) .. "|r" .. ((e.got or Bi.Equipped(slot) == e.bis) and CHECK or ""))
+  end
+  for _, q in ipairs(Bi.QuestsFor(itemId)) do
+    local line
+    if q.mine then line = L("Ta quête de guilde : %s en cherche %d", q.giver, q.qty or 0)
+    else line = L("Quête de guilde : %s en cherche %d", q.giver, q.qty or 0) end
+    if q.reward and q.reward ~= "" then line = line .. " · " .. L("Récompense : %s", q.reward) end
+    if q.due and q.due > 0 then line = line .. " · " .. L("avant le %s", date("%d/%m", q.due)) end
+    tooltip:AddLine(GREEN .. line .. "|r", 1, 1, 1, true)
+  end
+end
+local function hasBisOrQuest(itemId)
+  local Bi = ns.Bis
+  return Bi and itemId and (Bi.IsMine(itemId) or #Bi.QuestsFor(itemId) > 0) or false
+end
 local function addLines(tooltip, itemId)
   local info = G.Info(itemId)
-  if not info or not tooltip or not tooltip.AddLine then return end
+  if not tooltip or not tooltip.AddLine then return end
+  if not info and not hasBisOrQuest(itemId) then return end
+  info = info or {}
   tooltip:AddLine(" ")
   tooltip:AddLine(GOLD .. "Forever Roster|r")
+  bisAndQuestLines(tooltip, itemId)
   if info.who then
     tooltip:AddLine(joinNames(info.who.wanted) and L("Recherché par : %s", GREEN .. joinNames(info.who.wanted) .. "|r") or (INK .. L["Personne ne le recherche"] .. "|r"), 1, 1, 1, true)
     if joinNames(info.who.known) then tooltip:AddLine(INK .. L("Connu par : %s", joinNames(info.who.known)) .. "|r", 1, 1, 1, true) end
