@@ -4447,7 +4447,11 @@ local function bisInGame()
   LootButton1, LootButton2, MerchantItem1ItemButton, MerchantItem2ItemButton, MerchantItem3ItemButton = nil, nil, nil, nil, nil
   CharacterHeadSlot, CharacterBackSlot, CharacterWaistSlot, CharacterTrinket1Slot = nil, nil, nil, nil
 
-  -- BiS complète : une seule annonce, par message d'addon à la guilde
+  -- BiS complète : une seule annonce, par message d'addon à la guilde. On regarde ce que l'addon confie à sa file
+  -- d'envoi de basse priorité : la file elle-même (débit, combat, renvois) a ses propres tests, et son allocation
+  -- dépend de l'horloge laissée par les sections d'avant
+  local realSendLow, sent = ns.Raid.SendLow, {}
+  ns.Raid.SendLow = function(msg, dist, target) sent[#sent + 1] = { msg = msg, dist = dist, target = target } return true end
   local sentBefore = #sent
   B.CheckComplete()
   check(#sent == sentBefore, "pas complète : rien ne part")
@@ -4475,6 +4479,7 @@ local function bisInGame()
   for i = p0 + 1, #printed do if printed[i]:find("Gorrak") and printed[i]:find("16 / 16") then seen = true end end
   check(not seen, "option coupée : pas de ligne à la réception")
   ForeverRosterDB.noBisAnnounce = keep.noBisAnnounce
+  ns.Raid.SendLow = realSendLow
 
   -- Valeur cachée du jeu : ignorée
   local SECRET = {}
