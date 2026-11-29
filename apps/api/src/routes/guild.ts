@@ -16,6 +16,7 @@ import {
   charView, computeRace, foreverGroup, guildMoves, homeFind, isOfficer, linkInfo, loadGuild, loadLevels, MOVE_FILTERS, playerOrder, playerView, questionsFor, resolveGuild,
 } from "../lib/guild";
 import { bankLog, bankView } from "../lib/guild-bank";
+import { rosterHealth, type RosterHealth } from "../lib/guild-health";
 import { acceptSuggestion, answerQuestion, attachMember, attachMembers, claimMember, createFicheFor, detachMember, linkProposed, proposalsOf, setPlayerMain } from "../lib/guild-links";
 import { characterFields } from "../lib/character-schema";
 import { badRequest, notFound, parse } from "../lib/http";
@@ -347,8 +348,14 @@ export async function guildRoutes(app: FastifyInstance) {
  * « Trouver quoi faire » (donjons et joueurs à mon niveau : lib/guild.ts, homeFind) ; pour ceux qui traitent les demandes de retrait
  * (officiers, propriétaire, banquiers), le nombre de demandes en attente (« À traiter »).
  */
+/** Liste de guilde pas à jour (officiers, « À faire » de l'Accueil) : depuis quand, la dernière synchro, le relevé écarté. */
+const staleView = (h: RosterHealth) => (h.stale ? {
+  since: h.rosterAt!.toISOString(), by: h.rosterBy, lastSyncAt: h.lastSyncAt!.toISOString(), lastSyncName: h.lastSyncName,
+  ignored: h.ignored ? { at: h.ignored.at.toISOString(), by: h.ignored.by, guild: h.ignored.guild } : null,
+} : null);
+
 async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string, u: string) => Promise<{ role: GroupRole; g: typeof groups.$inferSelect }>): Promise<GuildHomeResponse> {
-  const { g } = await ctx(id, me);
+  const { g, role } = await ctx(id, me);
   const { handler } = await standing(db, id, me);
   const { today, tomorrow } = outingDays(t);
   const agenda: (HomeAgendaItem & { sort: number })[] = [];
@@ -423,7 +430,7 @@ async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string
       startsAt: race.startsAt, started: race.started, day: race.day, linked: !!data.gg, podium: race.podium.places, endedAt,
       me: meRow ? { rank: meRow.rank, tie: meRow.tie, name: meRow.best.name, cls: meRow.best.cls, level: meRow.best.level, xpPct: meRow.best.xpPct, weekGain: meRow.best.weekGain } : null,
     },
-    guild: { linked: !!data.gg, name: data.gg?.name ?? null, rosterAt: data.gg?.rosterAt?.toISOString() ?? null },
+    guild: { linked: !!data.gg, name: data.gg?.name ?? null, rosterAt: data.gg?.rosterAt?.toISOString() ?? null, stale: isOfficer(role) && data.gg ? staleView(await rosterHealth(db, data.gg, t)) : null },
     questions: questionsFor(plain, me),
     find: await homeFind(db, id, me, plain, outs),
     bankRequests: handler ? await pendingCount(db, id) : null,

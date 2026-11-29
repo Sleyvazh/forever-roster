@@ -31,6 +31,17 @@ describe("alertes de surveillance dans le salon des admins", () => {
     expect(e.footer).toEqual({ text: "État du site : page Administration du site" });
   });
 
+  it("liste de guilde pas à jour : rouge, avec l'e-mail ; de nouveau à jour : vert", () => {
+    const stale = renderSiteAlert(alert({ id: 5, kind: "guild_stale", text: "La liste de guilde de « Forever » n'est plus prise depuis 2 jours", at: "2026-11-23T00:28:00.000Z" }), TZ).embeds[0]!;
+    expect(stale.title).toBe("La liste de guilde de « Forever » n'est plus prise depuis 2 jours");
+    expect(stale.color).toBe(0xed4245);
+    expect(stale.description).toBe("Des membres synchronisent, mais leurs listes de guilde ne sont pas prises : niveaux, arrivées et départs ne bougent plus. Un e-mail est parti aux admins à 01:28.");
+    expect(stale.footer).toEqual({ text: "Officiers : « À faire » de l'Accueil de la guilde" });
+    const ok = renderSiteAlert(alert({ id: 6, kind: "guild_ok", text: "La liste de guilde de « Forever » est de nouveau à jour", at: "2026-11-29T16:37:00.000Z" }), TZ).embeds[0]!;
+    expect(ok.color).toBe(0x3ba55d);
+    expect(ok.description).toBe("Une liste de guilde vient d'être prise : niveaux, arrivées et départs suivent de nouveau le jeu.");
+  });
+
   it("sauvegarde en retard : rouge ; sauvegarde rétablie : vert", () => {
     const late = renderSiteAlert(alert({ id: 3, kind: "backup_late", text: "Pas de sauvegarde réussie depuis 26 h", at: "2026-10-30T04:12:00.000Z" }), TZ).embeds[0]!;
     expect(late.title).toBe("Pas de sauvegarde réussie depuis 26 h");

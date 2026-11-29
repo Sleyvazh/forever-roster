@@ -1,5 +1,5 @@
 import { openSync, syncState } from "../syncPanel";
-import { CLASS_SPECS, firstNameOf, zonedParts, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
+import { CLASS_SPECS, firstNameOf, zonedParts, type GuildHomeResponse, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -144,9 +144,9 @@ interface TodoItem { key: string; n?: number; t: ReactNode; sub?: ReactNode; act
  * qui attend la guilde (sans réponse au prochain raid, persos à rattacher, commandes, avis, guilde du jeu à lier) et les
  * demandes de retrait (officiers et banquiers). Mot-clé en tête ; la carte disparaît quand il n'y a rien.
  */
-function TodoCard({ groupId, groupName, chars, officer, nextRaid, feedback, bankPending, linked }: {
+function TodoCard({ groupId, groupName, chars, officer, nextRaid, feedback, bankPending, linked, stale }: {
   groupId: string; groupName: string; chars: Character[]; officer: boolean; nextRaid: RaidLine | null;
-  feedback: number; bankPending: number; linked: boolean;
+  feedback: number; bankPending: number; linked: boolean; stale: GuildHomeResponse["guild"]["stale"];
 }) {
   const week = useWeek();
   const gt = useGameText();
@@ -230,6 +230,15 @@ function TodoCard({ groupId, groupName, chars, officer, nextRaid, feedback, bank
   }
   if (officer && feedback) guild.push({ key: "avis", n: feedback, t: <><b>{t("Avis Discord")}</b> · {t("à lire")}</>, sub: t("Administration › Avis"),
     action: <Link className="btn sm" to={`${base}/admin?section=avis`}>{t("Lire")}</Link> });
+  // Liste de guilde pas à jour (29/11) : des membres synchronisent, mais leurs listes ne sont pas prises
+  if (officer && stale) {
+    const days = Math.max(2, Math.floor((Date.now() - Date.parse(stale.since)) / 86400e3));
+    guild.push({ key: "gl", t: <><b>{t("Liste de guilde")}</b> · {tn(days, "pas à jour depuis {n} jour", "pas à jour depuis {n} jours")}</>,
+      sub: stale.ignored
+        ? t("dernier relevé écarté ({by}, {when}) : il vient de la guilde du jeu « {guild} », pas de celle liée à la guilde", { by: stale.ignored.by || "?", when: whenText(stale.ignored.at), guild: stale.ignored.guild })
+        : t("dernière liste prise {when} ; des membres synchronisent depuis (dernier : {name})", { when: whenText(stale.since), name: stale.lastSyncName }),
+      action: <button type="button" className="btn sm" onClick={openSync}>{t("Ouvrir la synchro")}</button> });
+  }
   if (officer && !linked) guild.push({ key: "gg", t: <><b>{t("Guilde du jeu")}</b> · {t("pas encore liée")}</>, sub: t("elle se lie toute seule à ta prochaine synchro, addon à jour"),
     action: <button type="button" className="btn sm" onClick={openSync}>{t("Ouvrir la synchro")}</button> });
 
@@ -452,7 +461,7 @@ export function HomePage({ groupId, detail }: { groupId: string; detail: GroupDe
         <div className="hm-col">{agenda}{d.find && <FindCard groupId={groupId} find={d.find} tomorrow={d.tomorrow} canCreate={group.creators.canCreateOuting} />}</div>
         <div className="hm-col">
           <TodoCard groupId={groupId} groupName={group.name} chars={chars} officer={officer} nextRaid={nextRaid}
-            feedback={officer ? detail.feedback?.unseen ?? 0 : 0} bankPending={d.bankRequests ?? 0} linked={d.guild.linked} />
+            feedback={officer ? detail.feedback?.unseen ?? 0 : 0} bankPending={d.bankRequests ?? 0} linked={d.guild.linked} stale={d.guild.stale ?? null} />
           <MyCharsCard groupId={groupId} chars={chars} />
           {group.game === "forever" && <QuestsHomeCard groupId={groupId} base={base} />}
           {race}

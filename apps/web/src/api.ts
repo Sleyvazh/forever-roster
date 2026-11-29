@@ -210,7 +210,7 @@ export interface SiteStatus {
   /** watched : false quand il n'y a pas de bot sur ce serveur (ni dernier signe de vie, ni coupure). */
   bot: { watched: boolean; lastSeenAt: string | null; down: boolean; downSince: string | null };
   backup: { at: string | null; bytes: number | null; late: boolean };
-  alerts: { at: string; kind: "bot_down" | "bot_up" | "backup_late" | "backup_ok"; text: string }[];
+  alerts: { at: string; kind: "bot_down" | "bot_up" | "backup_late" | "backup_ok" | "guild_stale" | "guild_ok"; text: string }[];
 }
 export interface Report {
   id: string; author: string; game: import("@forever/game-data").Game; kind: ReportKind; area: ReportArea; title: string; body: string;

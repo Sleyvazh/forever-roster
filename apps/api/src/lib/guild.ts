@@ -376,8 +376,9 @@ export function computeRace(r: Resolved, levels: readonly LevelRow[], opts: { no
   const now = opts.now;
   const gg = r.data.gg;
   const first = gg?.firstRosterAt?.getTime() ?? null;
-  // Une guilde liée après la sortie, sans aucun 60 à son premier relevé, lance sa course ce jour-là
-  const sixtyAtFirst = levels.some(l => l.level >= MAX_LEVEL && l.source === "seen");
+  // Une guilde liée après la sortie, sans aucun 60 à son premier relevé, lance sa course ce jour-là. Seulement les 60 de
+  // ce premier relevé : une recrue arrivée déjà 60 plus tard (« seen » elle aussi) ne change pas le départ (29/11)
+  const sixtyAtFirst = first !== null && levels.some(l => l.level >= MAX_LEVEL && l.source === "seen" && l.reachedAt.getTime() <= first);
   const start = guildRaceStart(first, sixtyAtFirst);
   const day = raceDay(now.getTime(), start);
   const started = day !== null;

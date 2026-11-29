@@ -27,6 +27,13 @@ describe("annonce d'une montée de niveau", () => {
     expect(p.content).toBe("⬆️ **Morwen\\_Cendre** atteint le niveau 50 · 4e de la guilde.");
   });
 
+  it("arrivé déjà 60 (vu pour la première fois) : « rejoint la guilde », sans rang ; en anglais", () => {
+    const p = renderLevelAnnounce({ ...sixty, name: "Nyssa_Vent", rank: 9, exact: false, joined: true });
+    expect(p.embeds).toEqual([]);
+    expect(p.content).toBe("👋 **Nyssa\\_Vent** rejoint la guilde, déjà niveau 60.");
+    expect(renderLevelAnnounce({ ...sixty, group: { ...sixty.group, lang: "en" }, joined: true }).content).toBe("👋 **Kaeldra Brisevent** joins the guild, already level 60.");
+  });
+
   it("chaque annonce remise par le site est publiée une fois ; un salon inaccessible n'arrête pas les autres", async () => {
     const claims = [[sixty, { ...sixty, id: "x", channelId: "300000000000000009", name: "Vex Ombrelame", rank: 2 }], []];
     const api = { claimLevelAnnounces: vi.fn(async () => ({ announces: claims.shift() ?? [] })) };

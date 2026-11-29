@@ -20,6 +20,10 @@ const afterLaunch = (lang: Lang, at: number) => {
 export function renderLevelAnnounce(a: LevelAnnounce): MessagePayload {
   const lang = langOf(a.group);
   const name = escapeMd(a.name);
+  // Arrivé déjà à ce niveau (recrue) : bienvenue, sans rang dans la Course (choix de Flo du 29/11)
+  if (a.joined) {
+    return { content: `👋 ${tr(lang, "**{name}** rejoint la guilde, déjà niveau {level}.", { name, level: a.level })}`, embeds: [], components: [], allowedMentions: { parse: [] } };
+  }
   const rank = lang === "en" ? ordinalEn(a.rank) : ordinalFr(a.rank);
   if (a.level >= MAX_LEVEL) {
     return {

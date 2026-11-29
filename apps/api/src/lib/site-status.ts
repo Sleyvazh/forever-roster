@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Config } from "../config";
 import type { Db } from "../db/client";
 import { siteAlerts, siteSettings, users, type SiteAlertKind } from "../db/schema";
+import { checkGuildLists, guildAlertDetails } from "./guild-health";
 import type { Mailer } from "./mailer";
 import { siteForGame } from "./site";
 
@@ -123,6 +124,7 @@ const botWatched = (cfg: Pick<Config, "INTERNAL_API_SECRET">) => !!cfg.INTERNAL_
 export async function checkSiteStatus(ctx: SiteStatusContext, now: Date): Promise<void> {
   if (botWatched(ctx.cfg)) await checkBot(ctx.db, now);
   await checkBackup(ctx.db, now);
+  await checkGuildLists(ctx.db, now);
   await mailPending(ctx, now);
 }
 
@@ -136,7 +138,7 @@ function when(d: Date | string) {
 }
 
 /** Ce que l'alerte veut dire et que faire (paragraphes de l'e-mail, après le texte de l'alerte). */
-async function details(db: Db, a: typeof siteAlerts.$inferSelect): Promise<string[]> {
+async function details(db: Db, a: typeof siteAlerts.$inferSelect, now: Date): Promise<string[]> {
   switch (a.kind) {
     case "bot_down": return [
       `${a.text} (dernier signe de vie : ${when(new Date(a.createdAt.getTime() - BOT_SILENCE_MS))}).`,
@@ -163,6 +165,16 @@ async function details(db: Db, a: typeof siteAlerts.$inferSelect): Promise<strin
       `${a.text}.`,
       "Une sauvegarde de nuit vient de réussir : la base est de nouveau copiée.",
     ];
+    case "guild_stale": return [
+      `${a.text}, alors que des membres synchronisent leurs persos : les niveaux, les arrivées et les départs ne bougent plus sur le site.`,
+      ...(await guildAlertDetails(db, a.text, now, when)),
+      "À regarder : la ligne « Guilde … » du résultat d'une synchro (Ctrl+V sur le site) dit pourquoi la liste n'est pas prise ; les officiers la voient aussi dans « À faire » de l'Accueil de la guilde.",
+      "Une seule alerte part par guilde. Tu recevras un autre message quand une liste sera de nouveau prise.",
+    ];
+    case "guild_ok": return [
+      `${a.text}.`,
+      "Une liste de guilde vient d'être prise : niveaux, arrivées et départs suivent de nouveau le jeu.",
+    ];
   }
 }
 
@@ -179,7 +191,7 @@ async function mailPending({ db, mailer, cfg }: SiteStatusContext, now: Date) {
     if (!claimed) continue;
     const text = [
       "Bonjour,", "",
-      ...(await details(db, a)).flatMap(p => [p, ""]),
+      ...(await details(db, a, now)).flatMap(p => [p, ""]),
       `État en direct : page « Administration du site » de ${site.name}.`,
       `${site.origin}/admin/signalements`,
     ].join("\n");

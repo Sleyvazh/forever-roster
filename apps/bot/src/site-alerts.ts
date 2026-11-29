@@ -3,8 +3,9 @@ import type { MessagePayload } from "./render";
 import type { Logger } from "./sync";
 
 /**
- * Alertes de surveillance du site (bot tombé ou de retour, sauvegarde en retard ou rétablie) dans le salon privé des
- * admins, celui des signalements. Un bot tombé ne peut pas écrire : la coupure est postée à son retour, suivie du retour.
+ * Alertes de surveillance du site (bot tombé ou de retour, sauvegarde en retard ou rétablie, liste d'une guilde qui
+ * n'est plus prise ou de nouveau à jour) dans le salon privé des admins, celui des signalements. Un bot tombé ne peut pas
+ * écrire : la coupure est postée à son retour, suivie du retour.
  * Rendu pur (testé sans Discord) et relève.
  */
 
@@ -23,6 +24,8 @@ export function renderSiteAlert(a: SiteAlertView, timeZone: string): MessagePayl
     bot_up: [GREEN, "Tout est rentré dans l'ordre.", FOOTER_SITE],
     backup_late: [RED, `La sauvegarde de nuit n'a rien signalé. ${mailed}`, FOOTER_SITE],
     backup_ok: [GREEN, "Tout est rentré dans l'ordre.", FOOTER_SITE],
+    guild_stale: [RED, `Des membres synchronisent, mais leurs listes de guilde ne sont pas prises : niveaux, arrivées et départs ne bougent plus. ${mailed}`, "Officiers : « À faire » de l'Accueil de la guilde"],
+    guild_ok: [GREEN, "Une liste de guilde vient d'être prise : niveaux, arrivées et départs suivent de nouveau le jeu.", FOOTER_SITE],
   }[a.kind] as [number, string, string];
   return {
     embeds: [{ title: a.text.slice(0, 256), description, color, footer: { text: footer }, timestamp: a.at }],

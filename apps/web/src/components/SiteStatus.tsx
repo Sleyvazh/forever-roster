@@ -28,7 +28,7 @@ function size(bytes: number) {
     : t("{n} Mo", { n: (bytes / 1024 / 1024).toLocaleString(dateLocale(), { maximumFractionDigits: 1 }) });
 }
 
-const isAlert = (kind: Status["alerts"][number]["kind"]) => kind === "bot_down" || kind === "backup_late";
+const isAlert = (kind: Status["alerts"][number]["kind"]) => kind === "bot_down" || kind === "backup_late" || kind === "guild_stale";
 
 /** Le bot Discord : son état, ou « Pas de bot sur ce serveur » quand l'API n'en surveille aucun (pas de secret interne). */
 function BotCard({ bot, now }: { bot: Status["bot"]; now: number }) {

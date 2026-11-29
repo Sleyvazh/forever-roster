@@ -92,12 +92,13 @@ Si une migration a modifié la base de façon incompatible, restaurer aussi la s
 
 ### Le bot Discord et la sauvegarde de nuit
 
-L'API vérifie **chaque minute** deux choses, et prévient les admins du site (voir [Signalements](#signalements-bug-idée-question) pour en ajouter) :
+L'API vérifie **chaque minute** trois choses, et prévient les admins du site (voir [Signalements](#signalements-bug-idée-question) pour en ajouter) :
 
 | Surveillé | Alerte | Retour à la normale |
 |---|---|---|
 | Le bot Discord : il interroge l'API toutes les quelques secondes, et l'API note chaque appel | « Le bot Discord ne répond plus depuis 10 min » | « Le bot Discord répond à nouveau (coupure de N min) » (à partir d'une heure : « coupure de 3 h 05 », « de 1 h » pile) |
 | La sauvegarde de nuit : `forever-backup.sh` signale chaque sauvegarde réussie | « Pas de sauvegarde réussie depuis 26 h » | « Sauvegarde rétablie » |
+| La liste de chaque guilde liée au jeu (29/11) : dernière liste de plus de 2 jours, alors que des membres ont synchronisé leurs persos depuis (et dans les 2 derniers jours) | « La liste de guilde de « X » n'est plus prise depuis N jours » | « La liste de guilde de « X » est de nouveau à jour » (dès qu'une liste plus récente est prise) |
 
 Une seule alerte par coupure ou par retard, puis un seul message de retour. Elles partent par deux canaux :
 
@@ -110,6 +111,7 @@ L'encadré **État du site**, en haut de la page `/admin/signalements` (« Admin
 
 - Après un redémarrage de l'API (un déploiement), le démarrage compte comme signe de vie : pas de fausse alerte avant 10 minutes. Une coupure déjà signalée le reste : pas de deuxième alerte.
 - Tant que la sauvegarde n'a jamais été signalée (script pas réinstallé), l'alerte part 26 h après le premier démarrage de l'API avec cette surveillance, pas avant.
+- Liste de guilde : l'e-mail dit à quelle guilde du jeu le site est lié, la dernière liste prise, la dernière synchro d'un membre et, s'il y en a un, le dernier relevé écarté et la guilde du jeu qu'il portait (nom · faction · royaume). Les officiers de la guilde voient la même chose dans « À faire » de l'Accueil (« Liste de guilde · pas à jour depuis N jours »). Une guilde où personne ne synchronise n'est pas signalée. Cas du 21 au 29/11 : le jeu ne donnait plus le royaume à l'addon, chaque liste était prise pour celle d'une autre guilde ; le site reconnaît maintenant la guilde par son nom et sa faction quand le royaume manque.
 - Sans `INTERNAL_API_SECRET` (pas de bot sur ce serveur : développement, tests), le bot n'est pas surveillé, jamais déclaré « Ne répond plus » et l'encadré écrit « Pas de bot sur ce serveur » ; la sauvegarde l'est toujours.
 
 **Réinstaller le script de sauvegarde (une fois, après le déploiement de cette version).** Le script installé sur le serveur est une copie : sans cette commande, il ne signale rien et l'alerte « Pas de sauvegarde réussie depuis 26 h » part le lendemain.

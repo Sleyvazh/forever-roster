@@ -846,6 +846,16 @@ export const gameGuilds = pgTable("game_guilds", {
   journalBy: text("journal_by").notNull().default(""),
   /** Course au 60 : « Premiers 60 » figés dès le troisième (null tant qu'il y en a moins de 3). */
   podium: jsonb("podium").$type<FrozenPodiumPlace[] | null>(),
+  /**
+   * Dernier relevé d'un membre écarté parce qu'il venait d'une autre guilde du jeu (nom, faction ou royaume différents ;
+   * vu le 29/11 : le jeu ne donnait plus le royaume) : quand, par qui, et la guilde du jeu qu'il portait. Montré aux
+   * officiers et aux admins quand la liste n'est plus à jour (lib/guild-health.ts).
+   */
+  ignoredAt: ts("ignored_at"),
+  ignoredBy: text("ignored_by").notNull().default(""),
+  ignoredGuild: text("ignored_guild").notNull().default(""),
+  /** Alerte « liste de guilde pas à jour » ouverte (admins prévenus) : quand ; null une fois la liste de nouveau prise. */
+  staleAt: ts("stale_at"),
 }, t => [index("game_guilds_key_idx").on(t.key)]);
 
 /**
@@ -1138,10 +1148,10 @@ export const siteSettings = pgTable("site_settings", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-export type SiteAlertKind = "bot_down" | "bot_up" | "backup_late" | "backup_ok";
+export type SiteAlertKind = "bot_down" | "bot_up" | "backup_late" | "backup_ok" | "guild_stale" | "guild_ok";
 /**
  * Alertes de surveillance (lib/site-status.ts) : le bot Discord ne répond plus / répond à nouveau, la sauvegarde de nuit
- * est en retard / rétablie. Chaque alerte part par e-mail aux admins du site (emailed_at), puis le bot la poste dans le
+ * est en retard / rétablie, la liste d'une guilde n'est plus prise / l'est de nouveau (lib/guild-health.ts). Chaque alerte part par e-mail aux admins du site (emailed_at), puis le bot la poste dans le
  * salon des signalements quand il répond (posted_at). created_at : le moment de l'événement.
  */
 export const siteAlerts = pgTable("site_alerts", {
@@ -1152,7 +1162,7 @@ export const siteAlerts = pgTable("site_alerts", {
   emailedAt: ts("emailed_at"),
   postedAt: ts("posted_at"),
 }, t => [
-  check("site_alerts_kind", sql`${t.kind} IN ('bot_down', 'bot_up', 'backup_late', 'backup_ok')`),
+  check("site_alerts_kind", sql`${t.kind} IN ('bot_down', 'bot_up', 'backup_late', 'backup_ok', 'guild_stale', 'guild_ok')`),
 ]);
 
 /** Annonces Discord à supprimer (raid supprimé sur le site) : le bot les traite puis les efface. */

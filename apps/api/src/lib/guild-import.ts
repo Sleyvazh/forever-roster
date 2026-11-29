@@ -12,6 +12,7 @@ import { GAME_LOG_TOLERANCE, gameLogDate, matchGameLog } from "./game-log";
 import type { GroupRole } from "./groups";
 import { syncFicheLevels } from "./fiche-levels";
 import { applyBank, type BankApplySummary } from "./guild-bank";
+import { noteIgnoredRoster } from "./guild-health";
 import { addonText, colon, type Lang, tr, trn } from "./i18n";
 
 /**
@@ -380,6 +381,9 @@ export async function importGuildExports(db: Db, user: User, blocks: readonly Gu
           continue;
         } else {
           const other = mine.find(m => m.gg);
+          // Sa seule guilde liée : le relevé écarté est gardé, pour l'expliquer aux officiers et aux admins si la liste
+          // n'est plus à jour (lib/guild-health.ts)
+          if (other && mine.filter(m => m.gg).length === 1) await noteIgnoredRoster(db, other.id, g.roster?.by || user.displayName, g, now);
           out.push({
             ...base, status: "ignored",
             message: other

@@ -50,7 +50,7 @@ export interface ReportView {
 }
 /** Alerte de surveillance (bot tombé ou de retour, sauvegarde en retard ou rétablie), à poster dans le salon des signalements. */
 export interface SiteAlertView {
-  id: number; kind: "bot_down" | "bot_up" | "backup_late" | "backup_ok"; text: string; channelId: string;
+  id: number; kind: "bot_down" | "bot_up" | "backup_late" | "backup_ok" | "guild_stale" | "guild_ok"; text: string; channelId: string;
   /** Moment de l'événement (ISO). */
   at: string;
 }
@@ -99,6 +99,8 @@ export interface LevelAnnounce {
   name: string; cls: string; level: number;
   /** Rang dans la guilde pour ce palier, date (ISO) exacte ou approximative, et en clair (« samedi 14/11 à 16:52 », « vers le 14/11 »). */
   rank: number; at: string; exact: boolean; when: string;
+  /** Arrivé dans la guilde déjà à ce niveau : « rejoint la guilde, déjà niveau 60 », sans rang (site d'avant le 29/11 : absent). */
+  joined?: boolean;
 }
 export interface DungeonChoice { key: string; name: string; levels: string; count: number; fits: boolean }
 /* ---------- Sondages (/sondage, /dispos) ---------- */

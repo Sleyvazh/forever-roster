@@ -508,7 +508,14 @@ export interface GuildHomeResponse {
   /** Sorties du jour et de demain : toutes, et celles qui ne sont pour aucun de mes persos (non listées). */
   outings: { total: number; hidden: number };
   race: HomeRace;
-  guild: { linked: boolean; name: string | null; rosterAt: string | null };
+  guild: {
+    linked: boolean; name: string | null; rosterAt: string | null;
+    /**
+     * Officiers : liste de guilde pas à jour (dernière liste de plus de 2 jours, alors que des membres synchronisent ;
+     * lib/guild-health.ts), avec la dernière synchro et le dernier relevé écarté (autre guilde du jeu). Null sinon.
+     */
+    stale: { since: string; by: string; lastSyncAt: string; lastSyncName: string; ignored: { at: string; by: string; guild: string } | null } | null;
+  };
   questions: GuildQuestion[];
   /** Null : aucun perso à moi dans la guilde, pas de carte. */
   find: HomeFind | null;

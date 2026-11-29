@@ -570,6 +570,23 @@ test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Acc
     await page.getByRole("button", { name: "Voir le classement complet" }).click();
     await expect(page.locator(".rk")).toBeVisible();
   });
+
+  await test.step("liste de guilde pas à jour (29/11) : la ligne de l'officier dans « À faire », avec le relevé écarté", async () => {
+    // Dernière liste il y a 5 jours, Brindille synchronisée il y a une heure, un relevé d'une autre guilde du jeu écarté
+    const db3 = new pg.Client({ connectionString: DB });
+    await db3.connect();
+    await db3.query("UPDATE game_guilds SET roster_at = now() - interval '5 days', ignored_at = now() - interval '2 hours', ignored_by = 'Brindille Feuillevive', ignored_guild = 'Les Lanternes · Horde · (sans royaume)' WHERE group_id = $1", [group]);
+    await db3.query("UPDATE characters SET addon_synced_at = now() - interval '1 hour' WHERE id = $1", [brindilleId]);
+    await db3.end();
+    await page.goto(`/groups/${group}`);
+    const todo = page.getByRole("region", { name: "À faire" });
+    const line = todo.getByRole("list", { name: "Pour les officiers" }).locator("li").filter({ hasText: "Liste de guilde" });
+    await expect(line).toContainText("pas à jour depuis 5 jours");
+    await expect(line).toContainText("dernier relevé écarté (Brindille Feuillevive, ");
+    await expect(line).toContainText("il vient de la guilde du jeu «\u00a0Les Lanternes · Horde · (sans royaume)\u00a0», pas de celle liée à la guilde");
+    await expect(line.getByRole("button", { name: "Ouvrir la synchro" })).toBeVisible();
+    if (process.env.SHOTS) await todo.screenshot({ path: "test-results/shots/liste-pas-a-jour.png" });
+  });
 });
 
 test("guilde : demandes de retrait à la banque, Préparer, Remise, banquier", async ({ page, browser }) => {

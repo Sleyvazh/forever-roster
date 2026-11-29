@@ -445,5 +445,6 @@
  "Ce sondage est clos.": "This poll is closed.",
  "Gérer": "Manage",
  "Clore : les votes s'arrêtent et les résultats restent affichés.": "Close: voting stops and the results stay on display.",
- "Plus rien à gérer ici : le reste se fait sur le site.": "Nothing left to manage here: the rest is on the website."
+ "Plus rien à gérer ici : le reste se fait sur le site.": "Nothing left to manage here: the rest is on the website.",
+ "**{name}** rejoint la guilde, déjà niveau {level}.": "**{name}** joins the guild, already level {level}."
 }
