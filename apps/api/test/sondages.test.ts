@@ -118,6 +118,12 @@ describe("sondage à choix", () => {
     // Mon vote ; anonyme : pas de « Qui a voté ? »
     expect((await bot("GET", `/internal/discord/polls/${v0.id}/mine?discordUserId=${ana}&discordName=x`)).json()).toMatchObject({ vote: { yes: [2] }, name: "Kaelys" });
     expect((await bot("GET", `/internal/discord/polls/${v0.id}/voters`)).json().error).toBe("Ce sondage est anonyme : personne ne voit qui a voté quoi.");
+    // « ⚙️ Gérer » : le panneau pour son créateur ou un officier ; refus pour un membre, un joueur sans compte
+    const manage = (who: string) => bot("GET", `/internal/discord/polls/${v0.id}/manage?discordUserId=${who}`);
+    expect((await manage(lead)).json()).toMatchObject({ id: v0.id, closedAt: null });
+    expect((await manage(ana)).statusCode).toBe(403);
+    expect((await manage(ana)).json().error).toBe("Réservé à son créateur et aux officiers de la guilde.");
+    expect((await manage(guest)).json().error).toBe("Lie d'abord ton compte Discord au site (Compte & sécurité).");
     // Clore : son créateur ou un officier
     expect((await bot("POST", `/internal/discord/polls/${v0.id}/close`, { discordUserId: ana })).json().error).toBe("Seuls son créateur et les officiers peuvent clore ce sondage.");
     expect((await bot("POST", `/internal/discord/polls/${v0.id}/close`, { discordUserId: lead })).json()).toMatchObject({ already: false });

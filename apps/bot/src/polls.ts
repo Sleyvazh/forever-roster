@@ -6,7 +6,7 @@ import {
 import { ApiError, type InternalApi, type PollView, type RaidView } from "./api";
 import { langOf, remember, tr, type Lang } from "./i18n";
 import {
-  ballotPanel, closeConfirm, createdReply, createModal, elsewhere, datesPanel, decodePollId, encodePollId, endModal, endReply, parseDraft, runoffModal, raidCreatedReply, raidModal, renderPoll, slotError, voteReply, votersReply,
+  ballotPanel, createdReply, createModal, elsewhere, datesPanel, decodePollId, encodePollId, endModal, endReply, managePanel, parseDraft, runoffModal, raidCreatedReply, raidModal, renderPoll, slotError, voteReply, votersReply,
   type PollAction, type PollDraft,
 } from "./polls-core";
 import type { Row } from "./render";
@@ -161,7 +161,7 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
       return i.showModal(runoffModal(v, langOf(v.group, lang)));
     }
     if (x.a === "end") {
-      // Depuis la confirmation de « Clore le sondage » : la fenêtre d'abord (première réponse), fin actuelle préremplie
+      // Depuis « ⚙️ Gérer » : la fenêtre d'abord (première réponse), fin actuelle préremplie
       const v = await a.pollView(pollId);
       if (v.closedAt) return fail(i, tr(langOf(v.group, lang), "Ce sondage est clos."));
       return i.showModal(endModal(v, langOf(v.group, lang)));
@@ -178,7 +178,9 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
       await i.deferUpdate();
       const r = await a.pollClose(pollId, i.user.id);
       publishSoon(r.view);
-      return i.editReply({ content: r.already ? tr(langOf(r.view.group, lang), "Ce sondage était déjà clos.") : `🔒 ${tr(langOf(r.view.group, lang), "Sondage clos.")}`, components: [] });
+      // Le panneau « Gérer » reste : il propose ce qui suit (2e tour, raid)
+      const ui = langOf(r.view.group, lang);
+      return i.editReply(managePanel(r.view, ui, r.already ? tr(ui, "Ce sondage était déjà clos.") : `🔒 ${tr(ui, "Sondage clos.")}`));
     }
     await i.deferReply({ flags: MessageFlags.Ephemeral });
     const me = { discordUserId: i.user.id, discordName: nameOf(i) };
@@ -204,9 +206,16 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
       const r = await a.pollVoters(pollId);
       return i.editReply(votersReply(r.view, r, langOf(r.view.group, lang)));
     }
-    if (x.a === "close") {
-      const v = await a.pollView(pollId);
-      return i.editReply(closeConfirm(v, langOf(v.group, lang)));
+    if (x.a === "manage" || x.a === "close") {
+      // « close » : bouton des messages posés avant « ⚙️ Gérer » (29/11), même réponse. Le créateur et les officiers
+      // seuls : les autres ont le refus tout de suite.
+      try {
+        const v = await a.pollManage(pollId, i.user.id);
+        return i.editReply(managePanel(v, langOf(v.group, lang)));
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        return i.editReply({ content: `⛔ ${e.message}`, components: [] });
+      }
     }
   }
 
@@ -254,7 +263,7 @@ export function createPolls({ client, api, log, timeZone, nameOf, replyLang, pub
       if (!end.ok) {
         // Saisie illisible : la confirmation revient, avec la raison, pour réessayer
         const v = await a.pollView(x.pollId);
-        const c = closeConfirm(v, langOf(v.group, lang));
+        const c = managePanel(v, langOf(v.group, lang));
         return i.editReply({ ...c, content: `⚠️ ${tr(lang, "Fin : {why}.", { why: slotError(lang, end.reason) })}\n${c.content}` });
       }
       const r = await a.pollEnd(x.pollId, { discordUserId: i.user.id, closesAt: end.at?.toISOString() ?? null });

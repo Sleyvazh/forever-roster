@@ -259,6 +259,10 @@ export async function pollVoters(db: Db, pollId: string, groupId?: string) {
 
 /* ---------- Clôture, ménage ---------- */
 
+/** Gérer un sondage (clore, changer la fin, effacer, 2e tour) : son créateur, ou un officier (chef compris). */
+export const mayManagePoll = (poll: { createdBy: string | null }, by: { id: string; role: GroupRole | null }) =>
+  poll.createdBy === by.id || (!!by.role && by.role !== "member");
+
 /** Clore à la main : son créateur, ou un officier (chef compris). */
 export async function closePoll(db: Db, req: FastifyRequest | null, pollId: string, by: { id: string; role: GroupRole | null }, groupId?: string) {
   const { poll } = await loadPoll(db, pollId, groupId);
@@ -272,7 +276,7 @@ export async function closePoll(db: Db, req: FastifyRequest | null, pollId: stri
 }
 
 /**
- * « Changer la fin » (site, et « Clore le sondage » → « Changer la fin » sur Discord ; demande de Flo du 27/11) :
+ * « Changer la fin » (site, et « ⚙️ Gérer » → « Changer la fin » sur Discord ; demande de Flo du 27/11) :
  * créateur ou officier, sondage ouvert. `closesAt` null : jusqu'à ce qu'on le close (disponibilités : au premier
  * créneau). À venir, et au plus 30 jours après la création du sondage. Le message Discord est mis à jour.
  */

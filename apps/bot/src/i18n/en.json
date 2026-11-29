@@ -346,7 +346,6 @@
  "Créer le raid sur ★": "Create the raid on ★",
  "Mes disponibilités": "My availability",
  "Qui a répondu ?": "Who answered?",
- "Clore": "Close",
  "Tu n'as pas (ou plus) de vote : clique un choix du sondage.": "You have no vote (anymore): click a choice on the poll.",
  "Tes choix : {list}. Chaque clic sur un choix le coche ou le décoche.": "Your choices: {list}. Each click on a choice ticks or unticks it.",
  "Ton vote : {choice}. Clique un autre choix pour changer d'avis, ou le même pour le retirer.": "Your vote: {choice}. Click another choice to change your mind, or the same one to remove it.",
@@ -363,7 +362,6 @@
  "Aucun créneau": "No slot",
  "a répondu depuis Discord, sans compte du site": "answered from Discord, without a website account",
  "La liste complète est sur le site.": "The full list is on the website.",
- "Clore le sondage {q} ? Les votes s'arrêtent et les résultats restent affichés.": "Close the poll {q}? Voting stops and the results stay on display.",
  "Disponibilités pour un raid": "Availability for a raid",
  "Question": "Question",
  "Quel soir pour Onyxia la semaine prochaine ?": "Which evening for Onyxia next week?",
@@ -399,7 +397,7 @@
  "Ligne {n} : ce créneau est déjà dans la liste.": "Line {n}: this time slot is already in the list.",
  "La fin du sondage tombe après le dernier créneau.": "The poll ends after the last time slot.",
  "Sondage de disponibilités posé : {n} créneaux. Le meilleur créneau s'affiche avec une ★ ; « Créer le raid sur ★ » crée le raid.": "Availability poll posted: {n} time slots. The best slot shows a ★; “Create the raid on ★” creates the raid.",
- "Sondage posé. Tu peux le clore avec « Clore le sondage » (les officiers aussi).": "Poll posted. You can close it with “Close the poll” (officers can too).",
+ "Sondage posé. « ⚙️ Gérer » le clôt ou change sa fin : seuls toi et les officiers y avez accès.": "Poll posted. “⚙️ Manage” closes it or changes its end: only you and the officers can use it.",
  "Raid {name} créé : {when}.": "Raid {name} created: {when}.",
  "Son annonce arrive dans le salon des raids ; le sondage est clos.": "Its announcement is on its way to the raids channel; the poll is closed.",
  "La guilde n'a pas de salon pour ses annonces de raid : il est sur le site seulement. Le sondage est clos.": "The guild has no channel for its raid announcements: the raid is on the website only. The poll is closed.",
@@ -444,5 +442,8 @@
  "Fin (vide : quand tu le closes)": "End (empty: when you close it)",
  "Ex. samedi 23:59, dimanche 20:00, 2j, 48h": "E.g. saturday 23:59, sunday 20:00, 2d, 48h",
  "Fin changée : {when}. Le message du sondage est à jour.": "End changed: {when}. The poll's message is up to date.",
- "Ce sondage est clos.": "This poll is closed."
+ "Ce sondage est clos.": "This poll is closed.",
+ "Gérer": "Manage",
+ "Clore : les votes s'arrêtent et les résultats restent affichés.": "Close: voting stops and the results stay on display.",
+ "Plus rien à gérer ici : le reste se fait sur le site.": "Nothing left to manage here: the rest is on the website."
 }

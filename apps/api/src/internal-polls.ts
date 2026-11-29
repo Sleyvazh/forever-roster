@@ -7,7 +7,7 @@ import type { Db } from "./db/client";
 import { groups, polls } from "./db/schema";
 import { forbidden, parse } from "./lib/http";
 import {
-  closeDuePolls, closePoll, createPoll, createRunoff, loadPoll, mayCreatePoll, myVote, OUTBOX_WHERE, pollsChannelOf, pollView, pollViews, pollVoters, raidFromPoll,
+  closeDuePolls, closePoll, createPoll, createRunoff, loadPoll, mayCreatePoll, mayManagePoll, myVote, OUTBOX_WHERE, pollsChannelOf, pollView, pollViews, pollVoters, raidFromPoll,
   setChoicesIn, setPollEnd,
   setDates, voteChoice,
   type Voter,
@@ -144,6 +144,16 @@ export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
 
   /* ----- Clôture, raid ----- */
 
+  /** « ⚙️ Gérer » : le message montre ce bouton à tous ; seuls le créateur et les officiers ont le panneau. */
+  app.get("/internal/discord/polls/:id/manage", async (req: FastifyRequest) => {
+    const { id } = parse(idParam, req.params);
+    const q = parse(z.object({ discordUserId: snowflake }), req.query);
+    const { poll, group } = await loadPoll(db, id);
+    const { user, role } = await memberOf(group.id, q.discordUserId);
+    if (!mayManagePoll(poll, { id: user.id, role })) throw forbidden("Réservé à son créateur et aux officiers de la guilde.");
+    return view(id);
+  });
+
   app.post("/internal/discord/polls/:id/close", async (req: FastifyRequest) => {
     const { id } = parse(idParam, req.params);
     const body = parse(z.object({ discordUserId: snowflake }), req.body);
@@ -153,7 +163,7 @@ export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
     return { already: r.already, view: await view(id) };
   });
 
-  /** « Changer la fin » (depuis la confirmation de « Clore le sondage ») : le sondage mis à jour. */
+  /** « Changer la fin » (depuis « ⚙️ Gérer ») : le sondage mis à jour. */
   app.put("/internal/discord/polls/:id/end", async (req: FastifyRequest) => {
     const { id } = parse(idParam, req.params);
     const body = parse(z.object({ discordUserId: snowflake, closesAt: z.iso.datetime({ offset: true }).nullable() }), req.body);

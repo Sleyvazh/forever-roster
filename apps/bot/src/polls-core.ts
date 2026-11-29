@@ -49,14 +49,14 @@ const ROLE_WORDS: Record<PollRole, [string, string]> = { Tank: [N("{n} tank"), N
 export type PollAction =
   | { a: "vote"; pollId: string; optionId: number }
   | { a: "pick"; pollId: string; menu: number }
-  | { a: "me" | "who" | "close" | "closeok" | "raid" | "raidmodal" | "yes" | "maybe" | "ballot" | "clear" | "runoff" | "runoffmodal" | "end" | "endmodal"; pollId: string }
+  | { a: "me" | "who" | "close" | "manage" | "closeok" | "raid" | "raidmodal" | "yes" | "maybe" | "ballot" | "clear" | "runoff" | "runoffmodal" | "end" | "endmodal"; pollId: string }
   | { a: "new"; kind: "choice"; anonymous: boolean; multi: boolean; results: "live" | "end"; max?: number }
   | { a: "new"; kind: "dates" }
   | { a: "fix" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = {
-  me: "me", who: "who", close: "cl", closeok: "clok", raid: "rd", raidmodal: "rdm", yes: "dy", maybe: "dm", ballot: "vo", clear: "clr", runoff: "r2", runoffmodal: "r2m",
+  me: "me", who: "who", close: "cl", manage: "mg", closeok: "clok", raid: "rd", raidmodal: "rdm", yes: "dy", maybe: "dm", ballot: "vo", clear: "clr", runoff: "r2", runoffmodal: "r2m",
   end: "en", endmodal: "enm",
 } as const;
 const BY_CODE = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k])) as Record<string, Exclude<PollAction["a"], "vote" | "pick" | "new" | "fix">>;
@@ -187,21 +187,24 @@ const rows = (buttons: APIButtonComponent[]): Row[] => {
   return out;
 };
 
-/** Ouvert : un bouton par choix, « Mon vote », « Qui a voté ? » (public), « Clore » ; disponibilités : « Mes disponibilités »… */
+/**
+ * Ouvert : un bouton par choix, « Mon vote », « Qui a voté ? » (public), « ⚙️ Gérer » ; disponibilités : « Mes
+ * disponibilités »… Discord montre les mêmes boutons à tout le monde : clore, changer la fin, le 2e tour et « Créer le
+ * raid sur ★ » sont dans « Gérer », qui répond au créateur et aux officiers seuls (choix de Flo, 29/11).
+ */
 export function pollButtons(v: PollView): Row[] {
   const lang = langOf(v.group);
   const closed = isClosed(v);
   const site = link(v.url, tr(lang, "Sur le site"));
   const who = !v.anonymous && !v.hidden;
+  const manage = manageActions(v).length ? [btn(encodePollId({ a: "manage", pollId: v.id }), tr(lang, "Gérer"), ButtonStyle.Secondary, "⚙️")] : [];
   if (isBigPoll(v)) {
-    // Plus un bouton par choix : « Voter » ouvre les menus ; clos, « 2e tour avec les 5 premiers »
+    // Plus un bouton par choix : « Voter » ouvre les menus
     return [{ type: ComponentType.ActionRow, components: [
       ...(closed ? [] : [btn(encodePollId({ a: "ballot", pollId: v.id }), tr(lang, "Voter"), ButtonStyle.Primary, "🗳️"),
         btn(encodePollId({ a: "me", pollId: v.id }), tr(lang, "Mes choix"), ButtonStyle.Secondary, "👁️")]),
-      ...(closed && v.qualifiers.length >= 2 && !v.runoffId
-        ? [btn(encodePollId({ a: "runoff", pollId: v.id }), tr(lang, "2e tour avec les {n} premiers", { n: RUNOFF_SIZE }), ButtonStyle.Success)] : []),
       ...(who ? [btn(encodePollId({ a: "who", pollId: v.id }), tr(lang, "Qui a voté ?"), ButtonStyle.Secondary)] : []),
-      ...(closed ? [] : [btn(encodePollId({ a: "close", pollId: v.id }), tr(lang, "Clore le sondage"), ButtonStyle.Secondary, "🔒")]),
+      ...manage,
       site,
     ] }];
   }
@@ -210,21 +213,28 @@ export function pollButtons(v: PollView): Row[] {
     const tools = [
       ...(closed ? [] : [btn(encodePollId({ a: "me", pollId: v.id }), tr(lang, "Mon vote"), ButtonStyle.Secondary, "👁️")]),
       ...(who ? [btn(encodePollId({ a: "who", pollId: v.id }), tr(lang, "Qui a voté ?"), ButtonStyle.Secondary)] : []),
-      ...(closed ? [] : [btn(encodePollId({ a: "close", pollId: v.id }), tr(lang, "Clore le sondage"), ButtonStyle.Secondary, "🔒")]),
+      ...manage,
       site,
     ];
     return [...rows(choices), { type: ComponentType.ActionRow, components: tools }];
   }
-  const raid = v.raid
-    ? [link(v.raid.url, tr(lang, "Voir le raid"))]
-    : [btn(encodePollId({ a: "raid", pollId: v.id }), tr(lang, "Créer le raid sur ★"), ButtonStyle.Success, undefined, !v.best)];
   return [{ type: ComponentType.ActionRow, components: [
     ...(closed ? [] : [btn(encodePollId({ a: "me", pollId: v.id }), tr(lang, "Mes disponibilités"), ButtonStyle.Primary, "📅")]),
     btn(encodePollId({ a: "who", pollId: v.id }), tr(lang, "Qui a répondu ?"), ButtonStyle.Secondary),
-    ...raid,
-    ...(closed ? [] : [btn(encodePollId({ a: "close", pollId: v.id }), tr(lang, "Clore"), ButtonStyle.Secondary, "🔒")]),
+    ...(v.raid ? [link(v.raid.url, tr(lang, "Voir le raid"))] : []),
+    ...manage,
     site,
   ] }];
+}
+
+/** Ce que « Gérer » propose encore : clore et changer la fin (ouvert), 2e tour (clos), « Créer le raid sur ★ ». */
+export function manageActions(v: PollView) {
+  const closed = isClosed(v);
+  const out: ("close" | "end" | "runoff" | "raid")[] = [];
+  if (!closed) out.push("close", "end");
+  if (closed && isBigPoll(v) && v.qualifiers.length >= 2 && !v.runoffId) out.push("runoff");
+  if (v.kind === "dates" && !v.raid) out.push("raid");
+  return out;
 }
 
 /* ---------- Réponses visibles par le joueur seul ---------- */
@@ -323,25 +333,29 @@ export function votersReply(v: PollView, r: { options: { id: number; yes: PollVo
   return text.length > 1900 ? `${text.slice(0, 1900)}…\n${tr(ui, "La liste complète est sur le site.")}` : text;
 }
 
-/** Confirmation avant de clore. */
 /** Fin d'un sondage, en clair : « samedi 28/11 à 23:59 », ou « jusqu'à ce qu'il soit clos ». */
 const endText = (v: Pick<PollView, "closesAt">, ui: Lang) => (v.closesAt ? pollEndText(new Date(v.closesAt), ui) : tr(ui, "jusqu'à ce qu'il soit clos"));
 
 /**
- * « Clore le sondage » (créateur et officiers) : confirmation, et « Changer la fin » à côté (maquette du 27/11 : pas de
- * bouton de plus sur le message du sondage).
+ * « ⚙️ Gérer », pour le créateur et les officiers (visible par eux seuls) : la fin actuelle, puis Clore, Changer la
+ * fin, le 2e tour et « Créer le raid sur ★ » selon l'état du sondage. `note` : ligne posée en tête (« Sondage clos. »).
  */
-export function closeConfirm(v: PollView, ui: Lang = langOf(v.group)) {
-  return {
-    content: [
-      tr(ui, "Clore le sondage {q} ? Les votes s'arrêtent et les résultats restent affichés.", { q: quote(ui, escapeMd(v.question)) }),
-      tr(ui, "Fin actuelle : {when}.", { when: `**${endText(v, ui)}**` }),
-    ].join("\n"),
-    components: [{ type: ComponentType.ActionRow, components: [
-      btn(encodePollId({ a: "closeok", pollId: v.id }), tr(ui, "Clore le sondage"), ButtonStyle.Danger, "🔒"),
-      btn(encodePollId({ a: "end", pollId: v.id }), tr(ui, "Changer la fin"), ButtonStyle.Secondary, "🕐"),
-    ] }] as Row[],
-  };
+export function managePanel(v: PollView, ui: Lang = langOf(v.group), note?: string) {
+  const acts = manageActions(v);
+  const lines = [
+    ...(note ? [note] : []),
+    `**${escapeMd(v.question)}**`,
+    isClosed(v) ? tr(ui, "Sondage clos.") : tr(ui, "Fin actuelle : {when}.", { when: `**${endText(v, ui)}**` }),
+    ...(acts.includes("close") ? [tr(ui, "Clore : les votes s'arrêtent et les résultats restent affichés.")] : []),
+    ...(!acts.length ? [tr(ui, "Plus rien à gérer ici : le reste se fait sur le site.")] : []),
+  ];
+  const buttons = [
+    ...(acts.includes("close") ? [btn(encodePollId({ a: "closeok", pollId: v.id }), tr(ui, "Clore le sondage"), ButtonStyle.Danger, "🔒")] : []),
+    ...(acts.includes("end") ? [btn(encodePollId({ a: "end", pollId: v.id }), tr(ui, "Changer la fin"), ButtonStyle.Secondary, "🕐")] : []),
+    ...(acts.includes("runoff") ? [btn(encodePollId({ a: "runoff", pollId: v.id }), tr(ui, "2e tour avec les {n} premiers", { n: RUNOFF_SIZE }), ButtonStyle.Success)] : []),
+    ...(acts.includes("raid") ? [btn(encodePollId({ a: "raid", pollId: v.id }), tr(ui, "Créer le raid sur ★"), ButtonStyle.Success, undefined, !v.best)] : []),
+  ];
+  return { content: lines.join("\n"), components: (buttons.length ? [{ type: ComponentType.ActionRow, components: buttons }] : []) as Row[] };
 }
 
 /** Fenêtre « Changer la fin » : la fin actuelle préremplie (telle que le bot l'écrit, il la relit). */
@@ -469,7 +483,7 @@ export function createdReply(v: PollView, ui: Lang = langOf(v.group), here?: str
   const where = elsewhere(v, ui, here);
   return v.kind === "dates"
     ? `✅ ${tr(ui, "Sondage de disponibilités posé : {n} créneaux. Le meilleur créneau s'affiche avec une ★ ; « Créer le raid sur ★ » crée le raid.", { n: v.options.length })}${where} [${tr(ui, "Voir sur le site")}](<${v.url}>)`
-    : `✅ ${tr(ui, "Sondage posé. Tu peux le clore avec « Clore le sondage » (les officiers aussi).")}${where} [${tr(ui, "Voir sur le site")}](<${v.url}>)`;
+    : `✅ ${tr(ui, "Sondage posé. « ⚙️ Gérer » le clôt ou change sa fin : seuls toi et les officiers y avez accès.")}${where} [${tr(ui, "Voir sur le site")}](<${v.url}>)`;
 }
 
 /** Réponse après « Créer le raid sur ★ ». */

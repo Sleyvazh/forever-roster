@@ -2,7 +2,7 @@ import { parseEnd } from "@forever/game-data";
 import { describe, expect, it } from "vitest";
 import type { PollView } from "../src/api";
 import {
-  ballotPanel, closeConfirm, createdReply, createModal, datesPanel, decodePollId, encodePollId, endModal, endReply, isPollId, parseDraft, raidCreatedReply, raidModal, renderPoll,
+  ballotPanel, createdReply, createModal, datesPanel, decodePollId, encodePollId, endModal, endReply, isPollId, manageActions, managePanel, parseDraft, raidCreatedReply, raidModal, renderPoll,
   runoffModal,
   voteReply, votersReply,
   type PollAction,
@@ -38,7 +38,7 @@ const dates = (over: Partial<PollView> = {}): PollView => ({
 describe("identifiants des boutons, menus et fenêtres", () => {
   it("aller-retour, formes forgées refusées", () => {
     const all: PollAction[] = [
-      { a: "vote", pollId: ID, optionId: 10 }, { a: "me", pollId: ID }, { a: "who", pollId: ID }, { a: "close", pollId: ID }, { a: "closeok", pollId: ID },
+      { a: "vote", pollId: ID, optionId: 10 }, { a: "me", pollId: ID }, { a: "who", pollId: ID }, { a: "close", pollId: ID }, { a: "manage", pollId: ID }, { a: "closeok", pollId: ID },
       { a: "raid", pollId: ID }, { a: "raidmodal", pollId: ID }, { a: "yes", pollId: ID }, { a: "maybe", pollId: ID },
       { a: "new", kind: "choice", anonymous: false, multi: true, results: "end" }, { a: "new", kind: "dates" }, { a: "fix" },
       // Grand sondage : menus de « Voter » (4 au plus), « Effacer mes choix », 2e tour, « au plus N choix »
@@ -73,7 +73,7 @@ describe("message d'un sondage à choix", () => {
     ].join("\n"));
     expect(e.footer!.text).toBe("13 votes · ton vote se change jusqu'à la fin");
     const b = buttons(p);
-    expect(b.map(x => x.label)).toEqual(["Scholomance", "Stratholme (vivants)", "Pic Rochenoire", "Hache-Tripes", "Mon vote", "Clore le sondage", "Sur le site"]);
+    expect(b.map(x => x.label)).toEqual(["Scholomance", "Stratholme (vivants)", "Pic Rochenoire", "Hache-Tripes", "Mon vote", "Gérer", "Sur le site"]);
     expect(b[0]!.emoji).toEqual({ name: "1️⃣" });
     expect(decodePollId(b[1]!.custom_id!)).toEqual({ a: "vote", pollId: ID, optionId: 2 });
     expect(b[6]!.url).toBe(base.url);
@@ -101,8 +101,8 @@ describe("message d'un sondage à choix", () => {
       options: [{ id: 1, yes: [{ name: "Kaelys", role: "Heal", guest: false }, { name: "Passant", role: null, guest: true }], maybe: [] }], none: [],
     });
     expect(who).toBe("**Quel donjon jeudi soir ?**\n\n1️⃣ **Scholomance** (2) : Kaelys, Passant ✱\n2️⃣ **Stratholme \\(vivants\\)** (0)\n3️⃣ **Pic Rochenoire** (0)\n4️⃣ **Hache\\-Tripes** (0)\n\n-# ✱ a répondu depuis Discord, sans compte du site");
-    const c = closeConfirm(choice());
-    expect(c.content).toBe("Clore le sondage « Quel donjon jeudi soir ? » ? Les votes s'arrêtent et les résultats restent affichés.\nFin actuelle : **jeudi 26/11 à 18:00**.");
+    const c = managePanel(choice());
+    expect(c.content).toBe("**Quel donjon jeudi soir ?**\nFin actuelle : **jeudi 26/11 à 18:00**.\nClore : les votes s'arrêtent et les résultats restent affichés.");
     expect(decodePollId(buttons(c)[0]!.custom_id!)).toEqual({ a: "closeok", pollId: ID });
   });
 });
@@ -118,9 +118,10 @@ describe("message d'un sondage de disponibilités", () => {
     ].join("\n"));
     expect(p.embeds[0]!.footer!.text).toBe("18 réponses · ★ meilleur créneau (le plus de « Oui », puis de « Si besoin »)");
     const b = buttons(p);
-    expect(b.map(x => `${x.label}${x.disabled ? " (grisé)" : ""}`)).toEqual(["Mes disponibilités", "Qui a répondu ?", "Créer le raid sur ★", "Clore", "Sur le site"]);
-    // Sans aucun « Oui » : pas de ★, bouton du raid grisé ; raid créé : lien vers le raid
-    expect(buttons(renderPoll(dates({ best: null })))[2]).toMatchObject({ disabled: true });
+    expect(b.map(x => `${x.label}${x.disabled ? " (grisé)" : ""}`)).toEqual(["Mes disponibilités", "Qui a répondu ?", "Gérer", "Sur le site"]);
+    // « Créer le raid sur ★ » est dans « Gérer » ; sans aucun « Oui » : pas de ★, bouton du raid grisé ; raid créé : lien
+    expect(buttons(managePanel(dates())).map(x => x.label)).toEqual(["Clore le sondage", "Changer la fin", "Créer le raid sur ★"]);
+    expect(buttons(managePanel(dates({ best: null })))[2]).toMatchObject({ disabled: true });
     const done = renderPoll(dates({ closedAt: "2026-11-27T10:00:00.000Z", raid: { id: "r", name: "Onyxia", scheduledAt: slot("2026-12-02T20:00:00Z"), url: "https://x.test/r" } }));
     expect(done.embeds[0]!.description).toContain("🗓️ Raid créé : [Onyxia · Mercredi 02/12 · 21:00](https://x.test/r)");
     expect(buttons(done).map(x => x.label)).toEqual(["Qui a répondu ?", "Voir le raid", "Sur le site"]);
@@ -196,7 +197,7 @@ const big = (over: Partial<PollView> = {}, labels: string[] = NAMES): PollView =
 const counted = (yes: number[]) => big({ hidden: false, closedAt: "2026-11-28T22:59:00.000Z", options: NAMES.map((label, i) => ({ id: i + 1, label, at: null, yes: yes[i] ?? 0, maybe: 0, no: null, roles: null })) });
 
 describe("message d'un grand sondage", () => {
-  it("résultats à la fin : la liste complète par ordre alphabétique ; Voter, Mes choix, Clore (pas un bouton par choix)", () => {
+  it("résultats à la fin : la liste complète par ordre alphabétique ; Voter, Mes choix, Gérer (pas un bouton par choix)", () => {
     const p = renderPoll(big());
     const d = p.embeds[0]!.description!;
     expect(d.split("\n").slice(0, 4)).toEqual([
@@ -204,13 +205,13 @@ describe("message d'un grand sondage", () => {
     ]);
     expect(d.endsWith("Zèle")).toBe(true);
     expect(p.embeds[0]!.footer!.text).toBe("37 votants · coche jusqu'à 5 choix, change d'avis jusqu'à la fin");
-    expect(buttons(p).map(b => b.label)).toEqual(["Voter", "Mes choix", "Clore le sondage", "Sur le site"]);
+    expect(buttons(p).map(b => b.label)).toEqual(["Voter", "Mes choix", "Gérer", "Sur le site"]);
     expect(decodePollId(buttons(p)[0]!.custom_id!)).toEqual({ a: "ballot", pollId: ID });
     // Anglais
     const en = renderPoll(big({ group: { ...base.group, lang: "en" } }));
     expect(en.embeds[0]!.description).toContain("up to 5 choices");
     expect(en.embeds[0]!.description).toContain("**13 choices**, in alphabetical order:");
-    expect(buttons(en).map(b => b.label)).toEqual(["Vote", "My choices", "Close the poll", "On the website"]);
+    expect(buttons(en).map(b => b.label)).toEqual(["Vote", "My choices", "Manage", "On the website"]);
   });
 
   it("clos : classement complet (ex æquo par ordre alphabétique), ✅ qualifiés, « 2e tour avec les 5 premiers »", () => {
@@ -224,9 +225,14 @@ describe("message d'un grand sondage", () => {
     ]);
     expect(p.embeds[0]!.title).toBe("🔒 📊 Nom de guilde · 1er tour");
     expect(p.embeds[0]!.footer!.text).toBe("37 votants · ✅ qualifiés pour le 2e tour · ex æquo rangés par ordre alphabétique");
-    expect(buttons(p).map(b => b.label)).toEqual(["2e tour avec les 5 premiers", "Sur le site"]);
-    expect(decodePollId(buttons(p)[0]!.custom_id!)).toEqual({ a: "runoff", pollId: ID });
-    // 2e tour déjà posé : plus de bouton
+    // Le 2e tour passe par « Gérer » (créateur et officiers)
+    expect(buttons(p).map(b => b.label)).toEqual(["Gérer", "Sur le site"]);
+    expect(decodePollId(buttons(p)[0]!.custom_id!)).toEqual({ a: "manage", pollId: ID });
+    const m = managePanel(v, "fr", "🔒 Sondage clos.");
+    expect(m.content.split("\n")[0]).toBe("🔒 Sondage clos.");
+    expect(buttons(m).map(b => [b.label, decodePollId(b.custom_id!)])).toEqual([["2e tour avec les 5 premiers", { a: "runoff", pollId: ID }]]);
+    // 2e tour déjà posé : plus rien à gérer, plus de bouton
+    expect(manageActions({ ...v, runoffId: "x" })).toEqual([]);
     expect(buttons(renderPoll({ ...v, runoffId: "x" })).map(b => b.label)).toEqual(["Sur le site"]);
   });
 
@@ -281,14 +287,14 @@ describe("salon des sondages", () => {
 });
 
 describe("changer la fin", () => {
-  it("« Clore le sondage » propose aussi « Changer la fin » ; la fenêtre reprend la fin actuelle, que le bot sait relire", () => {
+  it("« ⚙️ Gérer » propose Clore et « Changer la fin » ; la fenêtre reprend la fin actuelle, que le bot sait relire", () => {
     const v = big({ hidden: false });
-    const c = closeConfirm(v, "fr");
-    expect(c.content).toBe("Clore le sondage « Nom de guilde · 1er tour » ? Les votes s'arrêtent et les résultats restent affichés.\nFin actuelle : **samedi 28/11 à 23:59**.");
+    const c = managePanel(v, "fr");
+    expect(c.content).toBe("**Nom de guilde · 1er tour**\nFin actuelle : **samedi 28/11 à 23:59**.\nClore : les votes s'arrêtent et les résultats restent affichés.");
     expect(buttons(c).map(b => [b.label, decodePollId(b.custom_id!)])).toEqual([
       ["Clore le sondage", { a: "closeok", pollId: ID }], ["Changer la fin", { a: "end", pollId: ID }],
     ]);
-    expect(closeConfirm(choice({ closesAt: null }), "fr").content).toContain("Fin actuelle : **jusqu'à ce qu'il soit clos**.");
+    expect(managePanel(choice({ closesAt: null }), "fr").content).toContain("Fin actuelle : **jusqu'à ce qu'il soit clos**.");
     const m = endModal(v, "fr");
     expect(decodePollId(m.custom_id)).toEqual({ a: "endmodal", pollId: ID });
     const f = (m.components[0] as { components: { custom_id: string; label: string; value?: string; required?: boolean; placeholder?: string }[] }).components[0]!;

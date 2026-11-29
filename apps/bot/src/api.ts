@@ -359,6 +359,8 @@ export class InternalApi {
     return this.req<{ options: { id: number; yes: PollVoter[]; maybe: PollVoter[] }[]; none: PollVoter[]; view: PollView }>("GET", `/internal/discord/polls/${id}/voters`);
   }
   pollEnd(id: string, b: { discordUserId: string; closesAt: string | null }) { return this.req<{ view: PollView }>("PUT", `/internal/discord/polls/${id}/end`, b); }
+  /** « ⚙️ Gérer » : la vue si ce joueur Discord est le créateur ou un officier, sinon un refus (403). */
+  pollManage(id: string, discordUserId: string) { return this.req<PollView>("GET", `/internal/discord/polls/${id}/manage?discordUserId=${encodeURIComponent(discordUserId)}`); }
   pollClose(id: string, discordUserId: string) { return this.req<{ already: boolean; view: PollView }>("POST", `/internal/discord/polls/${id}/close`, { discordUserId }); }
   pollRaid(id: string, b: { discordUserId: string; name: string; scheduledAt: string }) {
     return this.req<{ raid: { id: string; name: string; scheduledAt: string; url: string | null }; hasChannel: boolean; announcement: RaidView | null; view: PollView }>(
