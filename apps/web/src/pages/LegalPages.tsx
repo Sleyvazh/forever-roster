@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "28 novembre 2026";
+const UPDATED = "30 novembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
@@ -238,6 +238,14 @@ const ROWS: Row[] = [
     basis: "Contrat",
     keep: "Effacées automatiquement 12 mois après leur dernière activité, sauf si un preneur est encore en cours, avec leur message Discord. Messages privés du bot : effacés 7 jours après leur envoi.",
     who: "Les membres de la guilde (tableau, fiche du joueur) et le salon Discord des quêtes.",
+  },
+  {
+    title: "Résumés de raid (Warcraft Logs)",
+    data: "Lien du rapport Warcraft Logs, qui l'a posé, et ce que le site en tire : boss, durée, nombre de morts du raid, et pour chaque joueur du rapport son nom, sa classe, son rôle et ses chiffres (dégâts, soins, dégâts subis, interruptions, dissipations, morts) ; le podium et les prix en sont tirés.",
+    why: "Faire le résumé d'une soirée de raid : podium des DPS et prix, à partager avec la guilde.",
+    basis: "Intérêt légitime",
+    keep: "Tant que la guilde existe, ou jusqu'à ce qu'un officier retire le résumé (il n'est plus visible) ; effacés avec la guilde.",
+    who: "Tout le monde, par le lien du résumé (page publique, non indexée) : les mêmes chiffres sont déjà publics sur Warcraft Logs. Les morts n'y sont qu'un total, sans nom.",
   },
   {
     title: "Sondages",

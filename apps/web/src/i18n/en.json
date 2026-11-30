@@ -3341,5 +3341,7 @@
  "Résumé du raid · {name}": "Raid summary · {name}",
  "Résumé du raid": "Raid summary",
  "Résumé introuvable": "Summary not found",
- "Ce résumé a été retiré, ou le lien est incomplet.": "This summary was removed, or the link is incomplete."
+ "Ce résumé a été retiré, ou le lien est incomplet.": "This summary was removed, or the link is incomplete.",
+ "Le résumé du raid avec Warcraft Logs : podium et prix de la soirée": "The raid summary from Warcraft Logs: tonight's podium and awards",
+ "À la fin d'un raid, une fois le rapport publié sur Warcraft Logs (public ou non listé), un officier ou celui qui a créé le raid tape /logs avec son lien sur Discord, ou le colle dans le Bilan du raid. Le bot répond avec une carte : le podium des trois meilleurs DPS sur les boss, les prix de la soirée (Ange gardien, Rempart, Silence !, Antidote, Purge !, Toujours debout), les boss tombés, les essais, la durée et les morts du raid, sans nommer personne. Le lien « Voir le résumé » ouvre une page publique, sans connexion, avec en plus les présents et le butin du raid. Un officier peut retirer un résumé.": "At the end of a raid, once the report is published on Warcraft Logs (public or unlisted), an officer or the raid's creator types /logs with its link on Discord, or pastes it in the raid's Report. The bot answers with a card: the podium of the three best DPS on bosses, tonight's awards (Guardian angel, Bulwark, Silence!, Antidote, Purge!, Still standing), the bosses downed, the wipes, the duration and the raid's deaths, without naming anyone. The “See the summary” link opens a public page, no login needed, which also shows who was there and the raid's loot. An officer can remove a summary."
 }
