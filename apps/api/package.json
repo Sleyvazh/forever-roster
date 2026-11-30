@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate-cli.ts",
-    "gamedata:import": "tsx --env-file-if-exists=../../.env src/gamedata/import-cli.ts"
+    "gamedata:import": "tsx --env-file-if-exists=../../.env src/gamedata/import-cli.ts",
+    "wcl:check": "tsx --env-file-if-exists=../../.env src/wcl-check-cli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

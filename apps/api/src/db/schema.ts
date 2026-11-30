@@ -1,4 +1,4 @@
-import type { BisSource, BnetCharacter, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, QuestType, RaidLogEncounter, RaidLogExport, RaidPrep, RetailDifficulty, RoleTargets, TakerState, Weights } from "@forever/game-data";
+import type { BisSource, BnetCharacter, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, QuestType, RaidLogEncounter, RaidLogExport, RaidLogSummary, RaidPrep, RetailDifficulty, RoleTargets, TakerState, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -1557,4 +1557,31 @@ export const questNotices = pgTable("quest_notices", {
   claimedAt: ts("claimed_at"),
 }, t => [
   index("quest_notices_pending_idx").on(t.createdAt).where(sql`${t.claimedAt} IS NULL`),
+]);
+
+/**
+ * Résumés de raid tirés de Warcraft Logs (podium, 30/11/2026) : posés par /logs ou par le champ du Bilan, par un officier
+ * ou le créateur du raid. Un rapport par guilde (le recoller met le résumé à jour, même lien public). Page publique
+ * /resume/<slug> ; retiré par un officier (removed_at), le lien ne marche plus. `summary` garde aussi les chiffres de
+ * chaque joueur, pour les hauts faits à venir.
+ */
+export const raidSummaries = pgTable("raid_summaries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  raidId: uuid("raid_id").references(() => raids.id, { onDelete: "set null" }),
+  code: text("code").notNull(),
+  slug: text("slug").notNull(),
+  title: text("title").notNull().default(""),
+  zone: text("zone"),
+  startedAt: ts("started_at").notNull(),
+  endedAt: ts("ended_at").notNull(),
+  summary: jsonb("summary").$type<RaidLogSummary>().notNull(),
+  postedBy: uuid("posted_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  removedAt: ts("removed_at"),
+}, t => [
+  uniqueIndex("raid_summaries_group_code_uq").on(t.groupId, t.code),
+  uniqueIndex("raid_summaries_slug_uq").on(t.slug),
+  index("raid_summaries_raid_idx").on(t.raidId),
 ]);
