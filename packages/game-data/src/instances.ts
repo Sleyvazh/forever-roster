@@ -1,7 +1,7 @@
 /**
  * Instances de Classic : nom anglais du lieu, tel que l'écrivent les provenances des objets (module BiS), et identifiant
  * de carte que le jeu donne à l'entrée (`GetInstanceInfo`, 8e valeur). Sert au bandeau « Ici pour ta BiS » de l'addon
- * (1.7.8). Les donjons propres à Forever (Blackmaw Hold, Shaper's Terrace…) n'ont pas encore d'identifiant connu :
+ * (1.7.8). Les donjons propres à Forever (Blackmaw Hold, Shaper's Terrace, Alcaz Prison, The Drowned City…) n'ont pas encore d'identifiant connu :
  * l'addon compare alors le nom.
  */
 export const INSTANCE_MAP_IDS: Record<string, number> = {

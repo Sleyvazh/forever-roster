@@ -21,7 +21,7 @@ describe("instanceMapId", () => {
 
   it("chaque butin de donjon de Classic des provenances de départ a son identifiant", () => {
     const missing = [...Object.values(BIS_SOURCE_SEED), ...Object.values(BIS_SOURCE_BY_NAME)]
-      .filter(s => s.kind === "drop" && s.where && !["Blackmaw Hold", "Shaper's Terrace"].includes(s.where) && instanceMapId(s.where) === null)
+      .filter(s => s.kind === "drop" && s.where && !["Blackmaw Hold", "Shaper's Terrace", "Alcaz Prison", "The Drowned City"].includes(s.where) && instanceMapId(s.where) === null)
       .map(s => s.where);
     expect(missing).toEqual([]);
   });
