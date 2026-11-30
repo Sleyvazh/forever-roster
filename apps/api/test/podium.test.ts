@@ -75,6 +75,12 @@ describe("poser un rapport", () => {
     const pub = await env.app.inject({ method: "GET", url: `/api/public/raid-summaries/${v.slug}` });
     expect(pub.statusCode).toBe(200);
     expect(pub.json().summary).toMatchObject({ slug: v.slug, raidName: "Molten Core", canManage: false });
+    // Jamais de chiffre par joueur hors du serveur (les morts n'y sont qu'un total) ; gardés en base pour les hauts faits
+    expect(pub.json().summary.summary.players).toBeUndefined();
+    expect(JSON.stringify(pub.json())).not.toMatch(/"deaths":\s*\d+,\s*"fights"/);
+    expect(v.summary.players).toBeUndefined();
+    const [stored] = await db().select().from(raidSummaries).where(eq(raidSummaries.id, v.id));
+    expect(stored!.summary.players.length).toBe(3);
     // Depuis la page du raid
     const onRaid = await p.Membre!.c.get(`/api/groups/${g.id}/raids/${raid.id}/raid-summary`);
     expect(onRaid.json().summary.slug).toBe(v.slug);

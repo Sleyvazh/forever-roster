@@ -33,7 +33,8 @@ export interface RaidSummaryView {
   raidId: string | null;
   raidName: string | null;
   group: { id: string; name: string; lang: "fr" | "en"; game: Group["game"] };
-  summary: RaidLogSummary;
+  /** Sans les chiffres par joueur : ils restent sur le serveur (hauts faits à venir) ; les morts ne sortent qu'en total. */
+  summary: Omit<RaidLogSummary, "players">;
   present: string[];
   loot: { itemId: number; name: string }[];
   createdAt: string;
@@ -80,7 +81,7 @@ export async function summaryView(db: Db, cfg: Config, row: Row, viewerRole: Rol
     reportUrl: `${new URL(cfg.WCL_API_URL).origin}/reports/${row.code}`,
     raidId: row.raidId, raidName: raid?.name ?? null,
     group: { id: g!.id, name: g!.name, lang: g!.lang, game: g!.game },
-    summary: row.summary,
+    summary: (({ players: _players, ...shown }) => shown)(row.summary),
     present: (log?.attendees ?? []).map(a => a.name).sort((a, b) => a.localeCompare(b)),
     loot: (log?.loot ?? []).map(l => ({ itemId: l.itemId, name: l.itemName ?? l.name })),
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),

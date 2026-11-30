@@ -129,7 +129,7 @@ export interface PollView {
 export interface RaidSummaryView {
   id: string; slug: string; url: string; reportUrl: string; raidId: string | null; raidName: string | null;
   group: { id: string; name: string; lang: "fr" | "en"; game: "forever" | "retail" };
-  summary: RaidLogSummary; present: string[]; loot: { itemId: number; name: string }[]; createdAt: string; updatedAt: string; canManage: boolean;
+  summary: Omit<RaidLogSummary, "players">; present: string[]; loot: { itemId: number; name: string }[]; createdAt: string; updatedAt: string; canManage: boolean;
 }
 export type QuestType = "collect" | "craft" | "dungeon" | "help" | "other";
 export type QuestTakerState = "taken" | "turned_in" | "validated" | "paid" | "received" | "abandoned" | "removed" | "expired";

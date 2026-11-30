@@ -19,7 +19,6 @@ const view = (over: Partial<RaidSummaryView> = {}, summary: Partial<RaidSummaryV
       { key: "silence", names: [{ name: "Thalwen", cls: "Rogue" }], value: 4 },
       { key: "standing", names: [{ name: "Brindille", cls: "Druid" }, { name: "Gorrak", cls: "Warrior" }], value: 2 },
     ],
-    players: [],
     ...summary,
   },
   ...over,
