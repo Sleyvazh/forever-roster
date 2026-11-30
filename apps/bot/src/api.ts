@@ -1,4 +1,4 @@
-import type { Game, Role, SignupStatus } from "@forever/game-data";
+import type { Game, RaidLogSummary, Role, SignupStatus } from "@forever/game-data";
 import { tr, type Lang } from "./i18n";
 
 /** Client de l'API interne du site (réseau Docker uniquement, secret partagé). */
@@ -125,6 +125,12 @@ export interface PollView {
   channelId: string | null; messageId: string | null; changedAt: string; url: string;
 }
 /* ----- Quêtes de guilde (Forever, 27/11/2026) ----- */
+/** Résumé du raid tiré de Warcraft Logs (podium, 30/11/2026), tel que le site le renvoie. */
+export interface RaidSummaryView {
+  id: string; slug: string; url: string; reportUrl: string; raidId: string | null; raidName: string | null;
+  group: { id: string; name: string; lang: "fr" | "en"; game: "forever" | "retail" };
+  summary: Omit<RaidLogSummary, "players">; present: string[]; loot: { itemId: number; name: string }[]; createdAt: string; updatedAt: string; canManage: boolean;
+}
 export type QuestType = "collect" | "craft" | "dungeon" | "help" | "other";
 export type QuestTakerState = "taken" | "turned_in" | "validated" | "paid" | "received" | "abandoned" | "removed" | "expired";
 export interface QuestItem { id: number; name: string; quality: number; icon: string | null; qty: number }
@@ -330,6 +336,8 @@ export class InternalApi {
     return this.req<{ ok: true; group: { id: string; name: string; lang?: Lang } }>("GET", `/internal/discord/quests/can-create?${new URLSearchParams(b)}`);
   }
   createQuest(b: QuestNewBody) { return this.req<{ view: QuestView }>("POST", "/internal/discord/quests", b); }
+  /** /logs : pose (ou met à jour) le résumé d'un rapport Warcraft Logs ; droits vérifiés par le site. */
+  postLogs(b: { guildId: string; channelId: string; discordUserId: string; link: string }) { return this.req<{ summary: RaidSummaryView }>("POST", "/internal/discord/logs", b); }
   claimQuestNotices() { return this.req<{ notices: QuestNotice[] }>("POST", "/internal/discord/quests/notices/claim", {}); }
   pollCanCreate(b: { guildId: string; channelId: string; discordUserId: string }) {
     return this.req<{ ok: true; group: { id: string; name: string; lang?: Lang } }>("GET", `/internal/discord/polls/can-create?${new URLSearchParams(b)}`);

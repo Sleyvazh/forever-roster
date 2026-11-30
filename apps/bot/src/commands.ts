@@ -87,6 +87,14 @@ export const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
       { type: ApplicationCommandOptionType.String, name: "description", ...d("Facultatif : les détails (300 caractères)", "Optional: details (300 characters)"), required: false, max_length: 300 },
     ],
   },
+  // Résumé du raid et podium (Warcraft Logs, 30/11/2026) : officiers et créateur du raid, droits vérifiés par le site
+  {
+    type: ApplicationCommandType.ChatInput,
+    name: "logs",
+    ...d("Résumé du raid depuis un rapport Warcraft Logs : podium, prix, boss (officiers et chef du raid).", "Raid summary from a Warcraft Logs report: podium, awards, bosses (officers and raid leader)."),
+    contexts: [InteractionContextType.Guild],
+    options: [{ type: ApplicationCommandOptionType.String, name: "lien", ...d("Lien du rapport (public ou non listé)", "Report link (public or unlisted)"), required: true, max_length: 300 }],
+  },
   // Signalements du site (bug, idée, question) : le salon privé des admins du site
   {
     type: ApplicationCommandType.ChatInput,

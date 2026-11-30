@@ -51,6 +51,10 @@ services:
       BNET_CLIENT_ID: ${BNET_CLIENT_ID:-}
       BNET_CLIENT_SECRET: ${BNET_CLIENT_SECRET:-}
       BNET_OAUTH_HOST: ${BNET_OAUTH_HOST:-https://oauth.battle.net}
+      # Warcraft Logs (podium de fin de raid) : clé d'application ; vide, /logs répond que ce n'est pas configuré
+      WCL_CLIENT_ID: ${WCL_CLIENT_ID:-}
+      WCL_CLIENT_SECRET: ${WCL_CLIENT_SECRET:-}
+      WCL_API_URL: ${WCL_API_URL:-https://forever.warcraftlogs.com/api/v2/client}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       # API interne du bot : port 3001, joignable seulement sur le réseau Docker (jamais publié ni relayé par Caddy)

@@ -22,6 +22,14 @@ const schema = z.object({
   BNET_OAUTH_HOST: z.url().default("https://oauth.battle.net"),
   /** API de jeu de Blizzard, région Europe (Roster : import des persos, niveau d'objet). */
   BNET_API_HOST: z.url().default("https://eu.api.blizzard.com"),
+  /**
+   * Warcraft Logs (podium de fin de raid, 30/11/2026) : clé d'application créée sur warcraftlogs.com (API Clients). Vide :
+   * /logs et le champ du site répondent que Warcraft Logs n'est pas configuré. L'API de Forever a son sous-domaine.
+   */
+  WCL_CLIENT_ID: z.string().default(""),
+  WCL_CLIENT_SECRET: z.string().default(""),
+  WCL_OAUTH_URL: z.url().default("https://www.warcraftlogs.com/oauth/token"),
+  WCL_API_URL: z.url().default("https://forever.warcraftlogs.com/api/v2/client"),
   TRUST_PROXY: bool.default(false),
   /** Requêtes par minute et par adresse IP, toutes routes confondues. Relevé seulement pour les tests de bout en bout (tout vient de 127.0.0.1). */
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),

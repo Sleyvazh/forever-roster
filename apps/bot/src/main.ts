@@ -13,6 +13,7 @@ import { confirmation, guestLabel, onCharPicked, onClassPicked, onStatus, type S
 import { decodeId, decodeOutingId, splitValue } from "./ids";
 import { createOrderSync, renderOrder } from "./orders";
 import { createPolls } from "./polls";
+import { createLogs } from "./logs";
 import { createQuests } from "./quests";
 import { isQuestId } from "./quests-core";
 import { isPollId } from "./polls-core";
@@ -288,6 +289,7 @@ async function start() {
   // Sondages (/sondage, /dispos) : fenêtre de saisie, boutons, menus, relève des messages
   const polls = createPolls({ client, api, log, timeZone: cfg.timeZone, nameOf, replyLang, publishRaid: publishSoon });
   const quests = createQuests({ client, api, log, timeZone: cfg.timeZone, replyLang, dm: (u, p, what) => dm(u, p, what) });
+  const logs = createLogs({ api, replyLang });
   client.on(Events.MessageCreate, m => { feedback.dm(m).catch(e => log.warn("MP d'avis non traité", (e as Error).message)); });
 
   async function handle(i: Interaction) {
@@ -296,7 +298,7 @@ async function start() {
       return i.commandName === "feedback-config" ? feedback.autocomplete(i).catch(() => i.respond([]).catch(() => {})) : undefined;
     }
     // /sondage et /dispos ouvrent une fenêtre : elle doit être la première réponse (pas de réponse différée avant)
-    if (i.isChatInputCommand()) return i.commandName === "sondage" || i.commandName === "dispos" ? polls.command(i) : i.commandName === "quete" ? quests.command(i) : command(i);
+    if (i.isChatInputCommand()) return i.commandName === "sondage" || i.commandName === "dispos" ? polls.command(i) : i.commandName === "quete" ? quests.command(i) : i.commandName === "logs" ? logs.command(i) : command(i);
     if (i.isButton()) return isFeedbackId(i.customId) ? feedback.button(i) : isPollId(i.customId) ? polls.button(i) : isQuestId(i.customId) ? quests.button(i) : button(i);
     if (i.isModalSubmit()) return isPollId(i.customId) ? polls.modal(i) : isQuestId(i.customId) ? quests.modal(i) : feedback.modal(i);
     if (i.isStringSelectMenu()) return isPollId(i.customId) ? polls.menu(i) : menu(i);

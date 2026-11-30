@@ -713,6 +713,49 @@ Fonction autonome : un serveur Discord l'utilise sans groupe ni compte sur le si
 
 **Si le bot ne publie pas :** `sudo docker compose logs --tail=30 bot`. « Salon … inaccessible » ou « Missing Access » signifie qu'il manque des droits au bot dans ce salon ; il réessaie de lui-même, de plus en plus espacé (jusqu'à 10 minutes). « jeton du bot invalide » : régénérer le jeton et relancer le bloc ci-dessus.
 
+## Warcraft Logs (résumé du raid et podium)
+
+`/logs lien:<rapport>` sur Discord et le champ « Lien du rapport » du Bilan lisent le rapport avec l'API v2 de Warcraft
+Logs. Il faut une clé d'application, créée une fois.
+
+### Créer la clé (une fois, sur le PC)
+
+1. Se connecter sur https://www.warcraftlogs.com, puis ouvrir https://www.warcraftlogs.com/api/clients/.
+2. « Create Client » : nom `Forever Roster`, Redirect URL `https://forever-roster.sleyvazh.fr` (le champ est obligatoire,
+   le site ne s'en sert pas), ne pas cocher « Public Client ».
+3. Garder la page ouverte : elle montre le Client ID et le Client Secret.
+
+### Renseigner la clé sur le serveur
+
+Comme pour Discord, les valeurs sont tapées sans écho :
+
+```bash
+cd ~/forever-roster
+read -rp  "Client ID Warcraft Logs : " WCL_CLIENT_ID
+read -rsp "Client Secret Warcraft Logs : " WCL_CLIENT_SECRET; echo
+export WCL_CLIENT_ID WCL_CLIENT_SECRET
+python3 - <<'PY'
+import os
+keys = ["WCL_CLIENT_ID", "WCL_CLIENT_SECRET"]
+lines = [l for l in open(".env").read().splitlines() if l.split("=", 1)[0] not in keys]
+lines += [f"{k}={os.environ[k].strip()}" for k in keys]
+open(".env", "w").write("\n".join(lines) + "\n")
+PY
+unset WCL_CLIENT_ID WCL_CLIENT_SECRET
+chmod 600 .env
+sudo docker compose up -d api
+```
+
+### Vérifier avec un vrai rapport
+
+```bash
+sudo docker compose exec api node dist/wcl-check.js https://forever.warcraftlogs.com/reports/<code>
+```
+
+Bon si : le titre, la zone, les boss, le podium et les prix s'affichent. `--raw` ajoute la réponse brute de l'API.
+« not-found » sur un rapport qui existe : l'adresse de l'API de Forever a changé ; la mettre dans `.env`
+(`WCL_API_URL=https://<sous-domaine>.warcraftlogs.com/api/v2/client`) puis relancer l'API.
+
 ## Ce que montrent les journaux
 
 Une seconde après l'émission du premier certificat HTTPS, des robots ont demandé `/api/.env`, `/api/config` et `/api/env`. Chaque certificat est publié dans les journaux publics *Certificate Transparency*, que des scanners surveillent pour attaquer les nouveaux sites avant qu'ils soient sécurisés. Toutes ces requêtes ont reçu un 404 : le `.env` est exclu de l'image Docker (`.dockerignore`) et Caddy ne sert que le dossier du front.

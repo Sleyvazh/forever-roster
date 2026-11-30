@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "November 28, 2026";
+const UPDATED = "November 30, 2026";
 
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
 
@@ -212,6 +212,14 @@ const ROWS: Row[] = [
     basis: "Contract",
     keep: "Deleted automatically 12 months after their last activity, unless a player is still on them, with their Discord message. The bot's private messages: deleted 7 days after they are sent.",
     who: "The guild's members (board, player sheet) and the Discord quests channel.",
+  },
+  {
+    title: "Raid summaries (Warcraft Logs)",
+    data: "The Warcraft Logs report link, who posted it, and what the website draws from it: bosses, duration, the raid's number of deaths, and for each player in the report their name, class, role and figures (damage, healing, damage taken, interrupts, dispels, deaths); the podium and awards come from these.",
+    why: "Summing up a raid night: DPS podium and awards, to share with the guild.",
+    basis: "Legitimate interest",
+    keep: "As long as the guild exists, or until an officer removes the summary (it is no longer visible); deleted with the guild.",
+    who: "Anyone with the summary's link (public page, not indexed): the same figures are already public on Warcraft Logs. Deaths only appear as a total, without names.",
   },
   {
     title: "Polls",

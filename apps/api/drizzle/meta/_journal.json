@@ -379,6 +379,13 @@
       "when": 1795970884961,
       "tag": "0053_guilde_alerte",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796074853100,
+      "tag": "0054_raid_summaries",
+      "breakpoints": true
     }
   ]
 }

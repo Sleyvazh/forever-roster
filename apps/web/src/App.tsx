@@ -18,6 +18,7 @@ import { useCurrentGuild } from "./nav";
 import { LegalNoticePage, PrivacyPage } from "./pages/LegalPages";
 import { PairPage } from "./pages/PairPage";
 import { RaidPage } from "./pages/RaidPage";
+import { RaidSummaryPage } from "./pages/RaidSummaryPage";
 import { AdminReportsPage, MyReportsPage } from "./pages/ReportsPage";
 
 /** Forever : « / » mène à l'Accueil de la dernière guilde ouverte (sans guilde : Bienvenue) ; Roster : Mes persos. */
@@ -60,6 +61,7 @@ export function App() {
             {/* Pages publiques, sans connexion, sur les deux adresses */}
             <Route path="/mentions-legales" element={<LegalNoticePage />} />
             <Route path="/confidentialite" element={<PrivacyPage />} />
+            <Route path="/resume/:slug" element={<RaidSummaryPage />} />
             <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
             {/* Accueil public (/) d'un visiteur déjà connecté : Forever le renvoie ici, vers l'Accueil de sa guilde */}
             <Route path="/accueil" element={<RequireAuth><Home /></RequireAuth>} />
