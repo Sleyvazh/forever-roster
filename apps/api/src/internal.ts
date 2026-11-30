@@ -1,3 +1,4 @@
+import { logsRoutes } from "./internal-logs";
 import { RAID_GROUPS, roleOf, SIGNUP_STATUSES, specLabel, specsOf } from "@forever/game-data";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type AnyColumn } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
@@ -779,6 +780,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   outingRoutes(app, db, cfg, { linkedMember, groupForChannel });
   pollRoutes(app, db, cfg, { linkedMember, groupForChannel, raidView: view });
   questRoutes(app, db, cfg, { linkedMember, groupForChannel });
+  logsRoutes(app, db, cfg, { linkedMember, groupForChannel }, ctx);
   guildAnnounceRoutes(app, ctx);
   bankNoticeRoutes(app, ctx);
   return app;

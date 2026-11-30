@@ -176,3 +176,11 @@ export function createWcl(cfg: Config, fetchImpl: typeof fetch = fetch): Wcl {
     },
   };
 }
+
+// Un client par contexte de l'application (son jeton reste en mémoire), avec le fetch du contexte (simulé en test)
+const perCtx = new WeakMap<object, Wcl>();
+export function wclFor(ctx: { cfg: Config; fetch: typeof fetch }): Wcl {
+  let w = perCtx.get(ctx);
+  if (!w) { w = createWcl(ctx.cfg, ctx.fetch); perCtx.set(ctx, w); }
+  return w;
+}

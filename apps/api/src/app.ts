@@ -35,6 +35,7 @@ import { raidRoutes } from "./routes/raids";
 import { addonRoutes } from "./routes/addon";
 import { weekRoutes } from "./routes/week";
 import { raidLogRoutes } from "./routes/raidlogs";
+import { publicRaidSummaryRoutes, raidSummaryRoutes } from "./routes/raid-summaries";
 import { imageRoutes } from "./routes/images";
 import { IMAGE_TYPES, MAX_UPLOAD_BYTES } from "./lib/images";
 import { siteRoutes } from "./routes/site";
@@ -115,6 +116,8 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(raidRoutes, { prefix: "/api/groups" });
   await app.register(addonRoutes, { prefix: "/api" });
   await app.register(weekRoutes, { prefix: "/api/week" });
+  await app.register(raidSummaryRoutes, { prefix: "/api" });
+  await app.register(publicRaidSummaryRoutes, { prefix: "/api/public" });
   await app.register(raidLogRoutes, { prefix: "/api" });
   await app.register(templateRoutes, { prefix: "/api/groups" });
   await app.register(lootRoutes, { prefix: "/api/groups" });
