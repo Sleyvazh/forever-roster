@@ -27,7 +27,7 @@ export const EVENT_LABEL: Record<string, string> = {
   group_created: N("a créé la guilde"), group_renamed: N("a renommé la guilde"), group_joined: N("a rejoint la guilde"), group_left: N("a quitté la guilde"),
   // Quêtes de guilde (Forever, 27/11/2026)
   group_quests_linked: N("a lié le salon des quêtes"), group_quests_unlinked: N("a délié le salon des quêtes"),
-  quest_created: N("a publié une quête"), quest_updated: N("a modifié une quête"), quest_cancelled: N("a annulé une quête"), quest_closed: N("a clos une quête"), quest_taker_removed: N("a retiré un preneur d'une quête"),
+  quest_created: N("a publié une quête"), quest_updated: N("a modifié une quête"), quest_cancelled: N("a annulé une quête"), quest_closed: N("a clos une quête"), quest_taker_removed: N("a retiré un preneur d'une quête"), raid_summary_posted: N("a posé un résumé Warcraft Logs"), raid_summary_removed: N("a retiré un résumé Warcraft Logs"),
   group_member_removed: N("a retiré un membre"), group_role_changed: N("a changé un rôle"), invite_created: N("a créé une invitation"),
   invite_revoked: N("a révoqué une invitation"), raid_created: N("a créé un raid"), raid_deleted: N("a supprimé un raid"),
   raid_template_created: N("a créé un raid récurrent"), raid_template_updated: N("a modifié un raid récurrent"), raid_template_deleted: N("a supprimé un raid récurrent"),

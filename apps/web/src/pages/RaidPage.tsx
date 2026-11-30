@@ -1,4 +1,5 @@
 import { RaidLogPanel, type RaidLogView } from "../components/RaidLog";
+import { RaidSummaryPanel } from "../components/RaidSummary";
 import { DIFFICULTY_LABEL, effectsOf, type RetailDifficulty, computeCoverage, exclusiveBudget, GROUP_SIZE, RAID_EFFECTS, RAID_GROUPS, roleCounts, roleOf, type EffectKind } from "@forever/game-data";
 import { useGameText } from "../gameText";
 import { RetailFormat } from "../components/RetailFormat";
@@ -480,7 +481,7 @@ export function RaidPage() {
 
           {tab === "preparation" && <RaidPrepPanel groupId={groupId} raidId={raidId} />}
 
-          {tab === "bilan" && <RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} />}
+          {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} /><RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} /></>}
 
           {tab === "reglages" && canEdit && (
             <div className="rp-set">

@@ -79,6 +79,8 @@ describe("poser un rapport", () => {
     const onRaid = await p.Membre!.c.get(`/api/groups/${g.id}/raids/${raid.id}/raid-summary`);
     expect(onRaid.json().summary.slug).toBe(v.slug);
     expect(onRaid.json().summary.canManage).toBe(false);
+    expect(onRaid.json()).toMatchObject({ configured: true, canPost: true });
+    expect((await p.Autre!.c.get(`/api/groups/${g.id}/raids/${raid.id}/raid-summary`)).json().canPost).toBe(false);
   });
 
   it("rapport à plus de 4 h de tout raid : résumé sans raid (donjon)", async () => {

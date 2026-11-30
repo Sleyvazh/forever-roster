@@ -3319,3 +3319,33 @@ p.rp-meta { margin: 0; color: var(--ink); }
   .panel > .tabs.bk-six .tab { padding: 10px 4px 8px; text-align: center; }
   .panel > .tabs.bk-six .av-badge { margin-left: 4px; }
 }
+
+/* ---------- Résumé du raid et podium (Warcraft Logs, 30/11/2026) ---------- */
+.rs { gap: 18px; }
+.rs-head h2 { margin: 4px 0 2px; }
+.rs-sub { margin: 0; color: var(--ink-2); }
+.rs h3 { margin: 0; font-size: 15px; }
+.rs-podium { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.rs-step { display: grid; justify-items: center; gap: 4px; padding: 12px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; text-align: center; min-width: 0; }
+.rs-step b { overflow-wrap: anywhere; }
+.rs-step-1 { order: 2; padding-top: 22px; border-color: var(--gold); }
+.rs-step-2 { order: 1; padding-top: 16px; }
+.rs-step-3 { order: 3; }
+.rs-medal { font-size: 28px; line-height: 1; }
+.rs-dps { font: 500 13px/1.2 var(--f-mono); color: var(--ink-2); }
+.rs-prizes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rs-prizes li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; }
+.rs-prize-emoji { font-size: 20px; }
+.rs-prize-names { text-align: right; }
+.rs-hint { color: var(--ink-2); font-size: 13px; }
+.rs-stats { margin: 0; font-weight: 600; }
+.rs-bosses { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rs-bosses li.ok > span:first-child { color: var(--ok); }
+.rs-names { margin: 0; color: var(--ink-2); }
+.rs-foot { margin: 0; }
+.rs-field input { width: 100%; }
+.rs-page { max-width: 760px; margin: 0 auto; }
+@media (max-width: 600px) {
+  .rs-prizes li { grid-template-columns: 28px minmax(0, 1fr); }
+  .rs-prize-names { grid-column: 2; text-align: left; }
+}

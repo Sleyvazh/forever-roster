@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { groups, raidSummaries } from "../db/schema";
+import { groups, raids, raidSummaries } from "../db/schema";
 import { membership } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import { N } from "../lib/i18n";
@@ -42,7 +42,10 @@ export async function raidSummaryRoutes(app: FastifyInstance) {
     const role = await membership(db, id, u.id);
     const [row] = await db.select().from(raidSummaries)
       .where(and(eq(raidSummaries.groupId, id), eq(raidSummaries.raidId, raidId), isNull(raidSummaries.removedAt))).limit(1);
-    return { summary: row ? await summaryView(db, cfg, row, role) : null, configured: wclFor(app.ctx).configured };
+    const [raid] = await db.select({ createdBy: raids.createdBy }).from(raids).where(and(eq(raids.id, raidId), eq(raids.groupId, id)));
+    if (!raid) throw notFound(N("Raid introuvable."));
+    const canPost = role === "owner" || role === "officer" || raid.createdBy === u.id;
+    return { summary: row ? await summaryView(db, cfg, row, role) : null, configured: wclFor(app.ctx).configured, canPost };
   });
 
   app.post("/raid-summaries/:sid/refresh", async (req) => {
