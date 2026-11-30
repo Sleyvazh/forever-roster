@@ -446,5 +446,21 @@
  "Gérer": "Manage",
  "Clore : les votes s'arrêtent et les résultats restent affichés.": "Close: voting stops and the results stay on display.",
  "Plus rien à gérer ici : le reste se fait sur le site.": "Nothing left to manage here: the rest is on the website.",
- "**{name}** rejoint la guilde, déjà niveau {level}.": "**{name}** joins the guild, already level {level}."
+ "**{name}** rejoint la guilde, déjà niveau {level}.": "**{name}** joins the guild, already level {level}.",
+ "Ange gardien": "Guardian angel",
+ "Rempart": "Bulwark",
+ "Silence !": "Silence!",
+ "Antidote": "Antidote",
+ "Purge !": "Purge!",
+ "Toujours debout": "Still standing",
+ "Raid": "Raid",
+ "Podium des DPS": "DPS podium",
+ "Les prix de la soirée": "Tonight's awards",
+ "et {n} autres": "and {n} more",
+ "{n} essai": "{n} wipe",
+ "{n} essais": "{n} wipes",
+ "{n} mort": "{n} death",
+ "{n} morts": "{n} deaths",
+ "Voir le résumé": "See the summary",
+ "Rapport Warcraft Logs": "Warcraft Logs report"
 }
