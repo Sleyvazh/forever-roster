@@ -7,6 +7,7 @@ import { membership } from "../lib/groups";
 import { badRequest, forbidden, notFound, parse } from "../lib/http";
 import { craftersOf, reagentsFor, touchOrder } from "../lib/orders";
 import { currentUser, requireAuth } from "../lib/session";
+import { harvestGains } from "../lib/reputation";
 import { likeContains } from "./gamedata";
 
 /**
@@ -144,6 +145,8 @@ export async function orderRoutes(app: FastifyInstance) {
     const [o] = await db.select().from(craftOrders).where(and(eq(craftOrders.id, p.orderId), eq(craftOrders.groupId, p.id)));
     if (!o) throw notFound("Commande introuvable.");
     if (o.requesterId !== u.id && role === "member" && !(o.status === "done" && o.takerId === u.id)) throw forbidden("Seul le demandeur (ou un officier) peut annuler cette commande.");
+    // Réputation : une commande faite est relevée avant d'être archivée
+    if (o.status === "done") await harvestGains(db, p.id);
     await db.delete(craftOrders).where(eq(craftOrders.id, o.id));
     if (o.discordChannelId && o.discordMessageId) await db.insert(discordDeletions).values({ channelId: o.discordChannelId, messageId: o.discordMessageId });
     bus.group({ t: "group", g: p.id });

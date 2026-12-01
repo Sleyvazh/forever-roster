@@ -6,6 +6,7 @@ import { runMigrations } from "./db/migrate";
 import { createMailer } from "./lib/mailer";
 import { purgeOldData } from "./lib/purges";
 import { ensureRecurringRaids } from "./lib/recurring";
+import { syncAllMilestones } from "./lib/reputation";
 import { checkSiteStatus } from "./lib/site-status";
 
 const cfg = loadConfig();
@@ -33,6 +34,10 @@ const runRecurring = () => ensureRecurringRaids(db)
   .catch(err => app.log.error({ err }, "Échec de la création des raids récurrents"));
 const recurringTimer = setInterval(runRecurring, 15 * 60e3);
 
+// Réputation (lib/reputation.ts) : gains relevés et paliers posés dans chaque guilde Forever, au démarrage puis toutes les 15 minutes.
+const runReputation = () => syncAllMilestones(db).catch(err => app.log.error({ err }, "Échec du relevé de la réputation"));
+const reputationTimer = setInterval(runReputation, 15 * 60e3);
+
 // Purges des données qui ne servent plus (lib/purges.ts) : au démarrage, puis toutes les heures. Journal : lignes effacées.
 const runPurges = () => purgeOldData(db)
   .then(n => {
@@ -56,6 +61,7 @@ const siteStatusTimer = setInterval(runSiteStatus, 60e3);
 
 const close = async () => {
   clearInterval(recurringTimer);
+  clearInterval(reputationTimer);
   clearInterval(purgeTimer);
   clearInterval(siteStatusTimer);
   await Promise.all([app.close(), internal?.close()]);
@@ -68,5 +74,6 @@ process.on("SIGINT", close);
 await app.listen({ port: cfg.PORT, host: cfg.HOST });
 if (internal) await internal.listen({ port: cfg.INTERNAL_PORT, host: cfg.HOST });
 void runRecurring();
+void runReputation();
 void runPurges();
 void runSiteStatus();

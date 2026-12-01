@@ -1,4 +1,4 @@
-import type { BisSource, BnetCharacter, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, QuestType, RaidLogEncounter, RaidLogExport, RaidLogSummary, RaidPrep, RetailDifficulty, RoleTargets, TakerState, Weights } from "@forever/game-data";
+import type { BisSource, BnetCharacter, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, QuestType, RaidLogEncounter, RaidLogExport, RaidLogSummary, RaidPrep, RepSource, RepTier, RepTitles, RetailDifficulty, RoleTargets, TakerState, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -264,6 +264,9 @@ export const groups = pgTable("groups", {
   levelAnnounces: text("level_announces").$type<LevelAnnounce>().notNull().default("sixty"),
   /** Langue du bot Discord pour cette guilde (annonces, réponses ; version anglaise, lot E6). */
   lang: text("lang").$type<"fr" | "en">().notNull().default("fr"),
+  /** Réputation (Forever, 01/12/2026) : titres renommés par les officiers ; premier relevé des paliers (fait en silence). */
+  repTitles: jsonb("rep_titles").$type<RepTitles>().notNull().default({}),
+  repSyncedAt: ts("rep_synced_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, t => [
   check("groups_level_announces_chk", sql`${t.levelAnnounces} in ('none', 'sixty', 'tens')`),
@@ -288,6 +291,8 @@ export const groupMembers = pgTable("group_members", {
   role: text("role", { enum: ["owner", "officer", "member"] }).notNull(),
   /** Banquier (Forever) : nommé par un officier, il traite les demandes de retrait à la banque comme eux. */
   banker: boolean("banker").notNull().default(false),
+  /** Titre de réputation affiché : null = le plus haut atteint, « none » = aucun, ou un palier atteint. */
+  repTitle: text("rep_title").$type<RepTier | "none" | null>(),
   joinedAt: ts("joined_at").notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.groupId, t.userId] }),
@@ -1584,4 +1589,58 @@ export const raidSummaries = pgTable("raid_summaries", {
   uniqueIndex("raid_summaries_group_code_uq").on(t.groupId, t.code),
   uniqueIndex("raid_summaries_slug_uq").on(t.slug),
   index("raid_summaries_raid_idx").on(t.raidId),
+]);
+
+/**
+ * Réputation envers la guilde (Forever, 01/12/2026, spec claude/reputation.md). Gains relevés au fil de l'eau sur les
+ * quêtes, commandes, raids et sorties (une ligne par joueur, source et référence : relever deux fois ne compte pas
+ * deux fois), gardés même quand la sortie ou la commande disparaît. Plafond des sorties appliqué à la lecture.
+ */
+export const reputationGains = pgTable("reputation_gains", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  source: text("source").$type<Exclude<RepSource, "adjust">>().notNull(),
+  /** Quête : ligne du preneur ; commande, raid, sortie : son id. */
+  ref: text("ref").notNull(),
+  points: integer("points").notNull(),
+  label: text("label").notNull().default(""),
+  at: ts("at").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  uniqueIndex("reputation_gains_uq").on(t.groupId, t.userId, t.source, t.ref),
+  check("reputation_gains_source_chk", sql`${t.source} in ('quest', 'order', 'questPaid', 'raid', 'outing')`),
+]);
+
+/** Corrections des officiers (−5 000 à +5 000, motif), notées au journal. */
+export const reputationAdjustments = pgTable("reputation_adjustments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  delta: integer("delta").notNull(),
+  reason: text("reason").notNull(),
+  byName: text("by_name").notNull(),
+  byUserId: uuid("by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  index("reputation_adjustments_member_idx").on(t.groupId, t.userId),
+  check("reputation_adjustments_delta_chk", sql`${t.delta} between -5000 and 5000 and ${t.delta} <> 0`),
+]);
+
+/**
+ * Paliers atteints : jamais retirés (une correction fait reculer la barre, pas le palier). `at` : franchissement ;
+ * `announced` : faux pour ceux posés en silence au premier relevé de la guilde (pas sur l'Accueil).
+ */
+export const reputationMilestones = pgTable("reputation_milestones", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tier: text("tier").$type<RepTier>().notNull(),
+  at: ts("at").notNull(),
+  announced: boolean("announced").notNull().default(true),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  uniqueIndex("reputation_milestones_uq").on(t.groupId, t.userId, t.tier),
+  index("reputation_milestones_recent_idx").on(t.groupId, t.createdAt),
+  check("reputation_milestones_tier_chk", sql`${t.tier} in ('friendly', 'honored', 'revered', 'exalted')`),
 ]);

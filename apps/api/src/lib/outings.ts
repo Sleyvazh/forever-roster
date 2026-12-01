@@ -4,6 +4,7 @@ import {
 } from "@forever/game-data";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
+import { harvestGains } from "./reputation";
 import {
   characters, discordDeletions, groups, outingNotices, outings, outingSignups, users,
   type Creators, type OutingNoticeKind, type OutingNoticePayload,
@@ -423,6 +424,8 @@ export async function purgeExpired(db: Tx, now = new Date()) {
   const rows = await db.select({ id: outings.id, groupId: outings.groupId, channelId: outings.discordChannelId, messageId: outings.discordMessageId }).from(outings)
     .where(sql`${outings.expiresAt} <= ${now}`).limit(100);
   if (!rows.length) return 0;
+  // Réputation : les places de ces sorties sont relevées avant qu'elles disparaissent
+  for (const g of new Set(rows.map(r => r.groupId))) await harvestGains(db, g, now);
   const msgs = rows.filter(r => r.channelId && r.messageId);
   if (msgs.length) await db.insert(discordDeletions).values(msgs.map(r => ({ channelId: r.channelId!, messageId: r.messageId! })));
   await db.delete(outings).where(inArray(outings.id, rows.map(r => r.id)));
