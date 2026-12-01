@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ReputationTitlesAdmin } from "../components/Reputation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, del, get, patch, post, type Character, type GroupDetail } from "../api";
@@ -29,7 +30,7 @@ import { isMany, N, t, tn, tx } from "../i18n";
 
 /**
  * Pages d'une guilde de Forever Roster (refonte du 23/10) : Accueil (/groups/:id), Sorties, Raids (À venir · Passés ·
- * Présence), Guilde (Membres · Course au 60 · Artisans · Banque · Historique) et Administration (6 sections). Les anciennes
+ * Présence), Guilde (Membres · Course au 60 · Artisans · Banque · Historique) et Administration (7 sections). Les anciennes
  * adresses d'onglets redirigent ; /groups/:id/membres/course (lien du bot) mène à la Course au 60 et /membres/banque à la
  * banque de guilde (components/GuildBank.tsx). Roster garde sa page à onglets.
  */
@@ -206,10 +207,10 @@ function LeaveButton({ onLeave }: { onLeave: () => void }) {
     : <button type="button" className="btn ghost sm" onClick={() => setAsk(true)}>{t("Quitter la guilde")}</button>;
 }
 
-/* ---------- Administration : 6 sections ---------- */
+/* ---------- Administration : 7 sections ---------- */
 
-type AdminKey = "invitations" | "guilde" | "discord" | "butin" | "avis" | "journal";
-const ADMIN: [AdminKey, string][] = [["invitations", N("Invitations")], ["guilde", N("Guilde")], ["discord", "Discord"], ["butin", N("Butin")], ["avis", N("Avis")], ["journal", N("Journal")]];
+type AdminKey = "invitations" | "guilde" | "discord" | "butin" | "reputation" | "avis" | "journal";
+const ADMIN: [AdminKey, string][] = [["invitations", N("Invitations")], ["guilde", N("Guilde")], ["discord", "Discord"], ["butin", N("Butin")], ["reputation", N("Réputation")], ["avis", N("Avis")], ["journal", N("Journal")]];
 
 function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; guard: Guard }) {
   const [params, setParams] = useSearchParams();
@@ -233,6 +234,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
     guilde: link ? (role === "owner" ? t("nom, guilde du jeu {name}, suppression", { name: link.name }) : t("nom, guilde du jeu {name}", { name: link.name })) : t("nom, guilde du jeu, suppression"),
     discord: t("salons, relances, annonces de la course"),
     butin: t("compte des objets reçus"),
+    reputation: t("titres des paliers"),
     avis: unseen ? t("{n} à lire", { n: unseen }) : t("avis du Discord"),
     journal: t("qui a fait quoi"),
   };
@@ -269,6 +271,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
       <BotLanguage groupId={groupId} lang={group.lang} guard={guard} />
     </>,
     butin: <LootSettingsPanel groupId={groupId} />,
+    reputation: <section className="stack admin-sec" aria-labelledby="rep-adm"><h3 id="rep-adm">{t("Titres de réputation")}</h3><ReputationTitlesAdmin groupId={groupId} /></section>,
     avis: <GroupFeedback groupId={groupId} groupName={group.name} focus={avis ?? null} />,
     journal: <section className="stack admin-sec"><h3>{t("Journal de la guilde")}</h3><Journal groupId={groupId} /></section>,
   };

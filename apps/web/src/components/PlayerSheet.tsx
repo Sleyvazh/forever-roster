@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useMe } from "../auth";
 import { useGameText } from "../gameText";
 import { ApiError, del, get, post, type GroupRole } from "../api";
+import { ReputationSection } from "./Reputation";
 import { QuestReliability } from "./Quests";
 import { ExternalLink } from "./ExternalLink";
 import { ClassIcon, SpecIcon } from "./Icons";
@@ -67,6 +68,7 @@ export function PlayerSheet({ groupId, userId, officer, onClose }: { groupId: st
         {gt.game !== "retail" && <div><b className="num">{bis ? `${bis.got}/${bis.total}` : "—"}</b><span>{t("BiS du main")}</span></div>}
       </div>
       {gt.game === "forever" && <QuestReliability groupId={groupId} userId={userId} />}
+      {gt.game === "forever" && <ReputationSection groupId={groupId} userId={userId} mine={userId === myId} officer={officer} />}
       <div className="ps-cols">
         <div>
           <h4 className="gm-sec">{t("Persos dans la guilde")}</h4>

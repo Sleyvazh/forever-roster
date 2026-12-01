@@ -17,7 +17,8 @@ import { PlayerSheet } from "./PlayerSheet";
 import { RowMenu } from "./RowMenu";
 
 import { dateLocale, N, t, tn, tx } from "../i18n";
-import { repTierLabel } from "../reputation";
+import { REP_TIER_COLOR, repTierLabel } from "../reputation";
+import { useGuildReputation } from "./Reputation";
 /**
  * Page Guilde de Forever (lot « Guilde », refonte du 23/10) : Membres, Course au 60 et Historique (journal de guilde).
  * Membres (disposition A, 31/10) : une barre fixe en haut, « Par perso / Par joueur » à gauche et, en Par perso avec la
@@ -451,6 +452,8 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
   const [ask, setAsk] = useState<{ userId: string; action: "owner" | "remove" } | null>(null);
   const byGuid = useMemo(() => new Map(data.chars.map(c => [c.guid, c])), [data]);
   const memberOf = new Map(members.map(m => [m.userId, m]));
+  // Réputation (01/12/2026) : titre et palier sous le nom
+  const repOf = new Map((useGuildReputation(groupId).data?.members ?? []).map(r => [r.userId, r]));
   const accounts = new Set(data.players.map(p => p.account?.userId).filter(Boolean));
   const siteOnly = members.filter(m => !accounts.has(m.userId));
   const needle = q.trim().toLowerCase();
@@ -507,6 +510,14 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
                         : <CharName name={main.name} cls={main.cls} />}
                       <span className="lvn">{main.level}</span>{p.me && <span className="tag gold">{t("Toi")}</span>}{m?.banker && m.role === "member" && <span className="tag">{t("Banquier")}</span>}</span>
                     <small>{[main.cls ? gt.cls(main.cls) : null, main.race].filter(Boolean).join(" · ") || t("Classe inconnue")}</small>
+                    {(() => {
+                      const r = p.account ? repOf.get(p.account.userId) : undefined;
+                      return r && r.tier !== "neutral" ? (
+                        <small className="gp-rep" title={t("Réputation : {tier}", { tier: repTierLabel(r.tier) })}>
+                          <i style={{ background: REP_TIER_COLOR[r.tier] }} aria-hidden="true" />{r.title ?? repTierLabel(r.tier)}
+                        </small>
+                      ) : null;
+                    })()}
                   </span>
                 </span>
                 <span className={`gp-rank${main.rankIndex <= 1 ? " off" : ""}`} role="cell" title={main.rank}>{main.rank}</span>

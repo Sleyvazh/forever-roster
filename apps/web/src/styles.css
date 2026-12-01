@@ -3350,3 +3350,22 @@ p.rp-meta { margin: 0; color: var(--ink); }
   .rs-prizes li { grid-template-columns: 28px minmax(0, 1fr); }
   .rs-prize-names { grid-column: 2; text-align: left; }
 }
+
+/* ---------- Réputation envers la guilde (01/12/2026) : barre façon jeu, fiche, Accueil, Membres ---------- */
+.rep-sec { display: grid; gap: 8px; margin: 4px 0 12px; }
+.rep-who { display: flex; align-items: baseline; gap: 8px; }
+.rep-title { font-family: var(--f-display, inherit); color: var(--gold); font-style: italic; }
+.rep-bar { display: flex; align-items: center; gap: 10px; }
+.rep-track { position: relative; flex: 1 1 auto; max-width: 420px; height: 18px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--rc) 55%, var(--line)); background: color-mix(in srgb, var(--rc) 12%, var(--panel)); overflow: hidden; }
+.rep-track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 85%, white), var(--rc)); }
+.rep-track b { position: relative; display: block; text-align: center; font: 600 12px/18px var(--f-body); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+.rep-bar.sm .rep-track { height: 14px; } .rep-bar.sm .rep-track b { font-size: 11px; line-height: 14px; }
+.rep-num { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.rep-from summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.rep-src, .rep-recent, .rep-ms { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13.5px; }
+.rep-src li { display: flex; justify-content: space-between; max-width: 320px; }
+.rep-recent li, .rep-ms li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; }
+.rep-recent .plus { color: var(--ok); } .rep-recent .minus { color: var(--bad); }
+.rep-choice { max-width: 260px; }
+.rep-dot, .gp-rep i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.gp-who small.gp-rep { display: flex; align-items: center; gap: 5px; color: var(--gold); font-style: italic; }
