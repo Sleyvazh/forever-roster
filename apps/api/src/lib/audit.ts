@@ -15,6 +15,7 @@ export type AuditType =
   | "loot_count_corrected" | "loot_history_imported"
   | "quest_created" | "quest_updated" | "quest_cancelled" | "quest_closed" | "quest_taker_removed" | "group_quests_linked" | "group_quests_unlinked"
   | "raid_summary_posted" | "raid_summary_removed"
+  | "reputation_adjusted" | "reputation_titles"
   | "device_linked" | "device_pair_denied" | "device_unlinked"
   | "battlenet_import_list" | "battlenet_import"
   | "reports_channel_linked"

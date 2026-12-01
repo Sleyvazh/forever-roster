@@ -1,7 +1,7 @@
 import {
   BANK_REQUEST_NOTE_MAX, BANK_REQUEST_REASON_MAX, characterRoles, classRoles, endOfDay, hasDungeonLevel, LEVEL_ANNOUNCES, levelsText, normalizeGuid, OUTING_ROLES, outingDays, roleOf,
   type BankRequest, type GuildBankLogResponse, type GuildBankResponse, type GuildCharsResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse, type GuildRaceResponse,
-  type HomeAgendaItem, type SignupStatus,
+  repTitle, type GuildMove, type HomeAgendaItem, type RepTitles, type SignupStatus,
 } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -22,6 +22,8 @@ import { characterFields } from "../lib/character-schema";
 import { badRequest, notFound, parse } from "../lib/http";
 import { groupOutings, signupName, signupsOf } from "../lib/outings";
 import { currentUser, requireAuth } from "../lib/session";
+import { memberNames, milestonesOf, repDefaults } from "../lib/reputation";
+import { reqLang, type Lang } from "../lib/i18n";
 
 /**
  * Guilde du jeu (Forever, lot « Guilde ») : membres, mains et alts, historique, Course au 60, accueil de la guilde.
@@ -69,6 +71,21 @@ const DAY = 86400e3;
 /** Raids d'aujourd'hui commencés depuis moins de 3 h : encore à l'agenda. */
 const RECENT_MS = 3 * 3600e3;
 const COMING: SignupStatus[] = ["present", "late"];
+
+/** Paliers de réputation comme lignes de l'historique (id négatif : jamais celui d'un événement du jeu). */
+async function repMoves(db: Db, groupId: string, before: Date | undefined, limit: number, lang: Lang): Promise<{ moves: GuildMove[]; more: boolean }> {
+  const [g] = await db.select({ name: groups.name, custom: groups.repTitles }).from(groups).where(eq(groups.id, groupId));
+  const rows = await milestonesOf(db, groupId, { before, limit: limit + 1 });
+  const names = await memberNames(db, groupId, [...new Set(rows.map(r => r.userId))]);
+  return {
+    more: rows.length > limit,
+    moves: rows.slice(0, limit).map(r => ({
+      id: -r.id, kind: "rep", at: r.at.toISOString(),
+      who: { name: names.get(r.userId)?.name ?? "?", guid: null, cls: (names.get(r.userId)?.cls ?? null) as GuildMove["who"]["cls"], level: null, joinedAt: null },
+      by: null, rank: null, tier: r.tier, title: repTitle(r.tier, (g?.custom ?? {}) as RepTitles, g?.name ?? "", repDefaults(lang)),
+    })),
+  };
+}
 
 export async function guildRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
@@ -125,11 +142,17 @@ export async function guildRoutes(app: FastifyInstance) {
   app.get("/:id/guild/history", async (req): Promise<GuildHistoryResponse> => {
     const u = currentUser(req);
     const { id } = parse(gid, req.params);
-    const q = parse(z.object({ kind: z.enum(["all", "joins", "leaves", "ranks"]).default("all"), before: z.iso.datetime({ offset: true }).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
+    const q = parse(z.object({ kind: z.enum(["all", "joins", "leaves", "ranks", "rep"]).default("all"), before: z.iso.datetime({ offset: true }).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
     await ctx(id, u.id);
     const data = await loadGuild(db, id);
     if (!data.gg) return { moves: [], journal: null, since: null, more: false };
-    const { moves, more } = await guildMoves(db, id, data.members, { types: MOVE_FILTERS[q.kind], before: q.before ? new Date(q.before) : undefined, limit: q.limit });
+    const before = q.before ? new Date(q.before) : undefined;
+    const game = q.kind === "rep" ? { moves: [], more: false } : await guildMoves(db, id, data.members, { types: MOVE_FILTERS[q.kind], before, limit: q.limit });
+    // Réputation (01/12/2026) : paliers atteints, mêlés au journal du jeu
+    const rep = q.kind === "all" || q.kind === "rep" ? await repMoves(db, id, before, q.limit, reqLang(req)) : { moves: [], more: false };
+    const all = [...game.moves, ...rep.moves].sort((a, b) => b.at.localeCompare(a.at));
+    const moves = all.slice(0, q.limit);
+    const more = game.more || rep.more || all.length > q.limit;
     const [oldest] = await db.select({ at: guildEvents.at }).from(guildEvents).where(eq(guildEvents.groupId, id)).orderBy(asc(guildEvents.at)).limit(1);
     return {
       moves, more,

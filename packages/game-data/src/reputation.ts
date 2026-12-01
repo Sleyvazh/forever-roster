@@ -79,3 +79,35 @@ export function crossings(gains: readonly RepGain[], reached: readonly RepTier[]
   }
   return out;
 }
+
+/** Choix du joueur : null = titre du plus haut palier, « none » = aucun, ou un palier déjà atteint (sinon le plus haut). */
+export type RepTitleChoice = RepTier | "none" | null;
+export function chosenTitle(choice: RepTitleChoice, tier: RepTier, custom: RepTitles, guildName: string, defaults?: Record<RepTitledTier, string>): string | null {
+  if (choice === "none") return null;
+  const pick = choice && choice !== "neutral" && tierRank(choice) <= tierRank(tier) ? choice : tier;
+  return repTitle(pick, custom, guildName, defaults);
+}
+
+/* ----- Réponses de l'API ----- */
+
+/** Membre dans Membres › Par joueur : palier et titre (pas le total : pas de classement). */
+export interface RepMember { userId: string; tier: RepTier; title: string | null }
+export interface ReputationResponse {
+  members: RepMember[];
+  /** Titres en vigueur ({guilde} remplacé) et ceux renommés par les officiers (bruts). */
+  titles: Record<RepTitledTier, string>;
+  custom: RepTitles;
+}
+export interface RepRecentGain { source: RepSource; points: number; at: string; label: string }
+/** Fiche du joueur : total, palier et barre, titre, détail par source et derniers gains. */
+export interface RepDetail {
+  userId: string; total: number; tier: RepTier; floor: number; next: number | null; inTier: number; span: number;
+  title: string | null; choice: RepTitleChoice;
+  /** Paliers atteints qu'il peut choisir comme titre. */
+  reached: RepTitledTier[];
+  bySource: Partial<Record<RepSource, number>>;
+  recent: RepRecentGain[];
+}
+export interface RepMilestoneView { userId: string; name: string; cls: string | null; tier: RepTier; title: string | null; at: string }
+/** Carte de l'Accueil : ma réputation et les paliers de la guilde des 7 derniers jours. */
+export interface RepRecentResponse { me: RepDetail | null; milestones: RepMilestoneView[] }

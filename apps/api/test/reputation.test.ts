@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { craftOrders, outings, outingSignups, quests, questTakers, raidLogs, raids, reputationAdjustments, reputationMilestones } from "../src/db/schema";
+import { auditEvents, craftOrders, gameGuilds, groupMembers, groups, outings, outingSignups, quests, questTakers, raidLogs, raids, reputationAdjustments, reputationMilestones } from "../src/db/schema";
 import { purgeExpired } from "../src/lib/outings";
 import { reputationOf, syncMilestones } from "../src/lib/reputation";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
@@ -139,5 +139,101 @@ describe("paliers", () => {
     await syncMilestones(db(), g.id);
     expect((await reputationOf(db(), g.id)).get(id(p.Vex!))).toMatchObject({ total: 600, reached: "friendly" });
     expect((await db().select().from(reputationMilestones).where(eq(reputationMilestones.userId, id(p.Vex!)))).length).toBe(1);
+  });
+});
+
+describe("routes", () => {
+  const officer = async (groupId: string, s: Signed) => { await db().update(groupMembers).set({ role: "officer" }).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, id(s)))); };
+
+  it("fiche d'un joueur : total, palier, barre, détail par source, 10 derniers gains ; réservé aux membres et à Forever", async () => {
+    const { g, p } = await guild(["Kael", "Vex"]);
+    for (let i = 0; i < 12; i++) await paidQuest(g.id, p.Vex!, [{ s: p.Kael!, state: "received" }], `Q${i}`);
+    const r = await p.Vex!.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`);
+    expect(r.statusCode).toBe(200);
+    const d = r.json().reputation;
+    expect(d).toMatchObject({ total: 3000, tier: "friendly", floor: 1500, next: 4500, inTier: 1500, span: 3000, title: "Ami de la guilde", choice: null, reached: ["friendly"], bySource: { quest: 3000 } });
+    expect(d.recent).toHaveLength(10);
+    expect(d.recent[0]).toMatchObject({ source: "quest", points: 250 });
+    // Le donneur : 12 × 100
+    expect((await p.Vex!.c.get(`/api/groups/${g.id}/reputation/${id(p.Vex!)}`)).json().reputation).toMatchObject({ total: 1200, tier: "neutral", title: null, bySource: { questPaid: 1200 } });
+    const stranger = await signedIn(env);
+    expect((await stranger.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`)).statusCode).toBe(404);
+    await db().update(groups).set({ game: "retail" }).where(eq(groups.id, g.id));
+    expect((await p.Vex!.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`)).statusCode).toBe(404);
+  });
+
+  it("liste des membres : palier et titre, sans total", async () => {
+    const { g, p } = await guild(["Kael"]);
+    for (let i = 0; i < 6; i++) await paidQuest(g.id, p.Chef!, [{ s: p.Kael!, state: "received" }], `Q${i}`);
+    const r = (await p.Kael!.c.get(`/api/groups/${g.id}/reputation`)).json();
+    expect(r.members.find((m: { userId: string }) => m.userId === id(p.Kael!))).toEqual({ userId: id(p.Kael!), tier: "friendly", title: "Ami de la guilde" });
+    expect(JSON.stringify(r)).not.toContain("total");
+    expect(r.titles.exalted).toBe(`Légende de Rep R${n}`);
+    // En anglais : titres par défaut traduits
+    const en = (await p.Kael!.c.req("GET", `/api/groups/${g.id}/reputation`, undefined, { "x-lang": "en" })).json();
+    expect(en.titles).toMatchObject({ friendly: "Friend of the guild", exalted: `Legend of Rep R${n}` });
+  });
+
+  it("choix du titre : aucun, un palier atteint ; pas un palier jamais atteint", async () => {
+    const { g, p } = await guild(["Kael"]);
+    await db().insert(reputationAdjustments).values({ groupId: g.id, userId: id(p.Kael!), delta: 5000, reason: "Fondateur", byName: "Chef" });
+    const put = (title: unknown) => p.Kael!.c.put(`/api/groups/${g.id}/reputation/title`, { title });
+    expect((await put("none")).statusCode).toBe(200);
+    expect((await p.Kael!.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`)).json().reputation).toMatchObject({ tier: "honored", title: null, choice: "none" });
+    expect((await put("friendly")).statusCode).toBe(200);
+    expect((await p.Kael!.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`)).json().reputation.title).toBe("Ami de la guilde");
+    expect((await put("exalted")).statusCode).toBe(400);
+    expect((await put("n'importe")).statusCode).toBe(400);
+    expect((await put(null)).statusCode).toBe(200);
+    expect((await p.Kael!.c.get(`/api/groups/${g.id}/reputation/${id(p.Kael!)}`)).json().reputation.title).toBe("Pilier de la guilde");
+  });
+
+  it("titres de la guilde : renommés par les officiers (40 caractères au plus), vide = par défaut, journal", async () => {
+    const { g, p } = await guild(["Kael", "Offi"]);
+    await officer(g.id, p.Offi!);
+    const base = `/api/groups/${g.id}/reputation/titles`;
+    expect((await p.Kael!.c.put(base, { honored: "Pilier" })).statusCode).toBe(403);
+    expect((await p.Offi!.c.put(base, { honored: "x".repeat(41) })).statusCode).toBe(400);
+    expect((await p.Offi!.c.put(base, { honored: "Roc de {guilde}", exalted: "Gloire" })).statusCode).toBe(200);
+    let r = (await p.Kael!.c.get(`/api/groups/${g.id}/reputation`)).json();
+    expect(r.titles).toMatchObject({ honored: `Roc de Rep R${n}`, exalted: "Gloire", friendly: "Ami de la guilde" });
+    expect(r.custom).toEqual({ honored: "Roc de {guilde}", exalted: "Gloire" });
+    expect((await p.Offi!.c.put(base, { honored: "", exalted: "Gloire" })).statusCode).toBe(200);
+    r = (await p.Kael!.c.get(`/api/groups/${g.id}/reputation`)).json();
+    expect(r.titles.honored).toBe("Pilier de la guilde");
+    expect((await db().select().from(auditEvents).where(and(eq(auditEvents.groupId, g.id), eq(auditEvents.type, "reputation_titles")))).length).toBe(2);
+  });
+
+  it("correction : officiers seulement, motif, de −5 000 à +5 000, membre de la guilde ; journal", async () => {
+    const { g, p } = await guild(["Kael", "Offi"]);
+    await officer(g.id, p.Offi!);
+    const adj = (s: Signed, userId: string, body: object) => s.c.post(`/api/groups/${g.id}/reputation/${userId}/adjust`, body);
+    expect((await adj(p.Kael!, id(p.Kael!), { delta: 500, reason: "Pour moi" })).statusCode).toBe(403);
+    expect((await adj(p.Offi!, id(p.Kael!), { delta: 500, reason: "a" })).statusCode).toBe(400);
+    expect((await adj(p.Offi!, id(p.Kael!), { delta: 0, reason: "Rien" })).statusCode).toBe(400);
+    expect((await adj(p.Offi!, id(p.Kael!), { delta: 5001, reason: "Trop" })).statusCode).toBe(400);
+    expect((await adj(p.Offi!, id((await signedIn(env))), { delta: 50, reason: "Pas d'ici" })).statusCode).toBe(404);
+    const r = await adj(p.Offi!, id(p.Kael!), { delta: 1600, reason: "Organisation de la soirée" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().reputation).toMatchObject({ total: 1600, tier: "friendly" });
+    expect(r.json().reputation.recent[0]).toMatchObject({ source: "adjust", points: 1600, label: "Organisation de la soirée" });
+    const [a] = await db().select().from(auditEvents).where(and(eq(auditEvents.groupId, g.id), eq(auditEvents.type, "reputation_adjusted")));
+    expect(a!.meta).toMatchObject({ target: id(p.Kael!), delta: 1600, reason: "Organisation de la soirée" });
+  });
+
+  it("Accueil : ma réputation et les paliers annoncés des 7 derniers jours ; historique de la guilde", async () => {
+    const { g, p, chars } = await guild(["Kael", "Vex"]);
+    await syncMilestones(db(), g.id); // premier relevé (rien à poser)
+    await db().insert(reputationAdjustments).values({ groupId: g.id, userId: id(p.Kael!), delta: 4600, reason: "Bonus", byName: "Chef" });
+    await syncMilestones(db(), g.id);
+    const r = (await p.Vex!.c.get(`/api/groups/${g.id}/reputation/recent`)).json();
+    expect(r.me).toMatchObject({ userId: id(p.Vex!), tier: "neutral" });
+    expect(r.milestones.map((m: { name: string; tier: string }) => `${m.name}:${m.tier}`)).toEqual([`${chars.Kael}:honored`, `${chars.Kael}:friendly`]);
+    // Historique : paliers mêlés au journal (guilde liée), et seuls avec kind=rep
+    await db().insert(gameGuilds).values({ groupId: g.id, key: `rep-${g.id}`, name: "Les Lanternes", linkedByName: "Chef" });
+    const h = (await p.Vex!.c.get(`/api/groups/${g.id}/guild/history?kind=rep`)).json();
+    expect(h.moves.map((m: { kind: string; tier: string; who: { name: string } }) => `${m.kind}:${m.tier}:${m.who.name}`)).toEqual([`rep:honored:${chars.Kael}`, `rep:friendly:${chars.Kael}`]);
+    expect((await p.Vex!.c.get(`/api/groups/${g.id}/guild/history?kind=all`)).json().moves).toHaveLength(2);
+    expect((await p.Vex!.c.get(`/api/groups/${g.id}/guild/history?kind=joins`)).json().moves).toHaveLength(0);
   });
 });

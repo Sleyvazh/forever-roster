@@ -6,13 +6,17 @@
  * compte pas deux fois. Le plafond des sorties (2 par jour de Paris) s'applique à la lecture ; les corrections des
  * officiers s'ajoutent. Les paliers atteints sont posés dans `reputation_milestones` et ne sont jamais retirés.
  */
-import { attendanceStatus, capOutings, crossings, REP_GAINS, tierOf, tierRank, type RepGain, type RepTier, type SignupStatus } from "@forever/game-data";
+import {
+  attendanceStatus, capOutings, chosenTitle, crossings, progressOf, REP_GAINS, REP_TIER_KEYS, tierOf, tierRank,
+  type RepDetail, type RepGain, type RepSource, type RepTier, type RepTitleChoice, type RepTitledTier, type RepTitles, type SignupStatus,
+} from "@forever/game-data";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import {
   characters, craftOrders, groupCharacters as gc, groupMembers, groups, outings, outingSignups, quests, questTakers, raidLogs, raids, raidSignups,
-  reputationAdjustments, reputationGains, reputationMilestones,
+  reputationAdjustments, reputationGains, reputationMilestones, users,
 } from "../db/schema";
+import { N, tr, type Lang } from "./i18n";
 import { groupGame, nameIndex } from "./log-names";
 
 type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
@@ -117,4 +121,44 @@ export async function syncAllMilestones(db: Tx, now = new Date()) {
   const list = await db.select({ id: groups.id }).from(groups)
     .where(and(eq(groups.game, "forever"), sql`exists (select 1 from ${groupMembers} where ${groupMembers.groupId} = ${groups.id})`));
   for (const g of list) await syncMilestones(db, g.id, now);
+}
+
+/** Vue de la fiche : barre, titre choisi, détail par source, 10 derniers gains. */
+/** Titres par défaut dans la langue du lecteur ({guilde} = nom de la guilde). */
+export const repDefaults = (lang: Lang): Record<RepTitledTier, string> => ({
+  friendly: tr(lang, N("Ami de la guilde")), honored: tr(lang, N("Pilier de la guilde")), revered: tr(lang, N("l'Inébranlable")), exalted: tr(lang, N("Légende de {guilde}")),
+});
+
+export function detailOf(userId: string, s: Standing, choice: RepTitleChoice, custom: RepTitles, guildName: string, defaults: Record<RepTitledTier, string>): RepDetail {
+  const pr = progressOf(s.total, s.reached);
+  const bySource: Partial<Record<RepSource, number>> = {};
+  for (const g of s.gains) bySource[g.source] = (bySource[g.source] ?? 0) + g.points;
+  return {
+    userId, total: s.total, ...pr,
+    title: chosenTitle(choice, pr.tier, custom, guildName, defaults), choice,
+    reached: REP_TIER_KEYS.filter((t): t is RepTitledTier => t !== "neutral" && tierRank(t) <= tierRank(pr.tier)),
+    bySource,
+    recent: s.gains.slice(0, 10).map(g => ({ source: g.source, points: g.points, at: g.at.toISOString(), label: g.label })),
+  };
+}
+
+/** Nom affiché d'un joueur dans la guilde : son main (classe comprise), sinon son nom sur le site. */
+export async function memberNames(db: Tx, groupId: string, userIds: string[]) {
+  const out = new Map<string, { name: string; cls: string | null }>();
+  if (!userIds.length) return out;
+  for (const u of await db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, userIds))) out.set(u.id, { name: u.name, cls: null });
+  const mains = await db.select({ userId: gc.userId, name: characters.name, cls: characters.cls }).from(gc).innerJoin(characters, eq(characters.id, gc.characterId))
+    .where(and(eq(gc.groupId, groupId), eq(gc.isMain, true), inArray(gc.userId, userIds)));
+  for (const m of mains) out.set(m.userId, { name: m.name, cls: m.cls || null });
+  return out;
+}
+
+/** Paliers posés (plus récents d'abord ; même date : le plus haut d'abord). */
+export async function milestonesOf(db: Tx, groupId: string, opts: { announcedSince?: Date; before?: Date; limit: number }) {
+  return db.select().from(reputationMilestones)
+    .where(and(eq(reputationMilestones.groupId, groupId),
+      opts.announcedSince ? and(eq(reputationMilestones.announced, true), sql`${reputationMilestones.createdAt} >= ${opts.announcedSince}`) : undefined,
+      opts.before ? sql`${reputationMilestones.at} < ${opts.before}` : undefined))
+    .orderBy(sql`${reputationMilestones.at} desc, array_position(array['friendly','honored','revered','exalted'], ${reputationMilestones.tier}) desc`)
+    .limit(opts.limit);
 }

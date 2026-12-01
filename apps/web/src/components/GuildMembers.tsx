@@ -16,7 +16,8 @@ import { ClassDot } from "./Outings";
 import { PlayerSheet } from "./PlayerSheet";
 import { RowMenu } from "./RowMenu";
 
-import { N, t, tn, tx } from "../i18n";
+import { dateLocale, N, t, tn, tx } from "../i18n";
+import { repTierLabel } from "../reputation";
 /**
  * Page Guilde de Forever (lot « Guilde », refonte du 23/10) : Membres, Course au 60 et Historique (journal de guilde).
  * Membres (disposition A, 31/10) : une barre fixe en haut, « Par perso / Par joueur » à gauche et, en Par perso avec la
@@ -409,7 +410,7 @@ export function GuildMembersTab({ groupId, groupName, view, members, myRole, myI
 
   let body: ReactNode;
   if (view === "course") return <GuildRace groupId={groupId} nav={nav} empty={empty} />;
-  if (view === "historique") body = <History groupId={groupId} nav={nav} empty={empty} linked={data ? !!data.link : null} />;
+  if (view === "historique") body = <History groupId={groupId} groupName={groupName} nav={nav} empty={empty} linked={data ? !!data.link : null} />;
   else body = (
     <div className="stack">
       <MembersBar by={by} onBy={chooseBy} mode={by === "persos" && linked ? mode : undefined} onMode={chooseMode} />
@@ -727,14 +728,17 @@ function Chars({ groupId, groupName, data, sheets, notLinked, members, myRole, m
 const MOVE: Record<GuildMove["kind"], { cls: string; s: string; label: string }> = {
   join: { cls: "in", s: "+", label: N("Arrivée") }, leave: { cls: "out", s: "−", label: N("Départ") }, remove: { cls: "out", s: "−", label: N("Renvoi") },
   promote: { cls: "up", s: "↑", label: N("Promotion") }, demote: { cls: "down", s: "↓", label: N("Rétrogradation") },
+  rep: { cls: "rep", s: "★", label: N("Réputation") },
 };
 /** Ce qui s'est passé, en peu de mots (les noms complets viennent du journal du jeu). */
-export function moveText(m: GuildMove) {
+export function moveText(m: GuildMove, guild = "") {
+  if (m.kind === "rep") return t("est maintenant {tier} auprès de {guild}", { tier: repTierLabel(m.tier ?? "friendly"), guild });
   if (m.kind === "join") return t("rejoint la guilde");
   if (m.kind === "promote" || m.kind === "demote") return m.rank ? t("passe {rank}", { rank: m.rank }) : m.kind === "promote" ? t("passe au rang supérieur") : t("passe au rang inférieur");
   return t("quitte la guilde");
 }
 function moveDetail(m: GuildMove) {
+  if (m.kind === "rep") return m.title ? t("titre : {title}", { title: m.title }) : null;
   if (m.kind === "join") return m.by ? t("invitation de {name}", { name: m.by }) : null;
   if (m.kind === "promote" || m.kind === "demote") return m.by ? t("par {name}", { name: m.by }) : null;
   return [m.kind === "remove" && m.by ? t("renvoi par {name}", { name: m.by }) : null, m.who.level ? t("niveau {n}", { n: m.who.level }) : null, m.who.joinedAt ? t("arrivée le {date}", { date: dayMonth(m.who.joinedAt) }) : null].filter(Boolean).join(" · ") || null;
@@ -743,9 +747,11 @@ export const MoveSign = ({ m }: { m: GuildMove }) => <span className="s" aria-la
 export const moveClass = (m: GuildMove) => MOVE[m.kind].cls;
 /** Heure d'un événement du journal : le jeu ne la donne qu'à l'heure près (« il y a N heures »). */
 const hourText = (iso: string) => t("vers {h} h", { h: zonedParts(new Date(iso)).hour });
+/** Heure exacte (paliers de réputation : notés par le site). */
+const timeText = (iso: string) => new Intl.DateTimeFormat(dateLocale(), { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).format(new Date(iso));
 
-function History({ groupId, nav, empty, linked }: { groupId: string; nav: (right?: ReactNode) => ReactNode; empty: ReactNode; linked: boolean | null }) {
-  const [kind, setKind] = useState<"all" | "joins" | "leaves" | "ranks">("all");
+function History({ groupId, groupName, nav, empty, linked }: { groupId: string; groupName: string; nav: (right?: ReactNode) => ReactNode; empty: ReactNode; linked: boolean | null }) {
+  const [kind, setKind] = useState<"all" | "joins" | "leaves" | "ranks" | "rep">("all");
   const q = useInfiniteQuery({
     queryKey: guildKeys.history(groupId, kind),
     queryFn: ({ pageParam }) => fetchHistory(groupId, kind, pageParam),
@@ -766,7 +772,7 @@ function History({ groupId, nav, empty, linked }: { groupId: string; nav: (right
       {nav()}
       <div className="row between">
         <div className="seg" role="group" aria-label={t("Événements")}>
-          {([["all", t("Tout")], ["joins", t("Arrivées")], ["leaves", t("Départs")], ["ranks", t("Rangs")]] as const).map(([k, l]) => <button key={k} type="button" className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+          {([["all", t("Tout")], ["joins", t("Arrivées")], ["leaves", t("Départs")], ["ranks", t("Rangs")], ["rep", t("Réputation")]] as const).map(([k, l]) => <button key={k} type="button" className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
         </div>
         {first && <span className="muted small">{first.journal ? (first.since ? t("Journal de guilde relevé par l'addon · depuis le {date}", { date: dayMonth(first.since) }) : t("Journal de guilde relevé par l'addon")) : t("Journal de guilde pas encore relevé")}</span>}
       </div>
@@ -781,8 +787,10 @@ function History({ groupId, nav, empty, linked }: { groupId: string; nav: (right
                 return (
                   <li key={m.id} className={moveClass(m)}>
                     <MoveSign m={m} /><ClassDot cls={m.who.cls} />
-                    <span className="t"><CharName name={m.who.name} cls={m.who.cls} /> {moveText(m)}{detail && <small>{detail}</small>}</span>
-                    <time dateTime={m.at} title={t("{day}, à l'heure près (journal du jeu)", { day: shortDay(m.at) })}>{hourText(m.at)}</time>
+                    <span className="t"><CharName name={m.who.name} cls={m.who.cls} /> {moveText(m, groupName)}{detail && <small>{detail}</small>}</span>
+                    {m.kind === "rep"
+                      ? <time dateTime={m.at} title={shortDay(m.at)}>{timeText(m.at)}</time>
+                      : <time dateTime={m.at} title={t("{day}, à l'heure près (journal du jeu)", { day: shortDay(m.at) })}>{hourText(m.at)}</time>}
                   </li>
                 );
               })}</ul>

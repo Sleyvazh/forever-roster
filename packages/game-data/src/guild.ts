@@ -9,6 +9,7 @@
 import { BANK_MAX_TABS, BANK_SLOTS } from "./bank";
 import { CLASSES, LAUNCH_AT, MAX_LEVEL, type ClassName } from "./core";
 import { GAME_TIMEZONE, zonedParts } from "./time";
+import type { RepTier } from "./reputation";
 import { sealError, sealState } from "./seal";
 
 /* ---------- GUID et noms ---------- */
@@ -397,7 +398,7 @@ export interface GuildMembersResponse {
 }
 export interface GuildCharsResponse { chars: GuildChar[]; total: number; players: Pick<GuildPlayer, "key" | "account" | "main">[] }
 
-export type GuildMoveKind = "join" | "leave" | "remove" | "promote" | "demote";
+export type GuildMoveKind = "join" | "leave" | "remove" | "promote" | "demote" | "rep";
 /** Événement de l'historique (journal de guilde) : arrivée (invité par), départ, renvoi (par), promotion ou rétrogradation (par, nouveau rang). */
 export interface GuildMove {
   id: number; kind: GuildMoveKind;
@@ -406,6 +407,9 @@ export interface GuildMove {
   who: { name: string; guid: string | null; cls: ClassName | null; level: number | null; joinedAt: string | null };
   by: string | null;
   rank: string | null;
+  /** « rep » (réputation, 01/12/2026) : palier atteint auprès de la guilde, et son titre ; date exacte. */
+  tier?: RepTier;
+  title?: string | null;
 }
 export interface GuildHistoryResponse {
   moves: GuildMove[];

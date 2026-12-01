@@ -534,5 +534,13 @@
  "Ce résumé a été retiré par un officier.": "This summary was removed by an officer.",
  "Réservé aux officiers et à celui qui a créé le raid.": "For officers and the raid's creator only.",
  "Résumé introuvable.": "Summary not found.",
- "Plusieurs guildes du site sont liées à ce serveur Discord : tape /logs dans un salon lié à ta guilde.": "Several website guilds are linked to this Discord server: type /logs in a channel linked to your guild."
+ "Plusieurs guildes du site sont liées à ce serveur Discord : tape /logs dans un salon lié à ta guilde.": "Several website guilds are linked to this Discord server: type /logs in a channel linked to your guild.",
+ "La réputation n'existe que pour les guildes Forever.": "Reputation only exists for Forever guilds.",
+ "Ce titre se gagne avec la réputation : palier pas encore atteint.": "This title is earned with reputation: standing not reached yet.",
+ "Seuls les officiers renomment les titres.": "Only officers can rename the titles.",
+ "Seuls les officiers corrigent la réputation.": "Only officers can correct reputation.",
+ "Ami de la guilde": "Friend of the guild",
+ "Pilier de la guilde": "Pillar of the guild",
+ "l'Inébranlable": "the Unshakable",
+ "Légende de {guilde}": "Legend of {guilde}"
 }

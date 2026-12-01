@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capOutings, crossings, DEFAULT_REP_TITLES, progressOf, REP_GAINS, REP_TIERS, repTitle, tierOf, type RepGain } from "./reputation";
+import { capOutings, chosenTitle, crossings, DEFAULT_REP_TITLES, progressOf, REP_GAINS, REP_TIERS, repTitle, tierOf, type RepGain } from "./reputation";
 
 const g = (source: RepGain["source"], points: number, at: string): RepGain => ({ source, points, at: new Date(at), label: source, ref: at });
 
@@ -53,5 +53,14 @@ describe("barème de réputation", () => {
     expect(crossings(gains, ["friendly"])).toEqual([{ tier: "honored", at: new Date("2026-11-04T10:00:00Z") }]);
     // L'ordre d'entrée ne compte pas
     expect(crossings([...gains].reverse(), ["friendly", "honored"])).toEqual([]);
+  });
+
+  it("chosenTitle : le plus haut par défaut, aucun, ou un palier déjà atteint", () => {
+    expect(chosenTitle(null, "revered", {}, "PeB")).toBe("l'Inébranlable");
+    expect(chosenTitle("none", "revered", {}, "PeB")).toBeNull();
+    expect(chosenTitle("friendly", "revered", {}, "PeB")).toBe("Ami de la guilde");
+    // Un palier pas (ou plus) atteint : retour au plus haut
+    expect(chosenTitle("exalted", "revered", {}, "PeB")).toBe("l'Inébranlable");
+    expect(chosenTitle(null, "neutral", {}, "PeB")).toBeNull();
   });
 });

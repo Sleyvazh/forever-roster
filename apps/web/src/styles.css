@@ -1661,6 +1661,7 @@ a.ag-t:hover { color: var(--gold); }
 .moves .s, .gh .s { font: 700 15px/1 var(--f-mono); text-align: center; }
 .moves .in .s, .gh li.in .s { color: var(--ok); } .moves .out .s, .gh li.out .s { color: var(--bad); }
 .moves .up .s, .gh li.up .s { color: var(--gold); } .moves .down .s, .gh li.down .s { color: var(--warn); }
+.gh li.rep .s { color: #2fc5c0; }
 .moves small { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
 
 /* Membres : barre fixe (Par perso / Par joueur, Liste du jeu / Fiches du site), ligne de la course, joueurs, alts en pastilles */
