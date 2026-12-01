@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "30 novembre 2026";
+const UPDATED = "1 décembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
@@ -246,6 +246,14 @@ const ROWS: Row[] = [
     basis: "Intérêt légitime",
     keep: "Tant que la guilde existe, ou jusqu'à ce qu'un officier retire le résumé (il n'est plus visible) ; effacés avec la guilde.",
     who: "Tout le monde, par le lien du résumé (page publique, non indexée) : les mêmes chiffres sont déjà publics sur Warcraft Logs. Les morts n'y sont qu'un total, sans nom.",
+  },
+  {
+    title: "Réputation envers la guilde",
+    data: "Les points que tu gagnes dans une guilde Forever (quêtes faites ou données et payées, commandes réalisées, raids où tu étais présent, sorties où tu avais une place), avec leur date et leur titre ; les corrections des officiers (points, motif, qui) ; les paliers atteints et leur date ; le titre que tu choisis d'afficher.",
+    why: "Montrer ce que chacun apporte à la guilde, avec des paliers et des titres façon jeu.",
+    basis: "Intérêt légitime",
+    keep: "Tant que tu es dans la guilde et qu'elle existe ; effacés avec ton compte ou la guilde. Ce que tu as gagné reste si tu pars puis reviens.",
+    who: "Les membres de la guilde : ton palier et ton titre (Membres, Accueil, Historique) ; ton total et d'où il vient, dans ta fiche de joueur. Pas de classement.",
   },
   {
     title: "Sondages",

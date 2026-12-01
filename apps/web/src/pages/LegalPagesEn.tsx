@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "November 30, 2026";
+const UPDATED = "December 1, 2026";
 
 const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
 
@@ -220,6 +220,14 @@ const ROWS: Row[] = [
     basis: "Legitimate interest",
     keep: "As long as the guild exists, or until an officer removes the summary (it is no longer visible); deleted with the guild.",
     who: "Anyone with the summary's link (public page, not indexed): the same figures are already public on Warcraft Logs. Deaths only appear as a total, without names.",
+  },
+  {
+    title: "Reputation with the guild",
+    data: "The points you earn in a Forever guild (quests done or given and paid, crafting orders done, raids you attended, dungeon runs where you had a spot), with their date and title; officers' corrections (points, reason, who); the standings reached and their date; the title you choose to display.",
+    why: "Showing what everyone brings to the guild, with in-game-style standings and titles.",
+    basis: "Legitimate interest",
+    keep: "As long as you are in the guild and it exists; deleted with your account or the guild. What you earned stays if you leave and come back.",
+    who: "The guild's members: your standing and title (Members, Home, History); your total and where it comes from, in your player sheet. No leaderboard.",
   },
   {
     title: "Polls",

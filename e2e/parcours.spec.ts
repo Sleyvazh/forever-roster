@@ -707,10 +707,10 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.locator(".topnav").getByRole("link", { name: "Guilde" }).click();
   });
 
-  await test.step("groupe : Administration en six sections, code de liaison d'un salon Discord", async () => {
+  await test.step("groupe : Administration en sept sections, code de liaison d'un salon Discord", async () => {
     await page.getByRole("link", { name: "Administration" }).click();
     await expect(page.getByRole("heading", { name: "Invitations" })).toBeVisible();
-    await expect(page.locator(".adm-nav button")).toHaveCount(6);
+    await expect(page.locator(".adm-nav button")).toHaveCount(7);
     // Guilde : le nom, la guilde du jeu (pas encore liée) et la zone sensible au même endroit
     await page.locator(".adm-nav").getByRole("button", { name: /^Guilde/ }).click();
     await expect(page.getByRole("region", { name: "Guilde du jeu" })).toContainText("Non liée");
