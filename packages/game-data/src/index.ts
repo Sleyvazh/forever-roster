@@ -29,3 +29,4 @@ export * from "./bis-sources-web";
 export * from "./polls";
 export * from "./quests";
 export * from "./instances";
+export * from "./reputation";
