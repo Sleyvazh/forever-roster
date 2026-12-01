@@ -1,10 +1,12 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
+import path from "node:path";
 import pg from "pg";
 
 /**
  * Réputation envers la guilde (01/12/2026) : carte de l'Accueil (ma barre, palier d'un autre membre), puis un officier
  * renomme un titre dans Administration › Réputation. Gains posés en base. Noms inventés.
+ * Captures : SHOTS_DIR=/chemin npx playwright test reputation
  */
 const test = base.extend<{ page: Page }>({
   page: async ({ page }, use) => {
@@ -53,12 +55,14 @@ test("réputation : carte de l'Accueil et titres des officiers", async ({ page, 
     await expect(card.getByText("6 230 / 10 500")).toBeVisible();
     await expect(card.getByText("« Pilier de la guilde »")).toBeVisible();
     await expect(card.getByText("Corvin est maintenant Amical")).toBeVisible();
+    if (process.env.SHOTS_DIR) await card.screenshot({ path: path.join(process.env.SHOTS_DIR, "reputation-accueil.png") });
 
     await page.goto(`/groups/${group}/admin?section=reputation`);
     await expect(page.getByRole("heading", { name: "Titres de réputation" })).toBeVisible();
     await page.getByLabel("Honoré").fill("Roc de {guilde}");
     await page.getByRole("button", { name: "Enregistrer" }).click();
     await expect(page.getByText("Titres enregistrés.")).toBeVisible();
+    if (process.env.SHOTS_DIR) await page.locator(".adm-body").screenshot({ path: path.join(process.env.SHOTS_DIR, "reputation-admin.png") });
 
     await page.goto(`/groups/${group}`);
     await expect(page.getByRole("region", { name: /Réputation/ }).getByText("« Roc de Les Braises »")).toBeVisible();

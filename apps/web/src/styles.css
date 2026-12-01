@@ -3356,7 +3356,7 @@ p.rp-meta { margin: 0; color: var(--ink); }
 .rep-who { display: flex; align-items: baseline; gap: 8px; }
 .rep-title { font-family: var(--f-display, inherit); color: var(--gold); font-style: italic; }
 .rep-bar { display: flex; align-items: center; gap: 10px; }
-.rep-track { position: relative; flex: 1 1 auto; max-width: 420px; height: 18px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--rc) 55%, var(--line)); background: color-mix(in srgb, var(--rc) 12%, var(--panel)); overflow: hidden; }
+.rep-track { position: relative; flex: 1 1 auto; max-width: 420px; height: 18px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--rc) 55%, var(--line)); background: color-mix(in srgb, var(--rc) 18%, #1b1913); overflow: hidden; }
 .rep-track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 85%, white), var(--rc)); }
 .rep-track b { position: relative; display: block; text-align: center; font: 600 12px/18px var(--f-body); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
 .rep-bar.sm .rep-track { height: 14px; } .rep-bar.sm .rep-track b { font-size: 11px; line-height: 14px; }
