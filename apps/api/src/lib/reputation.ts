@@ -7,7 +7,7 @@
  * officiers s'ajoutent. Les paliers atteints sont posés dans `reputation_milestones` et ne sont jamais retirés.
  */
 import {
-  attendanceStatus, capOutings, chosenTitle, crossings, progressOf, REP_GAINS, REP_TIER_KEYS, tierOf, tierRank,
+  atTime, attendanceStatus, capOutings, chosenTitle, crossings, progressOf, REP_GAINS, REP_TIER_KEYS, tierOf, tierRank,
   type RepDetail, type RepGain, type RepSource, type RepTier, type RepTitleChoice, type RepTitledTier, type RepTitles, type SignupStatus,
 } from "@forever/game-data";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
@@ -67,12 +67,19 @@ export async function harvestGains(db: Tx, groupId: string, now = new Date()) {
   }
 
   // Sorties passées : 50 à chaque compte qui avait une place (pas en liste d'attente)
-  const outs = await db.select({ id: outings.id, title: outings.title, scheduledAt: outings.scheduledAt, expiresAt: outings.expiresAt, userId: outingSignups.userId })
+  const outs = await db.select({ id: outings.id, title: outings.title, day: outings.day, scheduledAt: outings.scheduledAt, expiresAt: outings.expiresAt, userId: outingSignups.userId })
     .from(outingSignups).innerJoin(outings, eq(outings.id, outingSignups.outingId))
     .where(and(eq(outings.groupId, groupId), lte(outings.expiresAt, now), isNotNull(outingSignups.userId), isNull(outingSignups.waitingSince)));
-  for (const o of outs) rows.push({ groupId, userId: o.userId!, source: "outing", ref: o.id, points: REP_GAINS.outing, label: o.title, at: o.scheduledAt ?? o.expiresAt });
+  for (const o of outs) rows.push({ groupId, userId: o.userId!, source: "outing", ref: o.id, points: REP_GAINS.outing, label: o.title,
+    // Sans heure (« dès que complet ») : midi du jour de la sortie (elle finit à minuit, le lendemain compterait)
+    at: o.scheduledAt ?? atTime(o.day, "12:00") ?? o.expiresAt });
 
-  for (let i = 0; i < rows.length; i += 500) await db.insert(reputationGains).values(rows.slice(i, i + 500)).onConflictDoNothing();
+  // Seulement ce qui n'est pas encore relevé (l'index unique garde de deux relevés en même temps)
+  const key = (r: { userId: string; source: string; ref: string }) => `${r.userId}:${r.source}:${r.ref}`;
+  const have = new Set((await db.select({ userId: reputationGains.userId, source: reputationGains.source, ref: reputationGains.ref }).from(reputationGains)
+    .where(eq(reputationGains.groupId, groupId))).map(key));
+  const fresh = rows.filter(r => !have.has(key(r)));
+  for (let i = 0; i < fresh.length; i += 500) await db.insert(reputationGains).values(fresh.slice(i, i + 500)).onConflictDoNothing();
 }
 
 export interface Standing { total: number; gains: RepGain[]; reached: RepTier }

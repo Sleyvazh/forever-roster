@@ -111,6 +111,18 @@ describe("gains", () => {
     expect(rep.get(id(p.Vex!))?.total ?? 0).toBe(0);
   });
 
+  it("sortie sans heure : comptée le jour de la sortie (elle finit à minuit), pas le lendemain", async () => {
+    const { g, p } = await guild(["Kael"]);
+    const mk = async (day: string, sched: Date | null, expires: Date) => {
+      const [o] = await db().insert(outings).values({ groupId: g.id, dungeon: "other", title: "S", day, scheduledAt: sched, expiresAt: expires, creatorName: "X" }).returning();
+      await db().insert(outingSignups).values({ outingId: o!.id, userId: id(p.Kael!), displayName: "Kael", role: "DPS" });
+    };
+    // Deux « dès que complet » le 20 (fin : minuit, Paris), deux à heure fixe le 21 au matin
+    for (let i = 0; i < 2; i++) await mk("2026-11-20", null, new Date("2026-11-20T23:00:00Z"));
+    for (let i = 0; i < 2; i++) await mk("2026-11-21", new Date(`2026-11-21T0${8 + i}:00:00Z`), new Date(`2026-11-21T1${i}:00:00Z`));
+    expect(await totalOf(g.id, p.Kael!)).toBe(200);
+  });
+
   it("correction d'un officier : ajoutée au total, avec son motif", async () => {
     const { g, p } = await guild(["Kael"]);
     await paidQuest(g.id, p.Chef!, [{ s: p.Kael!, state: "received" }]);
