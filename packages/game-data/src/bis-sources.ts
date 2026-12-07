@@ -1,5 +1,5 @@
 /**
- * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026. Elles servent tant que l'addon
+ * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026 et le 07/12/2026. Elles servent tant que l'addon
  * n'a rien appris et qu'aucun admin n'a corrigé l'objet (la base l'emporte sur cette table). Un objet présent ici
  * compte comme obtenable même si personne ne l'a encore vu en jeu.
  *
@@ -22,6 +22,9 @@ const TIMESAVER_BIS = "https://timesaver.gg/tools/wow-forever/bis/druid/feral";
 const METABOT_OUTLAW = "https://metabot.gg/en/wow-forever/items/outlaws-collar";
 const WIKI_LW = "https://warcraft.wiki.gg/wiki/Forever_leatherworking_patterns";
 const MMONSTER_PVP = "https://mmonster.co/wow-forever/guides/pvp/gear";
+// Relevé du 07/12/2026
+const CQ_WATCHERS = "https://conquestcapped.com/guides/wow-forever/the-watchers-reputation/";
+const METHOD_ONY = "https://www.method.gg/wow-forever/onyxias-lair-attunement-in-wow-forever-how-to-get-the-drakefire-amulet";
 
 const drop = (where: string, npc: string, ref: string): BisSource => ({ kind: "drop", where, npc, ref });
 const craft = (profession: string, skill: number | undefined, ref: string): BisSource => ({ kind: "craft", profession, ...(skill ? { skill } : {}), ref });
@@ -31,6 +34,7 @@ const quest = (where: string | undefined, name: string, ref: string): BisSource 
 const rep = (faction: string, standing: BisSource["standing"], ref: string): BisSource => ({ kind: "reputation", faction, ...(standing ? { standing } : {}), ref });
 const zone = (where: string, ref: string): BisSource => ({ kind: "drop", where, ref });
 const world = (ref: string, npc?: string): BisSource => ({ kind: "world", ...(npc ? { npc } : {}), ref });
+const watchers = (standing: BisSource["standing"]): BisSource => ({ kind: "reputation", where: "Winterspring", npc: "Nelanna Keeneye", faction: "The Watchers", standing, ref: CQ_WATCHERS });
 const rank14 = (where: string, npc: string): BisSource => ({ kind: "pvp", where, npc, cost: "22500 Honor + 20 Alterac Valley Mark", ref: MMONSTER_PVP });
 
 export const BIS_SOURCE_SEED: Record<number, BisSource> = {
@@ -147,4 +151,23 @@ export const BIS_SOURCE_SEED: Record<number, BisSource> = {
   272850: rank14("Stormwind", "Captain O'Neal"), // Premier Grand Marshal's Stave
   272848: rank14("Stormwind", "Captain O'Neal"), // Premier Grand Marshal's Battle Hammer
   272858: rank14("Stormwind", "Captain O'Neal"), // Premier Grand Marshal's Demolisher
+  // 07/12/2026 — conquestcapped.com (The Watchers, numéros Wowhead Forever ; PNJ : gamingcy.com)
+  275968: watchers("friendly"), // Initiate's Signet of Ferocity
+  275972: watchers("honored"), // Tracker's Signet of Ferocity
+  275976: watchers("revered"), // Watcher's Signet of Ferocity
+  275981: watchers("exalted"), // Warden's Signet of Ferocity
+  275971: watchers("friendly"), // Initiate's Signet of Vigilance
+  275975: watchers("honored"), // Tracker's Signet of Vigilance
+  275980: watchers("revered"), // Watcher's Signet of Vigilance
+  275984: watchers("exalted"), // Warden's Signet of Vigilance
+  275969: watchers("friendly"), // Initiate's Signet of Brilliance
+  275973: watchers("honored"), // Tracker's Signet of Brilliance
+  275977: watchers("revered"), // Watcher's Signet of Brilliance
+  275982: watchers("exalted"), // Warden's Signet of Brilliance
+  275970: watchers("friendly"), // Initiate's Signet of Resolve
+  275974: watchers("honored"), // Tracker's Signet of Resolve
+  275979: watchers("revered"), // Watcher's Signet of Resolve
+  275983: watchers("exalted"), // Warden's Signet of Resolve
+  // 07/12/2026 — method.gg (harmonisation d'Onyxia ; numéro : Wowhead Forever item=16309)
+  16309: quest("Upper Blackrock Spire", "Blood of the Black Dragon Champion (Horde) / Drakefire Amulet (Alliance)", METHOD_ONY), // Drakefire Amulet
 };

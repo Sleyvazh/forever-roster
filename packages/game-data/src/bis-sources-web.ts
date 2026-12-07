@@ -1,7 +1,7 @@
 /**
  * Provenances par nom d'objet (module BiS), relevées sur le web le 25/11/2026 : tables de butin et récompenses de quête des
  * donjons de niveau 50 à 60 (wowtbc.gg), boutique de Pix Xizzix (conquestcapped.com), quêtes du Tier 0.5 (Feralheart) et
- * quelques quêtes de zone. Par nom plutôt que par numéro : Forever a souvent plusieurs objets du même nom (versions Classic
+ * quelques quêtes de zone ; le 07/12/2026, patrons Forever de compétence 300 sans numéro publié. Par nom plutôt que par numéro : Forever a souvent plusieurs objets du même nom (versions Classic
  * et Forever, variantes de spé du Tier 0.5) ; la route /api/bis n'applique le nom qu'à l'objet vu en jeu, ou au plus
  * récent si aucun ne l'est. BIS_SOURCE_SEED (par numéro) et les corrections d'admin passent avant.
  *
@@ -970,5 +970,31 @@ const ROWS: Record<string, Row> = {
   "Wyrmtongue Shoulders": ["drop", "Stratholme", "Balnazzar", R1],
 };
 
-export const BIS_SOURCE_BY_NAME: Record<string, BisSource> = Object.fromEntries(Object.entries(ROWS).map(([name, [kind, where, npc, ref, cost]]) =>
-  [name, { kind, where, npc, ref, ...(cost ? { cost } : {}) }]));
+// 07/12/2026 — artisanat sans numéro publié (warcraft.wiki.gg : patrons Forever, compétence 300 ; PNJ des patrons non précisé)
+const WIKI_LW = "https://warcraft.wiki.gg/wiki/Forever_leatherworking_patterns";
+const WIKI_BS = "https://warcraft.wiki.gg/wiki/Forever_blacksmithing_plans";
+const lw300: BisSource = { kind: "craft", profession: "Leatherworking", skill: 300, ref: WIKI_LW };
+const CRAFTS: Record<string, BisSource> = {
+  "Grovekeeper Boots": lw300,
+  "Grovekeeper Grips": lw300,
+  "Grovekeeper Handguards": lw300,
+  "Grovekeeper Kilt": lw300,
+  "Grovekeeper Legguards": lw300,
+  "Grovekeeper Mantle": lw300,
+  "Grovekeeper Mitts": lw300,
+  "Grovekeeper Pauldrons": lw300,
+  "Grovekeeper Sandals": lw300,
+  "Grovekeeper Shoulderpads": lw300,
+  "Grovekeeper Trousers": lw300,
+  "Wildstalker's Gauntlets": lw300,
+  "Wildstalker's Greaves": lw300,
+  "Wildstalker's Legguards": lw300,
+  "Wildstalker's Spaulders": lw300,
+  "Greenhammer": { kind: "craft", profession: "Blacksmithing", skill: 300, ref: WIKI_BS },
+};
+
+export const BIS_SOURCE_BY_NAME: Record<string, BisSource> = {
+  ...Object.fromEntries(Object.entries(ROWS).map(([name, [kind, where, npc, ref, cost]]) =>
+    [name, { kind, where, npc, ref, ...(cost ? { cost } : {}) } satisfies BisSource])),
+  ...CRAFTS,
+};
