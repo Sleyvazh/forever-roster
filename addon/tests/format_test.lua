@@ -151,11 +151,8 @@ if siteFRG then
       local v = grp.sources[13340]
       check(v and v.kind == "drop" and v.mapId == 329 and v.where == "Stratholme" and v.npc == "Baron Rivendare", "sample.frg : provenance V de la cape")
       check(grp.sources[8345] and grp.sources[8345].mapId == nil and grp.sources[8345].profession == "Leatherworking", "sample.frg : provenance d'artisanat")
-      local q = grp.quests[1]
-      check(#grp.quests == 1 and q.id == "0c1d2e3f-0000-4000-8000-000000000001" and q.type == "collect" and q.giver == "Brisa"
-        and q.reward == "5 po" and q.due == 1794086400 and q.free == 1 and q.places == 2 and q.itemId == 8169 and q.qty == 20 and q.minLevel == nil,
-        "sample.frg : quête J")
-      check(q and #q.takers == 1 and q.takers[1].state == "taken" and q.takers[1].names[1] == "Thalwen", "sample.frg : preneur K")
+      -- Plus de quêtes de guilde depuis l'allègement du 08/12/2026 : le site n'envoie plus J ni K
+      check(#grp.quests == 0, "sample.frg : plus de quête J ni de preneur K")
     else
       check(next(grp.bisLists) == nil and next(grp.sources) == nil and #grp.quests == 0, "sample.frg : groupe sans BiS ni quêtes")
     end

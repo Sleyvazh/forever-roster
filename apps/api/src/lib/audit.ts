@@ -13,6 +13,7 @@ export type AuditType =
   | "template_discord_linked" | "template_discord_unlinked"
   | "group_character_changed" | "group_loot_settings" | "group_nudge_settings" | "raid_nudged" | "raid_ask_sent" | "group_orders_linked" | "group_orders_unlinked" | "group_outings_linked" | "group_outings_unlinked" | "group_polls_linked" | "group_polls_unlinked" | "poll_end_changed" | "group_creators" | "group_lang" | "raid_council"
   | "loot_count_corrected" | "loot_history_imported"
+  // Quêtes de guilde (retirées le 08/12/2026) : gardés pour les lignes déjà au journal
   | "quest_created" | "quest_updated" | "quest_cancelled" | "quest_closed" | "quest_taker_removed" | "group_quests_linked" | "group_quests_unlinked"
   | "raid_summary_posted" | "raid_summary_removed"
   | "device_linked" | "device_pair_denied" | "device_unlinked"

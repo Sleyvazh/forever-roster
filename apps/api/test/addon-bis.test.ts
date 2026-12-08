@@ -79,24 +79,6 @@ describe("FRG : listes BiS et provenances", () => {
   });
 });
 
-describe("FRG : quêtes de guilde", () => {
-  it("J et K : quête ouverte avec son preneur nommé par ses persos ; quête annulée absente", async () => {
-    const w = await world("Brumes");
-    const base = `/api/groups/${w.g.id}/quests`;
-    const q = (await w.chef.c.post(base, { type: "collect", title: "Du cuir pour mes sacoches", objectiveItemId: 4304, objectiveQty: 20, rewardCopper: 50000, places: 2 })).json();
-    const quest = q.quest ?? q;
-    expect((await w.gor.c.post(`${base}/${quest.id}/take`, {})).statusCode).toBe(200);
-    const gone = (await w.chef.c.post(base, { type: "help", title: "Escorte annulée", objectiveText: "M'escorter", rewardText: "Une bière" })).json();
-    expect((await w.chef.c.del(`${base}/${(gone.quest ?? gone).id}`)).statusCode).toBe(200);
-
-    const text = (await groupExport(db(), w.g.id, w.gor.user.id, null)).text;
-    const j = lines(text, "J");
-    expect(j).toHaveLength(1);
-    expect(j[0]).toMatch(new RegExp(`^J;${quest.id};collect;Du cuir pour mes sacoches;Thalwen;5 po;0;1;2;4304;20;;0$`));
-    expect(lines(text, "K")).toEqual([`K;${quest.id};taken;Gorrak`]);
-  });
-});
-
 describe("FRG : grosse guilde", () => {
   it("les mains d'abord, le bloc reste signé et sous 60 000 octets", async () => {
     const w = await world("Legion");

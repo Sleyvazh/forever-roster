@@ -70,11 +70,6 @@ const EXTRAS: GroupExportExtras = {
     { itemId: 280051, kind: "quest", where: "Blackrock Spire", npc: "Feralheart" },
     { itemId: 13965, kind: "drop", where: "Upper Blackrock Spire", npc: "General Drakkisath", mapId: 229 },
   ],
-  quests: [{
-    id: "0c1d2e3f-0000-4000-8000-000000000001", type: "collect", title: "20 Cuir épais pour la guilde", giver: "Brisa Fendlune", reward: "5 po",
-    dueAt: 1794086400, free: 1, places: 2, itemId: 8169, qty: 20, objective: "", minLevel: null,
-    takers: [{ names: ["Thalwen"], state: "taken" }],
-  }],
 };
 
 const rrgRaid = (status: RosterGroupRaid["status"], character: RosterGroupRaid["character"]): RosterGroupRaid =>

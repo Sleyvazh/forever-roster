@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { bisLines, groupAddonExport, type GroupExportBisList, type GroupExportQuest, type GroupExportSource } from "./addon";
+import { bisLines, groupAddonExport, type GroupExportBisList, type GroupExportSource } from "./addon";
 import { canonicalGroupBlock, groupBlockSignature, type GroupBlockSigner } from "./share";
 import { testSigner, verifyWithTestKey } from "./test-signer";
 
 /**
- * BiS et quêtes de guilde en jeu (addon 1.7.8) : lignes W (liste BiS d'un perso), V (provenance d'un objet visé),
- * J (quête ouverte) et K (preneur), signées, hors du compte de END, après les Y et avant M. Noms fictifs.
+ * BiS en jeu (addon 1.7.8) : lignes W (liste BiS d'un perso) et V (provenance d'un objet visé), signées, hors du compte de
+ * END, après les Y et avant M. Les lignes J et K des quêtes de guilde ne partent plus (allègement du 08/12/2026). Noms fictifs.
  */
 
 const G = { id: "4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b", name: "Les Lanternes" };
@@ -24,28 +24,22 @@ const SOURCES: GroupExportSource[] = [
   { itemId: 13340, kind: "drop", where: "Stratholme", npc: "Baron Rivendare", mapId: 329 },
   { itemId: 8345, kind: "craft", profession: "Leatherworking" },
 ];
-const QUEST: GroupExportQuest = {
-  id: "0c1d2e3f-0000-4000-8000-000000000001", type: "collect", title: "20 Cuir épais; pour la guilde\nvite", giver: "Brisa Fendlune",
-  reward: "5 po", dueAt: AT + 86400, free: 1, places: 2, itemId: 8169, qty: 20, objective: "", minLevel: null,
-  takers: [{ names: ["Gorrak", "Gorrik"], state: "taken" }],
-};
 
 const frg = (extras: Parameters<typeof groupAddonExport>[10], sign?: GroupBlockSigner) =>
   groupAddonExport(G, AT, [{ id: R1, name: "Molten Core", at: AT + 86400, status: null, character: null, signups: [{ name: "Gorrak", status: "present", at: AT - 60 }] }],
     [], [{ itemId: 13340, characters: ["Thalwen"] }], ["Offa"], undefined, { members: ["Thalwen", "Gorrak"], sign }, [], undefined, extras);
 const lines = (text: string) => text.split("\n");
 
-describe("lignes W, V, J, K", () => {
-  it("W, V, J, K après les Y et avant M, hors du compte de END", () => {
-    const text = frg({ bisLists: [THALWEN], sources: SOURCES, quests: [QUEST] });
+describe("lignes W et V", () => {
+  it("W et V après les Y et avant M, hors du compte de END, sans J ni K", () => {
+    const text = frg({ bisLists: [THALWEN], sources: SOURCES });
     const ls = lines(text);
     const idx = (p: string) => ls.findIndex(l => l.startsWith(p));
     expect(ls[idx("W;")]).toBe("W;Thalwen;m;Feral Cat;0:8345:8345:0,3:13340:15138:0,13:13965:0:1");
     expect(ls.filter(l => l.startsWith("V;"))).toEqual(["V;8345;craft;0;;;Leatherworking", "V;13340;drop;329;Stratholme;Baron Rivendare;"]);
-    expect(ls[idx("J;")]).toBe(`J;${QUEST.id};collect;20 Cuir épais  pour la guilde vite;Brisa;5 po;${AT + 86400};1;2;8169;20;;0`);
-    expect(ls[idx("K;")]).toBe(`K;${QUEST.id};taken;Gorrak,Gorrik`);
+    expect(ls.some(l => /^[JK];/.test(l))).toBe(false);
     expect(idx("Y;")).toBeLessThan(idx("W;"));
-    expect(idx("K;")).toBeLessThan(idx("M;"));
+    expect(idx("V;")).toBeLessThan(idx("M;"));
     // Le compte de END ne compte que R, P et B
     const end = ls.find(l => l.startsWith("END;"))!;
     expect(end).toBe("END;2");
@@ -56,12 +50,12 @@ describe("lignes W, V, J, K", () => {
     expect(lines(frg(undefined)).some(l => /^[WVJK];/.test(l))).toBe(false);
   });
 
-  it("le bloc reste signé, et une liste ou une quête changée en route ne l'est plus", async () => {
+  it("le bloc reste signé, et une liste changée en route ne l'est plus", async () => {
     const { sign } = await testSigner();
-    const text = frg({ bisLists: [THALWEN], sources: SOURCES, quests: [QUEST] }, sign);
+    const text = frg({ bisLists: [THALWEN], sources: SOURCES }, sign);
     const sig = groupBlockSignature(text)!;
     expect(await verifyWithTestKey(canonicalGroupBlock(text, "FRG"), sig.signature)).toBe(true);
-    for (const forged of [text.replace("3:13340:15138:0", "3:13340:13340:1"), text.replace(";5 po;", ";500 po;"), text.replace("K;" + QUEST.id + ";taken", "K;" + QUEST.id + ";paid")]) {
+    for (const forged of [text.replace("3:13340:15138:0", "3:13340:13340:1"), text.replace("V;8345;craft", "V;8345;vendor")]) {
       expect(forged).not.toBe(text);
       expect(await verifyWithTestKey(canonicalGroupBlock(forged, "FRG"), sig.signature)).toBe(false);
     }

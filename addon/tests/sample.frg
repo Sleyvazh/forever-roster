@@ -20,10 +20,8 @@ V;13340;drop;329;Stratholme;Baron Rivendare;
 V;8345;craft;0;;;Leatherworking
 V;280051;quest;0;Blackrock Spire;Feralheart;
 V;13965;drop;229;Upper Blackrock Spire;General Drakkisath;
-J;0c1d2e3f-0000-4000-8000-000000000001;collect;20 Cuir épais pour la guilde;Brisa;5 po;1794086400;1;2;8169;20;;0
-K;0c1d2e3f-0000-4000-8000-000000000001;taken;Thalwen
 M;Brindille,Greta,Thalwen,Tournicoti
-Z;a3de5db8;fJprcZbzt9E+9OYyyJ/P1wrhOSG900GeLQUhvfd69ln2YXHBYvcESR5bpcUbqoT3yVmniu2agfygeCktux5UStby/FPt0YV/Gp+vZ/PVbg1uQlhTQqyItKiBqf88BbZt/oRTuAzTghU9RXGg8DQhtb3/TnEMRTKFzBjTGyOJedOMzB65UsUGDoowx7XhYGz3yvtSymuBujwALaggcxMh4sj5c/bNdwzZlIuQuZDgVZv7qG7+JY/PyyRjNeH5stjrjjmOjXh0242QZx/XSBkAqERNJBlRdCQlZFMuxB5GuxEBKrOMZvQ2q+uEstSubydVgr14N9LoMEctRGDbo3A9vQ==
+Z;a3de5db8;GphLPiJJbW52/b6K0WJP6Pda4I3oQ3eFJeL04K4l1RexpJ+D1sAY3DR7ID4Qpr2BK5x/BaL16u84iru8wdFSYP1UyMi+OfmGbNpun82e2Xzz8eJHh0uF/+254COh82J/OyFwpquosLYWsriNM6sRs0IrbCcvaEs6W5VWtgLYC6aYXl0Y0lcq73jTYfzY73XoPNVFOIoDF1576vWO3dM0mprrv58thhC1e1ihPQtFmsgi8AVJZrsKNz7uX6vE4AqSXFPHFqNCwp26rfJ3kIjI5b8SD2H8QXlBh7OKYC991B+ephaXH7jumyFH86cGR2R+pXmviF63uziyhDh9ZJYXtA==
 END;4
 FRG;1;5a2f3e4d-c5b6-47a8-9b8c-7d6e5f4a3b2c;1794000000;Les Retardataires
 R;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;0;Onyxia;;;journal

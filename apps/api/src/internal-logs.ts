@@ -30,7 +30,7 @@ export function logsRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
       if (!(e instanceof HttpError) || e.status !== 404) throw e;
       const all = await db.select().from(groups).where(or(
         eq(groups.discordGuildId, guildId), eq(groups.outingsGuildId, guildId), eq(groups.pollsGuildId, guildId),
-        eq(groups.questsGuildId, guildId), eq(groups.ordersGuildId, guildId),
+        eq(groups.ordersGuildId, guildId),
       ));
       if (all.length === 1) return all[0]!;
       if (all.length > 1) throw badRequest(N("Plusieurs guildes du site sont liées à ce serveur Discord : tape /logs dans un salon lié à ta guilde."));

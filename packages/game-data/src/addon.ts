@@ -1,6 +1,5 @@
 import { GEAR_SLOTS, type Role, type SignupStatus } from "./core";
 import type { BisSource, GearSlot } from "./bis";
-import type { QuestType, TakerState } from "./quests";
 import { placesText, type OutingPlaces } from "./outings";
 import type { BossSheet, ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
@@ -117,15 +116,7 @@ export interface GroupExportBisList {
 export interface GroupExportSource {
   itemId: number; kind: BisSource["kind"]; where?: string; npc?: string; profession?: string; mapId?: number | null;
 }
-/** Quête de guilde ouverte (ligne J) et ses preneurs (lignes K, nommés par les persos de leur joueur). */
-export interface GroupExportQuest {
-  id: string; type: QuestType; title: string; giver: string; reward: string;
-  /** Échéance (secondes Unix) ; 0 : aucune. */
-  dueAt: number;
-  free: number; places: number; itemId: number | null; qty: number | null; objective: string; minLevel: number | null;
-  takers: { names: string[]; state: TakerState }[];
-}
-export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[]; quests?: GroupExportQuest[] }
+export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[] }
 
 /** Place que prennent W et V dans le bloc (octets) ; au-delà, les mains d'abord, puis les alts, et on s'arrête. */
 export const MAX_BIS_BYTES = 24_000;
@@ -157,11 +148,6 @@ export function bisLines(lists: GroupExportBisList[], sources: GroupExportSource
   }
   return [...w, ...v];
 }
-
-const questLines = (q: GroupExportQuest) => [
-  ["J", q.id, q.type, clean(q.title), gameName(q.giver), clean(q.reward), q.dueAt || 0, q.free, q.places, q.itemId ?? 0, q.qty ?? 0, clean(q.objective), q.minLevel ?? 0].join(";"),
-  ...q.takers.filter(t => list(t.names)).map(t => ["K", q.id, t.state, list(t.names)].join(";")),
-];
 
 /**
  * Lot I : objets reçus sur la période du groupe, pour la colonne du conseil du butin. Une entrée par joueur
@@ -312,10 +298,9 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
     // Liste des inscrits : Y, une par raid dont `signups` est un tableau (même vide), après les X, avant M ; signée, hors de END ;
     // 16 000 octets au plus (signupsLines)
     ...signupsLines(raids),
-    // BiS en jeu (addon 1.7.8) : W listes BiS et V provenances (MAX_BIS_BYTES, mains d'abord), J quêtes ouvertes et K
-    // preneurs ; après les Y, avant M ; signées, hors de END
+    // BiS en jeu (addon 1.7.8) : W listes BiS et V provenances (MAX_BIS_BYTES, mains d'abord) ; après les Y, avant M ;
+    // signées, hors de END (les lignes J et K des quêtes de guilde ne partent plus depuis l'allègement du 08/12/2026)
     ...bisLines(extras.bisLists ?? [], extras.sources ?? []),
-    ...(extras.quests ?? []).flatMap(questLines),
     // Partage entre joueurs : M (persos du groupe, prénoms comme la ligne O) toujours, en dernier ; Z ajoutée par sealGroupBlock
     `M;${list(share.members ?? [])}`,
   ];
