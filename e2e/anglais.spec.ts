@@ -6,7 +6,7 @@ import { sealText } from "../packages/game-data/src/seal";
 /**
  * Version anglaise (10/11/2026), lot E1 : accueil public en anglais (/?lang=en, puis le cookie fr-lang), connexion,
  * inscription, mot de passe oublié et pages légales en anglais ; FR | EN en bas de page ; langue gardée dans le compte
- * (retrouvée sans le cookie). Lot E2 : Accueil d'une guilde et Raids. Lot E3 : Sorties et Guilde (Membres, Course au 60,
+ * (retrouvée sans le cookie). Lot E2 : Accueil d'une guilde et Raids. Lot E3 : Sorties et Guilde (Membres,
  * Artisans, Banque, Historique). Sur chaque page visitée en anglais : aucun texte français. Noms inventés.
  */
 const test = base.extend<{ page: Page }>({
@@ -136,7 +136,7 @@ function frl(now: number) {
 
 /**
  * Lots E2 et E3 : Accueil de la guilde, Raids (liste, création, présence, page d'un raid et ses onglets), Sorties (liste,
- * nouvelle sortie, gestion) et Guilde (Membres, Course au 60, Artisans, Banque, Historique). Lot E4 : Mes persos (liste,
+ * nouvelle sortie, gestion) et Guilde (Membres, Artisans, Banque, Historique). Lot E4 : Mes persos (liste,
  * fiche et ses onglets, profil), Compte (chaque section), Addon, panneau Synchro (erreur de lecture, aperçu d'un export
  * collé), Signalements (les miens, la fenêtre d'envoi, la page des admins) et Administration de la guilde. Un seul compte,
  * créé en base, une seule connexion (inscriptions et connexions par formulaire : 20 par quart d'heure pour toute la suite).
@@ -248,7 +248,7 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
     await page.goto(`/groups/${group}/membres/joueurs`);
     await expect(page.getByRole("table", { name: "Guild players" })).toBeVisible();
     await expectEnglish(page, "Membres › Par joueur");
-    for (const [path, check] of [["course", "First to 60"], ["artisans", "Who crafts what?"], ["banque", "Supplies"], ["historique", "joins the guild"]] as const) {
+    for (const [path, check] of [["artisans", "Who crafts what?"], ["banque", "Supplies"], ["historique", "joins the guild"]] as const) {
       await page.goto(`/groups/${group}/membres/${path}`);
       await expect(page.getByText(check).first()).toBeVisible();
       await expectEnglish(page, `Guilde › ${path}`);
@@ -355,7 +355,7 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
 
   await test.step("Administration de la guilde : chaque section", async () => {
     await page.goto(`/groups/${group}/admin`);
-    for (const [section, check] of [["Invitations", "Link settings"], ["Guild", "Danger zone"], ["Discord", "Race to 60 announcements"], ["Loot", "Loot"],
+    for (const [section, check] of [["Invitations", "Link settings"], ["Guild", "Danger zone"], ["Discord", "Level-up announcements"], ["Loot", "Loot"],
       ["Feedback", "No Discord server linked."], ["Log", "Who"]] as const) {
       await page.locator(".adm-nav").getByRole("button", { name: section }).click();
       await expect(page.locator(".adm-body").getByText(check).first()).toBeVisible();

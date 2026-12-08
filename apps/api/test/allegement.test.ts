@@ -22,3 +22,13 @@ describe("quêtes de guilde retirées", () => {
     expect((await chef.c.get(`/api/groups/${g.id}/quests`)).statusCode).toBe(404);
   });
 });
+
+describe("Course au 60 retirée", () => {
+  it("plus de route de la course, plus de bloc course sur l'Accueil", async () => {
+    const { chef, g } = await guild();
+    expect((await chef.c.get(`/api/groups/${g.id}/guild/race`)).statusCode).toBe(404);
+    const home = await chef.c.get(`/api/groups/${g.id}/home`);
+    expect(home.statusCode).toBe(200);
+    expect(home.json()).not.toHaveProperty("race");
+  });
+});

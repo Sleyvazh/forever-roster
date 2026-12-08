@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LevelAnnounce } from "../src/api";
-import { createLevelAnnouncer, renderLevelAnnounce } from "../src/race";
+import { createLevelAnnouncer, renderLevelAnnounce } from "../src/levels";
 
-/** Course au 60 : annonces des montées de niveau dans le salon de la guilde (noms inventés). */
+/** Annonces des montées de niveau dans le salon de la guilde (noms inventés) ; la Course au 60 est retirée (08/12/2026). */
 
 const sixty: LevelAnnounce = {
-  id: "g:Player-4620-0A1B2C3D:60", channelId: "300000000000000002", group: { id: "g", name: "Les Lanternes" }, url: "https://x.test/groups/g/membres/course",
+  id: "g:Player-4620-0A1B2C3D:60", channelId: "300000000000000002", group: { id: "g", name: "Les Lanternes" }, url: "https://x.test/groups/g/membres",
   name: "Kaeldra Brisevent", cls: "Warrior", level: 60, rank: 1, at: "2026-11-14T15:52:00.000Z", exact: true, when: "samedi 14/11 à 16:52",
 };
 
@@ -16,7 +16,7 @@ describe("annonce d'une montée de niveau", () => {
     const e = p.embeds[0]!;
     expect(e.title).toBe("🏆 Kaeldra Brisevent atteint le niveau 60");
     expect(e.description).toBe("1re de la guilde, 9 jours après la sortie.");
-    expect(e.footer!.text).toBe("Course au 60 · Les Lanternes · samedi 14/11 à 16:52");
+    expect(e.footer!.text).toBe("Les Lanternes · samedi 14/11 à 16:52");
     expect(e.url).toBe(sixty.url);
     expect(p.allowedMentions).toEqual({ parse: [] });
   });

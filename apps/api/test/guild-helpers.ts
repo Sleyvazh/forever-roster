@@ -1,4 +1,4 @@
-import { sealText, type GuildMembersResponse, type GuildRaceResponse } from "@forever/game-data";
+import { sealText, type GuildMembersResponse } from "@forever/game-data";
 import { expect } from "vitest";
 import { signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -49,7 +49,6 @@ export async function scene(env: TestEnv, name: string, others: string[] = []) {
   return {
     owner, g, p, get,
     guild: (s: Signed = owner) => get<GuildMembersResponse>(s, "/guild"),
-    race: (s: Signed = owner) => get<GuildRaceResponse>(s, "/guild/race"),
     promote: (o: string) => owner.c.patch(`/api/groups/${g.id}/members/${p[o]!.user.id}`, { role: "officer" }),
   };
 }

@@ -11,7 +11,7 @@ import { useSite } from "../site";
 import { isStale, onOpenSync, openSync, rememberedSyncKey, rememberSyncKey, syncState } from "../syncPanel";
 import { copyGameData } from "./CopyForGame";
 import { DialogHead, Modal } from "./Dialog";
-import { CharName } from "./GuildRace";
+import { CharName } from "./CharName";
 import { ClassIcon } from "./Icons";
 import { t, tn, tx } from "../i18n";
 import { addonTextError } from "../i18n/game";

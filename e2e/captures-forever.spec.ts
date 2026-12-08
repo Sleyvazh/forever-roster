@@ -6,7 +6,7 @@ import { sealText } from "../packages/game-data/src/seal";
 
 /**
  * Captures de Forever Roster « guilde en marche » : l'image héros de l'accueil public (apps/web/public/landing/img/forever.webp)
- * et des aperçus dans test-results/shots/forever/ : Accueil (sombre, clair, téléphone), Sorties, Course au 60, Guilde.
+ * et des aperçus dans test-results/shots/forever/ : Accueil (sombre, clair, téléphone), Sorties, Guilde.
  * Guilde fictive de 24 membres (aucun vrai pseudo ni adresse) un jeudi soir en pleine course : jeudi 19 novembre 2026, 19:40.
  *
  * La course ne part qu'à la sortie du jeu : le serveur et sa base doivent tourner à cette date, avec libfaketime
@@ -212,7 +212,6 @@ test("guilde en marche : image de l'accueil public, Accueil, Sorties, Course", a
   const shots = async (p: Page, name: string) => { await p.waitForLoadState("networkidle"); await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/${name}.png`, fullPage: true }); };
   await page.goto(`/groups/${ids.g}`);
   await expect(page.locator(".hm")).toBeVisible();
-  await expect(page.getByText("jour 15 de la course")).toBeVisible();
   await shots(page, "accueil-sombre");
 
   // Image héros de l'accueil public, 1200 × 800 : l'Accueil en 1100 × 733, agrandi d'un dixième (lisible en petit), thème sombre
@@ -222,7 +221,7 @@ test("guilde en marche : image de l'accueil public, Accueil, Sorties, Course", a
   const hp = await hero.newPage();
   await hp.clock.install({ time: now });
   await hp.goto(`/groups/${ids.g}`);
-  await expect(hp.getByText("jour 15 de la course")).toBeVisible();
+  await expect(hp.locator(".hm")).toBeVisible();
   await hp.waitForLoadState("networkidle"); await hp.waitForTimeout(400);
   const { default: sharp } = await import("sharp");
   await sharp(await hp.screenshot()).resize(1200, 800).webp({ quality: 82 }).toFile(HERO);
@@ -233,7 +232,6 @@ test("guilde en marche : image de l'accueil public, Accueil, Sorties, Course", a
 
   await page.setViewportSize({ width: 1360, height: 1000 });
   await page.goto(`/groups/${ids.g}/sorties`); await shots(page, "sorties-sombre");
-  await page.goto(`/groups/${ids.g}/membres/course`); await shots(page, "course-sombre");
   await page.goto(`/groups/${ids.g}/membres`); await shots(page, "guilde-sombre");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`/groups/${ids.g}`); await shots(page, "accueil-clair");

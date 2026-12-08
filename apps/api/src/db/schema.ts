@@ -802,12 +802,6 @@ export const outingNotices = pgTable("outing_notices", {
 /* ---------- Guilde du jeu (Forever, lot « Guilde ») ---------- */
 
 /**
- * Premiers 60 figés (dès le troisième) : gardés tels quels, même si un perso quitte la guilde ensuite.
- * seen : déjà 60 au premier relevé du perso (guilde liée en cours de course) : date et ordre inconnus.
- */
-export interface FrozenPodiumPlace { guid: string; name: string; cls: string; at: string; exact: boolean; place: number; tie: boolean; seen?: boolean }
-
-/**
  * Guilde du jeu liée à une guilde du site (Forever) : une au plus. Le lien se fait au premier relevé (FRL) envoyé par un
  * officier du site qui n'a qu'une guilde Forever sans lien (sinon il est proposé, guild_link_proposals). « Délier » efface
  * la ligne, et avec elle la liste, le journal et l'historique des niveaux (les rattachements, eux, restent : guild_links).
@@ -834,8 +828,6 @@ export const gameGuilds = pgTable("game_guilds", {
   firstRosterAt: ts("first_roster_at"),
   journalAt: ts("journal_at"),
   journalBy: text("journal_by").notNull().default(""),
-  /** Course au 60 : « Premiers 60 » figés dès le troisième (null tant qu'il y en a moins de 3). */
-  podium: jsonb("podium").$type<FrozenPodiumPlace[] | null>(),
   /**
    * Dernier relevé d'un membre écarté parce qu'il venait d'une autre guilde du jeu (nom, faction ou royaume différents ;
    * vu le 29/11 : le jeu ne donnait plus le royaume) : quand, par qui, et la guilde du jeu qu'il portait. Montré aux

@@ -5,8 +5,9 @@ import { escapeMd, type MessagePayload } from "./render";
 import type { Logger } from "./sync";
 
 /**
- * Course au 60 (Forever) : montées de niveau annoncées dans le salon de la guilde, selon son réglage (le site choisit
- * quoi annoncer et ne remet chaque montée qu'une fois). Le 60 en grand, les autres paliers en une ligne courte.
+ * Montées de niveau (Forever) annoncées dans le salon de la guilde, selon son réglage (le site choisit quoi annoncer et
+ * ne remet chaque montée qu'une fois). Le 60 en grand, les autres paliers en une ligne courte. La page de la Course au 60
+ * est retirée (08/12/2026) : le lien mène à Guilde › Membres.
  */
 
 const GOLD = 0xc8a04b;
@@ -20,7 +21,7 @@ const afterLaunch = (lang: Lang, at: number) => {
 export function renderLevelAnnounce(a: LevelAnnounce): MessagePayload {
   const lang = langOf(a.group);
   const name = escapeMd(a.name);
-  // Arrivé déjà à ce niveau (recrue) : bienvenue, sans rang dans la Course (choix de Flo du 29/11)
+  // Arrivé déjà à ce niveau (recrue) : bienvenue, sans rang (choix de Flo du 29/11)
   if (a.joined) {
     return { content: `👋 ${tr(lang, "**{name}** rejoint la guilde, déjà niveau {level}.", { name, level: a.level })}`, embeds: [], components: [], allowedMentions: { parse: [] } };
   }
@@ -32,7 +33,7 @@ export function renderLevelAnnounce(a: LevelAnnounce): MessagePayload {
         url: a.url,
         description: tr(lang, "{rank} de la guilde, {after}.", { rank, after: afterLaunch(lang, Date.parse(a.at)) }),
         color: GOLD,
-        footer: { text: `${tr(lang, "Course au 60")} · ${a.group.name} · ${a.when}`.slice(0, 2048) },
+        footer: { text: `${a.group.name} · ${a.when}`.slice(0, 2048) },
       }],
       components: [],
       allowedMentions: { parse: [] },

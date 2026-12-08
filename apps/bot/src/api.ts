@@ -92,7 +92,7 @@ export interface BankNotice {
   id: number; discordUserId: string; kind: "prepared" | "refused";
   item: string; quantity: number; by: string; reason: string; groupName: string; url: string; lang?: Lang;
 }
-/** Course au 60 (Forever) : montée de niveau à annoncer dans le salon de la guilde (une seule fois, remise par le site). */
+/** Montée de niveau (Forever) à annoncer dans le salon de la guilde (une seule fois, remise par le site). */
 export interface LevelAnnounce {
   id: string; channelId: string; group: { id: string; name: string; lang?: Lang }; url: string;
   /** Nom complet du perso. */
@@ -340,7 +340,7 @@ export class InternalApi {
   /* Demandes de retrait à la banque (Forever) */
   claimBankNotices() { return this.req<{ notices: BankNotice[] }>("POST", "/internal/discord/bank/notices/claim", {}); }
   bankNoticeSent(id: number) { return this.req<{ ok: true }>("POST", `/internal/discord/bank/notices/${id}/sent`, {}); }
-  /* Course au 60 (Forever) */
+  /* Annonces des montées de niveau (Forever) */
   claimLevelAnnounces() { return this.req<{ announces: LevelAnnounce[] }>("POST", "/internal/discord/guild/levels/claim", {}); }
   unsign(raidId: string, discordUserId: string) {
     return this.req<RaidView>("DELETE", `/internal/discord/raids/${raidId}/signup/${discordUserId}`);

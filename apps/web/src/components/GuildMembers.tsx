@@ -9,7 +9,7 @@ import { useViewPref } from "../prefs";
 import { useMe } from "../auth";
 import { siteRights, SiteMembers } from "./GroupMembers";
 import { GroupCharacters } from "./GroupRoster";
-import { CharName, GuildRace } from "./GuildRace";
+import { CharName } from "./CharName";
 import { Portrait } from "./ImageUpload";
 import { DialogHead, Modal } from "./Dialog";
 import { ClassDot } from "./Outings";
@@ -24,14 +24,14 @@ import { N, t, tn, tx } from "../i18n";
  * « À rattacher » des officiers, comptes du site ; Par perso : la liste de guilde du jeu, ou les fiches du site.
  * Les deux choix sont retenus dans le navigateur (guild-by, guild-chars-mode). Adresses : /groups/:id/membres (la vue
  * retenue), /membres/persos et /membres/joueurs (forcent la vue sans changer le choix retenu), ?vue=jeu|fiches (force le
- * mode), ?perso=<id> (ouvre toujours les fiches : ?vue=fiches s'ajoute à l'adresse), /membres/course, /membres/historique.
+ * mode), ?perso=<id> (ouvre toujours les fiches : ?vue=fiches s'ajoute à l'adresse), /membres/historique.
  * Données : GET /api/groups/:id/guild (types dans packages/game-data/src/guild.ts). Mains et alts : le lien d'un officier
  * prime ; « Est-ce ton perso ? » au joueur concerné.
  */
 
 type Guard = (fn: () => Promise<unknown>) => Promise<void>;
 /** « membres » : la vue retenue (Par perso ou Par joueur) ; « persos » et « joueurs » la forcent. */
-export type GuildView = "membres" | "joueurs" | "persos" | "course" | "historique";
+export type GuildView = "membres" | "joueurs" | "persos" | "historique";
 type GuildBy = "persos" | "joueurs";
 type CharsMode = "jeu" | "fiches";
 const BY_VALUES: readonly GuildBy[] = ["persos", "joueurs"];
@@ -353,7 +353,7 @@ function ClaimDialog({ groupId, c, onClose }: { groupId: string; c: GuildChar; o
     <Modal label="gc-t" onClose={onClose}>
       <div className="gd-body">
         <DialogHead id="gc-t" title={t("{name} est à toi ?", { name: c.name })} sub={<><ClassDot cls={c.cls} /><span>{line(c)} · {c.rank}</span></>} onClose={onClose} />
-        <p style={{ margin: 0 }}>{t("Il rejoint tes persos dans la guilde : ta ligne dans la vue Par joueur et dans la course. Un officier peut toujours corriger.")}</p>
+        <p style={{ margin: 0 }}>{t("Il rejoint tes persos dans la guilde : ta ligne dans la vue Par joueur. Un officier peut toujours corriger.")}</p>
         {err && <div className="alert error" role="alert">{err}</div>}
         <div className="row sg-actions">
           <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
@@ -383,7 +383,7 @@ export function GuildMembersTab({ groupId, groupName, view, members, myRole, myI
   const myName = useMe().data?.user?.displayName ?? t("toi");
   const officer = myRole !== "member";
   const data = q.data;
-  // Ligne au-dessus de Course au 60 : un texte à droite (départ de la course…)
+  // Ligne au-dessus de l'Historique : un texte à droite
   const nav = (right?: ReactNode) => (right ? <div className="subnav">{right}</div> : null);
   const empty = <NotLinked groupId={groupId} officer={officer} onAdmin={onAdmin} />;
   // Par perso ou Par joueur : l'adresse explicite l'emporte, sinon le choix retenu. Un clic le retient et mène à l'adresse explicite.
@@ -408,7 +408,6 @@ export function GuildMembersTab({ groupId, groupName, view, members, myRole, myI
   }, [params, setParams]);
 
   let body: ReactNode;
-  if (view === "course") return <GuildRace groupId={groupId} nav={nav} empty={empty} />;
   if (view === "historique") body = <History groupId={groupId} nav={nav} empty={empty} linked={data ? !!data.link : null} />;
   else body = (
     <div className="stack">

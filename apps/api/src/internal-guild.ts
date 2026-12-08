@@ -62,7 +62,7 @@ export function guildAnnounceRoutes(app: FastifyInstance, ctx: AppContext) {
           .where(and(eq(guildLevels.groupId, g.id), gte(guildLevels.level, d.level), gte(guildLevels.reachedAt, new Date(RACE_START)), lt(guildLevels.reachedAt, c.reachedAt), ne(guildLevels.guid, d.guid)));
         const exact = c.source === "exact";
         announces.push({
-          id: `${g.id}:${d.guid}:${d.level}`, channelId: g.channelId!, group: { id: g.id, name: g.name, lang: g.lang }, url: `${siteForGame(cfg, "forever").origin}/groups/${g.id}/membres/course`,
+          id: `${g.id}:${d.guid}:${d.level}`, channelId: g.channelId!, group: { id: g.id, name: g.name, lang: g.lang }, url: `${siteForGame(cfg, "forever").origin}/groups/${g.id}/membres`,
           name: m.name, cls: m.cls, level: d.level, rank: (before?.n ?? 0) + 1, at: c.reachedAt.toISOString(), exact, when: raceDateText(c.reachedAt.getTime(), exact, undefined, g.lang),
           joined: c.source === "seen",
         });

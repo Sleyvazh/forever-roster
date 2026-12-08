@@ -1,10 +1,10 @@
 import {
-  firstNameOf, guildKeyOf, LAUNCH_AT, MAX_LEVEL, nameKey, parseGuildBlocks, RACE_START,
+  firstNameOf, guildKeyOf, LAUNCH_AT, nameKey, parseGuildBlocks,
   type GuildBlock, type GuildExport, type ImportResult,
 } from "@forever/game-data";
-import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { gameGuilds, groupMembers, groups, guildEvents, guildLevels, guildLinkProposals, guildMembers, type FrozenPodiumPlace } from "../db/schema";
+import { gameGuilds, groupMembers, groups, guildEvents, guildLevels, guildLinkProposals, guildMembers } from "../db/schema";
 import { audit } from "./audit";
 import { dropGuildRequests } from "./bank-requests";
 import { bus } from "./events";
@@ -260,45 +260,21 @@ export async function applyGuildExport(db: Db, groupId: string, g: GuildExport, 
       sum.levels += res.length;
     }
 
-    // Niveaux au-dessus de celui d'un membre (corrigé vers le bas par une observation plus récente) : effacés, Course au 60
-    // comprise ; un podium figé qui en comptait un est refait (freezePodium, plus bas)
+    // Niveaux au-dessus de celui d'un membre (corrigé vers le bas par une observation plus récente) : effacés
     const dropped = await tx.delete(guildLevels)
       .where(and(eq(guildLevels.groupId, groupId), sql`${guildLevels.level} > (select ${guildMembers.level} from ${guildMembers} where ${guildMembers.groupId} = ${guildLevels.groupId} and ${guildMembers.guid} = ${guildLevels.guid})`))
       .returning({ guid: guildLevels.guid, level: guildLevels.level });
-    if (dropped.some(d => d.level === MAX_LEVEL && gg.podium?.some(p => p.guid === d.guid))) guildPatch.podium = null;
     sum.corrected = new Set(dropped.map(d => d.guid)).size;
 
     // 6. Banque : onglets, or et journaux
     if (g.bank) sum.bank = await applyBank(tx, groupId, g.bank, { when, sentBy: opts.userId ?? null });
 
     if (Object.keys(guildPatch).length) await tx.update(gameGuilds).set(guildPatch).where(eq(gameGuilds.groupId, groupId));
-    await freezePodium(tx, groupId);
     // 7. Niveau des fiches : celles rapprochées de la liste prennent le niveau du jeu (fiche-levels.ts)
     if (sum.roster === "applied" || sum.levels > 0 || sum.xp > 0 || lastUp.size > 0) fiches = await syncFicheLevels(tx, groupId);
   });
   if (fiches) bus.group({ t: "chars", g: groupId });
   return sum;
-}
-
-/** « Premiers 60 » figés dès le troisième : gardés tels quels ensuite (un départ ne les change plus). */
-export async function freezePodium(db: Tx, groupId: string) {
-  const [gg] = await db.select({ podium: gameGuilds.podium }).from(gameGuilds).where(eq(gameGuilds.groupId, groupId));
-  if (!gg || gg.podium) return;
-  const rows = await db.select({ guid: guildLevels.guid, at: guildLevels.reachedAt, source: guildLevels.source, name: guildMembers.name, cls: guildMembers.cls })
-    .from(guildLevels).innerJoin(guildMembers, and(eq(guildMembers.groupId, guildLevels.groupId), eq(guildMembers.guid, guildLevels.guid)))
-    .where(and(eq(guildLevels.groupId, groupId), eq(guildLevels.level, MAX_LEVEL), gte(guildLevels.reachedAt, new Date(RACE_START))))
-    .orderBy(asc(guildLevels.reachedAt), asc(guildMembers.name));
-  if (rows.length < 3) return;
-  // Les trois premiers, et ceux qui sont ex æquo avec le troisième
-  const podium: FrozenPodiumPlace[] = [];
-  for (const [i, r] of rows.entries()) {
-    const prev = podium[i - 1];
-    const tie = !!prev && prev.at === r.at.toISOString();
-    if (i >= 3 && !tie) break;
-    podium.push({ guid: r.guid, name: r.name, cls: r.cls, at: r.at.toISOString(), exact: r.source === "exact", place: tie ? prev.place : i + 1, tie, ...(r.source === "seen" && { seen: true }) });
-    if (tie) prev.tie = true;
-  }
-  await db.update(gameGuilds).set({ podium }).where(and(eq(gameGuilds.groupId, groupId), isNull(gameGuilds.podium)));
 }
 
 function summaryText(s: GuildApplySummary, lang: Lang) {

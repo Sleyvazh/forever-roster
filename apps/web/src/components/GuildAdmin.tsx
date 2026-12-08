@@ -9,7 +9,7 @@ import { dateLocale, N, t, tn, tx } from "../i18n";
 
 /**
  * Administration d'une guilde de Forever (lot « Guilde ») : guilde du jeu liée (ou proposées) et « Délier » ; réglage des
- * annonces de la Course au 60 dans « Discord et relances ». Routes : /api/groups/:id/guild/link, /guild/announces.
+ * annonces des montées de niveau dans « Discord et relances ». Routes : /api/groups/:id/guild/link, /guild/announces.
  */
 
 type Guard = (fn: () => Promise<unknown>) => Promise<void>;
@@ -44,7 +44,7 @@ export function GuildLinkSection({ groupId, guard }: { groupId: string; guard: G
         <p className="hint" style={{ margin: 0 }}>{t("La liste la plus récente, envoyée par n'importe quel membre qui a l'addon, l'emporte.")}</p>
         <div className="row">
           {confirm
-            ? <span className="row small">{t("Délier efface la liste, le journal et les niveaux (la course repart de zéro) ; les rattachements des persos restent.")}<button type="button" className="btn danger sm" onClick={() => void guard(async () => { await del(`/groups/${groupId}/guild/link`); await done(); })}>{t("Délier")}</button>
+            ? <span className="row small">{t("Délier efface la liste, le journal et les niveaux ; les rattachements des persos restent.")}<button type="button" className="btn danger sm" onClick={() => void guard(async () => { await del(`/groups/${groupId}/guild/link`); await done(); })}>{t("Délier")}</button>
                 <button type="button" className="btn ghost sm" onClick={() => setConfirm(false)}>{t("Annuler")}</button></span>
             : <button type="button" className="btn ghost sm" onClick={() => setConfirm(true)}>{t("Délier la guilde du jeu")}</button>}
         </div>
@@ -66,12 +66,12 @@ export function GuildLinkSection({ groupId, guard }: { groupId: string; guard: G
 }
 
 const OPTIONS: [LevelAnnounce, string, string][] = [
-  ["none", N("Rien"), N("Le classement reste sur le site.")],
+  ["none", N("Rien"), N("Aucune montée de niveau n'est annoncée.")],
   ["sixty", N("Les 60 seulement"), N("Un message par 60 atteint. Par défaut.")],
   ["tens", N("Tous les 10 niveaux"), N("20, 30, 40, 50 et 60 : une ligne courte, le 60 en grand.")],
 ];
 
-/** « Discord et relances » : annonces de la Course au 60 dans le salon de la guilde. */
+/** « Discord et relances » : annonces des montées de niveau dans le salon de la guilde. */
 export function RaceAnnounces({ groupId, linked, guard }: { groupId: string; linked: boolean; guard: Guard }) {
   const qc = useQueryClient();
   const q = useGuildLink(groupId);
@@ -82,7 +82,7 @@ export function RaceAnnounces({ groupId, linked, guard }: { groupId: string; lin
   });
   return (
     <section className="stack admin-sec" aria-labelledby="ann-t">
-      <h3 id="ann-t" style={{ margin: 0 }}>{t("Annonces de la Course au 60")}</h3>
+      <h3 id="ann-t" style={{ margin: 0 }}>{t("Annonces des montées de niveau")}</h3>
       {value && <>
         <fieldset className="ann" aria-labelledby="ann-t">
           {OPTIONS.map(([k, tt, sub]) => (
@@ -91,7 +91,7 @@ export function RaceAnnounces({ groupId, linked, guard }: { groupId: string; lin
         </fieldset>
         <p className="ann-prev">{value === "none" ? t("Rien n'est publié sur Discord.") : <>{tx("Aperçu : {el}, 1{el2} de la guilde, 9 jours après la sortie.", { el: <b>{t("🏆 Kaeldra Brisevent atteint le niveau 60")}</b>, el2: <sup>{t("re")}</sup> })}{value === "tens" && <><br />{tx("⬆️ {el} atteint le niveau 50 · 4{el2} de la guilde.", { el: <b>{t("Morwen Cendrevoile")}</b>, el2: <sup>{t("e")}</sup> })}</>}</>}</p>
       </>}
-      <p className="hint" style={{ margin: 0 }}>{linked ? t("Dans le salon de la guilde. Rien n'est publié avant la sortie.") : t("Dans le salon de la guilde, une fois lié. Rien n'est publié avant la sortie.")}</p>
+      <p className="hint" style={{ margin: 0 }}>{linked ? t("Dans le salon de la guilde.") : t("Dans le salon de la guilde, une fois lié.")}</p>
     </section>
   );
 }

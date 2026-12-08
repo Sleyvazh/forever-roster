@@ -10,7 +10,7 @@ import { clearInvite, readInvite, saveInvite, tokenFromLink } from "../invite";
 import { FactionBadge } from "../components/Icons";
 import { NumberField } from "../components/NumberField";
 import { ClassDot } from "../components/Outings";
-import { CharName } from "../components/GuildRace";
+import { CharName } from "../components/CharName";
 import { ClassSpecPicker } from "../components/ClassSpecPicker";
 import { CreateForm } from "./GroupsPage";
 import { N, t, tn, tx } from "../i18n";

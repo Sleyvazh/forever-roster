@@ -5,11 +5,11 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, get, patch, post, put, type Character, type GroupDetail } from "../api";
 import { useMe } from "../auth";
-import { daysUntil, longDay, seenText, useGuildHome, useGuildLink, useGuildMembers } from "../guild";
+import { longDay, seenText, useGuildHome, useGuildLink, useGuildMembers } from "../guild";
 import { absenceLabel, MyAbsences, type Absence } from "../components/Absences";
 import { GuildHead, InviteButton } from "../components/GuildHead";
 import { QuestionBand, refreshGuild } from "../components/GuildMembers";
-import { CharName, Place, Podium } from "../components/GuildRace";
+import { CharName } from "../components/CharName";
 import { FactionBadge } from "../components/Icons";
 import { ClassDot } from "../components/Outings";
 import { AnswerState, QuickAnswerButtons, useQuickAnswer } from "../components/QuickAnswer";
@@ -25,7 +25,7 @@ import { dayTitle } from "../i18n/dates";
  *   inscription optimiste), les raids plus tard dans la semaine, « Trouver quoi faire » (donjons à mon niveau, joueurs à
  *   3 niveaux près repliés).
  * - Droite : une seule carte « À faire » pour tous (mes actions, puis une partie Officiers ou Banque), mes persos (âge de la
- *   synchro) et mes absences, la Course au 60 pendant la course et encore 3 jours après la fin.
+ *   synchro) et mes absences.
  * - Les arrivées et départs ont quitté l'Accueil (Guilde › Historique). Squelettes au chargement ; erreurs avec la solution.
  * Données : GET /groups/:id/home (lot Guilde, dont `find`), GET /week, GET /characters.
  */
@@ -36,8 +36,6 @@ const errorOf = (e: unknown, def?: string) => (e instanceof ApiError ? e.message
 type RowError = { msg: string; retry: boolean };
 const rowError = (e: unknown): RowError => (e instanceof ApiError ? { msg: e.message, retry: false } : { msg: t("Pas enregistré · connexion perdue."), retry: true });
 const DAY_MS = 86400e3;
-/** La Course au 60 reste sur l'Accueil 3 jours après la fin (podium final), puis passe au Palmarès. */
-const RACE_AFTER_DAYS = 3;
 const hm = (iso: string) => new Intl.DateTimeFormat(dateLocale(), { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const parisDay = (iso: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(typeof iso === "string" ? new Date(iso) : iso);
 function missingText(m: { tank: number; heal: number; dps: number }) {
@@ -383,13 +381,9 @@ export function HomePage({ groupId, detail }: { groupId: string; detail: GroupDe
   const hour = zonedParts(new Date()).hour;
   const evening = hour >= 18 || hour < 5;
   const hello = name ? (evening ? t("Bonsoir, {name}", { name }) : t("Bonjour, {name}", { name })) : evening ? t("Bonsoir") : t("Bonjour");
-  const r = d?.race;
-  const course = !r ? null : r.started ? (r.day && !r.endedAt ? t("jour {n} de la course", { n: r.day }) : null)
-    : (() => { const n = daysUntil(r.startsAt); return n > 1 ? t("la sortie dans {n} jours", { n }) : n === 1 ? t("la sortie demain") : t("la sortie cette nuit"); })();
   const meta = <>
     {gg && (gg.faction === "Horde" || gg.faction === "Alliance") && <FactionBadge faction={gg.faction} size={20} />}
     <span>{longDay(new Date().toISOString())}</span>
-    {course && <><span aria-hidden="true">·</span><span>{course}</span></>}
   </>;
   const head = <GuildHead groupId={groupId} name={group.name} title={hello} meta={meta} actions={officer ? <InviteButton groupId={groupId} groupName={group.name} /> : undefined} />;
   if (!d) {
@@ -417,7 +411,7 @@ export function HomePage({ groupId, detail }: { groupId: string; detail: GroupDe
           ? <RaidRow key={`r-${a.id}`} groupId={groupId} r={fromHome(a)} when={whenOf(a.at)} chars={chars} />
           : <OutingRow key={`o-${a.id}`} groupId={groupId} a={a} today={d.today} />)}</ul>
       ) : (
-        <div className="ag-empty"><p><b>{t("Rien de prévu.")}</b> {r && !r.started ? t("Les sorties ouvrent avec le jeu, le 5 novembre.") : group.creators.canCreateOuting ? t("Propose une sortie : la guilde la voit ici, sur Discord et en jeu.") : null}</p></div>
+        <div className="ag-empty"><p><b>{t("Rien de prévu.")}</b> {group.creators.canCreateOuting ? t("Propose une sortie : la guilde la voit ici, sur Discord et en jeu.") : null}</p></div>
       )}
       {later.length > 0 && (
         <div className="ag-later"><span className="lbl">{t("Plus tard cette semaine")}</span>
@@ -432,26 +426,6 @@ export function HomePage({ groupId, detail }: { groupId: string; detail: GroupDe
     </section>
   );
 
-  // Course au 60 : pendant la course, et encore 3 jours après la fin (podium final) ; ensuite, Guilde › Course au 60
-  const raceShown = !!r && (!r.endedAt || Date.now() - Date.parse(r.endedAt) < RACE_AFTER_DAYS * DAY_MS);
-  const race = r && raceShown && (
-    <section className="hm-card" style={{ ["--o" as string]: 3 } as CSSProperties} aria-labelledby="hm-race">
-      <div className="hm-h"><h3 id="hm-race">{t("Course au 60")} <small>{r.endedAt ? t("terminée") : r.started ? (r.day ? t("jour {n}", { n: r.day }) : "") : t("départ le {date}", { date: new Date(r.startsAt).toLocaleDateString(dateLocale(), { day: "numeric", month: "numeric", timeZone: "Europe/Paris" }) })}</small></h3>
-        <Link className="link" to={`${base}/membres/course`}>{t("Voir la course →")}</Link></div>
-      {!r.started ? (
-        <div className="hm-empty"><b className="num">J-{daysUntil(r.startsAt)}</b>
-          <p>{tx("La course part à la sortie, {when}. Les niveaux viennent de la liste de guilde relevée par l'addon : rien à faire.", { when: <b>{t("{day} à 00:00", { day: getLang() === "fr" ? longDay(r.startsAt).toLowerCase() : longDay(r.startsAt) })}</b> })}</p></div>
-      ) : !r.linked ? <p className="hm-none">{t("La course se remplit avec la liste de guilde, dès que la guilde du jeu est liée.")}</p>
-        : !r.podium.length ? <p className="hm-none">{t("Personne dans la course pour l'instant.")}</p> : <>
-          <Podium places={r.podium} mini />
-          {r.me ? (
-            <div className="me-line"><b className="rank"><Place n={r.me.rank} /></b><span>{tx("Toi, {name} niveau {level}", { name: <CharName name={r.me.name} cls={r.me.cls} as="span" />, level: r.me.level })}</span>
-              {r.me.weekGain > 0 && <span className="ok-t">{t("+{n} cette semaine", { n: r.me.weekGain })}</span>}</div>
-          ) : <p className="hm-none small">{t("Ton perso n'est pas encore dans la liste de guilde.")}</p>}
-        </>}
-    </section>
-  );
-
   return (
     <div className="stack" style={{ gap: 16 }}>
       {head}
@@ -462,7 +436,6 @@ export function HomePage({ groupId, detail }: { groupId: string; detail: GroupDe
           <TodoCard groupId={groupId} groupName={group.name} chars={chars} officer={officer} nextRaid={nextRaid}
             feedback={officer ? detail.feedback?.unseen ?? 0 : 0} bankPending={d.bankRequests ?? 0} linked={d.guild.linked} stale={d.guild.stale ?? null} />
           <MyCharsCard groupId={groupId} chars={chars} />
-          {race}
         </div>
       </div>
     </div>

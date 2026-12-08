@@ -1,4 +1,4 @@
-import { addDays, atTime, LAUNCH_AT, outingDays, type GuildBankResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse, type GuildRaceResponse } from "@forever/game-data";
+import { addDays, atTime, outingDays, type GuildBankResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse } from "@forever/game-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { characters, gameGuilds, groupCharacters, groups, guildBankLog, guildEvents, guildLevels, guildLinkProposals, guildLinks, guildMembers, guildPlayers, outings } from "../src/db/schema";
@@ -17,8 +17,6 @@ afterAll(async () => { await env.close(); });
 afterEach(() => { env.app.ctx.now = undefined; });
 
 const db = () => env.app.ctx.db;
-const setNow = (unix: number) => { env.app.ctx.now = () => new Date(unix * 1000); };
-const L = LAUNCH_AT / 1000;
 
 const scene = (name: string, others: string[] = []) => sceneOf(env, name, others);
 const paste = pasteAs;
@@ -359,87 +357,6 @@ describe("mains et alts", () => {
   });
 });
 
-describe("Course au 60", () => {
-  it("avant le départ, podium (exact, approximatif, ex æquo, figé dès 3), % d'XP, semaine, jalons, premiers par classe, ma place", async () => {
-    const s = await scene("La Course", ["Vexou"]);
-    const K = m("Kaeldra Brisevent", 25, { ri: 0 }), V = m("Vex Ombrelame", 22, { cls: "ROGUE" }), Y = m("Ysalis Clairsang", 20, { cls: "PRIEST" });
-    const N = m("Nessa Flotsombre", 18, { cls: "SHAMAN" }), O = m("Oddo Noirval", 21, { cls: "WARLOCK" });
-    await paste(s.owner, frc("Kaeldra", "WARRIOR", "Orc", 25, K.guid, K.name));
-    await paste(s.p.Vexou!, frc("Vex", "ROGUE", "Undead", 22, V.guid, V.name));
-    const at = (d: number) => Math.round(L + d * DAY);
-    // Avant le départ : rien à classer
-    setNow(L - DAY);
-    await paste(s.owner, frl({ at: L - 2 * DAY, members: [{ ...K, level: 20 }] }));
-    let race = await s.race();
-    expect(race).toMatchObject({ started: false, day: null, linked: true, rows: [], chars: [], startsAt: new Date(LAUNCH_AT).toISOString() });
-    // Les relevés de la course (horloge du site après la sortie)
-    setNow(at(10));
-    await paste(s.owner, frl({ at: at(2), members: [K, V, Y, N, O] }));
-    await paste(s.owner, frl({ at: at(5), members: [{ ...K, level: 45 }, { ...V, level: 44 }, { ...Y, level: 40 }, { ...N, level: 30 }, { ...O, level: 41 }] }));
-    // Kaeldra a l'addon : heures exactes de ses niveaux ; Vex : son XP
-    await paste(s.owner, frl({ at: at(9.8), members: [{ ...K, level: 60 }, { ...V, level: 59 }, { ...Y, level: 60 }, { ...N, level: 49 }, { ...O, level: 58 }],
-      levels: [["Kaeldra", 59, at(8.5), K.guid], ["Kaeldra", 60, at(9.7), K.guid]], xp: [["Vex", 59, 8200, 10000, at(9.8), V.guid]] }));
-    race = await s.race();
-    expect(race).toMatchObject({ started: true, day: 11, linked: true, announce: "sixty", me: { rank: 1, tie: false, player: `u:${s.owner.user.id}` } });
-    expect(race.podium.frozen).toBe(false);
-    expect(race.podium.places.map(p => [p.place, p.char.name, p.racing, p.reached?.exact ?? null, p.days])).toEqual([
-      [1, K.name, false, true, 9], [2, Y.name, false, false, 9], [3, V.name, true, null, null],
-    ]);
-    expect(race.rows.map(r => [r.rank, r.best.name, r.best.level, r.best.xpPct])).toEqual([
-      [1, K.name, 60, null], [2, Y.name, 60, null], [3, V.name, 59, 82], [4, O.name, 58, null], [5, N.name, 49, null],
-    ]);
-    const kae = race.rows[0]!.best;
-    expect(kae).toMatchObject({ addon: true, weekGain: 35, last: { at: new Date(at(9.7) * 1000).toISOString(), exact: true } });
-    // Jalons : 20 « vers le » (premier relevé, au niveau 25), 40 approximatif (relevé du 5e jour), 60 exact
-    expect(kae.milestones).toEqual({
-      20: { at: new Date(at(2) * 1000).toISOString(), exact: false }, 40: { at: new Date(at(5) * 1000).toISOString(), exact: false }, 60: { at: new Date(at(9.7) * 1000).toISOString(), exact: true },
-    });
-    expect(race.rows.find(r => r.best.name === N.name)!.best).toMatchObject({ addon: false, weekGain: 31, xpPct: null });
-    expect(race.rows.find(r => r.best.name === V.name)!.best).toMatchObject({ addon: true, xpPct: 82 });
-    expect(race.firstByClass.map(f => [f.cls, f.char.name])).toEqual([["Warrior", K.name], ["Priest", Y.name], ["Rogue", V.name], ["Warlock", O.name], ["Shaman", N.name]]);
-    expect(race.chars).toHaveLength(5);
-    // Oddo prend le 60 dans le même relevé que Vex : ex æquo, et le podium se fige au troisième
-    setNow(at(10.5));
-    await paste(s.owner, frl({ at: at(10.2), members: [{ ...K, level: 60 }, { ...V, level: 60 }, { ...Y, level: 60 }, { ...N, level: 49 }, { ...O, level: 60 }] }));
-    race = await s.race();
-    expect(race.podium.frozen).toBe(true);
-    expect(race.podium.places.map(p => [p.place, p.tie, p.char.name])).toEqual([[1, false, K.name], [2, false, Y.name], [3, true, O.name], [3, true, V.name]]);
-    expect(race.rows.map(r => [r.rank, r.tie, r.best.name])).toEqual([[1, false, K.name], [2, false, Y.name], [3, true, O.name], [3, true, V.name], [5, false, N.name]]);
-    // Ysalis part : le podium figé ne bouge pas
-    await paste(s.owner, frl({ at: at(10.4), members: [{ ...K, level: 60 }, { ...V, level: 60 }, { ...N, level: 49 }, { ...O, level: 60 }] }));
-    race = await s.race();
-    expect(race.podium.places.map(p => [p.char.name, p.char.left ?? false])).toEqual([[K.name, false], [Y.name, true], [O.name, false], [V.name, false]]);
-    expect(race.rows.map(r => r.best.name)).not.toContain(Y.name);
-    // Accueil : mini-course et ma place
-    const home = await s.get<GuildHomeResponse>(s.p.Vexou!, "/home");
-    expect(home.race).toMatchObject({ started: true, linked: true, me: { rank: 2, tie: true, name: V.name, cls: "Rogue", level: 60 } });
-    expect(home.race.podium).toHaveLength(4);
-    // Course finie : le jour du dernier 60 du podium (l'Accueil la montre encore 3 jours)
-    expect(home.race.endedAt).toBe(race.podium.places.map(p => p.reached!.at!).sort().at(-1));
-  });
-
-  it("guilde reliée en cours de course : les 60 du premier relevé figent le podium sans rang ni date", async () => {
-    const s = await scene("Les Tardifs", []);
-    const K = m("Kaeldra Brisevent", 60, { ri: 0 }), V = m("Vex Ombrelame", 60, { cls: "ROGUE" }), Y = m("Ysalis Clairsang", 60, { cls: "PRIEST" });
-    const N = m("Nessa Flotsombre", 57, { cls: "SHAMAN" });
-    const at = (d: number) => Math.round(L + d * DAY);
-    setNow(at(14.5));
-    await paste(s.owner, frl({ at: at(14), members: [K, V, Y, N] }));
-    let race = await s.race();
-    expect(race.podium.frozen).toBe(true);
-    expect(race.podium.places.map(p => [p.char.name, p.reached?.seen ?? false, p.days])).toEqual([[K.name, true, null], [V.name, true, null], [Y.name, true, null]]);
-    // Jalons du premier relevé : « avant le » (seen), pas une montée
-    const nessa = race.rows.find(r => r.best.name === N.name)!.best;
-    expect(nessa.milestones[40]).toEqual({ at: new Date(at(14) * 1000).toISOString(), exact: false, seen: true });
-    // Nessa prend le 60 ensuite : vue monter, date approximative, le podium figé ne bouge pas
-    setNow(at(15.5));
-    await paste(s.owner, frl({ at: at(15), members: [K, V, Y, { ...N, level: 60 }] }));
-    race = await s.race();
-    expect(race.podium.places.map(p => p.char.name)).toEqual([K.name, V.name, Y.name]);
-    expect(race.rows.find(r => r.best.name === N.name)!.best.milestones[60]).toEqual({ at: new Date(at(15) * 1000).toISOString(), exact: false });
-  });
-});
-
 describe("accueil de la guilde", () => {
   it("raids et sorties d'aujourd'hui et demain (mon inscription, mon perso pour une place libre), mouvements de la semaine", async () => {
     const s = await scene("Les Lucioles", ["Vexou"]);
@@ -467,11 +384,9 @@ describe("accueil de la guilde", () => {
     expect(home.outings).toEqual({ total: 2, hidden: 1 });
     // Arrivées et départs : plus sur l'Accueil (refonte du 09/11), dans Guilde › Historique
     expect((await s.get<GuildHistoryResponse>(s.p.Vexou!, "/guild/history")).moves.map(x => [x.kind, x.who.name])).toContainEqual(["join", "Torvin Rochefer"]);
-    expect(home.race.endedAt).toBeNull();
     expect(home.guild).toMatchObject({ linked: true, name: "Les Lanternes" });
-    // Guilde liée après la sortie, sans aucun 60 à son premier relevé : sa course part de ce relevé (refonte du 09/11)
-    expect(home.race).toMatchObject({ startsAt: new Date(T * 1000).toISOString(), started: true, day: 1, linked: true });
-    expect(Date.parse(home.race.startsAt)).toBeGreaterThan(LAUNCH_AT);
+    // Course au 60 retirée (08/12/2026) : plus de bloc course sur l'Accueil
+    expect(home).not.toHaveProperty("race");
     // Le créateur voit sa sortie
     const mine = (await s.get<GuildHomeResponse>(s.owner, "/home")).agenda.find(a => a.kind === "outing" && a.title === "Gnomeregan");
     expect(mine).toMatchObject({ mine: { role: "Tank", creator: true, characterName: "Torvin" }, suggest: [] });

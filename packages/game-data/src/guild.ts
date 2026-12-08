@@ -258,24 +258,8 @@ export type LevelAnnounce = (typeof LEVEL_ANNOUNCES)[number];
 export const DEFAULT_LEVEL_ANNOUNCE: LevelAnnounce = "sixty";
 /** Paliers annoncés selon le réglage. */
 export const announcedLevels = (a: LevelAnnounce): number[] => (a === "none" ? [] : a === "sixty" ? [MAX_LEVEL] : [20, 30, 40, 50, 60]);
-/** Jalons de la course (colonnes 20, 40, 60). */
-export const RACE_MILESTONES = [20, 40, 60] as const;
-export type RaceMilestone = (typeof RACE_MILESTONES)[number];
-/** Départ de la course : la sortie, le 5/11 à 00:00 (heure de Paris). */
+/** Sortie du jeu, le 5/11 à 00:00 (heure de Paris) : les annonces comptent les jours depuis elle (« 9 jours après la sortie »). */
 export const RACE_START = LAUNCH_AT;
-/** Jour de la course (1 le jour du départ : la sortie, ou celui de la guilde) ; null avant le départ. */
-export function raceDay(now = Date.now(), start = RACE_START): number | null {
-  if (now < start) return null;
-  return Math.floor((now - start) / 86400e3) + 1;
-}
-/**
- * Départ de la course d'une guilde (refonte du 09/11) : la sortie du jeu, ou, pour une guilde liée plus tard sans aucun
- * 60 à son premier relevé, ce premier relevé (elle lance sa course toute seule). `firstRosterAt` : première liste reçue ;
- * `sixtyAtFirst` : un membre était déjà 60 à ce relevé.
- */
-export function guildRaceStart(firstRosterAt: number | null, sixtyAtFirst: boolean): number {
-  return firstRosterAt !== null && firstRosterAt > RACE_START && !sixtyAtFirst ? firstRosterAt : RACE_START;
-}
 /** Jours entiers entre la sortie et un instant (« 9 jours après la sortie »). */
 export const daysSinceLaunch = (at: number) => Math.max(0, Math.floor((at - RACE_START) / 86400e3));
 /** Rang écrit (« 1re », « 2e », « 10e ») : comme sur la maquette, « 1re de la guilde ». */
@@ -309,11 +293,6 @@ export const ordinalEn = (n: number) => {
 
 /* ---------- Réponses de l'API (site) ---------- */
 
-/**
- * Date d'un niveau : exacte (notée par l'addon à la montée) ou approximative (jour du relevé de la liste de guilde, « vers le »).
- * seen : niveau déjà atteint au premier relevé du perso (guilde liée en cours de course) : seulement « avant le », ordre inconnu.
- */
-export interface RaceDate { at: string | null; exact: boolean; seen?: boolean }
 /** Rattachement d'un perso à un joueur. account : persos du même compte du site (GUID envoyé par l'addon). */
 export type GuildLinkSource = "account" | "note" | "officer" | "declared";
 
@@ -415,53 +394,7 @@ export interface GuildHistoryResponse {
   more: boolean;
 }
 
-export interface RaceChar {
-  guid: string; name: string; cls: ClassName | null; race: string | null;
-  level: number; xpPct: number | null;
-  /** Le joueur a l'addon (XP ou heures exactes relevées pour ce perso). */
-  addon: boolean;
-  /** Niveaux pris sur les 7 derniers jours. */
-  weekGain: number;
-  /** Dernière montée (date du niveau actuel). */
-  last: RaceDate | null;
-  /** Jalons atteints (absent : pas encore), avec leur date si elle est connue. */
-  milestones: Partial<Record<RaceMilestone, RaceDate>>;
-  isMain: boolean;
-  /** Parti de la guilde (seulement sur un podium figé). */
-  left?: boolean;
-}
-export interface RaceRow {
-  rank: number; tie: boolean;
-  player: string;
-  account: { userId: string; displayName: string } | null;
-  me: boolean;
-  /** Perso le plus avancé du joueur, puis ses alts. */
-  best: RaceChar; alts: RaceChar[];
-}
-export interface RaceCharRow { rank: number; tie: boolean; player: string; me: boolean; char: RaceChar; mainName: string | null }
-export interface RacePodiumPlace {
-  place: 1 | 2 | 3; tie: boolean;
-  char: RaceChar; player: string | null;
-  /** 60 atteint (null : encore en course, `racing`). */
-  reached: RaceDate | null; days: number | null; racing: boolean;
-}
-export interface GuildRaceResponse {
-  startsAt: string; started: boolean;
-  /** Jour de la course (1 le jour de la sortie). */
-  day: number | null;
-  linked: boolean;
-  /** « Premiers 60 » : figé dès qu'il y en a 3 ; complété par les premiers encore en course. */
-  podium: { frozen: boolean; sixties: number; places: RacePodiumPlace[] };
-  firstByClass: { cls: ClassName; char: RaceChar; player: string; me: boolean }[];
-  /** Une ligne par joueur (son perso le plus avancé, ses alts à déplier). */
-  rows: RaceRow[];
-  /** « Tous les persos » : une ligne par perso. */
-  chars: RaceCharRow[];
-  me: { rank: number; tie: boolean; player: string } | null;
-  announce: LevelAnnounce;
-}
-
-/** Accueil d'une guilde (Forever) : aujourd'hui et demain, mini-course, mouvements de la semaine. */
+/** Accueil d'une guilde (Forever) : aujourd'hui et demain, mouvements de la semaine. */
 export type HomeAgendaItem =
   | {
     kind: "raid"; id: string; name: string; at: string; size: number;
@@ -480,13 +413,6 @@ export type HomeAgendaItem =
     /** « + Heal avec Brindille » : mon perso qui a le niveau, pour chaque rôle qui manque. */
     suggest: { role: "Tank" | "Heal" | "DPS"; characterId: string; characterName: string }[];
   };
-export interface HomeRace {
-  startsAt: string; started: boolean; day: number | null; linked: boolean;
-  podium: RacePodiumPlace[];
-  /** Course finie (podium figé au troisième 60) : date du dernier 60 du podium ; l'Accueil la montre encore 3 jours. */
-  endedAt: string | null;
-  me: { rank: number; tie: boolean; name: string; cls: ClassName | null; level: number; xpPct: number | null; weekGain: number } | null;
-}
 /**
  * « Trouver quoi faire » : pour mon perso dans la guilde (mon main, sinon mon perso le plus haut), les donjons à son niveau
  * (ceux de Forever d'abord, 3 au plus) et les persos de la guilde à 3 niveaux près (6 au plus, en ligne d'abord).
@@ -507,7 +433,6 @@ export interface GuildHomeResponse {
   agenda: HomeAgendaItem[];
   /** Sorties du jour et de demain : toutes, et celles qui ne sont pour aucun de mes persos (non listées). */
   outings: { total: number; hidden: number };
-  race: HomeRace;
   guild: {
     linked: boolean; name: string | null; rosterAt: string | null;
     /**

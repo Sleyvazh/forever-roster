@@ -5,7 +5,7 @@ import { ApiError, del, get, patch, post, type Character, type GroupDetail } fro
 import { useMe } from "../auth";
 import { useSite } from "../site";
 import { rememberGuild } from "../nav";
-import { agoText, useGuildLink, useGuildMembers, useGuildRace } from "../guild";
+import { agoText, useGuildLink, useGuildMembers } from "../guild";
 import { GroupPage, OtherSite } from "./GroupPage";
 import { HomePage } from "./HomePage";
 import { GuildHead, InviteButton } from "../components/GuildHead";
@@ -28,8 +28,8 @@ import { isMany, N, t, tn, tx } from "../i18n";
 
 /**
  * Pages d'une guilde de Forever Roster (refonte du 23/10) : Accueil (/groups/:id), Sorties, Raids (À venir · Passés ·
- * Présence), Guilde (Membres · Course au 60 · Artisans · Banque · Historique) et Administration (6 sections). Les anciennes
- * adresses d'onglets redirigent ; /groups/:id/membres/course (lien du bot) mène à la Course au 60 et /membres/banque à la
+ * Présence), Guilde (Membres · Artisans · Sondages · Banque · Historique) et Administration. Les anciennes
+ * adresses d'onglets redirigent ; /groups/:id/membres/course (ancien lien du bot) mène à Membres et /membres/banque à la
  * banque de guilde (components/GuildBank.tsx). Roster garde sa page à onglets.
  */
 
@@ -69,7 +69,9 @@ function ForeverGroupPage({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub?
   if (!tab) page = <HomePage groupId={groupId} detail={d} />;
   else if (tab === "sorties") page = <OutingsPage groupId={groupId} d={d} creating={sub === "nouvelle"} guard={guard} />;
   else if (tab === "raids") page = <RaidsPage groupId={groupId} d={d} view={sub === "passes" ? "past" : sub === "presence" ? "presence" : "next"} guard={guard} />;
-  else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "course", "artisans", "sondages", "banque", "historique"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
+  // Course au 60 retirée (08/12/2026) : son ancienne adresse (annonces Discord, favoris) mène à Membres
+  else if (tab === "membres" && sub === "course") return <Navigate to={`${base}/membres`} replace />;
+  else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
   else if (tab === "admin" && d.role !== "member") page = <AdminPage groupId={groupId} d={d} guard={guard} />;
   else return <Navigate to={base} replace />;
   return <>{err}{page}</>;
@@ -135,21 +137,14 @@ function RaidsPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
   );
 }
 
-/* ---------- Guilde : Membres · Course au 60 · Artisans · Banque · Historique ---------- */
+/* ---------- Guilde : Membres · Artisans · Sondages · Banque · Historique ---------- */
 
 type GuildPageView = GuildView | "artisans" | "banque" | "sondages";
 const GUILD_TABS: [GuildPageView, ReactNode, string][] = [
-  ["membres", N("Membres"), ""], ["course", "course", "/course"], ["artisans", N("Artisans"), "/artisans"],
+  ["membres", N("Membres"), ""], ["artisans", N("Artisans"), "/artisans"],
   ["sondages", N("Sondages"), "/sondages"], ["banque", N("Banque"), "/banque"], ["historique", N("Historique"), "/historique"],
 ];
-/** « Course au 60 » ; sur téléphone « Course » seul (la fin est masquée). */
-const tabLabel = (l: ReactNode) => (l === "course"
-  ? tx("{race}{end}", { race: t("Course"), end: <span className="wide">{t(" au 60")}</span> })
-  : typeof l === "string" ? t(l) : l);
-/** Course finie (podium figé au troisième 60) : l'onglet devient « Palmarès » et passe en dernier (refonte du 09/11). */
-const guildTabs = (ended: boolean): [GuildPageView, ReactNode, string][] => ended
-  ? [...GUILD_TABS.filter(([k]) => k !== "course"), ["course", N("Palmarès"), "/course"]]
-  : GUILD_TABS;
+const tabLabel = (l: ReactNode) => (typeof l === "string" ? t(l) : l);
 
 function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetail; view: GuildPageView; guard: Guard }) {
   const nav = useNavigate();
@@ -161,7 +156,6 @@ function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
   const gm = useGuildMembers(groupId).data;
   const gg = gm?.link;
   const players = gm?.players.length ?? 0;
-  const ended = !!useGuildRace(groupId).data?.podium.frozen;
   // La faction, une fois ici (plus sur chaque ligne) : celle de la guilde du jeu, sinon celle de toutes les fiches du site
   const siteChars = useQuery({ queryKey: ["group-chars", groupId], queryFn: () => get<{ characters: Character[] }>(`/groups/${groupId}/characters`), enabled: !gg }).data?.characters;
   const faction = gg ? (gg.faction === "Horde" || gg.faction === "Alliance" ? gg.faction : null) : siteChars ? factionOf(siteChars) : null;
@@ -181,7 +175,7 @@ function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
       <GuildHead groupId={groupId} name={group.name} title={t("Guilde")} meta={meta} actions={actions} />
       <div className="panel lift">
         <div className="tabs bk-five bk-six" role="tablist">
-          {guildTabs(ended).map(([k, l, path]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tabOn === k} onClick={() => nav(`/groups/${groupId}/membres${path}`)}>{tabLabel(l)}
+          {GUILD_TABS.map(([k, l, path]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tabOn === k} onClick={() => nav(`/groups/${groupId}/membres${path}`)}>{tabLabel(l)}
             {k === "sondages" && !!group.polls.toAnswer && <span className="av-badge" aria-label={tn(group.polls.toAnswer, "{n} sondage où tu n'as pas répondu", "{n} sondages où tu n'as pas répondu")}>{group.polls.toAnswer}</span>}</button>)}
         </div>
         <div className="pane">
@@ -228,7 +222,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
   const subs: Record<AdminKey, string> = {
     invitations: invites ? (invites.length ? tn(invites.length, "{n} lien actif", "{n} liens actifs") : t("aucun lien actif")) : t("liens d'invitation"),
     guilde: link ? (role === "owner" ? t("nom, guilde du jeu {name}, suppression", { name: link.name }) : t("nom, guilde du jeu {name}", { name: link.name })) : t("nom, guilde du jeu, suppression"),
-    discord: t("salons, relances, annonces de la course"),
+    discord: t("salons, relances, annonces des niveaux"),
     butin: t("compte des objets reçus"),
     avis: unseen ? t("{n} à lire", { n: unseen }) : t("avis du Discord"),
     journal: t("qui a fait quoi"),

@@ -1,6 +1,6 @@
 import {
   BANK_REQUEST_NOTE_MAX, BANK_REQUEST_REASON_MAX, characterRoles, classRoles, endOfDay, hasDungeonLevel, LEVEL_ANNOUNCES, levelsText, normalizeGuid, OUTING_ROLES, outingDays, roleOf,
-  type BankRequest, type GuildBankLogResponse, type GuildBankResponse, type GuildCharsResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse, type GuildRaceResponse,
+  type BankRequest, type GuildBankLogResponse, type GuildBankResponse, type GuildCharsResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse, 
   type HomeAgendaItem, type SignupStatus,
 } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
@@ -13,7 +13,7 @@ import { actOnRequest, createRequest, dropGuildRequests, pendingCount, standing 
 import { bus, charsChanged } from "../lib/events";
 import { membership, requireRole, type GroupRole } from "../lib/groups";
 import {
-  charView, computeRace, foreverGroup, guildMoves, homeFind, isOfficer, linkInfo, loadGuild, loadLevels, MOVE_FILTERS, playerOrder, playerView, questionsFor, resolveGuild,
+  charView, foreverGroup, guildMoves, homeFind, isOfficer, linkInfo, loadGuild, MOVE_FILTERS, playerOrder, playerView, questionsFor, resolveGuild,
 } from "../lib/guild";
 import { bankLog, bankView } from "../lib/guild-bank";
 import { rosterHealth, type RosterHealth } from "../lib/guild-health";
@@ -33,8 +33,7 @@ import { currentUser, requireAuth } from "../lib/session";
  *                                           (officiers ; suggestions des notes), « Est-ce ton perso ? », lien de la guilde
  *   GET  /:id/guild/chars                 → GuildCharsResponse : persos, filtres ?cls=Mage&min=30&max=49&rank=2&active=7 (jours)
  *   GET  /:id/guild/history               → GuildHistoryResponse : arrivées, départs, rangs ; ?kind=all|joins|leaves|ranks&before=<ISO>&limit=50
- *   GET  /:id/guild/race                  → GuildRaceResponse : Course au 60 (podium, premiers par classe, une ligne par joueur, tous les persos, ma place)
- *   GET  /:id/home                        → GuildHomeResponse : aujourd'hui et demain (raids, sorties, mon inscription), mini-course,
+ *   GET  /:id/home                        → GuildHomeResponse : aujourd'hui et demain (raids, sorties, mon inscription),
  *                                           mouvements de la semaine, « Est-ce ton perso ? », « Trouver quoi faire » (find, null sans perso)
  *   GET  /:id/guild/link                  → GuildLinkResponse : guilde du jeu liée, guildes proposées (officiers), réglage des annonces
  *   GET  /:id/guild/bank                  → GuildBankResponse : banque relevée par l'addon (or, onglets et cases, objets du catalogue,
@@ -182,16 +181,6 @@ export async function guildRoutes(app: FastifyInstance) {
     }).refine(v => v.beforeId === undefined || v.before !== undefined, { message: "beforeId demande before", path: ["beforeId"] }), req.query);
     await ctx(id, u.id);
     return bankLog(db, id, { kind: q.kind, before: q.before ? new Date(q.before) : undefined, beforeId: q.beforeId, limit: q.limit });
-  });
-
-  app.get("/:id/guild/race", async (req): Promise<GuildRaceResponse> => {
-    const u = currentUser(req);
-    const { id } = parse(gid, req.params);
-    const { g } = await ctx(id, u.id);
-    const t = now();
-    const r = resolveGuild(await loadGuild(db, id), { officer: true, now: t });
-    const race = computeRace(r, r.data.gg ? await loadLevels(db, id) : [], { now: t, me: u.id, announce: g.levelAnnounces });
-    return { linked: !!r.data.gg, ...race };
   });
 
   app.get("/:id/home", async (req): Promise<GuildHomeResponse> => homeView(db, parse(gid, req.params).id, currentUser(req).id, now(), ctx));
@@ -355,7 +344,7 @@ const staleView = (h: RosterHealth) => (h.stale ? {
 } : null);
 
 async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string, u: string) => Promise<{ role: GroupRole; g: typeof groups.$inferSelect }>): Promise<GuildHomeResponse> {
-  const { g, role } = await ctx(id, me);
+  const { role } = await ctx(id, me);
   const { handler } = await standing(db, id, me);
   const { today, tomorrow } = outingDays(t);
   const agenda: (HomeAgendaItem & { sort: number })[] = [];
@@ -413,23 +402,12 @@ async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string
   }
   agenda.sort((a, b) => a.sort - b.sort);
 
-  // Mini-course (les arrivées et départs ont quitté l'Accueil : Guilde › Historique, refonte du 09/11)
   const data = await loadGuild(db, id);
-  const r = resolveGuild(data, { officer: true, now: t });
-  const race = computeRace(r, data.gg ? await loadLevels(db, id) : [], { now: t, me, announce: g.levelAnnounces });
-  const meRow = race.rows.find(x => x.me);
   const plain = resolveGuild(data, { officer: false, now: t });
-  // Course finie (podium figé au troisième 60) : le jour du dernier 60 du podium ; l'Accueil la montre encore 3 jours
-  const endedAt = race.podium.frozen
-    ? race.podium.places.reduce<string | null>((max, p) => (p.reached?.at && (!max || p.reached.at > max) ? p.reached.at : max), null) : null;
   return {
     today, tomorrow,
     agenda: agenda.map(({ sort: _, ...a }) => a as HomeAgendaItem),
     outings: { total: outs.length, hidden },
-    race: {
-      startsAt: race.startsAt, started: race.started, day: race.day, linked: !!data.gg, podium: race.podium.places, endedAt,
-      me: meRow ? { rank: meRow.rank, tie: meRow.tie, name: meRow.best.name, cls: meRow.best.cls, level: meRow.best.level, xpPct: meRow.best.xpPct, weekGain: meRow.best.weekGain } : null,
-    },
     guild: { linked: !!data.gg, name: data.gg?.name ?? null, rosterAt: data.gg?.rosterAt?.toISOString() ?? null, stale: isOfficer(role) && data.gg ? staleView(await rosterHealth(db, data.gg, t)) : null },
     questions: questionsFor(plain, me),
     find: await homeFind(db, id, me, plain, outs),

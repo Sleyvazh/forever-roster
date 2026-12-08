@@ -23,7 +23,7 @@ function refresh(qc: QueryClient, e: LiveEvent) {
     case "raid": inv(["guild-home", e.g]); inv(["raids", e.g]); inv(["raid", e.r]); inv(["softres", e.r]); inv(["reach", e.r]); inv(["prep", e.r]); inv(["council", e.r]); inv(["week"]); inv(["attendance", e.g]); break;
     case "raids": inv(["guild-home", e.g]); inv(["raids", e.g]); inv(["raid-templates", e.g]); inv(["raid"]); inv(["week"]); break;
     case "group": inv(["guild", e.g]); inv(["group", e.g]); inv(["orders", e.g]); inv(["outings", e.g]); inv(["groups"]); inv(["invites", e.g]); inv(["group-audit", e.g]); inv(["week"]); break;
-    case "chars": inv(["guild", e.g]); inv(["guild-race", e.g]); inv(["guild-home", e.g]); inv(["group-chars", e.g]); inv(["outings", e.g]); inv(["crafters", e.g]); inv(["group", e.g]); inv(["item-sources"]); break;
+    case "chars": inv(["guild", e.g]); inv(["guild-home", e.g]); inv(["group-chars", e.g]); inv(["outings", e.g]); inv(["crafters", e.g]); inv(["group", e.g]); inv(["item-sources"]); break;
     case "feedback": inv(["feedback", e.g]); inv(["group", e.g]); inv(["group-audit", e.g]); break;
     case "outings": inv(["outings", e.g]); inv(["guild-home", e.g]); break;
     case "polls": inv(["polls", e.g]); inv(["group", e.g]); break;

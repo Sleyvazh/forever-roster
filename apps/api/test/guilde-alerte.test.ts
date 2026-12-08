@@ -1,4 +1,4 @@
-import { type GuildHomeResponse, type GuildRaceResponse } from "@forever/game-data";
+import { type GuildHomeResponse } from "@forever/game-data";
 import { and, asc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -103,15 +103,14 @@ describe("liste de guilde pas à jour", () => {
 });
 
 describe("annonce « rejoint la guilde, déjà niveau 60 »", () => {
-  it("vue pour la première fois déjà 60 après le premier relevé : annoncée une fois, sans rang ; pas au premier relevé ; départ de la Course inchangé", async () => {
+  it("vue pour la première fois déjà 60 après le premier relevé : annoncée une fois, sans rang ; pas au premier relevé", async () => {
     const s = await scene("Les Recrues");
     await db().update(groups).set({ discordGuildId: "100000000000000011", discordChannelId: "100000000000000012" }).where(eq(groups.id, s.g.id));
     const claim = async () => (await bot("POST", "/internal/discord/guild/levels/claim")).json().announces as { name: string; level: number; joined: boolean }[];
     const T = NOW() - 2 * HOUR;
-    // Premier relevé : personne à 60 → la course de la guilde part ce jour-là ; Ysalis, déjà 60, pas annoncée
+    // Premier relevé : personne n'est annoncé (Ysalis, 58, non plus)
     const K = m("Kaeldra Brisevent", 45), Y = m("Ysalis Clairsang", 58, { cls: "PRIEST" });
     await paste(s.owner, frl({ guild: "Les Recrues", at: T, members: [K, Y] }));
-    const start = (await s.race()).startsAt;
     expect(await claim()).toEqual([]);
     // Une recrue arrive déjà 60 ; Ysalis monte 60 dans la guilde
     const N = m("Nyssa Vent-d'Ouest", 60, { cls: "HUNTER" });
@@ -122,8 +121,5 @@ describe("annonce « rejoint la guilde, déjà niveau 60 »", () => {
     const a = await claim();
     expect(a.map(x => [x.name, x.level, x.joined]).sort()).toEqual([[N.name, 60, true], [Y.name, 60, false]]);
     expect(await claim()).toEqual([]);
-    // La recrue ne change pas le départ de la Course (seuls comptent les 60 du premier relevé)
-    expect((await s.race() as GuildRaceResponse).startsAt).toBe(start);
-    expect(start).toBe(new Date(T * 1000).toISOString());
   });
 });

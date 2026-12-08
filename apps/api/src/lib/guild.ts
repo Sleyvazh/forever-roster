@@ -1,11 +1,11 @@
 import {
-  dungeonsFor, firstNameOf, guildRaceStart, MAX_LEVEL, nameKey, pickCharacterFor, RACE_MILESTONES, RACE_START, raceDay, resolveNoteTarget,
+  dungeonsFor, firstNameOf, MAX_LEVEL, nameKey, pickCharacterFor, resolveNoteTarget,
   type ClassName, type GuildChar, type GuildLinkInfo, type GuildLinkSource, type GuildMove, type GuildMoveKind, type GuildPlayer, type GuildQuestion, type GuildSuggestion,
-  type GuildUnattached, type HomeFind, type LevelAnnounce, type RaceChar, type RaceCharRow, type RaceDate, type RacePodiumPlace, type RaceRow,
+  type GuildUnattached, type HomeFind,
 } from "@forever/game-data";
 import { and, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, gameGuilds, groupCharacters, groupMembers, groups, guildEvents, guildLevels, guildLinks, guildMembers, guildPlayers, users } from "../db/schema";
+import { characters, gameGuilds, groupCharacters, groupMembers, groups, guildEvents, guildLinks, guildMembers, guildPlayers, users } from "../db/schema";
 import { guildFicheMatches } from "./fiche-levels";
 import type { GroupRole } from "./groups";
 import { badRequest, notFound } from "./http";
@@ -31,7 +31,6 @@ type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
 export type MemberRow = typeof guildMembers.$inferSelect;
 type LinkRow = typeof guildLinks.$inferSelect;
 type PlayerRow = typeof guildPlayers.$inferSelect;
-type LevelRow = Pick<typeof guildLevels.$inferSelect, "guid" | "level" | "reachedAt" | "source">;
 
 const DAY = 86400e3;
 /** « À rattacher » : arrivé depuis moins de 7 jours. */
@@ -306,161 +305,6 @@ export async function guildMoves(db: Tx, groupId: string, members: readonly Memb
   });
   return { moves, more };
 }
-
-/* ---------- Course au 60 ---------- */
-
-export async function loadLevels(db: Tx, groupId: string): Promise<LevelRow[]> {
-  return db.select({ guid: guildLevels.guid, level: guildLevels.level, reachedAt: guildLevels.reachedAt, source: guildLevels.source })
-    .from(guildLevels).where(eq(guildLevels.groupId, groupId));
-}
-
-const date = (e: LevelRow): RaceDate => ({ at: e.reachedAt.toISOString(), exact: e.source === "exact", ...(e.source === "seen" && { seen: true }) });
-const ms = (d: RaceDate | null | undefined) => (d?.at ? Date.parse(d.at) : Number.POSITIVE_INFINITY);
-
-/** Ligne de la course d'un perso : niveau, % d'XP, niveaux de la semaine, dernière montée, jalons. */
-export function raceChar(m: MemberRow, levels: readonly LevelRow[], opts: { now: Date; race: string | null; isMain: boolean }): RaceChar {
-  const mine = levels.filter(l => l.guid === m.guid).sort((a, b) => a.level - b.level);
-  const valid = mine.filter(l => l.reachedAt.getTime() >= RACE_START);
-  const cur = valid.find(l => l.level === m.level);
-  const milestones: RaceChar["milestones"] = {};
-  for (const lv of RACE_MILESTONES) {
-    if (m.level < lv) continue;
-    // Date du jalon : celle du niveau, sinon celle du premier niveau au-dessus (« vers le », au plus tard ce jour-là)
-    const e = valid.find(l => l.level === lv) ?? valid.filter(l => l.level >= lv).sort((a, b) => a.reachedAt.getTime() - b.reachedAt.getTime())[0];
-    milestones[lv] = e ? { at: e.reachedAt.toISOString(), exact: e.source === "exact" && e.level === lv, ...(e.source === "seen" && { seen: true }) } : { at: null, exact: false };
-  }
-  // Niveaux de la semaine : niveau il y a 7 jours (sinon celui du premier relevé, ou celui d'avant la première montée vue)
-  const t = opts.now.getTime() - 7 * DAY;
-  const before = mine.filter(l => l.reachedAt.getTime() <= t).reduce((a, l) => Math.max(a, l.level), 0);
-  const firstSeen = [...mine].sort((a, b) => a.reachedAt.getTime() - b.reachedAt.getTime() || a.level - b.level)[0];
-  const base = before || (firstSeen ? (firstSeen.source === "seen" ? firstSeen.level : firstSeen.level - 1) : m.level);
-  return {
-    guid: m.guid, name: m.name, cls: (m.cls || null) as ClassName | null, race: opts.race, level: m.level, xpPct: xpPctOf(m),
-    addon: !!m.xpAt || mine.some(l => l.source === "exact"), weekGain: Math.max(0, m.level - base),
-    last: cur ? date(cur) : null, milestones, isMain: opts.isMain,
-  };
-}
-
-/** Ordre de la course : niveau ; au 60, le premier arrivé ; sinon le % d'XP, puis le premier arrivé à ce niveau. */
-export function raceCompare(a: RaceChar, b: RaceChar) {
-  if (a.level !== b.level) return b.level - a.level;
-  if (a.level >= MAX_LEVEL) return ms(a.milestones[60] ?? a.last) - ms(b.milestones[60] ?? b.last);
-  return (b.xpPct ?? -1) - (a.xpPct ?? -1) || ms(a.last) - ms(b.last);
-}
-/** Rangs « 1, 2, 2, 4 » : les ex æquo (même niveau, même XP, même date) partagent le rang. */
-function ranked<T>(list: T[], charOf: (x: T) => RaceChar) {
-  const sorted = [...list].sort((a, b) => raceCompare(charOf(a), charOf(b)) || charOf(a).name.localeCompare(charOf(b).name));
-  const out: { x: T; rank: number; tie: boolean }[] = [];
-  for (const [i, x] of sorted.entries()) {
-    const prev = out[i - 1];
-    const same = !!prev && raceCompare(charOf(prev.x), charOf(x)) === 0;
-    if (same) prev.tie = true;
-    out.push({ x, rank: same ? prev.rank : i + 1, tie: same });
-  }
-  return out;
-}
-
-export interface RaceResult {
-  /** Départ de la course de cette guilde (la sortie, ou son premier relevé sans aucun 60). */
-  startsAt: string;
-  started: boolean; day: number | null;
-  rows: RaceRow[]; chars: RaceCharRow[];
-  podium: { frozen: boolean; sixties: number; places: RacePodiumPlace[] };
-  firstByClass: { cls: ClassName; char: RaceChar; player: string; me: boolean }[];
-  me: { rank: number; tie: boolean; player: string } | null;
-  announce: LevelAnnounce;
-}
-
-/** Course au 60 de la guilde : une ligne par joueur (ses alts dépliables), tous les persos, podium, premiers par classe. */
-export function computeRace(r: Resolved, levels: readonly LevelRow[], opts: { now: Date; me: string; announce: LevelAnnounce }): RaceResult {
-  const now = opts.now;
-  const gg = r.data.gg;
-  const first = gg?.firstRosterAt?.getTime() ?? null;
-  // Une guilde liée après la sortie, sans aucun 60 à son premier relevé, lance sa course ce jour-là. Seulement les 60 de
-  // ce premier relevé : une recrue arrivée déjà 60 plus tard (« seen » elle aussi) ne change pas le départ (29/11)
-  const sixtyAtFirst = first !== null && levels.some(l => l.level >= MAX_LEVEL && l.source === "seen" && l.reachedAt.getTime() <= first);
-  const start = guildRaceStart(first, sixtyAtFirst);
-  const day = raceDay(now.getTime(), start);
-  const started = day !== null;
-  const empty: RaceResult = { startsAt: new Date(start).toISOString(), started, day, rows: [], chars: [], podium: { frozen: false, sixties: 0, places: [] }, firstByClass: [], me: null, announce: opts.announce };
-  if (!started || !r.data.gg) return empty;
-  // Persos « à rattacher » : comptés comme leur propre joueur
-  const persons = [...r.persons.values()];
-  for (const m of r.unowned) if (!r.persons.has(`m:${m.guid}`) && r.band.has(m.guid)) persons.push({ key: `m:${m.guid}`, userId: null, stored: [], chars: [m], main: m });
-  const keyOf = new Map<string, string>();
-  for (const p of persons) for (const c of p.chars) keyOf.set(c.guid, p.key);
-  const chars = new Map<string, RaceChar>();
-  for (const p of persons) for (const c of p.chars) chars.set(c.guid, raceChar(c, levels, { now, race: r.evidence.get(c.guid)?.race || null, isMain: p.main.guid === c.guid }));
-
-  const rows: RaceRow[] = ranked(persons, p => bestOf(p, chars)).map(({ x: p, rank, tie }) => {
-    const best = bestOf(p, chars);
-    const acc = p.userId ? r.memberUser.get(p.userId) : undefined;
-    return {
-      rank, tie, player: p.key, account: acc ? { userId: acc.userId, displayName: acc.displayName } : null, me: !!p.userId && p.userId === opts.me,
-      best, alts: p.chars.map(c => chars.get(c.guid)!).filter(c => c.guid !== best.guid).sort(raceCompare),
-    };
-  });
-  const personBy = new Map(persons.map(p => [p.key, p]));
-  const charRows: RaceCharRow[] = ranked([...chars.values()], c => c).map(({ x: c, rank, tie }) => {
-    const key = keyOf.get(c.guid)!;
-    const p = personBy.get(key)!;
-    return { rank, tie, player: key, me: !!p.userId && p.userId === opts.me, char: c, mainName: c.isMain || p.chars.length < 2 ? null : p.main.name };
-  });
-
-  // Premiers par classe
-  const byClass = new Map<ClassName, RaceChar>();
-  for (const c of chars.values()) if (c.cls && (!byClass.has(c.cls) || raceCompare(c, byClass.get(c.cls)!) < 0)) byClass.set(c.cls, c);
-  const firstByClass = [...byClass.entries()].sort((a, b) => raceCompare(a[1], b[1])).map(([cls, c]) => {
-    const key = keyOf.get(c.guid)!;
-    return { cls, char: c, player: key, me: rows.some(row => row.player === key && row.me) };
-  });
-
-  const me = rows.find(x => x.me);
-  return { startsAt: new Date(start).toISOString(), started, day, rows, chars: charRows, podium: podiumOf(r, levels, chars, keyOf, rows, now, start), firstByClass, me: me ? { rank: me.rank, tie: me.tie, player: me.player } : null, announce: opts.announce };
-}
-
-const bestOf = (p: Person, chars: Map<string, RaceChar>) => p.chars.map(c => chars.get(c.guid)!).sort(raceCompare)[0]!;
-
-/** « Premiers 60 » : figés dès le troisième ; avant, les 60 dans l'ordre, complétés par les premiers encore en course. */
-function podiumOf(r: Resolved, levels: readonly LevelRow[], chars: Map<string, RaceChar>, keyOf: Map<string, string>, rows: RaceRow[], now: Date, start: number): RaceResult["podium"] {
-  const days = (at: string | null) => (at ? Math.max(0, Math.floor((Date.parse(at) - start) / DAY)) : null);
-  const frozen = r.data.gg?.podium;
-  if (frozen) {
-    return {
-      frozen: true, sixties: frozen.length,
-      places: frozen.map(f => {
-        const live = chars.get(f.guid);
-        const reached: RaceDate = { at: f.at, exact: f.exact, ...(f.seen && { seen: true }) };
-        const char: RaceChar = live ?? { guid: f.guid, name: f.name, cls: (f.cls || null) as ClassName | null, race: null, level: MAX_LEVEL, xpPct: null, addon: f.exact, weekGain: 0, last: reached, milestones: { 60: reached }, isMain: false, left: true };
-        // Déjà 60 au premier relevé : ni nombre de jours ni rang
-        return { place: f.place as 1 | 2 | 3, tie: f.tie, char, player: keyOf.get(f.guid) ?? null, reached, days: f.seen ? null : days(f.at), racing: false };
-      }),
-    };
-  }
-  const members = new Map(r.data.members.map(m => [m.guid, m]));
-  const sixties = levels.filter(l => l.level === MAX_LEVEL && l.reachedAt.getTime() >= RACE_START && members.has(l.guid))
-    .sort((a, b) => a.reachedAt.getTime() - b.reachedAt.getTime() || members.get(a.guid)!.name.localeCompare(members.get(b.guid)!.name));
-  const places: RacePodiumPlace[] = [];
-  for (const [i, l] of sixties.entries()) {
-    const m = members.get(l.guid)!;
-    const char = chars.get(l.guid) ?? { ...raceChar(m, levels, { now, race: null, isMain: false }), left: true };
-    const prev = places[i - 1];
-    const tie = !!prev && prev.reached?.at === l.reachedAt.toISOString();
-    // Les trois premiers, et les ex æquo du troisième
-    if (i >= 3 && !tie) break;
-    if (tie) prev.tie = true;
-    places.push({ place: (tie ? prev.place : i + 1) as 1 | 2 | 3, tie, char, player: keyOf.get(l.guid) ?? null, reached: date(l), days: l.source === "seen" ? null : days(l.reachedAt.toISOString()), racing: false });
-  }
-  // Encore en course : les premiers joueurs qui ne sont pas déjà sur le podium
-  for (const row of rows) {
-    if (places.length >= 3) break;
-    if (row.best.level >= MAX_LEVEL || places.some(p => p.player === row.player)) continue;
-    places.push({ place: (places.length + 1) as 1 | 2 | 3, tie: false, char: row.best, player: row.player, reached: null, days: null, racing: true });
-  }
-  return { frozen: false, sixties: sixties.length, places };
-}
-
-/* ---------- Accueil : « Trouver quoi faire » ---------- */
 
 /** Donjons proposés, persos listés, écart de niveau toléré. */
 export const FIND_DUNGEONS = 3, FIND_MATES = 6, FIND_SPAN = 3;

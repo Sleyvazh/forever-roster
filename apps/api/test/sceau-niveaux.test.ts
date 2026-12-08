@@ -52,7 +52,7 @@ describe("sceau des textes de l'addon (1.6.5)", () => {
 });
 
 describe("niveau d'un membre : la plus récente observation fait foi", () => {
-  it("un 60 inventé est corrigé par le relevé suivant, plus bas : liste, historique, Course au 60, fiche", async () => {
+  it("un 60 inventé est corrigé par le relevé suivant, plus bas : liste, historique, fiche", async () => {
     const s = await sceneOf(env, "Les Corrigés", ["Necko"]);
     const id = await fiche(s.g.id, s.p.Necko!, "Necko", 30);
     const nb = m("Necko Brisefer", 30), k = m("Kaeldra Brisevent", 36, { ri: 0 });
@@ -62,16 +62,12 @@ describe("niveau d'un membre : la plus récente observation fait foi", () => {
     await paste(s.owner, frl({ at: T + HOUR, members: [k, { ...nb, level: 60 }] }));
     expect((await member(s.g.id, nb.guid)).level).toBe(60);
     expect((await ficheRow(id)).level).toBe(60);
-    expect((await s.race()).podium.sixties).toBe(1);
     // Relevé honnête suivant : 38, plus bas, il fait foi
     const r = await paste(s.owner, frl({ at: T + 2 * HOUR, members: [k, { ...nb, level: 38 }] }));
     expect(r.results[0]!.message).toContain("1 niveau corrigé");
     expect(await member(s.g.id, nb.guid)).toMatchObject({ level: 38, levelAt: new Date((T + 2 * HOUR) * 1000) });
     expect((await history(s.g.id, nb.guid)).at(-1)).toEqual({ level: 38, source: "roster" });
     expect((await ficheRow(id)).level).toBe(38);
-    const race = await s.race();
-    expect(race.podium.sixties).toBe(0);
-    expect(race.rows.find(x => x.best.name === nb.name)!.best.level).toBe(38);
     // Un relevé plus ancien (envoyé en retard) ne change rien
     await paste(s.owner, frl({ at: T + HOUR + 60, members: [k, { ...nb, level: 60 }] }));
     expect((await member(s.g.id, nb.guid)).level).toBe(38);
@@ -98,26 +94,6 @@ describe("niveau d'un membre : la plus récente observation fait foi", () => {
     expect((await history(s.g.id, v.guid)).map(h => h.level)).toEqual([20, 21]);
   });
 
-  it("podium figé avec un 60 inventé : refait sans lui", async () => {
-    const s = await sceneOf(env, "Les Podiums");
-    const d = m("Dorgan Faussaire", 30), a = m("Aria Vive", 59), b = m("Bram Fort", 59), c = m("Cyra Lente", 50);
-    const T = NOW() - 10 * HOUR;
-    await paste(s.owner, frl({ at: T, members: [d, a, b, c] }));
-    await paste(s.owner, frl({ at: T + HOUR, members: [{ ...d, level: 60 }, a, b, c] }));
-    await paste(s.owner, frl({ at: T + 2 * HOUR, members: [{ ...d, level: 60 }, { ...a, level: 60 }, b, c] }));
-    await paste(s.owner, frl({ at: T + 3 * HOUR, members: [{ ...d, level: 60 }, { ...a, level: 60 }, { ...b, level: 60 }, c] }));
-    let race = await s.race();
-    expect(race.podium.frozen).toBe(true);
-    expect(race.podium.places.map(p => p.char.name)).toEqual([d.name, a.name, b.name]);
-    // Dorgan était 38 : le podium n'en compte plus que deux, il n'est plus figé
-    await paste(s.owner, frl({ at: T + 4 * HOUR, members: [{ ...d, level: 38 }, { ...a, level: 60 }, { ...b, level: 60 }, c] }));
-    race = await s.race();
-    expect(race.podium).toMatchObject({ frozen: false, sixties: 2 });
-    await paste(s.owner, frl({ at: T + 5 * HOUR, members: [{ ...d, level: 38 }, { ...a, level: 60 }, { ...b, level: 60 }, { ...c, level: 60 }] }));
-    race = await s.race();
-    expect(race.podium.frozen).toBe(true);
-    expect(race.podium.places.map(p => p.char.name)).toEqual([a.name, b.name, c.name]);
-  });
 
   it("fiche mise au niveau de la liste après un envoi de l'addon : un relevé plus bas, plus ancien que cet envoi, la corrige quand même", async () => {
     const s = await sceneOf(env, "Les Envois", ["Necko"]);

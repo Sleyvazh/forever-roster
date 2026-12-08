@@ -8,7 +8,7 @@ import { sealText } from "../packages/game-data/src/seal";
  * Guilde du jeu (Forever, lot « Guilde ») : le relevé FRL collé sur le site (Ctrl+V) lie la guilde, Membres s'ouvre sur
  * « Par perso » (liste du jeu) et retient le choix « Par joueur » / « Par perso » et « Liste du jeu » / « Fiches du site »,
  * Par joueur montre les joueurs (main et alts, compte du site), la bande « À rattacher » accepte une suggestion de note,
- * « Rattacher à… » range un perso sous un joueur ; Course au 60, Historique, Banque (onglets, grille, recherche, or, journal),
+ * « Rattacher à… » range un perso sous un joueur ; Historique, Banque (onglets, grille, recherche, or, journal),
  * Accueil et Administration s'affichent. Noms inventés.
  * Demandes de retrait (patch du 5/11) : un membre demande un objet depuis la grille, l'officier prépare puis remet, le
  * demandeur suit l'étape, l'officier nomme un banquier qui traite à son tour ; rien ne déborde à 360 et 390 px.
@@ -129,7 +129,7 @@ function frlVeilleurs(now: number) {
   return sealText([`FRL;1;Les Veilleurs;Horde;${now};Sorelle Hautvent;1;Officier;2;Forever EU;1.6.2`, ...lines, `END;${lines.length}`].join("\n"));
 }
 
-test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Accueil", async ({ page }) => {
+test("guilde : relevé collé, Membres, rattacher, Historique, Accueil", async ({ page }) => {
   test.setTimeout(90_000);
   const email = `guilde-${Date.now()}@example.test`;
   await page.goto("/register");
@@ -383,12 +383,12 @@ test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Acc
     await expect(page.locator(".gx-table")).toBeVisible();
   });
 
-  await test.step("Course au 60 et Historique", async () => {
-    // Adresse utilisée par le bot (annonces de la course) : /groups/:id/membres/course
-    await page.getByRole("tab", { name: "Course au 60" }).click();
-    await expect(page).toHaveURL(new RegExp(`/groups/${group}/membres/course$`));
-    // Avant la sortie (5/11) : la date de départ ; après : le podium
-    await expect(page.getByRole("heading", { name: /La course part|Premiers 60/ })).toBeVisible();
+  await test.step("Course au 60 retirée (08/12/2026), Historique", async () => {
+    // Ancienne adresse de la course (anciennes annonces Discord, favoris) : Guilde › Membres
+    await page.goto(`/groups/${group}/membres/course`);
+    await expect(page).toHaveURL(new RegExp(`/groups/${group}/membres$`));
+    await expect(page.locator(".panel > .tabs [role=tab]")).toHaveText(["Membres", "Artisans", "Sondages", "Banque", "Historique"]);
+    await expect(page.getByRole("tab", { name: "Membres" })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("tab", { name: "Historique" }).click();
     const zirta = page.locator(".gh li").filter({ hasText: "Zirta Pellerouge" });
     await expect(zirta).toContainText("rejoint la guilde");
@@ -458,7 +458,8 @@ test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Acc
     await page.locator(".topnav .nav").getByRole("link", { name: "Accueil" }).click();
     await expect(page).toHaveURL(new RegExp(`/groups/${group}$`));
     await expect(page.getByRole("heading", { name: /Aujourd'hui et demain/ })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Course au 60/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Course au 60/ })).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("de la course");
     // Arrivées et départs : plus sur l'Accueil (refonte du 09/11), dans Guilde › Historique
     await expect(page.getByRole("region", { name: /Arrivées et départs/ })).toHaveCount(0);
     // Trouver quoi faire : pour Brindille (niveau 28), les donjons de Forever d'abord, les joueurs à 3 niveaux près (liste du jeu)
@@ -508,7 +509,7 @@ test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Acc
     await expect(page.getByRole("region", { name: "Guilde du jeu" })).toContainText("liée le");
     await expect(page.getByRole("region", { name: "Guilde du jeu" })).toContainText("7 membres, relevée par Brindille Feuillevive");
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const url of [`/groups/${group}`, `/groups/${group}/membres`, `/groups/${group}/membres/joueurs`, `/groups/${group}/membres/course`]) {
+    for (const url of [`/groups/${group}`, `/groups/${group}/membres`, `/groups/${group}/membres/joueurs`]) {
       await page.goto(url);
       await page.waitForLoadState("networkidle");
       expect(await page.evaluate(() => document.documentElement.scrollWidth), url).toBeLessThanOrEqual(390);
@@ -540,35 +541,6 @@ test("guilde : relevé collé, Membres, rattacher, Course au 60, Historique, Acc
         expect(await page.locator(".panel > .tabs").evaluate(t => t.scrollWidth <= t.clientWidth), `onglets de Guilde sans défilement à ${width} px`).toBe(true);
       }
     }
-  });
-
-  await test.step("course finie : l'onglet devient Palmarès, en dernier (refonte du 09/11)", async () => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    // Trois 60 dans l'heure, podium figé (comme au troisième 60 d'un relevé)
-    const db2 = new pg.Client({ connectionString: DB });
-    await db2.connect();
-    const podium = [];
-    for (const [i, g] of [1, 2, 3].entries()) {
-      const at = new Date(Date.now() - (3 - i) * 3600e3);
-      const m = (await db2.query("UPDATE guild_members SET level = 60 WHERE group_id = $1 AND guid = $2 RETURNING name, cls", [group, guid(g)])).rows[0] as { name: string; cls: string };
-      await db2.query("INSERT INTO guild_levels (group_id, guid, level, reached_at, source) VALUES ($1, $2, 60, $3, 'exact') ON CONFLICT DO NOTHING", [group, guid(g), at]);
-      podium.push({ guid: guid(g), name: m.name, cls: m.cls, at: at.toISOString(), exact: true, place: i + 1, tie: false });
-    }
-    await db2.query("UPDATE game_guilds SET podium = $2 WHERE group_id = $1", [group, JSON.stringify(podium)]);
-    await db2.end();
-    await page.goto(`/groups/${group}/membres/course`);
-    await expect(page.locator(".panel > .tabs [role=tab]")).toHaveText(["Membres", "Artisans", "Sondages", "Banque", "Historique", "Palmarès"]);
-    await expect(page.getByRole("tab", { name: "Palmarès" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { name: "Palmarès" })).toBeVisible();
-    const sixties = page.getByRole("region", { name: "Les 60 de la guilde" });
-    await expect(sixties.locator("li")).toHaveCount(3);
-    await expect(sixties.locator("li").first()).toContainText("Kaeldra Brisevent");
-    await expect(sixties.locator("li").first()).toContainText(/en (\d+ jours?|moins d.un jour)/);
-    if (process.env.SHOTS) await page.screenshot({ path: "test-results/shots/palmares.png", fullPage: true });
-    // Le classement complet se déplie
-    await expect(page.locator(".rk")).toHaveCount(0);
-    await page.getByRole("button", { name: "Voir le classement complet" }).click();
-    await expect(page.locator(".rk")).toBeVisible();
   });
 
   await test.step("liste de guilde pas à jour (29/11) : la ligne de l'officier dans « À faire », avec le relevé écarté", async () => {

@@ -17,7 +17,7 @@ import { createLogs } from "./logs";
 import { isPollId } from "./polls-core";
 import { createOutingSync, onOutingClass, onOutingRole, outingConfirmation, renderNotice, renderOuting, roleWord, waitChooser, type OutingStep } from "./outings";
 import { langOf, localeLang, recall, remember, tr, trn, type Lang } from "./i18n";
-import { createLevelAnnouncer } from "./race";
+import { createLevelAnnouncer } from "./levels";
 import { renderAsk, renderAskAnswered, renderNudge, renderNudgeReport } from "./reach";
 import { renderAnnouncement, renderReminder } from "./render";
 import { CAPTURE_NAME, createReportSync, renderReport } from "./reports";
