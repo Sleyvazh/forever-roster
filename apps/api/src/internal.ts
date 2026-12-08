@@ -151,7 +151,6 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       raid: {
         id: raid.id, name: raid.name, description: raid.description, scheduledAt: raid.scheduledAt,
         url: `${siteForGame(cfg, group.game).origin}/groups/${group.id}/raids/${raid.id}`, changedAt: raid.discordChangedAt, size: raid.size,
-        difficulty: raid.difficulty,
       },
       group: { id: group.id, name: group.name, game: group.game, lang: group.lang },
       channelId,

@@ -1,4 +1,4 @@
-import type { BisSource, BnetCharacter, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidLogEncounter, RaidLogExport, RaidLogSummary, RaidPrep, RetailDifficulty, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -24,14 +24,10 @@ export const users = pgTable("users", {
   discordUsername: text("discord_username"),
   /** Rappel en message privé Discord la veille des raids auxquels le joueur est inscrit. */
   discordReminders: boolean("discord_reminders").notNull().default(true),
-  /** Roster (R2) : langue des noms du jeu (classes, spés, raids) ; auto = celle du navigateur. */
-  gameLang: text("game_lang").$type<GameLangPref>().notNull().default("auto"),
   /** Langue du site (version anglaise, 10/11/2026) : auto = celle du navigateur ; sert aussi aux e-mails et au bot. */
   lang: text("lang").$type<GameLangPref>().notNull().default("auto"),
   /** Forever : mes inscriptions faites en jeu peuvent passer par un officier qui a l'appli (relais vers le site). */
   gameRelay: boolean("game_relay").notNull().default(true),
-  /** Roster encore fermé : accès anticipé (Flo et les officiers de la guilde), donné par roster-preview-cli. */
-  rosterPreview: boolean("roster_preview").notNull().default(false),
   /** Admin du site (signalements : page admin, réponses), donné par site-admin-cli. */
   siteAdmin: boolean("site_admin").notNull().default(false),
   /** Contributeur des données du jeu : peut envoyer le cache de son client (DBCache.bin) ; nommé par un admin du site. */
@@ -49,7 +45,6 @@ export const users = pgTable("users", {
   uniqueIndex("users_battlenet_uq").on(t.battlenetId),
   uniqueIndex("users_discord_uq").on(t.discordId),
   check("users_login_method", sql`${t.passwordHash} IS NOT NULL OR ${t.battlenetId} IS NOT NULL`),
-  check("users_game_lang", sql`${t.gameLang} IN ('auto', 'fr', 'en')`),
   check("users_lang", sql`${t.lang} IN ('auto', 'fr', 'en')`),
 ]);
 
@@ -84,15 +79,8 @@ export const emailTokens = pgTable("email_tokens", {
 /** États OAuth en attente (protection CSRF du flux Battle.net). */
 export const oauthStates = pgTable("oauth_states", {
   stateHash: text("state_hash").primaryKey(),
-  mode: text("mode", { enum: ["login", "link", "discord_link", "bnet_import"] }).notNull(),
+  mode: text("mode", { enum: ["login", "link", "discord_link"] }).notNull(),
   userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
-  expiresAt: ts("expires_at").notNull(),
-});
-
-/** R2b : persos lus sur le compte Battle.net, le temps de choisir ceux à importer (30 min). Le jeton de Blizzard n'est pas gardé. */
-export const bnetImports = pgTable("bnet_imports", {
-  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
-  characters: jsonb("characters").$type<BnetCharacter[]>().notNull(),
   expiresAt: ts("expires_at").notNull(),
 });
 
@@ -132,10 +120,10 @@ export type Legacy = Partial<Record<string, { name: string; rank: number; max: n
 export const characters = pgTable("characters", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  /** Jeu du perso (un site, deux adresses) : forever (Forever Roster) ou retail (Roster). */
+  /** Jeu du perso : toujours forever (Roster, WoW Retail, retiré le 08/12/2026). */
   game: text("game").$type<Game>().notNull().default("forever"),
   name: text("name").notNull(),
-  /** Royaume (Roster, WoW Retail : deux persos peuvent porter le même nom sur deux royaumes) ; vide sur Forever. */
+  /** Royaume : vide sur Forever (servait à Roster, WoW Retail, retiré le 08/12/2026). */
   realm: text("realm").notNull().default(""),
   race: text("race").notNull().default(""),
   cls: text("cls").notNull().default(""),
@@ -181,13 +169,6 @@ export const characters = pgTable("characters", {
   /** Lot G : consommables demandés par les raids, comptés par l'addon à la synchro (objet → quantité) et quand. */
   consumables: jsonb("consumables").$type<Record<string, number>>().notNull().default({}),
   consumablesAt: ts("consumables_at"),
-  /** R2b (Roster) : perso Battle.net (identifiant de Blizzard), royaume tel que Blizzard l'écrit dans ses adresses,
-   *  niveau d'objet équipé, spé active en jeu et dernière lecture chez Blizzard (import ou « Mettre à jour »). */
-  bnetId: bigint("bnet_id", { mode: "number" }),
-  realmSlug: text("realm_slug").notNull().default(""),
-  ilvl: integer("ilvl"),
-  activeSpec: text("active_spec").notNull().default(""),
-  bnetSyncedAt: ts("bnet_synced_at"),
   legacy: jsonb("legacy").$type<Legacy>().notNull().default({}),
   notes: text("notes").notNull().default(""),
   /** Portrait du perso (capture de la tête en jeu, 200×200). */
@@ -198,10 +179,9 @@ export const characters = pgTable("characters", {
 }, t => [
   index("characters_user_idx").on(t.userId, t.sortOrder),
   uniqueIndex("characters_addon_key_uq").on(t.userId, t.game, t.addonKey),
-  uniqueIndex("characters_bnet_uq").on(t.userId, t.bnetId),
   index("characters_guid_idx").on(t.guid).where(sql`${t.guid} IS NOT NULL`),
   check("characters_level", sql`${t.level} BETWEEN 1 AND 90`),
-  check("characters_game", sql`${t.game} IN ('forever', 'retail')`),
+  check("characters_game", sql`${t.game} = 'forever'`),
 ]);
 
 /** Qui peut créer : les officiers (et le chef) seulement, ou tous les membres. */
@@ -261,7 +241,7 @@ export const groups = pgTable("groups", {
   check("groups_level_announces_chk", sql`${t.levelAnnounces} in ('none', 'sixty', 'tens')`),
   check("groups_lang", sql`${t.lang} IN ('fr', 'en')`),
   check("groups_nudge_hours_chk", sql`${t.nudgeHours} is null or ${t.nudgeHours} in (24, 48, 72)`),
-  check("groups_game", sql`${t.game} IN ('forever', 'retail')`),
+  check("groups_game", sql`${t.game} = 'forever'`),
   check("groups_raid_creators_chk", sql`${t.raidCreators} in ('officers', 'members')`),
   check("groups_outing_creators_chk", sql`${t.outingCreators} in ('officers', 'members')`),
   check("groups_poll_creators_chk", sql`${t.pollCreators} in ('officers', 'members')`),
@@ -358,8 +338,6 @@ export const raids = pgTable("raids", {
   /** Format (10, 20 ou 40 joueurs) et rôles visés pour la compo (null : ceux du format). */
   size: smallint("size").notNull().default(40),
   targets: jsonb("targets").$type<RoleTargets | null>(),
-  /** Roster (WoW Retail) : difficulté (normal, heroic, mythic) ; la taille suit la difficulté. Null sur Forever. */
-  difficulty: text("difficulty").$type<RetailDifficulty | null>(),
   /** Raid créé automatiquement à partir d'un modèle récurrent. */
   templateId: uuid("template_id").references((): AnyPgColumn => raidTemplates.id, { onDelete: "set null" }),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -368,7 +346,6 @@ export const raids = pgTable("raids", {
 }, t => [
   index("raids_group_idx").on(t.groupId),
   check("raids_size_chk", sql`${t.size} between 5 and 40`),
-  check("raids_difficulty_chk", sql`${t.difficulty} is null or ${t.difficulty} in ('normal', 'heroic', 'mythic')`),
   uniqueIndex("raids_template_occurrence_uq").on(t.templateId, t.scheduledAt),
 ]);
 
@@ -388,7 +365,6 @@ export const raidTemplates = pgTable("raid_templates", {
   time: text("time").notNull(),
   leadDays: smallint("lead_days").notNull().default(7),
   size: smallint("size").notNull().default(40),
-  difficulty: text("difficulty").$type<RetailDifficulty | null>(),
   lootMode: text("loot_mode").$type<LootMode>().notNull().default("journal"),
   srHidden: boolean("sr_hidden").notNull().default(false),
   active: boolean("active").notNull().default(true),
@@ -662,17 +638,15 @@ export const raidSignups = pgTable("raid_signups", {
 ]);
 
 /**
- * Bilan d'un raid relevé par l'addon (bloc FRB collé sur le site, ou RRB de l'addon Roster sur WoW Retail) : présence
- * (qui était dans le groupe de raid, de quand à quand) et butin noté pendant la soirée. Un bilan par raid ; un nouveau
- * collage le remplace. Sur Roster, les noms sont en « Prénom-Royaume » et les rencontres de boss sont notées.
+ * Bilan d'un raid relevé par l'addon (bloc FRB collé sur le site ou envoyé par Roster Companion) : présence (qui était
+ * dans le groupe de raid, de quand à quand) et butin noté pendant la soirée. Un bilan par raid ; un nouveau collage le
+ * remplace.
  */
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
 export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string;
   /** Bilan v2 : comment l'objet a été attribué, réponse du joueur au conseil, détail (votes, jet). */
   method?: LootMethod; response?: LootResponse; detail?: string;
-  /** Roster : nom de l'objet donné par l'addon (le site n'a pas la base des objets de Retail). */
-  itemName?: string;
 }
 export const raidLogs = pgTable("raid_logs", {
   raidId: uuid("raid_id").primaryKey().references(() => raids.id, { onDelete: "cascade" }),
@@ -687,10 +661,6 @@ export const raidLogs = pgTable("raid_logs", {
   consumableCall: jsonb("consumable_call").$type<RaidLogExport["consumableCall"] | null>(),
   /** Lot K1 : relevé par le chef de raid (il menait le raid ou distribuait le butin). Un envoi automatique ne le remplace pas. */
   lead: boolean("lead").notNull().default(false),
-  /** Roster (lot R3a, lignes E du bilan RRB) : fin de chaque rencontre de boss, vaincu ou non. Vide pour Forever. */
-  encounters: jsonb("encounters").$type<RaidLogEncounter[]>().notNull().default([]),
-  /** Roster : difficulté relevée en jeu (d'après l'instance), null si inconnue ou pour Forever. */
-  difficulty: text("difficulty").$type<RetailDifficulty | null>(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

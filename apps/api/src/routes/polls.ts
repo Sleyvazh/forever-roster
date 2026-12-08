@@ -1,4 +1,4 @@
-import { POLL_KINDS, POLL_MAX_LABEL, POLL_MAX_OPTIONS, POLL_MAX_QUESTION, POLL_RESULTS } from "@forever/game-data";
+import { POLL_KINDS, POLL_MAX_LABEL, POLL_MAX_OPTIONS, POLL_MAX_QUESTION, POLL_RESULTS, type Game } from "@forever/game-data";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -26,7 +26,7 @@ const optionIds = z.array(z.int().min(1).max(POLL_MAX_OPTIONS)).max(POLL_MAX_OPT
 export async function pollRoutes(app: FastifyInstance) {
   const { db, cfg } = app.ctx;
   app.addHook("preHandler", requireAuth);
-  const originOf = (game: "forever" | "retail") => siteForGame(cfg, game).origin;
+  const originOf = (game: Game) => siteForGame(cfg, game).origin;
 
   /** Membre du groupe : son rôle et le groupe. */
   async function forGroup(groupId: string, userId: string) {

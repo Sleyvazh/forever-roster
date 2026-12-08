@@ -14,8 +14,7 @@ import { Client, setup, signedIn, type TestEnv } from "./helpers";
  * de confiance seulement).
  */
 let env: TestEnv;
-const RETAIL = "http://roster.test";
-beforeAll(async () => { env = await setup({ RETAIL_ORIGIN: RETAIL }); });
+beforeAll(async () => { env = await setup(); });
 afterAll(async () => { await env.close(); });
 
 const H = (t: string) => HOTFIX_LAYOUTS[t]!.hash;
@@ -84,15 +83,13 @@ describe("cache du jeu envoyé par les contributeurs", () => {
     expect((await device(token).post("/api/sync/gamecache", cacheFile([spell(9, "x", 300)]))).statusCode).toBe(403);
   });
 
-  it("refuse un fichier qui n'est pas un cache du jeu, et l'adresse de Roster", async () => {
+  it("refuse un fichier qui n'est pas un cache du jeu", async () => {
     const admin = await signedIn(env, "AdminFichier");
     await makeAdmin(admin.user.id);
     const bad = await admin.c.req("POST", "/api/gamedata/cache", Buffer.from("PNG pas un cache"), OCTETS);
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error).toMatch(/pas un cache du jeu/);
     expect((await admin.c.req("POST", "/api/gamedata/cache", { file: "json" })).statusCode).toBe(400);
-    const token = await pair(admin.c);
-    expect((await device(token).post("/api/sync/gamecache", cacheFile([]), "roster.test")).statusCode).toBe(404);
   });
 
   it("garde les lignes retirées et les seules tables lues par l'import, par version du client", async () => {

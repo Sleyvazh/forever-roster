@@ -38,8 +38,8 @@ const MAX_LIFE_MS = POLL_MAX_DAYS * 86400e3;
 export const mayCreatePoll = (setting: Creators, role: GroupRole | null) => !!role && (setting === "members" || role !== "member");
 /** Fin effective : celle choisie, sinon POLL_MAX_DAYS jours après la création. */
 export const deadlineOf = (p: Pick<PollRow, "closesAt" | "createdAt">) => p.closesAt ?? new Date(p.createdAt.getTime() + MAX_LIFE_MS);
-/** Page des sondages du groupe sur le site (Forever : Guilde › Sondages ; Roster : onglet Sondages). */
-export const pollsPath = (g: Pick<GroupRow, "id" | "game">) => `/groups/${g.id}/${g.game === "retail" ? "sondages" : "membres/sondages"}`;
+/** Page des sondages du groupe sur le site : Guilde › Sondages. */
+export const pollsPath = (g: Pick<GroupRow, "id" | "game">) => `/groups/${g.id}/membres/sondages`;
 
 /** Sondage (d'un groupe donné, si précisé) avec son groupe ; sinon 404. */
 export async function loadPoll(db: Db, pollId: string, groupId?: string) {

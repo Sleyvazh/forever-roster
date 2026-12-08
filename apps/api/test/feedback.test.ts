@@ -95,7 +95,6 @@ describe("avis suivis par un groupe (Administration → Avis)", () => {
     const list = (await bot("GET", `/internal/feedback/groups/${G2}?q=veil`)).json().groups;
     expect(list).toEqual([expect.objectContaining({ id: gid, name: "Les Veilleurs", site: "Forever Roster", raidsChannelId: "900000000000000050" })]);
     expect((await bot("GET", `/internal/feedback/groups/${G2}?q=autre`)).json().groups).toEqual([]);
-    expect((await bot("GET", `/internal/feedback/groups/${G2}?game=retail`)).json().groups).toEqual([]);
     // Caractères spéciaux du LIKE : pris tels quels
     expect((await bot("GET", `/internal/feedback/groups/${G2}?q=%25`)).json().groups).toEqual([]);
 

@@ -1,4 +1,4 @@
-import { POLL_KINDS, POLL_MAX_LABEL, POLL_MAX_OPTIONS, POLL_MAX_QUESTION, POLL_RESULTS } from "@forever/game-data";
+import { POLL_KINDS, POLL_MAX_LABEL, POLL_MAX_OPTIONS, POLL_MAX_QUESTION, POLL_RESULTS, type Game } from "@forever/game-data";
 import { asc, eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -33,7 +33,7 @@ type Helpers = {
 };
 
 export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers) {
-  const originOf = (game: "forever" | "retail") => siteForGame(cfg, game).origin;
+  const originOf = (game: Game) => siteForGame(cfg, game).origin;
   const view = (id: string) => pollView(db, id, originOf);
 
   /** Le votant : son compte s'il a lié son Discord et qu'il est membre de la guilde, sinon son identifiant Discord seul. */

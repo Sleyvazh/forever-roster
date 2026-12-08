@@ -1,5 +1,5 @@
 /**
- * Partage entre joueurs des données des groupes (blocs RRG et FRG), signées par le site : docs/addon-format.md,
+ * Partage entre joueurs des données des groupes (blocs FRG ; les blocs RRG de Roster sont retirés le 08/12/2026), signées par le site : docs/addon-format.md,
  * section « Partage entre joueurs (signature du site) ».
  *
  * Chaque bloc se termine par deux lignes, après toutes les autres et juste avant END, hors du compte de END
@@ -13,7 +13,7 @@
  * fourni par l'API (apps/api/src/lib/sync-signing.ts).
  */
 
-export type GroupBlockKind = "RRG" | "FRG";
+export type GroupBlockKind = "FRG";
 
 /** Signature d'un bloc : identifiant de la clé (8 caractères hexadécimaux) et signature en base64. */
 export interface GroupBlockSignature { keyId: string; signature: string }
@@ -22,10 +22,9 @@ export type GroupBlockSigner = (canonical: string) => GroupBlockSignature | null
 
 /**
  * Champs personnels des lignes R, vidés dans la forme canonique (numérotés à partir de 1, le champ 1 étant « R ») :
- * RRG `R;<raid>;<date>;<nom>;<difficulté>;<effectif>;<mon statut>;<mon perso>;<butin>` → 7 et 8 ;
  * FRG `R;<raid>;<date>;<nom>;<mon statut>;<mon perso>;<butin>` → 5 et 6.
  */
-export const PERSONAL_FIELDS: Record<GroupBlockKind, readonly number[]> = { RRG: [7, 8], FRG: [5, 6] };
+export const PERSONAL_FIELDS: Record<GroupBlockKind, readonly number[]> = { FRG: [5, 6] };
 
 const KEY_ID = /^[0-9a-f]{8}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -36,7 +35,7 @@ const tidy = (line: string) => line.replace(/\r/g, "").replace(/^[ \t]+|[ \t]+$/
 const typeOf = (line: string) => line.split(";", 1)[0] ?? "";
 
 /**
- * Blocs RRG ou FRG d'un texte (« Copier pour le jeu » en donne un par groupe, à la suite) : chacun de son en-tête
+ * Blocs FRG d'un texte (« Copier pour le jeu » en donne un par groupe, à la suite) : chacun de son en-tête
  * à sa ligne END comprise, lignes nettoyées (sans « \r », ni espaces au bord, ni lignes vides). Un bloc sans END
  * (texte coupé) va jusqu'au bloc suivant (ou à l'en-tête d'un autre format) ou à la fin du texte. Les lignes hors
  * d'un bloc sont ignorées.
@@ -95,7 +94,7 @@ export function groupBlockSignature(block: string): GroupBlockSignature | null {
 }
 
 /**
- * Fin d'un bloc, commune à RRG et FRG : `lines` (en-tête et toutes les lignes, ligne M comprise), puis la ligne Z si
+ * Fin d'un bloc FRG : `lines` (en-tête et toutes les lignes, ligne M comprise), puis la ligne Z si
  * un signataire est donné (et signe), puis `END;<count>`.
  */
 export function sealGroupBlock(kind: GroupBlockKind, lines: string[], count: number, sign?: GroupBlockSigner): string {

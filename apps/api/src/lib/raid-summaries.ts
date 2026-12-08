@@ -83,7 +83,7 @@ export async function summaryView(db: Db, cfg: Config, row: Row, viewerRole: Rol
     group: { id: g!.id, name: g!.name, lang: g!.lang, game: g!.game },
     summary: (({ players: _players, ...shown }) => shown)(row.summary),
     present: (log?.attendees ?? []).map(a => a.name).sort((a, b) => a.localeCompare(b)),
-    loot: (log?.loot ?? []).map(l => ({ itemId: l.itemId, name: l.itemName ?? l.name })),
+    loot: (log?.loot ?? []).map(l => ({ itemId: l.itemId, name: l.name })),
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     canManage: isOfficer(viewerRole),
   };

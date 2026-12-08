@@ -3,8 +3,6 @@
  * Source : https://foreverchanges.pro (races, raciaux, métiers). Niveau max 60.
  */
 
-import { RETAIL_CLASSES } from "./retail";
-
 export type Faction = "Alliance" | "Horde";
 
 export type Role = "Tank" | "Heal" | "DPS";
@@ -63,9 +61,7 @@ export const RACES: Record<string, { faction: Faction; classes: ClassName[]; rac
 export const RACE_NAMES = Object.keys(RACES);
 
 const ROLE_BY_SPEC = new Map(Object.values(CLASS_SPECS).flat().map(d => [d.name, d.role]));
-// Spés de WoW Retail (Roster) : mêmes intitulés que Forever pour un même rôle (Protection, Holy, Restoration…)
-for (const c of Object.values(RETAIL_CLASSES)) for (const sp of c.specs) if (!ROLE_BY_SPEC.has(sp.name)) ROLE_BY_SPEC.set(sp.name, sp.role);
-/** Rôle d'une spé d'après son intitulé (les intitulés ont le même rôle quelle que soit la classe, et quel que soit le jeu). */
+/** Rôle d'une spé d'après son intitulé (les intitulés ont le même rôle quelle que soit la classe). */
 export function roleOf(spec: string | null | undefined): Role | null {
   if (!spec) return null;
   return ROLE_BY_SPEC.get(spec) ?? "DPS";
@@ -79,18 +75,8 @@ export function specDef(cls: string, spec: string): SpecDef | null {
   return (CLASS_SPECS as Record<string, SpecDef[]>)[cls]?.find(d => d.name === spec) ?? null;
 }
 
-/** Spés de WoW Retail (Roster) qui portent un autre nom sur Forever : même icône que leur équivalent. */
-const RETAIL_ICON_SPEC: Record<string, string> = {
-  "Paladin:Holy": "Holy Heal", "Priest:Discipline": "Discipline Heal", "Shaman:Enhancement": "Enhancement DPS",
-  "Druid:Feral": "Feral Cat", "Druid:Guardian": "Feral Bear", "Rogue:Outlaw": "Combat",
-};
-/**
- * Spé de Forever dont l'icône (et l'émoji) sert pour cette spé : elle-même, ou son équivalent pour une spé de Roster
- * (Holy du paladin → Holy Heal…). null pour les classes et les spés propres à Retail (chevalier de la mort, Devourer…).
- */
-export function iconSpec(cls: string, spec: string): SpecDef | null {
-  return specDef(cls, spec) ?? specDef(cls, RETAIL_ICON_SPEC[`${cls}:${spec}`] ?? "");
-}
+/** Spé dont l'icône (et l'émoji) sert pour cette spé : elle-même (null pour une spé inconnue). */
+export const iconSpec = (cls: string, spec: string): SpecDef | null => specDef(cls, spec);
 
 export function isValidCombo(race: string, cls: string): boolean {
   const r = RACES[race];

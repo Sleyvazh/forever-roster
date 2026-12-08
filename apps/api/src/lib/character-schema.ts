@@ -1,5 +1,5 @@
 import {
-  CLASS_NAMES, CLASSES, GEAR_SLOTS, isClassOf, isValidCombo, isValidSpecFor, LEGACY_TREES, maxLevelOf, PRIMARY_PROFESSIONS, RACE_NAMES, RETAIL_CLASS_NAMES,
+  CLASS_NAMES, CLASSES, GEAR_SLOTS, isClassOf, isValidCombo, isValidSpecFor, LEGACY_TREES, maxLevelOf, PRIMARY_PROFESSIONS, RACE_NAMES,
   type Game,
 } from "@forever/game-data";
 import { z } from "zod";
@@ -31,7 +31,7 @@ export const characterFields = z.object({
   realm: shortText(40),
   race: z.union([z.literal(""), z.enum(RACE_NAMES as [string, ...string[]])]),
   // Classes des deux jeux ; crossCheck vérifie que la classe est bien celle du jeu de l'adresse
-  cls: z.union([z.literal(""), z.enum([...new Set([...CLASS_NAMES, ...RETAIL_CLASS_NAMES])] as [string, ...string[]])]),
+  cls: z.union([z.literal(""), z.enum(CLASS_NAMES as [string, ...string[]])]),
   spec1: shortText(20),
   spec2: shortText(20),
   level: z.int().min(1).max(90),
@@ -53,16 +53,12 @@ export const characterFields = z.object({
 export type CharacterInput = z.infer<typeof characterFields>;
 
 /**
- * Règles qui dépendent de plusieurs champs et du jeu : combinaisons race/classe et talents de Forever ;
- * sur Roster (WoW Retail), classe de Retail, royaume obligatoire, pas de race (fiche légère).
+ * Règles qui dépendent de plusieurs champs : combinaisons race/classe et talents de Forever.
  */
 export function crossCheck(c: Partial<CharacterInput> & { race: string; cls: string; spec1: string; spec2: string; talents: string; talents2?: string }, game: Game = "forever"): Msg | null {
-  if (c.cls && !isClassOf(game, c.cls)) return msg("{cls} n'est pas une classe de {game}.", { cls: c.cls, game: game === "retail" ? "WoW Retail" : "WoW Forever" });
+  if (c.cls && !isClassOf(game, c.cls)) return msg("{cls} n'est pas une classe de {game}.", { cls: c.cls, game: "WoW Forever" });
   if (c.level !== undefined && c.level > maxLevelOf(game)) return msg("Niveau {n} au plus.", { n: maxLevelOf(game) });
-  if (game === "retail") {
-    if (!c.realm?.trim()) return msg("Indique le royaume du perso.");
-    if (c.race) return msg("Pas de race sur les persos de Roster.");
-  } else if (c.race && c.cls && !isValidCombo(c.race, c.cls)) return msg("{race} ne peut pas être {cls} dans WoW Forever.", { race: c.race, cls: c.cls });
+  if (c.race && c.cls && !isValidCombo(c.race, c.cls)) return msg("{race} ne peut pas être {cls} dans WoW Forever.", { race: c.race, cls: c.cls });
   for (const s of [c.spec1, c.spec2]) {
     if (s && !c.cls) return msg("La spé « {spec} » n'existe pas pour cette classe.", { spec: s });
     if (s && !isValidSpecFor(game, c.cls, s)) return msg("La spé « {spec} » n'existe pas pour {cls}.", { spec: s, cls: c.cls });

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { groupAddonExport, MAX_SIGNUP_BYTES, type GroupExportExtras, signupsLine, type GroupExportBank, type GroupExportOuting, type GroupExportRaid, type GroupExportSignup } from "./addon";
-import { buildRRG, type RosterGroupRaid } from "./roster-addon";
 import { canonicalGroupBlock, groupBlockSignature, sealGroupBlock, splitGroupBlocks, type GroupBlockSigner } from "./share";
 import { TEST_KEY_ID, testSigner, verifyWithTestKey } from "./test-signer";
 
 /**
- * Partage entre joueurs (signature du site) : lignes M et Z des blocs RRG et FRG, forme canonique signée.
+ * Partage entre joueurs (signature du site) : lignes M et Z des blocs FRG, forme canonique signée.
  * Noms fictifs. L'exemple FRG signé (addon/tests/sample.frg) est écrit ici pour les tests Lua de l'addon.
  */
 
@@ -72,13 +71,6 @@ const EXTRAS: GroupExportExtras = {
   ],
 };
 
-const rrgRaid = (status: RosterGroupRaid["status"], character: RosterGroupRaid["character"]): RosterGroupRaid =>
-  ({ id: R1, name: "Flèche du Vide", at: AT + 86400, difficulty: "heroic", size: 20, status, character, lootMode: "council" });
-const rrg = (raid: RosterGroupRaid, sign?: GroupBlockSigner) => buildRRG(G1, AT, [raid], {
-  council: [{ name: "Kaeldra", realm: "Hyjal" }],
-  members: [{ name: "Tharok", realm: "Conseil des Ombres" }, { name: "Kaeldra", realm: "Hyjal" }, { name: "kaëldra", realm: "hyjal" }, { name: "Vex", realm: "Kael'Thas" }],
-}, sign);
-
 describe("ligne M : persos du groupe", () => {
   it("FRG : prénoms en jeu comme la ligne O (sans doublon, triés), après toutes les lignes, hors du compte de END", () => {
     const lines = frg([["present", "Greta Coulé"], [null, null]]).split("\n");
@@ -88,19 +80,8 @@ describe("ligne M : persos du groupe", () => {
     expect(lines.indexOf("M;Brindille,Greta,Thalwen,Tournicoti")).toBe(lines.length - 2);
   });
 
-  it("RRG : Prénom-Royaume comme la ligne O, après D, hors du compte de END", () => {
-    const lines = rrg(rrgRaid("present", { name: "Kaeldra", realm: "Hyjal" })).split("\n");
-    expect(lines.slice(1)).toEqual([
-      `R;${R1};${AT + 86400};Flèche du Vide;heroic;20;present;Kaeldra-Hyjal;council`,
-      "O;Kaeldra-Hyjal",
-      "M;Kaeldra-Hyjal,Tharok-ConseildesOmbres,Vex-Kael'Thas",
-      "END;1",
-    ]);
-  });
-
   it("toujours là, même vide et même sans signature", () => {
     expect(groupAddonExport(G2, 1, [], []).split("\n")).toEqual([`FRG;1;${G2.id};1;Les Retardataires`, "M;", "END;0"]);
-    expect(buildRRG(G2, 1, []).split("\n")).toEqual([`RRG;1;${G2.id};1;Les Retardataires`, "M;", "END;0"]);
   });
 });
 
@@ -197,16 +178,10 @@ describe("forme canonique (ce que le site signe)", () => {
     expect(canonicalGroupBlock(canonical, "FRG")).toBe(canonical);
   });
 
-  it("RRG : champs 7 et 8 des lignes R vidés", () => {
-    const canonical = canonicalGroupBlock(rrg(rrgRaid("late", { name: "Tharok", realm: "Conseil des Ombres" })), "RRG");
-    expect(canonical.split("\n")[1]).toBe(`R;${R1};${AT + 86400};Flèche du Vide;heroic;20;;;council`);
-  });
-
   it("lignes nettoyées : « \\r », espaces et tabulations au bord, lignes vides ; le reste du texte ignoré", () => {
-    const block = "RRG;1;g;5;G\nR;r;0;Raid;heroic;20;present;Kaeldra-Hyjal;journal\nO;Kaeldra-Hyjal\nM;Kaeldra-Hyjal\nZ;a3de5db8;QUJD\nEND;1";
+    const block = "FRG;1;g;5;G\nR;r;0;Raid;present;Kaeldra;journal\nO;Kaeldra\nM;Kaeldra\nZ;a3de5db8;QUJD\nEND;1";
     const messy = `bla\r\n  ${block.split("\n").join(" \t\r\n\r\n\t")}\r\nFRR;1;x;0;Raid\nEND;0`;
-    expect(canonicalGroupBlock(messy, "RRG")).toBe("RRG;1;g;5;G\nR;r;0;Raid;heroic;20;;;journal\nO;Kaeldra-Hyjal\nM;Kaeldra-Hyjal");
-    expect(canonicalGroupBlock(messy, "FRG")).toBe("");
+    expect(canonicalGroupBlock(messy, "FRG")).toBe("FRG;1;g;5;G\nR;r;0;Raid;;;journal\nO;Kaeldra\nM;Kaeldra");
     // Ligne R incomplète : seuls les champs présents sont vidés (le site écrit toujours tous les champs)
     expect(canonicalGroupBlock("FRG;1;g;5;G\nR;r;0;Raid;present\nEND;1", "FRG")).toBe("FRG;1;g;5;G\nR;r;0;Raid;");
   });
@@ -225,18 +200,16 @@ describe("forme canonique (ce que le site signe)", () => {
     expect(await verifyWithTestKey(canonicalGroupBlock(a.replace("Molten Core", "Molten Kore"), "FRG"), sa!.signature)).toBe(false);
     expect(await verifyWithTestKey(canonicalGroupBlock(a.replace("M;Brindille,", "M;Intrus,Brindille,"), "FRG"), sa!.signature)).toBe(false);
 
-    const r1 = rrg(rrgRaid("present", { name: "Kaeldra", realm: "Hyjal" }), sign), r2 = rrg(rrgRaid(null, null), sign);
-    expect(groupBlockSignature(r1)).toEqual(groupBlockSignature(r2));
-    expect(await verifyWithTestKey(canonicalGroupBlock(r2, "RRG"), groupBlockSignature(r1)!.signature)).toBe(true);
   });
 
   it("Z en dernier avant END ; sans signataire (ou signataire sans clé) : pas de Z ; signature mal formée refusée", async () => {
     const { sign } = await testSigner();
-    const lines = rrg(rrgRaid(null, null), sign).split("\n");
-    expect(lines.map(l => l.split(";")[0])).toEqual(["RRG", "R", "O", "M", "Z", "END"]);
-    expect(lines.at(-1)).toBe("END;1");
-    expect(rrg(rrgRaid(null, null), () => null)).toBe(rrg(rrgRaid(null, null)));
-    expect(rrg(rrgRaid(null, null))).not.toMatch(/\nZ;/);
+    const blank = (sg?: GroupBlockSigner) => groupAddonExport(G2, AT, [], [], [], [], undefined, { members: ["Brindille"], sign: sg });
+    const lines = blank(sign).split("\n");
+    expect(lines.map(l => l.split(";")[0])).toEqual(["FRG", "M", "Z", "END"]);
+    expect(lines.at(-1)).toBe("END;0");
+    expect(blank(() => null)).toBe(blank());
+    expect(blank()).not.toMatch(/\nZ;/);
     expect(() => sealGroupBlock("FRG", ["FRG;1;g;1;G"], 0, () => ({ keyId: "a3de5db8", signature: "AB;C" }))).toThrow();
     expect(() => sealGroupBlock("FRG", ["FRG;1;g;1;G"], 0, () => ({ keyId: "A3DE5DB8", signature: "QUJD" }))).toThrow();
   });
@@ -248,7 +221,6 @@ describe("plusieurs blocs à la suite", () => {
     const one = frg([["present", "Greta Coulé"], [null, null]], sign), two = groupAddonExport(G2, AT, [], [], [], [], undefined, { members: ["Brindille"], sign });
     const blocks = splitGroupBlocks(`${one}\r\n\r\n${two}\n`, "FRG");
     expect(blocks).toEqual([one, two]);
-    expect(splitGroupBlocks(`${one}\n${two}`, "RRG")).toEqual([]);
     for (const b of blocks) expect(await verifyWithTestKey(canonicalGroupBlock(b, "FRG"), groupBlockSignature(b)!.signature)).toBe(true);
     expect(groupBlockSignature(groupAddonExport(G2, AT, [], []))).toBeNull();
   });

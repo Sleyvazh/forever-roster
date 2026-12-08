@@ -10,10 +10,10 @@ import { loadConfig } from "../src/config";
 import { syncSigner } from "../src/lib/sync-signing";
 import { groupExport } from "../src/routes/addon";
 import { frgEtag } from "../src/routes/sync";
-import { Client, ORIGIN, setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
+import { ORIGIN, setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /**
- * Partage entre joueurs : le site signe chaque bloc RRG et FRG qu'il sert (SYNC_SIGNING_KEY), avec la clé de TEST
+ * Partage entre joueurs : le site signe chaque bloc FRG qu'il sert (SYNC_SIGNING_KEY), avec la clé de TEST
  * (addon/tests/fixtures/site-test-key.pem, keyId a3de5db8). Signatures vérifiées ici par Node, avec la clé publique.
  * Noms fictifs.
  */
@@ -21,16 +21,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const fixture = (name: string) => readFileSync(path.join(ROOT, "addon/tests/fixtures", name), "utf8");
 const PRIVATE_PEM = fixture("site-test-key.pem"), PUBLIC_PEM = fixture("site-test-key.pub.pem");
 const KEY = Buffer.from(PRIVATE_PEM).toString("base64");
-const RETAIL = "http://roster.test";
-
-class RetailClient extends Client {
-  override req(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
-    return super.req(method, url, body, { host: "roster.test", origin: RETAIL, ...headers });
-  }
-}
 
 let env: TestEnv;
-beforeAll(async () => { env = await setup({ SYNC_SIGNING_KEY: KEY, RETAIL_ORIGIN: RETAIL }); });
+beforeAll(async () => { env = await setup({ SYNC_SIGNING_KEY: KEY }); });
 afterAll(async () => { await env.close(); });
 
 /** Signature du bloc vérifiée par Node avec la clé publique de test, sur sa forme canonique. */
@@ -140,32 +133,6 @@ describe("« Copier pour le jeu » signé", () => {
     // Réservations visibles : signé
     expect((await s.gm.c.patch(`/api/groups/${s.g.id}/raids/${s.raid.id}/loot`, { srHidden: false })).statusCode).toBe(200);
     expect(verified((await s.mem.c.get(`/api/groups/${s.g.id}/addon-export`)).json().text, "FRG")).toBe(true);
-  });
-
-  it("RRG (Roster) : M en Prénom-Royaume et Z, même signature pour l'officière et le membre", async () => {
-    const login = async (name: string) => {
-      const { email, password } = await signedIn(env, name);
-      const r = new RetailClient(env);
-      expect((await r.post("/api/auth/login", { email, password })).statusCode).toBe(200);
-      return r;
-    };
-    const off = await login("KaeldraD"), mem = await login("TharokD");
-    const g = (await off.post("/api/groups", { name: "Pasta e Basta D" })).json().group;
-    const inv = (await off.post(`/api/groups/${g.id}/invites`, { maxUses: 5, expiresInHours: 24 })).json().invite;
-    expect((await mem.post("/api/groups/invites/accept", { token: tokenFrom(inv.url) })).statusCode).toBe(200);
-    const raid = (await off.post(`/api/groups/${g.id}/raids`, { name: "Flèche du Vide", difficulty: "heroic", size: 25, scheduledAt: new Date(Date.now() + 86400e3).toISOString() })).json().raid;
-    const kaeldra = (await off.post("/api/characters", { name: "Kaeldra", realm: "Hyjal", cls: "Demon Hunter", spec1: "Devourer" })).json().character;
-    const tharok = (await mem.post("/api/characters", { name: "Tharok", realm: "Conseil des Ombres", cls: "Death Knight", spec1: "Blood" })).json().character;
-    expect((await off.put(`/api/groups/${g.id}/raids/${raid.id}/signup`, { status: "present", characterId: kaeldra.id, spec: "Devourer" })).statusCode).toBe(200);
-    expect((await mem.put(`/api/groups/${g.id}/characters/${tharok.id}`, { assigned: true })).statusCode).toBe(200);
-
-    const [a, b] = await sameSecond(async () => (await off.get("/api/addon/export")).json().text, async () => (await mem.get("/api/addon/export")).json().text);
-    expect(a).toMatch(/^RRG;1;/);
-    expect(a).toContain(";heroic;25;present;Kaeldra-Hyjal;journal");
-    expect(b).toContain(";heroic;25;;;journal");
-    expect(a.split("\n").at(-3)).toBe("M;Kaeldra-Hyjal,Tharok-ConseildesOmbres");
-    expect(verified(a, "RRG") && verified(b, "RRG")).toBe(true);
-    expect(groupBlockSignature(a)).toEqual(groupBlockSignature(b));
   });
 });
 

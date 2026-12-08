@@ -1,4 +1,4 @@
-import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, buildRRG, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import { membership } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import { currentLines } from "../lib/professions";
 import { currentUser, requireAuth } from "../lib/session";
-import { otherSite, siteOf } from "../lib/site";
+import { siteOf } from "../lib/site";
 import { importAddonText } from "../lib/addon-import";
 import { syncSigner, type SyncSigner } from "../lib/sync-signing";
 import { reqLang } from "../lib/i18n";
@@ -58,13 +58,11 @@ export async function bisSourcesFor(db: Db, itemIds: number[]): Promise<GroupExp
  * patrons recherchés ou connus par les persos du groupe (indexés par l'objet « Patron » des sacs),
  * et objets BiS que ces persos n'ont pas encore. Partage entre joueurs : persos du groupe (M) et signature du site
  * (Z, avec `signer`), sauf si le bloc contient des données propres au joueur au-delà de son inscription (ci-dessous).
- * Tous les textes RRG et FRG servis passent par ici (« Copier pour le jeu », un seul groupe, Roster Companion).
+ * Tous les textes FRG servis passent par ici (« Copier pour le jeu », un seul groupe, Roster Companion).
  */
 export async function groupExport(db: Db, groupId: string, userId: string, signer: SyncSigner | null) {
   const [g] = await db.select({ id: groups.id, name: groups.name, game: groups.game }).from(groups).where(eq(groups.id, groupId));
   if (!g) throw notFound("Guilde introuvable.");
-  // Roster (WoW Retail) : format RRG de l'addon Roster
-  if (g.game === "retail") return rosterGroupExport(db, g, userId, signer);
 
   const now = Date.now();
   const raidRows = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, lootMode: raids.lootMode, srHidden: raids.srHidden, prep: raids.prep, council: raids.council }).from(raids)
@@ -235,49 +233,6 @@ async function outingsExport(db: Db, groupId: string, now: Date): Promise<GroupE
   });
 }
 
-/**
- * Données d'un groupe de Roster pour l'addon Roster (format RRG v1, docs/addon-format.md) : raids à venir (mêmes raids
- * que FRG) avec leur difficulté et leur effectif, mon inscription et mon perso (« Prénom-Royaume ») ; lot R3b : conseil du
- * butin par défaut (O, persos du propriétaire et des officiers), conseil choisi pour un raid en conseil (L), objets reçus (N)
- * et leur détail (D : BiS, Upgrade, jets MS ; addon 0.3).
- */
-async function rosterGroupExport(db: Db, g: { id: string; name: string }, userId: string, signer: SyncSigner | null) {
-  const now = Date.now();
-  const raidRows = await db.select({ id: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, difficulty: raids.difficulty, size: raids.size, lootMode: raids.lootMode, council: raids.council }).from(raids)
-    .where(and(eq(raids.groupId, g.id), or(gte(raids.scheduledAt, new Date(now - RECENT_MS)), isNull(raids.scheduledAt))))
-    .orderBy(asc(raids.scheduledAt), asc(raids.name)).limit(MAX_RAIDS);
-  const mine = raidRows.length ? await db.select({ raidId: raidSignups.raidId, status: raidSignups.status, name: characters.name, realm: characters.realm })
-    .from(raidSignups).leftJoin(characters, eq(characters.id, raidSignups.characterId))
-    .where(and(eq(raidSignups.userId, userId), inArray(raidSignups.raidId, raidRows.map(r => r.id)))) : [];
-  const myByRaid = new Map(mine.map(m => [m.raidId, m]));
-
-  // Persos joués dans le groupe, par compte, avec le rôle du joueur : conseil par défaut (O), conseil d'un raid (L), persos du groupe (M)
-  const played = await playedInGroup(db, g.id);
-  const byUser = new Map<string, { name: string; realm: string }[]>();
-  for (const c of played) byUser.set(c.userId, [...(byUser.get(c.userId) ?? []), { name: c.name, realm: c.realm }]);
-  const council = played.filter(c => c.role !== "member").map(c => ({ name: c.name, realm: c.realm }));
-
-  // Objets reçus sur la période (colonne « Reçus » du conseil) ; par joueur, ses persos partagent le compte (main d'abord).
-  // Détail (ligne D) : BiS, Upgrade, jets MS du compte retenu (par joueur ou par perso, comme le total)
-  const settings = await groupLootSettings(db, g.id);
-  const counts = await groupLootCounts(db, g.id, settings);
-  const byPlayer = new Map<string, typeof counts.rows>();
-  for (const r of counts.rows) byPlayer.set(r.userId, [...(byPlayer.get(r.userId) ?? []), r]);
-  const detail = (r: (typeof counts.rows)[number]) => ({ bis: r.bis, upgrade: r.upgrade, ms: r.ms });
-  const entries = settings.countBy === "player"
-    ? [...byPlayer.values()].map(rs => ({ names: rs.sort((a, b) => Number(b.isMain) - Number(a.isMain)).map(r => ({ name: r.name, realm: r.realm })), n: rs[0]!.player, ...detail(rs[0]!) }))
-    : counts.rows.map(r => ({ names: [{ name: r.name, realm: r.realm }], n: r.own, ...detail(r) }));
-
-  const text = buildRRG(g, Math.floor(now / 1000), raidRows.map(r => {
-    const m = myByRaid.get(r.id);
-    return { id: r.id, name: r.name, at: r.scheduledAt ? Math.floor(r.scheduledAt.getTime() / 1000) : 0, difficulty: r.difficulty, size: r.size,
-      status: m?.status ?? null, character: m?.name ? { name: m.name, realm: m.realm } : null, lootMode: r.lootMode,
-      council: r.lootMode === "council" && r.council ? r.council.flatMap(u => byUser.get(u) ?? []) : null };
-  }), { council, counts: { short: counts.summary.short, label: counts.summary.label, entries }, members: played.map(c => ({ name: c.name, realm: c.realm })) },
-  signer?.sign);
-  return { text, name: g.name, raids: raidRows.length, patterns: 0, bis: 0 };
-}
-
 export async function addonRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
   app.addHook("preHandler", requireAuth);
@@ -313,7 +268,7 @@ export async function addonRoutes(app: FastifyInstance) {
     const site = siteOf(app.ctx.cfg, req);
     return importAddonText(db, u, body.text, {
       game: site.game, parts: body.parts ? new Set(body.parts) : undefined, targets: body.targets,
-      skipLogs: new Set(body.skipLogs ?? []), unknown: "create", otherHost: otherSite(app.ctx.cfg, site)?.host, skipGuild: body.skipGuild, now: app.ctx.now?.(), lang: reqLang(req),
+      skipLogs: new Set(body.skipLogs ?? []), unknown: "create", skipGuild: body.skipGuild, now: app.ctx.now?.(), lang: reqLang(req),
     });
   });
 }

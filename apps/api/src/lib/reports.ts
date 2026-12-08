@@ -102,7 +102,7 @@ export function reportDiscordView(r: ReportRow, channelId: string, origin: (g: G
   return {
     id: r.id, channelId, messageId: r.discordChannelId === channelId ? r.discordMessageId : null, changedAt: r.discordChangedAt.toISOString(),
     kind: r.kind, area: r.area, title: r.title, body: r.body.slice(0, 1500), author: r.author || DELETED_AUTHOR,
-    site: r.game === "retail" ? "Roster" : "Forever Roster", page: r.page.slice(0, 200), browser: browserOf(r.userAgent),
+    site: "Forever Roster", page: r.page.slice(0, 200), browser: browserOf(r.userAgent),
     addonVersion: r.addonVersion, hasImage: !!r.image,
     status: r.status, reply: r.reply.slice(0, 500), repliedBy: r.repliedBy, createdAt: r.createdAt.toISOString(),
     url: `${origin(r.game)}/admin/signalements?id=${r.id}`,

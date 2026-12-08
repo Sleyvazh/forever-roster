@@ -32,3 +32,20 @@ describe("Course au 60 retirée", () => {
     expect(home.json()).not.toHaveProperty("race");
   });
 });
+
+describe("Roster (WoW Retail) retiré", () => {
+  it("un seul site : pas d'autre adresse, même avec RETAIL_ORIGIN encore dans le .env", async () => {
+    const r = await env.app.inject({ method: "GET", url: "/api/site", headers: { host: "app.test" } });
+    expect(r.json()).toMatchObject({ game: "forever", name: "Forever Roster" });
+    expect(r.json()).not.toHaveProperty("other");
+  });
+  it("plus d'import des persos par Battle.net ; la connexion Battle.net reste", async () => {
+    const s = await signedIn(env, "AllegeBnet");
+    expect((await s.c.post("/api/auth/battlenet/import", {})).statusCode).toBe(404);
+    expect((await s.c.get("/api/battlenet/import")).statusCode).toBe(404);
+    const start = await env.app.inject({ method: "GET", url: "/api/auth/battlenet/start" });
+    expect(start.statusCode).toBe(302);
+    expect(start.headers.location).toContain("https://oauth.bnet.test/authorize");
+    expect(start.headers.location).toContain("scope=openid&");
+  });
+});

@@ -55,10 +55,10 @@ export async function accountRoutes(app: FastifyInstance) {
    */
   app.patch("/preferences", async (req) => {
     const u = currentUser(req);
-    const body = parse(z.object({ gameLang: z.enum(GAME_LANGS).optional(), gameRelay: z.boolean().optional(), lang: z.enum(GAME_LANGS).optional() })
-      .refine(b => b.gameLang !== undefined || b.gameRelay !== undefined || b.lang !== undefined, N("Choisis au moins un réglage à changer.")), req.body);
+    const body = parse(z.object({ gameRelay: z.boolean().optional(), lang: z.enum(GAME_LANGS).optional() })
+      .refine(b => b.gameRelay !== undefined || b.lang !== undefined, N("Choisis au moins un réglage à changer.")), req.body);
     const [row] = await db.update(users).set({
-      ...(body.gameLang !== undefined && { gameLang: body.gameLang }), ...(body.gameRelay !== undefined && { gameRelay: body.gameRelay }),
+      ...(body.gameRelay !== undefined && { gameRelay: body.gameRelay }),
       ...(body.lang !== undefined && { lang: body.lang }), updatedAt: new Date(),
     }).where(eq(users.id, u.id)).returning();
     return { user: publicUser(row!) };

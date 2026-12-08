@@ -1,7 +1,7 @@
 import { addDays, atTime, outingDays, type GuildBankResponse, type GuildHistoryResponse, type GuildHomeResponse, type GuildLinkResponse, type GuildMembersResponse } from "@forever/game-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { characters, gameGuilds, groupCharacters, groups, guildBankLog, guildEvents, guildLevels, guildLinkProposals, guildLinks, guildMembers, guildPlayers, outings } from "../src/db/schema";
+import { characters, gameGuilds, groupCharacters, guildBankLog, guildEvents, guildLevels, guildLinkProposals, guildLinks, guildMembers, guildPlayers, outings } from "../src/db/schema";
 import { purgeOldData } from "../src/lib/purges";
 import { DAY, frc, frl, guid, HOUR, m, NOW, paste as pasteAs, scene as sceneOf, type Signed } from "./guild-helpers";
 import { setup, signedIn, type TestEnv } from "./helpers";
@@ -181,13 +181,6 @@ describe("relevé de la guilde (FRL) : lien et règles d'envoi", () => {
     expect(up.json().results).toEqual([expect.objectContaining({ kind: "guild", status: "updated", message: "liste de 1000 membres (complète)" })]);
   });
 
-  it("Roster (Retail) : routes de la guilde refusées", async () => {
-    const s = await scene("Les Sentinelles");
-    await db().update(groups).set({ game: "retail" }).where(eq(groups.id, s.g.id));
-    const r = await s.owner.c.get(`/api/groups/${s.g.id}/guild`);
-    expect(r.statusCode).toBe(400);
-    expect(r.json().error).toBe("La guilde du jeu, la Course au 60 et l'accueil sont pour WoW Forever.");
-  });
 });
 
 describe("liste complète ou partielle, journal de guilde", () => {

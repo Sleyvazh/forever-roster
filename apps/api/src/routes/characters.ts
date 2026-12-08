@@ -26,8 +26,6 @@ export const toApi = (c: CharacterRow) => ({
   guid: c.guid ?? null,
   // Fiche créée par un officier, ou donnée par un autre compte (8/11) : jusqu'à ce que son joueur la modifie ou la synchronise
   origin: c.originKind && c.originAt ? { kind: c.originKind, by: c.originByName ?? "?", at: c.originAt } : null,
-  // R2b (Roster) : lu chez Blizzard (import ou « Mettre à jour »)
-  realmSlug: c.realmSlug, ilvl: c.ilvl ?? null, activeSpec: c.activeSpec, bnet: c.bnetId !== null, bnetSyncedAt: c.bnetSyncedAt ?? null,
 });
 
 
@@ -108,15 +106,13 @@ export async function characterRoutes(app: FastifyInstance) {
         if (lock?.by === "game") throw conflict("Le niveau de {name} suit le jeu : {name2} est niveau {level} dans la liste de guilde.", { name: existing.name, name2: lock.name, level: lock.level });
         if (lock) throw conflict("Le niveau de {name} a été fixé par {name2}, officier de sa guilde.", { name: existing.name, name2: lock.name });
       }
-      // Nom ou royaume changé à la main : ce n'est plus le perso lu chez Battle.net
-      const moved = (patch.name !== undefined && patch.name !== existing.name) || (patch.realm !== undefined && patch.realm !== existing.realm);
       await tx.update(characters).set({
         ...patch, updatedAt: new Date(), ...(addonSynced && { addonSyncedAt: new Date() }),
         // Le joueur a la main sur sa fiche : « créée par » / « donnée par » ne s'affiche plus
         originKind: null, originBy: null, originByName: null, originAt: null,
         // Niveau changé à la main : ce n'est plus celui que l'addon a lu en jeu (fiche-levels.ts)
         ...(patch.level !== undefined && patch.level !== existing.level && { levelSyncedAt: null }),
-        ...(moved && existing.game === "retail" && { bnetId: null, realmSlug: "", ilvl: null, activeSpec: "", bnetSyncedAt: null }), ...(consumables && { consumables, consumablesAt: new Date() }),
+        ...(consumables && { consumables, consumablesAt: new Date() }),
       }).where(eq(characters.id, id));
       // Nom changé : la fiche peut maintenant (ou ne plus) correspondre à un perso de la liste du jeu de sa guilde
       if (existing.game === "forever" && patch.name !== undefined && patch.name !== existing.name) {

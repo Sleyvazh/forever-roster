@@ -63,13 +63,10 @@ describe("spés de niche", () => {
     expect(roleOf("Gladiator")).toBe("DPS");
     expect(roleOf("Frostfire")).toBe("DPS");
   });
-  it("Frostfire et Gladiator, et les icônes des spés de Roster", () => {
+  it("Frostfire et Gladiator, et les icônes des spés", () => {
     expect(isValidSpec("Mage", "Frostfire")).toBe(true);
     expect(isValidSpec("Warrior", "Gladiator")).toBe(true);
     expect(specDef("Warrior", "Gladiator")).toEqual({ name: "Gladiator", role: "DPS", tree: 2 });
-    expect(iconSpec("Paladin", "Holy")?.name).toBe("Holy Heal");
-    expect(iconSpec("Druid", "Guardian")?.name).toBe("Feral Bear");
-    expect(iconSpec("Rogue", "Outlaw")?.name).toBe("Combat");
     expect(iconSpec("Priest", "Holy")?.name).toBe("Holy");
     expect(iconSpec("Death Knight", "Frost")).toBeNull();
     expect(iconSpec("Monk", "Windwalker")).toBeNull();

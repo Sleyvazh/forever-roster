@@ -1,5 +1,5 @@
 import {
-  fullName, gameName, instanceKey, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory, RETAIL_NO_SOFTRES,
+  gameName, instanceKey, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory,
   type LootCategory,
 } from "@forever/game-data";
 import { and, asc, count, desc, eq, gte, ilike } from "drizzle-orm";
@@ -11,7 +11,7 @@ import { bus } from "../lib/events";
 import { ensureInGroup } from "../lib/group-characters";
 import { membership, requireRole } from "../lib/groups";
 import { badRequest, forbidden, notFound, parse } from "../lib/http";
-import { checkLootMode, groupLootSettings, softReserveView, srClosesAt } from "../lib/loot";
+import { groupLootSettings, softReserveView, srClosesAt } from "../lib/loot";
 import { groupGame, nameIndex } from "../lib/log-names";
 import { groupLootCounts, seasonStartDate } from "../lib/loot-count";
 import { currentUser, requireAuth } from "../lib/session";
@@ -133,10 +133,10 @@ export async function lootRoutes(app: FastifyInstance) {
     for (const e of h.entries) {
       const base = { name: e.name, total: e.total, bis: e.bis, ms: e.ms, items: e.items.length };
       const found = find(e.name);
-      if (found.length > 1) { rows.push({ ...base, status: "ambiguous", candidates: found.map(c => game === "retail" ? fullName(c.name, c.realm) : c.name).sort() }); continue; }
+      if (found.length > 1) { rows.push({ ...base, status: "ambiguous", candidates: found.map(c => c.name).sort() }); continue; }
       const c = found[0];
       if (!c) { rows.push({ ...base, status: "unknown" }); continue; }
-      const character = { id: c.id, name: game === "retail" ? fullName(c.name, c.realm) : c.name, owner: c.owner };
+      const character = { id: c.id, name: c.name, owner: c.owner };
       const status = e.total <= 0 ? "empty" : done.has(c.id) || seen.has(c.id) ? "exists" : "new";
       seen.add(c.id);
       rows.push({ ...base, status, character });
@@ -209,7 +209,6 @@ export async function lootRoutes(app: FastifyInstance) {
     const body = parse(z.object({ lootMode: z.enum(LOOT_MODES).optional(), srHidden: z.boolean().optional() }), req.body);
     const r = await loadRaid(p.id, p.raidId);
     // Roster : journal ou conseil seulement (lot R3b)
-    checkLootMode(await groupGame(db, p.id), body.lootMode, r.lootMode);
     await db.update(raids).set({ ...(body.lootMode && { lootMode: body.lootMode }), ...(body.srHidden !== undefined && { srHidden: body.srHidden }) }).where(eq(raids.id, r.id));
     bus.group({ t: "raid", g: p.id, r: r.id });
     return { lootMode: body.lootMode ?? r.lootMode, srHidden: body.srHidden ?? r.srHidden };
@@ -230,7 +229,6 @@ export async function lootRoutes(app: FastifyInstance) {
     const role = await membership(db, p.id, u.id);
     const body = parse(z.object({ characterId: z.uuid(), itemId: z.int().min(1) }), req.body);
     const r = await loadRaid(p.id, p.raidId);
-    if (await groupGame(db, p.id) === "retail") throw badRequest(RETAIL_NO_SOFTRES);
     if (r.lootMode !== "softres") throw badRequest("Ce raid n'est pas en soft reserve.");
     const s = await groupLootSettings(db, p.id);
     const closes = srClosesAt(r.scheduledAt, s);

@@ -2,7 +2,7 @@ import { addDays, atTime, dayKeyOf, outingDays } from "@forever/game-data";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { discordDeletions, groups, outings, users } from "../src/db/schema";
+import { discordDeletions, outings, users } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { ORIGIN, setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -88,11 +88,6 @@ describe("création d'une sortie", () => {
     // Par jour : « dès que complet » d'abord, puis à l'heure
     expect(all.map(o => o.title)).toEqual(["Élite de la Vallée", "Gnomeregan"]);
     expect(all[0]).toMatchObject({ at: null, minLevel: null, zone: "" });
-    // Un groupe de Roster n'a pas de sorties
-    const rg = await signedIn(env, "LanternesRetail");
-    const retail = (await rg.c.post("/api/groups", { name: "Pasta" })).json().group;
-    await db().update(groups).set({ game: "retail" }).where(eq(groups.id, retail.id));
-    expect((await rg.c.get(`/api/groups/${retail.id}/outings`)).json().error).toBe("Les sorties donjon sont pour WoW Forever.");
   });
 
   it("limites : 3 sorties ouvertes par joueur", async () => {

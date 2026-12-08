@@ -255,10 +255,10 @@ describe("réglage gameRelay", () => {
     expect(off.json().user.gameRelay).toBe(false);
     expect((await c.get("/api/auth/me")).json().user.gameRelay).toBe(false);
     // La langue seule ne touche pas au relais ; les deux ensemble sont acceptés
-    const lang = await c.patch("/api/account/preferences", { gameLang: "en" });
-    expect(lang.json().user).toMatchObject({ gameLang: "en", gameRelay: false });
-    const both = await c.patch("/api/account/preferences", { gameLang: "fr", gameRelay: true });
-    expect(both.json().user).toMatchObject({ gameLang: "fr", gameRelay: true });
+    const lang = await c.patch("/api/account/preferences", { lang: "en" });
+    expect(lang.json().user).toMatchObject({ lang: "en", gameRelay: false });
+    const both = await c.patch("/api/account/preferences", { lang: "fr", gameRelay: true });
+    expect(both.json().user).toMatchObject({ lang: "fr", gameRelay: true });
     // Au moins un réglage, et du bon type
     const none = await c.patch("/api/account/preferences", {});
     expect(none.statusCode).toBe(400);

@@ -6,7 +6,7 @@ import { canonicalGroupBlock, gameName, groupBlockSignature, type BankRequest, t
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { auditEvents, bankRequestNotices, bankRequests, gameItems, groupMembers, groups, users } from "../src/db/schema";
+import { auditEvents, bankRequestNotices, bankRequests, gameItems, groupMembers, users } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { bus, type LiveEvent } from "../src/lib/events";
 import { purgeOldData } from "../src/lib/purges";
@@ -196,11 +196,6 @@ describe("demander à la banque", () => {
     expect(none.json().error).toBe("La banque de la guilde n'a pas encore été relevée.");
     await paste(nobank.owner, frl({ at: NOW() - HOUR, members: [m("Kaeldra Brisevent", 60)] }));
     expect((await nobank.p.Pikou!.c.post(`/api/groups/${nobank.g.id}/guild/bank/requests`, { itemId: ITEM, quantity: 1 })).statusCode).toBe(400);
-    // Roster (Retail) : pas de banque de guilde
-    const retail = await sceneOf(env, "Les Retail", ["Pikou"]);
-    await db().update(groups).set({ game: "retail" }).where(eq(groups.id, retail.g.id));
-    expect((await retail.p.Pikou!.c.post(`/api/groups/${retail.g.id}/guild/bank/requests`, { itemId: ITEM, quantity: 1 })).statusCode).toBe(400);
-    expect((await retail.owner.c.put(`/api/groups/${retail.g.id}/members/${retail.p.Pikou!.user.id}/banker`, { banker: true })).statusCode).toBe(400);
   });
 });
 

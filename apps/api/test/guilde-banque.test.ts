@@ -1,7 +1,7 @@
 import type { GuildBankLogResponse, GuildBankResponse } from "@forever/game-data";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { gameItems, groups, guildBank, guildBankLog, guildBankTabs } from "../src/db/schema";
+import { gameItems, guildBank, guildBankLog, guildBankTabs } from "../src/db/schema";
 import { DAY, frl, HOUR, m, NOW, paste, scene as sceneOf, type Signed } from "./guild-helpers";
 import { setup, signedIn, type TestEnv } from "./helpers";
 
@@ -358,13 +358,6 @@ describe("banque de guilde : accès et lien", () => {
     const free = await sceneOf(env, "Les Libres");
     expect(await free.get<GuildBankResponse>(free.owner, "/guild/bank")).toEqual({ linked: false, bank: null, objects: {}, lastMoney: [], requests: NO_REQUESTS });
     expect(await free.get<GuildBankLogResponse>(free.owner, "/guild/bank/log?kind=items")).toEqual({ moves: [], money: [], objects: {}, more: false });
-    // Roster (Retail)
-    await db().update(groups).set({ game: "retail" }).where(eq(groups.id, s.g.id));
-    for (const path of ["/bank", "/bank/log?kind=money"]) {
-      const r = await s.owner.c.get(`${base}${path}`);
-      expect(r.statusCode, path).toBe(400);
-      expect(r.json().error).toBe("La guilde du jeu, la Course au 60 et l'accueil sont pour WoW Forever.");
-    }
   });
 
   it("« Délier » efface la banque : onglets, or et journaux", async () => {

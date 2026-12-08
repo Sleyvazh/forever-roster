@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditEvents, bnetImports, devices, discordDeletions, emailTokens, reports, sessions, siteSettings, users } from "../src/db/schema";
+import { auditEvents, devices, discordDeletions, emailTokens, reports, sessions, siteSettings, users } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { randomToken, sha256 } from "../src/lib/crypto";
 import { purgeOldData } from "../src/lib/purges";
@@ -59,9 +59,8 @@ describe("purges automatiques", () => {
     expect(await db().select().from(auditEvents).where(eq(auditEvents.ip, "198.51.100.1"))).toEqual([]);
   });
 
-  it("sessions, appareils déliés, liens d'e-mail : effacés 30 jours après leur fin ; import Battle.net dès son expiration", async () => {
+  it("sessions, appareils déliés, liens d'e-mail : effacés 30 jours après leur fin", async () => {
     const { user } = await signedIn(env, "Menagere");
-    const other = await signedIn(env, "Voisine");
     const session = (name: string, v: Partial<typeof sessions.$inferInsert>) =>
       ({ userId: user.id, tokenHash: sha256(randomToken()), csrfToken: name, ip: "192.0.2.1", userAgent: FIREFOX, createdAt: ago(60), lastSeenAt: ago(1), expiresAt: ago(-1), ...v });
     await db().insert(sessions).values([
@@ -83,19 +82,14 @@ describe("purges automatiques", () => {
       token("utilise-hier", { usedAt: ago(1), expiresAt: ago(1) }),
       token("en-attente", {}),
     ]);
-    await db().insert(bnetImports).values([
-      { userId: user.id, characters: [], expiresAt: new Date(Date.now() - 60e3) },
-      { userId: other.user.id, characters: [], expiresAt: new Date(Date.now() + 20 * 60e3) },
-    ]);
 
-    expect(await purgeOldData(db())).toMatchObject({ sessions: 3, devices: 1, emailTokens: 2, bnetImports: 1 });
+    expect(await purgeOldData(db())).toMatchObject({ sessions: 3, devices: 1, emailTokens: 2 });
     const left = await db().select({ name: sessions.csrfToken, ip: sessions.ip }).from(sessions).where(eq(sessions.userId, user.id));
     expect(left.filter(s => s.ip === "192.0.2.1").map(s => s.name).sort()).toEqual(["abandonnee-36j", "expiree-29j", "fermee-hier"]);
     expect(left).toHaveLength(4); // et la session ouverte par la connexion
     expect((await db().select({ name: devices.name }).from(devices).where(eq(devices.userId, user.id))).map(d => d.name).sort()).toEqual(["PC-actif", "PC-delie-29j"]);
     const tokens = await db().select({ hash: emailTokens.tokenHash }).from(emailTokens).where(and(eq(emailTokens.userId, user.id), eq(emailTokens.purpose, "reset")));
     expect(tokens.map(t => t.hash).sort()).toEqual(["test:en-attente", "test:utilise-hier"]);
-    expect((await db().select({ userId: bnetImports.userId }).from(bnetImports)).map(b => b.userId)).toEqual([other.user.id]);
   });
 });
 

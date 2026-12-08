@@ -11,7 +11,6 @@ import { registerSession } from "./lib/session";
 import { accountRoutes } from "./routes/account";
 import { authRoutes } from "./routes/auth";
 import { battlenetRoutes } from "./routes/battlenet";
-import { battlenetImportRoutes } from "./routes/battlenet-import";
 import { adminRoutes } from "./routes/admin";
 import { reportRoutes } from "./routes/reports";
 import { discordInviteRoutes, discordRoutes } from "./routes/discord";
@@ -102,7 +101,6 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(siteRoutes, { prefix: "/api/site" });
   await app.register(authRoutes, { prefix: "/api/auth" });
   await app.register(battlenetRoutes, { prefix: "/api/auth/battlenet" });
-  await app.register(battlenetImportRoutes, { prefix: "/api/battlenet" });
   await app.register(reportRoutes, { prefix: "/api/reports" });
   await app.register(adminRoutes, { prefix: "/api/admin" });
   await app.register(discordRoutes, { prefix: "/api/auth/discord" });

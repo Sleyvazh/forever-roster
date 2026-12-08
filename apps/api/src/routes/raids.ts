@@ -1,6 +1,6 @@
 import {
-  computeCoverage, DEFAULT_TARGETS, DIFFICULTY_LABEL, effectsOf, zonedParts, GROUP_SIZE, groupsFor, isRaidSize, isValidSpecFor, LOOT_MODES, RAID_GROUPS, RETAIL_DIFFICULTIES,
-  retailDefaultSize, retailSizeRange, retailTargets, type Game, type RaidSize, type RetailDifficulty,
+  computeCoverage, DEFAULT_TARGETS, effectsOf, zonedParts, GROUP_SIZE, groupsFor, isRaidSize, isValidSpecFor, LOOT_MODES, RAID_GROUPS,
+  type Game, type RaidSize,
 } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -16,7 +16,6 @@ import { mayCreate } from "../lib/outings";
 import { currentUser, requireAuth } from "../lib/session";
 import { ensureRecurringRaids, MAX_RAIDS_PER_GROUP, MAX_TEMPLATES_PER_GROUP } from "../lib/recurring";
 import { inheritPrep } from "../lib/prep";
-import { checkLootMode } from "../lib/loot";
 import { applyAbsencesToRaid } from "../lib/absences";
 import { mergeSlots, slotKey } from "../lib/compo";
 import { bus } from "../lib/events";
@@ -31,37 +30,19 @@ const raidFields = z.object({
   /** Mode de butin (choisi à la création, modifiable ensuite) et réservations cachées jusqu'à la fermeture. */
   lootMode: z.enum(LOOT_MODES).optional(),
   srHidden: z.boolean().optional(),
-  /** Format du raid : 10, 20 ou 40 joueurs sur Forever ; sur Roster, effectif selon la difficulté (formatFor). */
+  /** Format du raid : 10, 20 ou 40 joueurs. */
   size: z.int().min(5).max(40).optional(),
-  /** Roster (WoW Retail) : Normal, Héroïque ou Mythique. */
-  difficulty: z.enum(RETAIL_DIFFICULTIES).nullable().optional(),
 });
 const targetsInput = z.object({ tank: z.int().min(0).max(40), heal: z.int().min(0).max(40), dps: z.int().min(0).max(40) });
-/** Rôles visés d'un raid : les siens, sinon ceux de son format (Forever) ou de son effectif (Roster). */
-export const targetsOf = (r: { size: number; targets: { tank: number; heal: number; dps: number } | null }, game: Game = "forever") =>
-  r.targets ?? (game === "retail" ? retailTargets(r.size) : DEFAULT_TARGETS[(isRaidSize(r.size) ? r.size : 40) as RaidSize]);
+/** Rôles visés d'un raid : les siens, sinon ceux de son format. */
+export const targetsOf = (r: { size: number; targets: { tank: number; heal: number; dps: number } | null }, _game: Game = "forever") =>
+  r.targets ?? DEFAULT_TARGETS[(isRaidSize(r.size) ? r.size : 40) as RaidSize];
 
-/**
- * Format d'un raid selon le jeu : Forever 10, 20 ou 40 joueurs, sans difficulté ; Roster, difficulté (Normal par défaut)
- * et effectif dans la plage de la difficulté (10 à 30, Mythique 20 ou flexible selon le raid).
- */
-export function formatFor(game: Game, name: string, size?: number, difficulty?: RetailDifficulty | null): { size: number; difficulty: RetailDifficulty | null } {
-  if (game !== "retail") {
-    if (difficulty) throw badRequest("Pas de difficulté pour les raids de WoW Forever.");
-    const s = size ?? 40;
-    if (!isRaidSize(s)) throw badRequest("Un raid de WoW Forever se joue à 10, 20 ou 40.");
-    return { size: s, difficulty: null };
-  }
-  const d = difficulty ?? "normal";
-  const { min, max } = retailSizeRange(d, name);
-  const s = size ?? retailDefaultSize(d, name);
-  // La difficulté (« Héroïque ») est traduite avec le message : ses noms français sont dans le catalogue de l'API
-  N("Normal"); N("Héroïque"); N("Mythique");
-  if (s < min || s > max) {
-    if (min === max) throw badRequest("En {difficulty}, ce raid se joue à {n}.", { difficulty: DIFFICULTY_LABEL[d].fr, n: min });
-    throw badRequest("En {difficulty}, de {min} à {max} joueurs.", { difficulty: DIFFICULTY_LABEL[d].fr, min, max });
-  }
-  return { size: s, difficulty: d };
+/** Format d'un raid : 10, 20 ou 40 joueurs (40 par défaut). */
+export function formatFor(_game: Game, _name: string, size?: number): { size: number } {
+  const s = size ?? 40;
+  if (!isRaidSize(s)) throw badRequest("Un raid de WoW Forever se joue à 10, 20 ou 40.");
+  return { size: s };
 }
 const slot = z.object({
   group: z.int().min(1).max(RAID_GROUPS), pos: z.int().min(1).max(GROUP_SIZE),
@@ -125,7 +106,7 @@ export async function raidRoutes(app: FastifyInstance) {
     const u = currentUser(req);
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     await membership(db, id, u.id);
-    const rows = await db.select({ id: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, slots: raids.slots, updatedAt: raids.updatedAt, templateId: raids.templateId, size: raids.size, difficulty: raids.difficulty, lootMode: raids.lootMode })
+    const rows = await db.select({ id: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, slots: raids.slots, updatedAt: raids.updatedAt, templateId: raids.templateId, size: raids.size, lootMode: raids.lootMode })
       .from(raids).where(eq(raids.groupId, id)).orderBy(desc(raids.scheduledAt), asc(raids.name));
     const summary = await signupSummary(db, rows.map(r => r.id), u.id);
     // Mon inscription (perso et spé) : répondre depuis la carte garde le perso et la spé choisis (refonte du 09/11)
@@ -133,7 +114,7 @@ export async function raidRoutes(app: FastifyInstance) {
       .from(raidSignups).where(and(inArray(raidSignups.raidId, rows.map(r => r.id)), eq(raidSignups.userId, u.id))) : [];
     const mine = new Map(mineRows.map(m => [m.raidId, { status: m.status, characterId: m.characterId, spec: m.spec || null }]));
     return { raids: rows.map(r => ({
-      id: r.id, name: r.name, scheduledAt: r.scheduledAt, filled: r.slots.length, size: r.size, difficulty: r.difficulty, updatedAt: r.updatedAt, recurring: !!r.templateId, lootMode: r.lootMode,
+      id: r.id, name: r.name, scheduledAt: r.scheduledAt, filled: r.slots.length, size: r.size, updatedAt: r.updatedAt, recurring: !!r.templateId, lootMode: r.lootMode,
       signups: summary.get(r.id)?.counts ?? {}, mySignup: summary.get(r.id)?.mine ?? null, mine: mine.get(r.id) ?? null, roles: summary.get(r.id)?.roles ?? { Tank: 0, Heal: 0, DPS: 0 },
     })) };
   });
@@ -155,8 +136,7 @@ export async function raidRoutes(app: FastifyInstance) {
       if (await db.$count(raidTemplates, eq(raidTemplates.groupId, id)) >= MAX_TEMPLATES_PER_GROUP) throw badRequest("Limite de {v} raids récurrents atteinte.", { v: MAX_TEMPLATES_PER_GROUP });
     }
     const game = await groupGame(id);
-    checkLootMode(game, body.lootMode);
-    const format = formatFor(game, body.name, body.size, body.difficulty);
+    const format = formatFor(game, body.name, body.size);
     const [r] = await db.insert(raids).values({
       groupId: id, name: body.name, scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null, description: body.description ?? "", createdBy: u.id,
       lootMode: body.lootMode ?? "journal", srHidden: body.srHidden ?? false, ...format,
@@ -170,7 +150,7 @@ export async function raidRoutes(app: FastifyInstance) {
       const time = `${String(z.hour).padStart(2, "0")}:${String(z.minute).padStart(2, "0")}`;
       const [t] = await db.insert(raidTemplates).values({
         groupId: id, name: r!.name, description: r!.description, weekday: z.weekday, time, leadDays: body.weekly.leadDays,
-        size: r!.size, difficulty: r!.difficulty, lootMode: r!.lootMode, srHidden: r!.srHidden, createdBy: u.id, generatedUntil: r!.scheduledAt,
+        size: r!.size, lootMode: r!.lootMode, srHidden: r!.srHidden, createdBy: u.id, generatedUntil: r!.scheduledAt,
       }).returning();
       await db.update(raids).set({ templateId: t!.id }).where(eq(raids.id, r!.id));
       await ensureRecurringRaids(db, new Date(), t!.id);
@@ -191,7 +171,7 @@ export async function raidRoutes(app: FastifyInstance) {
     const signups = await listSignups(db, r.id);
     return {
       raid: { id: r.id, name: r.name, scheduledAt: r.scheduledAt, description: r.description, updatedAt: r.updatedAt, rosterPublished: !!r.rosterPublishedAt, lootMode: r.lootMode, srHidden: r.srHidden,
-        size: r.size, difficulty: r.difficulty, targets: targetsOf(r, r.game), customTargets: !!r.targets },
+        size: r.size, targets: targetsOf(r, r.game), customTargets: !!r.targets },
       version: r.updatedAt.toISOString(),
       canEdit: role !== "member", ...withCoverage(r.game, r.slots, chars, await slotGuests(r.id, r.slots), await signupSpecs(r.id)),
       signups: signups.map(x => ({ ...x, mine: x.userId === u.id })),
@@ -215,7 +195,6 @@ export async function raidRoutes(app: FastifyInstance) {
         name: z.string().max(60), scheduledAt: z.string().max(40).nullable(), description: z.string().max(1000),
       }).optional(),
     }), req.body);
-    checkLootMode(current.game, body.lootMode, current.lootMode);
 
     let slots = body.slots, name = body.name, scheduledAtIso = body.scheduledAt ?? null, description = body.description;
     let merged = false;
@@ -315,25 +294,23 @@ export async function raidRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** Officiers : format du raid (10, 20, 40 ; Roster : difficulté et effectif) et rôles visés (null : ceux du format). */
+  /** Officiers : format du raid (10, 20, 40) et rôles visés (null : ceux du format). */
   app.patch("/:id/raids/:raidId/format", async (req) => {
     const u = currentUser(req);
     const p = parse(raidParams, req.params);
     await requireRole(db, p.id, u.id, "officer");
     const r = await loadRaid(p.id, p.raidId);
-    const body = parse(z.object({ size: raidFields.shape.size, difficulty: raidFields.shape.difficulty, targets: targetsInput.nullable().optional() }), req.body);
-    // Nouvelle difficulté sans effectif : celui proposé pour cette difficulté
-    const changedDifficulty = body.difficulty !== undefined && body.difficulty !== r.difficulty;
-    const { size, difficulty } = formatFor(r.game, r.name, body.size ?? (changedDifficulty ? undefined : r.size), body.difficulty === undefined ? r.difficulty : body.difficulty);
+    const body = parse(z.object({ size: raidFields.shape.size, targets: targetsInput.nullable().optional() }), req.body);
+    const { size } = formatFor(r.game, r.name, body.size ?? r.size);
     const beyond = [...new Set(r.slots.filter(s => s.group > groupsFor(size)).map(s => s.group))];
     if (beyond.length) {
       throw badRequest(beyond.length > 1 ? "Des persos sont placés dans les groupes {groups} : retire-les avant de passer à {size}." : "Des persos sont placés dans le groupe {groups} : retire-les avant de passer à {size}.",
         { groups: beyond.join(", "), size });
     }
     const targets = body.targets === undefined ? r.targets : body.targets;
-    await db.update(raids).set({ size, difficulty, targets, discordChangedAt: new Date() }).where(eq(raids.id, r.id));
+    await db.update(raids).set({ size, targets, discordChangedAt: new Date() }).where(eq(raids.id, r.id));
     bus.group({ t: "raid", g: p.id, r: r.id });
-    return { size, difficulty, targets: targetsOf({ size, targets }, r.game), customTargets: !!targets };
+    return { size, targets: targetsOf({ size, targets }, r.game), customTargets: !!targets };
   });
 
   /**

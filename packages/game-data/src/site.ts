@@ -1,20 +1,25 @@
 /**
- * Un site, deux adresses (06/10) : Forever Roster (WoW Forever) et Roster (WoW Retail), même code et mêmes comptes.
- * L'adresse de la requête donne le jeu ; groupes et persos appartiennent à un jeu.
+ * Le site (06/10, deux adresses jusqu'au 08/12/2026) : Forever Roster, pour WoW Forever. Roster (WoW Retail), la seconde
+ * adresse, est retirée avec l'allègement du 08/12/2026 ; les colonnes `game` des groupes et des persos restent, toujours
+ * « forever ».
  */
-export const GAMES = ["forever", "retail"] as const;
+export const GAMES = ["forever"] as const;
 export type Game = (typeof GAMES)[number];
-export const isGame = (v: unknown): v is Game => v === "forever" || v === "retail";
+export const isGame = (v: unknown): v is Game => v === "forever";
 
 export interface SiteInfo {
   game: Game;
   name: string;
   /** Pied des e-mails, après le nom. */
   tagline: string;
-  /** Le site est ouvert (sinon : accueil et comptes seulement, « bientôt » une fois connecté, sauf accès anticipé). Roster ouvert à tous le 08/10. */
+  /** Le site est ouvert. */
   open: boolean;
 }
 export const SITE_INFO: Record<Game, SiteInfo> = {
   forever: { game: "forever", name: "Forever Roster", tagline: "gestion de personnages et de raids pour WoW Forever", open: true },
-  retail: { game: "retail", name: "Roster", tagline: "raids, compo et conseil du butin pour ta guilde WoW", open: true },
 };
+
+/** Langue du site et des e-mails (et choix gardé dans le compte : auto = celle du navigateur). */
+export type GameLang = "fr" | "en";
+export const GAME_LANGS = ["auto", "fr", "en"] as const;
+export type GameLangPref = (typeof GAME_LANGS)[number];

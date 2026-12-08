@@ -1,4 +1,4 @@
-import { ATTENDED, attendanceStatus, FULL_NAME_MAX, GEAR_SLOTS, gearStats, LOOT_METHODS, LOOT_RESPONSES, lootSkipReason, RETAIL_DIFFICULTIES, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
+import { ATTENDED, attendanceStatus, GEAR_SLOTS, gearStats, LOOT_METHODS, LOOT_RESPONSES, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -18,6 +18,8 @@ import { reqLang } from "../lib/i18n";
 const RECENT_RAIDS = 8;
 
 /** Nom relevé en jeu : prénom (Forever) ou « Prénom-Royaume » (Roster). */
+/** Nom d'un perso dans un bilan (nom complet en jeu). */
+const FULL_NAME_MAX = 64;
 const logName = z.string().trim().min(1).max(FULL_NAME_MAX);
 
 export const logInput = z.object({
@@ -29,12 +31,9 @@ export const logInput = z.object({
     itemId: z.int().min(1), name: logName, at: z.int().min(0), boss: z.string().trim().max(60),
     method: z.enum(LOOT_METHODS).optional(), response: z.enum(LOOT_RESPONSES).optional(), detail: z.string().trim().max(60).optional(),
     /** Roster : nom de l'objet, s'il est donné par l'addon. */
-    itemName: z.string().trim().min(1).max(80).optional(),
   })).max(200),
   /** Roster (lignes E du bilan RRB) : fin de chaque rencontre de boss. */
-  encounters: z.array(z.object({ encounterId: z.int().min(0), boss: z.string().trim().max(60), at: z.int().min(0), killed: z.boolean() })).max(100).optional(),
   /** Roster : difficulté relevée en jeu. */
-  difficulty: z.enum(RETAIL_DIFFICULTIES).optional(),
   /** Bilan v2 : instance réelle (sinon, le nom du raid sert pour le catalogue de butin). */
   instance: z.string().trim().max(60).optional(),
   /** Lot K1 : relevé par le chef de raid (addon 1.3). */
@@ -72,7 +71,7 @@ function pick(find: (name: string) => GroupChar[], name: string, signedUp: Set<s
 export async function raidLogView(db: Db, raid: { id: string; groupId: string; scheduledAt: Date | null }) {
   const [log] = await db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
   if (!log) return null;
-  const { rows, find, game } = await groupCharacters(db, raid.groupId);
+  const { rows, find } = await groupCharacters(db, raid.groupId);
   const signups = await db.select({ characterId: raidSignups.characterId, status: raidSignups.status }).from(raidSignups).where(eq(raidSignups.raidId, raid.id));
   const signupOf = new Map(signups.filter(s => s.characterId).map(s => [s.characterId!, s.status]));
   const signedUp = new Set(signupOf.keys());
@@ -96,7 +95,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
   attendance.sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || x.name.localeCompare(y.name));
 
   // Roster : pas de base des objets de Retail (celle du site est celle de Forever) ; nom donné par l'addon, s'il l'est
-  const ids = game === "retail" ? [] : [...new Set(log.loot.map(l => l.itemId))];
+  const ids = [...new Set(log.loot.map(l => l.itemId))];
   const items = ids.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, ids)) : [];
   const itemOf = new Map(items.map(i => [i.id, i]));
   const excluded = await raidExclusions(db, raid.id);
@@ -104,7 +103,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
     const c = pick(find, l.name, signedUp);
     const it = itemOf.get(l.itemId);
     return {
-      itemId: l.itemId, itemName: it?.name ?? l.itemName ?? `Objet ${l.itemId}`, quality: it?.quality ?? 4, boss: l.boss, at: l.at,
+      itemId: l.itemId, itemName: it?.name ?? `Objet ${l.itemId}`, quality: it?.quality ?? 4, boss: l.boss, at: l.at,
       method: l.method ?? null, response: l.response ?? null, detail: l.detail ?? "",
       name: c?.name ?? l.name, gameName: l.name, characterId: c?.id ?? null, cls: c?.cls ?? "",
       bis: !!c && Object.values(c.gear ?? {}).some(g => g?.bisId === l.itemId),
@@ -114,7 +113,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
   });
   return { recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot,
     // Roster : rencontres de boss (lignes E) et difficulté relevée en jeu
-    encounters: log.encounters, difficulty: log.difficulty };
+ };
 }
 
 /**
@@ -129,7 +128,6 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   if (!raid) throw notFound("Raid introuvable (supprimé du site ?).");
   const role = await membership(db, raid.groupId, userId);
   if (role === "member" && raid.createdBy !== userId) throw forbidden("Seuls les officiers de la guilde enregistrent le bilan d'un raid.");
-  if (opts.game && raid.game !== opts.game) throw badRequest(raid.game === "retail" ? "Ce bilan est celui d'un raid de Roster (WoW Retail)." : "Ce bilan est celui d'un raid de Forever Roster.");
   if (body.end < body.start) throw badRequest("Heures du bilan incohérentes.");
 
   // Catalogue de butin appris (instance réelle, sinon le nom du raid) ; un nouveau collage ne recompte pas
@@ -140,12 +138,11 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   const values = {
     recordedBy: userId, recorder: body.recorder, startedAt: new Date(body.start * 1000), endedAt: new Date(body.end * 1000),
     attendees: body.attendees, loot: body.loot, lead: !!body.lead, updatedAt: new Date(),
-    encounters: body.encounters ?? [], difficulty: body.difficulty ?? null,
     // Un bilan recollé sans appel garde l'appel déjà enregistré
     ...(body.consumableCall && { consumableCall: body.consumableCall }),
   };
-  // Catalogue de butin (soft reserve de Forever, objets de la base de Forever) : pas pour Roster
-  if (raid.game !== "retail") await learnLoot(db, body.instance || raid.name, body.loot, before?.loot ?? []);
+  // Catalogue de butin (soft reserve, objets de la base de Forever)
+  await learnLoot(db, body.instance || raid.name, body.loot, before?.loot ?? []);
   await db.insert(raidLogs).values({ raidId: raid.id, ...values }).onConflictDoUpdate({ target: raidLogs.raidId, set: values });
 
   // Objectifs BiS reçus pendant le raid : cochés « obtenu » sur la fiche du perso
@@ -195,7 +192,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
     const counts = await groupLootCounts(db, id, undefined, new Date(), reqLang(req));
     const countOf = new Map(counts.rows.map(r => [r.characterId, r]));
     // Roster : pas de base des objets de Retail (nom donné par l'addon, s'il l'est)
-    const itemIds = game === "retail" ? [] : [...new Set(logs.flatMap(l => l.loot.map(x => x.itemId)))];
+    const itemIds = [...new Set(logs.flatMap(l => l.loot.map(x => x.itemId)))];
     const items = itemIds.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, itemIds)) : [];
     const itemOf = new Map(items.map(i => [i.id, i]));
 
@@ -215,7 +212,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
         counted: kept?.count ?? 0,
         // Détail du compte (BiS, Upgrade, jets MS), même période et même façon de compter
         detail: { bis: kept?.bis ?? 0, upgrade: kept?.upgrade ?? 0, ms: kept?.ms ?? 0 },
-        lastItem: last ? { id: last.itemId, name: itemOf.get(last.itemId)?.name ?? last.itemName ?? `Objet ${last.itemId}`, quality: itemOf.get(last.itemId)?.quality ?? 4, raidName: last.raidName } : null,
+        lastItem: last ? { id: last.itemId, name: itemOf.get(last.itemId)?.name ?? `Objet ${last.itemId}`, quality: itemOf.get(last.itemId)?.quality ?? 4, raidName: last.raidName } : null,
       };
     }).filter(c => c.cells.some(s => s) || c.loot > 0 || c.counted !== 0)
       .sort((a, b) => b.attended - a.attended || a.name.localeCompare(b.name));
@@ -270,7 +267,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
     const corrections = myCounts.length ? await db.select({ id: lootCorrections.id, characterId: lootCorrections.characterId, delta: lootCorrections.delta, kind: lootCorrections.kind, note: lootCorrections.note, by: lootCorrections.createdByName, at: lootCorrections.createdAt })
       .from(lootCorrections).where(and(eq(lootCorrections.groupId, p.id), inArray(lootCorrections.characterId, myCounts.map(r => r.characterId))))
       .orderBy(desc(lootCorrections.createdAt)).limit(30) : [];
-    const items = got.length && game !== "retail" ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, [...new Set(got.map(g => g.itemId))])) : [];
+    const items = got.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, [...new Set(got.map(g => g.itemId))])) : [];
     const itemOf = new Map(items.map(i => [i.id, i]));
     const bisOf = new Set(mine.flatMap(r => Object.values(r.c.gear ?? {}).flatMap(g => (g?.bisId ? [`${charKey(game, r.c)}:${g.bisId}`] : []))));
 
@@ -281,7 +278,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
       attendance: { raids: recent.length, cells, attended: cells.filter(c => c.status && ATTENDED.includes(c.status)).length, benched: cells.filter(c => c.status === "bench").length },
       // Absences déclarées à venir (lot F) : le motif selon le choix du joueur (officiers ou tout le groupe)
       absences: await sheetAbsences(db, p.userId, { id: u.id, officer: myRole !== "member" }),
-      loot: got.map(g => ({ itemId: g.itemId, name: itemOf.get(g.itemId)?.name ?? g.itemName ?? `Objet ${g.itemId}`, quality: itemOf.get(g.itemId)?.quality ?? 4, character: g.name, boss: g.boss,
+      loot: got.map(g => ({ itemId: g.itemId, name: itemOf.get(g.itemId)?.name ?? `Objet ${g.itemId}`, quality: itemOf.get(g.itemId)?.quality ?? 4, character: g.name, boss: g.boss,
         raidName: g.raidName, raidId: g.raidId, at: g.at, bis: bisOf.has(`${logKey(game, g.name)}:${g.itemId}`),
         skip: lootSkipReason(g), excluded: excl.has(exclusionKey(g.raidId, g.itemId, g.name, g.at)) })),
       // Lot I : objets reçus sur la période du groupe (par joueur ou par perso), corrections des officiers

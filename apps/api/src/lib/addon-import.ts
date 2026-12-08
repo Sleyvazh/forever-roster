@@ -4,13 +4,11 @@
  * (synchro automatique). L'objectif BiS, les intitulés de spé, l'off-spec et les notes ne sont jamais touchés.
  * En-tête FRC de l'addon 1.6.2 : GUID du perso (gardé sur la fiche, clé de la liste de guilde) et nom complet, qui
  * complète une fiche qui n'a que le prénom (un nom saisi à la main, différent, est gardé et signalé).
- * Roster (WoW Retail, lot R3a) : seulement les bilans RRB de l'addon Roster (les persos viennent de Battle.net) ;
- * le texte de l'autre addon est refusé avec un message clair sur chaque site.
  */
 import {
-  addonKeyOf, foreignAddonErrors, gameName, GEAR_SLOTS, IMPORT_PARTS, INVTYPE_2H, isValidCombo, linkFromRanks, parseCharacterExports, parseGuildBlocks, parseRaidLogs,
-  parseRRB, PROFESSION_SKILL_LINES, professionsFromExport, sameCharacter, withoutCurrent,
-  type CharacterExport, type Game, type ImportPart, type ImportResult, type RaidLogExport, type RosterRaidLog,
+  addonKeyOf, gameName, GEAR_SLOTS, IMPORT_PARTS, INVTYPE_2H, isValidCombo, linkFromRanks, parseCharacterExports, parseGuildBlocks, parseRaidLogs,
+  PROFESSION_SKILL_LINES, professionsFromExport, sameCharacter, withoutCurrent,
+  type CharacterExport, type Game, type ImportPart, type ImportResult, type RaidLogExport,
 } from "@forever/game-data";
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
@@ -42,8 +40,6 @@ export interface ImportOptions {
   ignore?: ReadonlySet<string>;
   /** Perso inconnu sans réponse : « ask » (statut unknown, l'appli demande) ou « create ». */
   unknown?: "ask" | "create";
-  /** Adresse de l'autre site (message quand on y colle le texte de l'autre addon). */
-  otherHost?: string;
   /** Langue des messages des résultats (français par défaut : Roster Companion). */
   lang?: Lang;
   /** Heure de référence des relevés de guilde et des inscriptions relayées (tests) ; maintenant sinon. */
@@ -342,29 +338,23 @@ export async function importCharacters(db: Db, user: User, blocks: CharacterExpo
   return out;
 }
 
-/**
- * Bilans de raid (FRB, ou RRB sur Roster) : après les persos, pour que le BiS reçu soit coché sur la fiche à jour.
- * game : jeu du site où le bilan arrive ; le bilan d'un raid de l'autre jeu est refusé.
- */
-export async function importRaidLogs(db: Db, user: User, logs: (RaidLogExport | RosterRaidLog)[], opts: { auto?: boolean; game?: Game; lang?: Lang } = {}): Promise<ImportResult[]> {
+/** Bilans de raid (FRB) : après les persos, pour que le BiS reçu soit coché sur la fiche à jour. */
+export async function importRaidLogs(db: Db, user: User, logs: RaidLogExport[], opts: { auto?: boolean; game?: Game; lang?: Lang } = {}): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
   const lang = opts.lang ?? "fr";
   for (const l of logs) {
     const name = tr(lang, "Bilan de {name}", { name: l.raidName || tr(lang, "raid") });
-    const roster = "encounters" in l;
-    const base = { key: `${roster ? "rrb" : "frb"}:${l.raidId}`, kind: "raidlog" as const, name, raidId: l.raidId };
+    const base = { key: `frb:${l.raidId}`, kind: "raidlog" as const, name, raidId: l.raidId };
     try {
       const body = logInput.parse({
         raidId: l.raidId, start: l.start, end: l.end, recorder: l.recorder, instance: l.instance, lead: l.lead,
         attendees: l.attendees, loot: l.loot, consumableCall: l.consumableCall,
-        ...(roster && { encounters: l.encounters, difficulty: l.difficulty }),
       });
       const r = await saveRaidLog(db, user.id, body, opts);
       if (r.status === "kept") { out.push({ ...base, status: "kept", message: tr(lang, "le bilan du chef de raid est déjà enregistré") }); continue; }
-      const kills = roster ? new Set(l.encounters.filter(e => e.killed).map(e => e.encounterId || e.boss)).size : 0;
       const counts = [
         trn(lang, r.attendees, "{n} présent", "{n} présents"), trn(lang, r.loot, "{n} objet", "{n} objets"),
-        roster && trn(lang, kills, "{n} boss vaincu", "{n} boss vaincus"), r.bis && trn(lang, r.bis, "{n} BiS coché", "{n} BiS cochés"),
+        r.bis && trn(lang, r.bis, "{n} BiS coché", "{n} BiS cochés"),
       ].filter(Boolean).join(", ");
       const unknown = r.unknown.length ? ` · ${tr(lang, "sans fiche : {names}", { names: `${r.unknown.slice(0, 5).join(", ")}${r.unknown.length > 5 ? "…" : ""}` })}` : "";
       out.push({ ...base, status: "updated", message: `${tr(lang, "enregistré")} · ${counts}${unknown}` });
@@ -383,15 +373,6 @@ export async function importRaidLogs(db: Db, user: User, logs: (RaidLogExport | 
 export async function importAddonText(db: Db, user: User, text: string, opts: ImportOptions & { skipLogs?: ReadonlySet<string>; auto?: boolean; skipGuild?: boolean }) {
   const errors: string[] = [];
   const lang = opts.lang ?? "fr";
-  // Roster : bilans RRB seulement (les persos viennent de Battle.net ou se créent à la main) ; un texte de Forever Roster est refusé
-  if (opts.game === "retail") {
-    const rrb = parseRRB(text, { otherHost: opts.otherHost });
-    errors.push(...rrb.errors.map(x => (x.startsWith("Ce texte vient") ? addonText(lang, x) : tr(lang, "Bilan ignoré : {x}", { x: addonText(lang, x) }))));
-    const results = await importRaidLogs(db, user, rrb.data.filter(l => !opts.skipLogs?.has(l.raidId)), { auto: opts.auto, game: "retail", lang });
-    return { results, errors };
-  }
-  // Forever Roster : un texte de l'addon Roster (WoW Retail) est refusé, jamais mal lu
-  errors.push(...foreignAddonErrors(text, "forever", opts.otherHost).map(x => addonText(lang, x)));
   const raid = parseRaidLogs(text);
   errors.push(...raid.errors.map(x => tr(lang, "Bilan ignoré : {x}", { x: addonText(lang, x) })));
   let blocks: CharacterExport[] = [];

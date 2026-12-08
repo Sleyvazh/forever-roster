@@ -3,7 +3,6 @@ import { ADDON_ERROR_TEXTS, matchAddonError } from "./addon-errors";
 import { parseCharacterExports } from "./charexport";
 import { parseGuildExports } from "./guild";
 import { parseRaidLogs } from "./raidlog";
-import { foreignAddonErrors, parseRRB } from "./roster-addon";
 import { sealText } from "./seal";
 
 const ID = "8a6f0c1e-1b2c-4d3e-8f90-123456789abc";
@@ -22,10 +21,6 @@ describe("erreurs de lecture d'un texte de l'addon : chaque message a son motif"
       ...parseRaidLogs(sealText("FRB;1;pas-un-id;1;2;X;Y\nEND;0")).errors,
       ...parseRaidLogs(sealText(`FRB;1;${ID};9;2;X;Y\nEND;0`)).errors,
       ...parseRaidLogs(sealText(`FRB;1;${ID};1;2;X;Y\nA;;;\nEND;1`)).errors,
-      ...parseRRB("RRB;3;x\nEND;0").errors,
-      ...foreignAddonErrors("FRC;2;x", "retail", "forever.example"),
-      ...foreignAddonErrors("FRB;1;x", "retail", "forever.example"),
-      ...foreignAddonErrors("RRB;1;x", "forever", "roster.example"),
     ];
     expect(messages.filter(m => !m).length).toBe(0);
     for (const m of messages) expect(matchAddonError(m), m).not.toBeNull();

@@ -42,7 +42,7 @@ export const isOfficer = (r: GroupRole | null) => r === "owner" || r === "office
 export async function foreverGroup(db: Tx, groupId: string) {
   const [g] = await db.select().from(groups).where(eq(groups.id, groupId));
   if (!g) throw notFound("Guilde introuvable.");
-  if (g.game !== "forever") throw badRequest("La guilde du jeu, la Course au 60 et l'accueil sont pour WoW Forever.");
+  if (g.game !== "forever") throw badRequest("La guilde du jeu et l'accueil sont pour WoW Forever.");
   return g;
 }
 

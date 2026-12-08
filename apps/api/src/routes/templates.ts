@@ -1,7 +1,7 @@
 import { and, asc, count, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { LOOT_MODES, RETAIL_DIFFICULTIES, type Game } from "@forever/game-data";
+import { LOOT_MODES, type Game } from "@forever/game-data";
 import { groups, raids, raidTemplates } from "../db/schema";
 import { formatFor } from "./raids";
 import { audit } from "../lib/audit";
@@ -10,7 +10,6 @@ import { retireAnnouncements } from "../lib/signups";
 import { membership, requireRole } from "../lib/groups";
 import { badRequest, notFound, parse } from "../lib/http";
 import { ensureRecurringRaids, MAX_TEMPLATES_PER_GROUP } from "../lib/recurring";
-import { checkLootMode } from "../lib/loot";
 import { currentUser, requireAuth } from "../lib/session";
 import { bus } from "../lib/events";
 import { N } from "../lib/i18n";
@@ -23,7 +22,6 @@ const editable = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, N("Heure au format HH:MM")),
   leadDays: z.int().min(1).max(28),
   size: z.int().min(5).max(40).optional(),
-  difficulty: z.enum(RETAIL_DIFFICULTIES).nullable().optional(),
   lootMode: z.enum(LOOT_MODES),
   srHidden: z.boolean(),
   active: z.boolean(),
@@ -39,7 +37,7 @@ const gid = z.object({ id: z.uuid() });
 const tid = gid.extend({ templateId: z.uuid() });
 const view = (t: typeof raidTemplates.$inferSelect) => ({
   id: t.id, name: t.name, description: t.description, weekday: t.weekday, time: t.time, leadDays: t.leadDays, active: t.active, generatedUntil: t.generatedUntil,
-  lootMode: t.lootMode, srHidden: t.srHidden, size: t.size, difficulty: t.difficulty,
+  lootMode: t.lootMode, srHidden: t.srHidden, size: t.size,
   // Salon Discord à part (sinon celui du groupe) : son nom seulement, jamais ses identifiants
   discord: { linked: !!t.discordChannelId, channelName: t.discordChannelId ? t.discordChannelName : null, rename: t.discordRename, renameError: t.discordChannelId ? t.discordRenameError : null },
 });
@@ -63,8 +61,7 @@ export async function templateRoutes(app: FastifyInstance) {
     await requireRole(db, id, u.id, "officer");
     const raw = parse(fields, req.body);
     const game = await groupGame(id);
-    checkLootMode(game, raw.lootMode);
-    const body = { ...raw, ...formatFor(game, raw.name, raw.size, raw.difficulty) };
+    const body = { ...raw, ...formatFor(game, raw.name, raw.size) };
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(raidTemplates).where(eq(raidTemplates.groupId, id));
     if (n >= MAX_TEMPLATES_PER_GROUP) throw badRequest("Limite de {v} raids récurrents atteinte.", { v: MAX_TEMPLATES_PER_GROUP });
     const [t] = await db.insert(raidTemplates).values({ ...body, groupId: id, createdBy: u.id }).returning();
@@ -82,9 +79,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const [cur] = await db.select().from(raidTemplates).where(and(eq(raidTemplates.id, p.templateId), eq(raidTemplates.groupId, p.id)));
     if (!cur) throw notFound("Raid récurrent introuvable.");
     const game = await groupGame(p.id);
-    checkLootMode(game, raw.lootMode, cur.lootMode);
-    const changedDifficulty = raw.difficulty !== undefined && raw.difficulty !== cur.difficulty;
-    const body = { ...raw, ...formatFor(game, raw.name ?? cur.name, raw.size ?? (changedDifficulty ? undefined : cur.size), raw.difficulty === undefined ? cur.difficulty : raw.difficulty),
+    const body = { ...raw, ...formatFor(game, raw.name ?? cur.name, raw.size ?? cur.size),
       // Renommage activé ou coupé : l'ancienne erreur ne vaut plus
       ...(raw.discordRename !== undefined && raw.discordRename !== cur.discordRename && { discordRenameError: null }) };
     const [t] = await db.update(raidTemplates).set({ ...body, updatedAt: new Date() })

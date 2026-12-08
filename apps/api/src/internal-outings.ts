@@ -1,6 +1,6 @@
 import {
   characterRoles, classRoles, dayKeyOf, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, MAX_OPEN_OUTINGS_PER_PLAYER, OTHER_DUNGEON, OUTING_ROLES, OUTING_SOON_MS,
-  pickCharacterFor, specForRole, type Role,
+  pickCharacterFor, specForRole, type Game, type Role,
 } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -32,7 +32,7 @@ type Helpers = {
 };
 
 export function outingRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers) {
-  const origin = (game: "forever" | "retail") => siteForGame(cfg, game).origin;
+  const origin = (game: Game) => siteForGame(cfg, game).origin;
   const view = async (id: string) => {
     const v = await outingDiscordView(db, id, origin("forever"));
     if (!v) throw badRequest("Cette sortie n'existe plus.");

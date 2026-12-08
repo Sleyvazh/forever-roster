@@ -23,7 +23,7 @@ import { tr } from "./lib/i18n";
 const snowflake = z.string().regex(/^\d{5,25}$/);
 const guildParam = z.object({ guildId: snowflake });
 const idParam = z.object({ id: z.uuid() });
-const GAMES = ["forever", "retail"] as const;
+const GAMES = ["forever"] as const;
 
 export { FEEDBACK_KEEP_DAYS };
 

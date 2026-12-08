@@ -26,9 +26,6 @@ export const ADDON_ERROR_TEXTS: readonly string[] = [
   "ligne de rencontre illisible : {v}",
   "bilan incomplet : recopie tout le texte, jusqu'à la ligne END",
   "bilan incomplet (nombre de lignes)",
-  "Ce texte vient de l'addon Forever Roster : colle-le sur {v}. Sur Roster, les persos viennent de Battle.net (« Importer depuis Battle.net ») ou se créent à la main.",
-  "Ce texte vient de l'addon Forever Roster : colle-le sur {v}.",
-  "Ce texte vient de l'addon Roster (WoW Retail) : colle-le sur {v}.",
 ];
 
 const PATTERNS = ADDON_ERROR_TEXTS.map(k => [

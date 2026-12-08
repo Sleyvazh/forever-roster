@@ -1,7 +1,7 @@
 import { BANK_REQUEST_KEEP_DAYS } from "@forever/game-data";
 import { and, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { auditEvents, bankRequests, bnetImports, devices, emailTokens, gameCacheUploads, guildBankLog, guildEvents, guildLinkProposals, sessions } from "../db/schema";
+import { auditEvents, bankRequests, devices, emailTokens, gameCacheUploads, guildBankLog, guildEvents, guildLinkProposals, sessions } from "../db/schema";
 import { SESSION_IDLE_MS } from "./session";
 
 /**
@@ -77,8 +77,6 @@ export async function purgeOldData(db: Db, now = new Date()) {
     db.select({ id: emailTokens.id }).from(emailTokens).where(or(lt(emailTokens.usedAt, ended), lt(emailTokens.expiresAt, ended))).limit(PURGE_BATCH))));
 
   // Liste de l'import Battle.net : effacée dès qu'elle a expiré (30 minutes)
-  const bnetImportsGone = await inBatches(() => db.delete(bnetImports).where(inArray(bnetImports.userId,
-    db.select({ userId: bnetImports.userId }).from(bnetImports).where(lt(bnetImports.expiresAt, now)).limit(PURGE_BATCH))));
 
   // Guilde du jeu : membres partis depuis 90 jours, avec leur historique de niveaux et leurs rattachements…
   const leftLimit = new Date(now.getTime() - GUILD_LEFT_KEEP_MS);
@@ -120,7 +118,7 @@ export async function purgeOldData(db: Db, now = new Date()) {
     db.select({ id: gameCacheUploads.id }).from(gameCacheUploads).where(lt(gameCacheUploads.receivedAt, new Date(now.getTime() - GAME_CACHE_UPLOADS_KEEP_MS))).limit(PURGE_BATCH))));
 
   return {
-    audit, auditStripped, sessions: sessionsGone, devices: devicesGone, emailTokens: emailTokensGone, bnetImports: bnetImportsGone,
+    audit, auditStripped, sessions: sessionsGone, devices: devicesGone, emailTokens: emailTokensGone,
     guildMembers: guildMembersGone, guildEvents: guildEventsGone, guildBankLog: guildBankLogGone, guildProposals: guildProposalsGone, bankRequests: bankRequestsGone,
     gameCacheUploads: gameCacheUploadsGone,
   };

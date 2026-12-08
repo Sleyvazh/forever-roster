@@ -7,7 +7,7 @@ import { sha256 } from "../lib/crypto";
 import { currentDevice, deviceAuth } from "../lib/device-auth";
 import { badRequest, notFound, parse } from "../lib/http";
 import { currentUser } from "../lib/session";
-import { otherSite, siteOf } from "../lib/site";
+import { siteOf } from "../lib/site";
 import { syncSigner } from "../lib/sync-signing";
 import { allGroupsExport, MAX_ADDON_TEXT, UPLOAD_BODY_LIMIT } from "./addon";
 import { N, reqLang } from "../lib/i18n";
@@ -73,7 +73,7 @@ export async function syncRoutes(app: FastifyInstance) {
     }), req.body);
     const site = siteOf(cfg, req);
     const r = await importAddonText(db, u, body.text, {
-      game: site.game, otherHost: otherSite(cfg, site)?.host, unknown: "ask", create: new Set(body.create), ignore: new Set(body.ignore), auto: !body.manual, now: app.ctx.now?.(), lang: reqLang(req),
+      game: site.game, unknown: "ask", create: new Set(body.create), ignore: new Set(body.ignore), auto: !body.manual, now: app.ctx.now?.(), lang: reqLang(req),
     });
     if (r.results.length) await synced(d.id);
     return r;
