@@ -14,10 +14,11 @@ import { consumableTargetLabel } from "../i18n/game";
 
 interface RosterRow {
   signupId: string; characterId: string | null; name: string; cls: string; spec: string; role: Role | null; status: string;
-  counts: Record<string, number> | null; source: "call" | "noaddon" | "sync" | "nocount" | "never"; at: string | null;
+  counts: Record<string, number> | null; source: "call" | "noaddon" | "sync" | "nocount" | "never" | "noconsent"; at: string | null;
 }
 export interface PrepData {
-  prep: RaidPrep; canEdit: boolean;
+  /** tracking : suivi des consommables activé par la guilde (Administration › Addon) ; coupé, rien n'est compté (noconsent). */
+  prep: RaidPrep; canEdit: boolean; tracking: boolean;
   known: BossSheet[]; instances: { key: string; name: string }[];
   items: Record<string, { id: number; name: string; quality: number }>;
   characters: { id: string; name: string; cls: string }[]; roster: RosterRow[];
@@ -92,7 +93,8 @@ function Consumables({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<
       ) : (
         <ul className="pr-clist">{list.map(c => <li key={c.itemId}><b className={`q${d.items[c.itemId]?.quality ?? 1}`}>[{d.items[c.itemId]?.name ?? c.name}]</b> ×{c.n} <span className="muted">· {consumableTargetLabel(c.for)}</span></li>)}</ul>
       )}
-      {list.length > 0 && <Readiness d={d} />}
+      {list.length > 0 && (d.tracking ? <Readiness d={d} />
+        : <p className="pr-off">{t("Suivi des consommables coupé par la guilde (Administration › Addon) : l'addon ne compte rien et il n'y a pas d'appel en raid. Chacun voit la liste pour savoir quoi apporter.")}</p>)}
     </section>
   );
 }
@@ -113,7 +115,10 @@ function ItemSearch({ onPick, onCancel }: { onPick: (it: { id: number; name: str
   );
 }
 
-/** Qui est prêt : une colonne par consommable demandé, la quantité de chacun (appel en raid, sinon synchro). */
+/**
+ * Qui est prêt : une colonne par consommable demandé, la quantité de chacun (appel en raid, sinon synchro). Un inscrit qui
+ * n'a pas accepté le suivi (refus ou pas encore de réponse, mêlés) : « ne partage pas ses consommables ».
+ */
 function Readiness({ d }: { d: PrepData }) {
   const list = d.prep.consumables;
   const rows = d.roster.filter(r => r.status !== "bench").map(r => {
@@ -128,6 +133,7 @@ function Readiness({ d }: { d: PrepData }) {
     if (r.source === "noaddon") return { text: t("appel : pas de réponse"), old: true };
     if (r.source === "sync") { const a = syncAge(r.at); return { text: a.text, old: Date.now() - new Date(r.at!).getTime() > 24 * 3600e3 }; }
     if (r.source === "nocount") return { text: t("addon trop ancien ou synchro avant la liste"), old: true };
+    if (r.source === "noconsent") return { text: "—", old: false };
     return { text: t("jamais synchronisé"), old: true };
   };
   return (
@@ -148,7 +154,7 @@ function Readiness({ d }: { d: PrepData }) {
               <tr key={r.signupId}>
                 <td><span style={{ color: clsColor(r.cls), fontWeight: 600 }}>{r.name}</span>{r.status === "tentative" && <span className="muted small"> {t("· peut-être")}</span>}</td>
                 {r.counts ? list.map((c, i) => <td key={c.itemId} className={`c num ${!need[i] ? "pr-na" : (has[i] ?? 0) >= need[i]! ? "pr-ok" : has[i] ? "pr-low" : "pr-no"}`}>{need[i] ? has[i] : "—"}</td>)
-                  : <td colSpan={list.length} className="muted small">{r.source === "noaddon" ? t("pas d'addon (pas de réponse à l'appel)") : t("pas encore compté")}</td>}
+                  : <td colSpan={list.length} className="muted small">{r.source === "noconsent" ? t("ne partage pas ses consommables") : r.source === "noaddon" ? t("pas d'addon (pas de réponse à l'appel)") : t("pas encore compté")}</td>}
                 <td className={`small ${s.old ? "warnmsg" : "muted"}`}>{s.text}</td>
               </tr>
             );

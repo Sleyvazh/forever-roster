@@ -65,11 +65,13 @@ export async function consumablesRoutes(app: FastifyInstance) {
     const { id } = parse(gid, req.params);
     const { consent } = parse(z.object({ consent: z.boolean() }), req.body);
     await membership(db, id, u.id);
+    const [g] = await db.select({ name: groups.name }).from(groups).where(eq(groups.id, id));
     await db.transaction(async tx => {
       await tx.update(groupMembers).set({ consumablesConsent: consent }).where(and(eq(groupMembers.groupId, id), eq(groupMembers.userId, u.id)));
       if (!consent) await clearCounts(tx, id, u.id);
     });
-    await audit(db, req, "consumables_consent", { userId: u.id, groupId: id, meta: { consent } });
+    // Journal du compte seulement : les officiers ne voient que le décompte des réponses, pas qui a répondu quoi
+    await audit(db, req, "consumables_consent", { userId: u.id, meta: { group: g?.name ?? "", consent } });
     bus.group({ t: "group", g: id });
     return view(id, u.id);
   });

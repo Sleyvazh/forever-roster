@@ -557,8 +557,8 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.getByRole("button", { name: "+ Consommable" }).click();
     await page.getByRole("searchbox", { name: "Chercher un consommable" }).fill("fire protection");
     await page.getByRole("button", { name: "[Greater Fire Protection Potion]" }).click();
-    await expect(page.locator(".pr-ready")).toContainText("Tournicoti");
-    await expect(page.locator(".pr-ready")).toContainText("Pas comptés 2");
+    // Suivi des consommables coupé d'office (allègement du 08/12/2026) : la liste, et une phrase à la place de « Qui est prêt »
+    await expect(page.locator(".pr-off")).toContainText("Suivi des consommables coupé par la guilde");
     await page.getByRole("tab", { name: /^Ragnaros/ }).click();
     await page.getByRole("button", { name: "+ Ligne" }).click();
     await page.getByRole("textbox", { name: "Intitulé" }).fill("Tank principal");
@@ -707,10 +707,10 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.locator(".topnav").getByRole("link", { name: "Guilde" }).click();
   });
 
-  await test.step("groupe : Administration en six sections, code de liaison d'un salon Discord", async () => {
+  await test.step("groupe : Administration en sept sections, code de liaison d'un salon Discord", async () => {
     await page.getByRole("link", { name: "Administration" }).click();
     await expect(page.getByRole("heading", { name: "Invitations" })).toBeVisible();
-    await expect(page.locator(".adm-nav button")).toHaveCount(6);
+    await expect(page.locator(".adm-nav button")).toHaveCount(7);
     // Guilde : le nom, la guilde du jeu (pas encore liée) et la zone sensible au même endroit
     await page.locator(".adm-nav").getByRole("button", { name: /^Guilde/ }).click();
     await expect(page.getByRole("region", { name: "Guilde du jeu" })).toContainText("Non liée");

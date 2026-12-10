@@ -22,7 +22,8 @@ export type WeekTodo =
   | { kind: "signup"; raidId: string; groupId: string; name: string; groupName: string; scheduledAt: string }
   | { kind: "sync"; characterId: string; name: string; days: number }
   | { kind: "incomplete"; characterId: string; name: string; missing: "classe" | "spé" }
-  | { kind: "assign"; groupId: string; groupName: string };
+  | { kind: "assign"; groupId: string; groupName: string }
+  | { kind: "consent"; groupId: string; groupName: string };
 export interface WeekData {
   raids: WeekRaid[]; todo: WeekTodo[];
   steps: { character: boolean; group: boolean; addon: boolean };
@@ -118,7 +119,7 @@ const Counts = ({ r }: { r: WeekRaid }) => (
 
 /* ---------- Bandeau de Mes persos ---------- */
 
-function TodoItem({ t: item }: { t: Exclude<WeekTodo, { kind: "signup" }> }) {
+function TodoItem({ t: item }: { t: Exclude<WeekTodo, { kind: "signup" | "consent" }> }) {
   if (item.kind === "assign") return (
     <li className="wk-item assign"><span>{tx("Range un perso dans {guild}", { guild: <b>{item.groupName}</b> })}<span className="sub">{t("Tu n'y joues encore aucun perso : dans Mes persos, choisis sa guilde en haut de sa fiche (le premier devient ton main).")}</span></span>
       <Link className="btn sm" to="/persos">{t("Choisir")}</Link></li>
@@ -145,8 +146,9 @@ export function WeekBand() {
   const w = week.data;
   const r = nextRaid(w);
   const later = w?.raids.slice(1) ?? [];
-  const others = (w?.todo ?? []).filter((x): x is Exclude<WeekTodo, { kind: "signup" }> => x.kind !== "signup");
-  const todo = w?.todo.length ?? 0;
+  // Le suivi des consommables se règle sur l'Accueil de la guilde et dans Compte, pas dans ce bandeau
+  const others = (w?.todo ?? []).filter((x): x is Exclude<WeekTodo, { kind: "signup" | "consent" }> => x.kind !== "signup" && x.kind !== "consent");
+  const todo = (w?.todo ?? []).filter(x => x.kind !== "consent").length;
   if (!w || (!r && !todo)) return null;
   const myChars = chars.data?.characters ?? [];
   const folded = mode === "folded" && !!r;

@@ -341,6 +341,9 @@ test("aperçus du lot G", async ({ page }) => {
     const k = counts[n];
     await db.query("UPDATE characters SET consumables = $2, consumables_at = $3 WHERE id = $1", [c.id, JSON.stringify(k ? k[0] : {}), k ? new Date(Date.now() - k[1] * 3600e3) : null]);
   }
+  // Suivi des consommables activé (allègement du 08/12/2026) ; tous d'accord sauf Tavish (« ne partage pas »)
+  await db.query("UPDATE groups SET consumables_tracking = true WHERE id = $1", [group]);
+  await db.query("UPDATE group_members SET consumables_consent = (user_id <> $2) WHERE group_id = $1", [group, chars.Tavish!.user_id]);
   await db.end();
 
   await page.goto("/login");

@@ -5,6 +5,7 @@ import { ApiError, del, get, patch, post, setCsrf, uploadImage } from "../api";
 import { ImageUpload } from "../components/ImageUpload";
 import { PasswordInput, PasswordRules } from "../components/PasswordInput";
 import { EVENT_LABEL } from "../components/AdminSections";
+import { answerConsumables, useAccountConsumables } from "../components/ConsumablesSettings";
 import { useMe } from "../auth";
 import { colon, dateLocale, getLang, N, t, tn } from "../i18n";
 
@@ -40,6 +41,8 @@ const EVENT: Record<string, [string, "ok" | "warn" | "bad" | ""]> = {
   // Cache du jeu (17/11) : nommé ou retiré par un admin du site
   // Module BiS (24/11)
   bis_weights_group: [N("Poids BiS d'une guilde changés"), ""], item_override: [N("Objet corrigé pour la BiS (admin du site)"), ""],
+  // Suivi des consommables (allègement du 08/12/2026) : ma réponse pour une guilde
+  consumables_consent: [N("Réponse au suivi des consommables"), ""],
   game_contributor_set: [N("Nommé contributeur des données du jeu"), "warn"], game_contributor_unset: [N("Retiré des contributeurs des données du jeu"), ""],
 };
 /**
@@ -125,6 +128,7 @@ export function AccountPage() {
       <Sessions />
       <Devices />
       <GameRelay on={user.gameRelay} onDone={refreshMe} />
+      <ConsumablesConsent />
     </>,
     journal: <AuditLog />,
     supprimer: <DeleteAccount hasPassword={user.hasPassword} />,
@@ -384,6 +388,31 @@ function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
 }
 
 /** Forever : mes inscriptions faites en jeu peuvent passer par un officier qui a Roster Companion (addon 1.6.3), activé d'office. */
+/**
+ * Suivi des consommables (allègement du 08/12/2026, maquette du 08/12) : une case par guilde. Décocher efface ce qui a été
+ * compté pour moi dans cette guilde ; une guilde où le suivi est coupé montre une case grisée.
+ */
+function ConsumablesConsent() {
+  const qc = useQueryClient();
+  const a = useAction();
+  const list = useAccountConsumables().data?.groups;
+  if (!list?.length) return null;
+  return (
+    <Section title={t("Consommables")} hint={t("Ton addon compte les consommables demandés pour les raids (sacs et banque) et répond à l'appel en raid, seulement pour les guildes que tu acceptes.")}>
+      {list.map(g => (
+        <label key={g.id} className="row" style={{ gap: 8, flexWrap: "nowrap", alignItems: "flex-start" }}>
+          <input type="checkbox" checked={g.tracking && g.consent === true} disabled={!g.tracking} style={{ width: "auto", marginTop: 3 }}
+            onChange={e => { const consent = e.target.checked; void a.run(async () => { await answerConsumables(qc, g.id, consent); return t("Réglage enregistré."); }); }} />
+          {g.tracking
+            ? <span>{t("{guild} : mon addon peut compter mes consommables", { guild: g.name })}<br /><span className="hint">{t("Coupé : rien n'est compté ni envoyé, et ce qui l'a été est effacé.")}</span></span>
+            : <span className="muted">{t("{guild} : suivi coupé par la guilde", { guild: g.name })}</span>}
+        </label>
+      ))}
+      {a.view}
+    </Section>
+  );
+}
+
 function GameRelay({ on, onDone }: { on: boolean; onDone: () => void }) {
   const a = useAction();
   return (

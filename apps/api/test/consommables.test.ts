@@ -68,6 +68,13 @@ describe("réglage de la guilde", () => {
     await p.c.put(`/api/groups/${g.id}/consumables/consent`, { consent: false });
     expect((await gm.c.get(`/api/groups/${g.id}/consumables`)).json().counts).toEqual({ accepted: 0, refused: 1, pending: 1 });
     expect((await p.c.get(`/api/groups/${g.id}/consumables`)).json()).toEqual({ tracking: true, consent: false });
+    // Journal de la guilde : le réglage y est ; la réponse d'un membre n'y est pas (les officiers ne voient que le décompte),
+    // elle est dans le journal de son compte
+    const types = ((await gm.c.get(`/api/groups/${g.id}/audit`)).json().events as { type: string; meta: Record<string, unknown> }[]).map(e => [e.type, e.meta]);
+    expect(types).toContainEqual(["group_consumables", { tracking: true }]);
+    expect(types.map(x => x[0])).not.toContain("consumables_consent");
+    const mine = ((await p.c.get("/api/account/audit")).json().events as { type: string; meta: Record<string, unknown> }[]).find(e => e.type === "consumables_consent");
+    expect(mine?.meta).toEqual({ group: "Reglage", consent: false });
     // Pas membre : 404
     const out = await signedIn(env, "Etranger");
     expect((await out.c.get(`/api/groups/${g.id}/consumables`)).statusCode).toBe(404);
@@ -190,13 +197,15 @@ describe("addon, Accueil et Préparation", () => {
     expect(await todo()).toEqual([]);
   });
 
-  it("Préparation : « ne partage pas » pour un inscrit sans accord ; rien compté quand le suivi est coupé", async () => {
+  it("Préparation : « ne partage pas » pour un inscrit sans accord ; rien de compté quand le suivi est coupé", async () => {
     const { gm, p, g, greta, pikou, raid } = await guild("Prepa");
     await gm.c.put(`/api/groups/${g.id}/raids/${raid}/signup`, { status: "present", characterId: greta.id });
     await p.c.put(`/api/groups/${g.id}/raids/${raid}/signup`, { status: "present", characterId: pikou.id });
     let prep = (await p.c.get(`/api/groups/${g.id}/raids/${raid}/prep`)).json();
     expect(prep.tracking).toBe(false);
-    expect(prep.roster).toEqual([]);
+    // Les inscrits restent (fiches de boss), sans rien de compté
+    expect(prep.roster).toHaveLength(2);
+    expect(prep.roster.every((x: { counts: unknown; source: string }) => x.counts === null && x.source === "noconsent")).toBe(true);
     await gm.c.put(`/api/groups/${g.id}/consumables`, { tracking: true });
     await gm.c.put(`/api/groups/${g.id}/consumables/consent`, { consent: true });
     await syncWithCounts(gm.c, greta, 4);

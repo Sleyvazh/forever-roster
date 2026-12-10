@@ -51,13 +51,13 @@ export async function prepRoutes(app: FastifyInstance) {
     const role = await membership(db, p.id, u.id);
     const r = await loadRaid(p.id, p.raidId);
 
-    // Inscrits qui viennent (ou hésitent), avec le perso choisi et ses consommables comptés à la synchro. Suivi coupé dans la
-    // guilde : personne n'est compté ; allumé : seuls les joueurs qui l'acceptent le sont, les autres et les invités
-    // apparaissent « ne partage pas » (lib/consumables.ts)
+    // Inscrits qui viennent (ou hésitent), avec le perso choisi (fiches de boss) et ses consommables comptés à la synchro.
+    // Suivi coupé dans la guilde : rien de compté pour personne ; allumé : seulement pour les joueurs qui l'acceptent, les
+    // autres et les invités apparaissent « ne partage pas » (lib/consumables.ts)
     const tracking = await trackingOf(db, p.id);
     const sharing = new Set(tracking ? (await db.select({ userId: groupMembers.userId }).from(groupMembers)
       .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.consumablesConsent, true)))).map(m => m.userId) : []);
-    const signups = !tracking ? [] : await db.select({
+    const signups = await db.select({
       id: raidSignups.id, userId: raidSignups.userId, displayName: raidSignups.displayName, characterId: raidSignups.characterId,
       cls: raidSignups.cls, spec: raidSignups.spec, status: raidSignups.status,
       name: characters.name, counts: characters.consumables, countedAt: characters.consumablesAt, syncedAt: characters.addonSyncedAt,

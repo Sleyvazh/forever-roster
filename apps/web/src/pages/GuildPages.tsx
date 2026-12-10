@@ -17,6 +17,7 @@ import { GuildLinkSection, RaceAnnounces } from "../components/GuildAdmin";
 import { GroupFeedback } from "../components/GroupFeedback";
 import { PollsTab } from "../components/Polls";
 import { LootSettingsPanel } from "../components/Loot";
+import { ConsumablesSettings, useConsumables } from "../components/ConsumablesSettings";
 import { factionOf } from "../components/GroupRoster";
 import { NumberField } from "../components/NumberField";
 import {
@@ -188,10 +189,10 @@ function LeaveButton({ onLeave }: { onLeave: () => void }) {
     : <button type="button" className="btn ghost sm" onClick={() => setAsk(true)}>{t("Quitter la guilde")}</button>;
 }
 
-/* ---------- Administration : 6 sections ---------- */
+/* ---------- Administration : 7 sections ---------- */
 
-type AdminKey = "invitations" | "guilde" | "discord" | "butin" | "avis" | "journal";
-const ADMIN: [AdminKey, string][] = [["invitations", N("Invitations")], ["guilde", N("Guilde")], ["discord", "Discord"], ["butin", N("Butin")], ["avis", N("Avis")], ["journal", N("Journal")]];
+type AdminKey = "invitations" | "guilde" | "discord" | "butin" | "addon" | "avis" | "journal";
+const ADMIN: [AdminKey, string][] = [["invitations", N("Invitations")], ["guilde", N("Guilde")], ["discord", "Discord"], ["butin", N("Butin")], ["addon", N("Addon")], ["avis", N("Avis")], ["journal", N("Journal")]];
 
 function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; guard: Guard }) {
   const [params, setParams] = useSearchParams();
@@ -210,11 +211,13 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
   const unseen = d.feedback?.unseen ?? 0;
   const invites = useQuery({ queryKey: ["invites", groupId], queryFn: () => get<{ invites: Invite[] }>(`/groups/${groupId}/invites`) }).data?.invites;
   const link = useGuildLink(groupId).data?.link;
+  const cons = useConsumables(groupId).data;
   const subs: Record<AdminKey, string> = {
     invitations: invites ? (invites.length ? tn(invites.length, "{n} lien actif", "{n} liens actifs") : t("aucun lien actif")) : t("liens d'invitation"),
     guilde: link ? (role === "owner" ? t("nom, guilde du jeu {name}, suppression", { name: link.name }) : t("nom, guilde du jeu {name}", { name: link.name })) : t("nom, guilde du jeu, suppression"),
     discord: t("salons, relances, annonces des niveaux"),
     butin: t("compte des objets reçus"),
+    addon: cons ? (cons.tracking ? t("suivi des consommables : activé") : t("suivi des consommables : coupé")) : t("suivi des consommables"),
     avis: unseen ? t("{n} à lire", { n: unseen }) : t("avis du Discord"),
     journal: t("qui a fait quoi"),
   };
@@ -250,6 +253,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
       <BotLanguage groupId={groupId} lang={group.lang} guard={guard} />
     </>,
     butin: <LootSettingsPanel groupId={groupId} />,
+    addon: <ConsumablesSettings groupId={groupId} guard={guard} />,
     avis: <GroupFeedback groupId={groupId} groupName={group.name} focus={avis ?? null} />,
     journal: <section className="stack admin-sec"><h3>{t("Journal de la guilde")}</h3><Journal groupId={groupId} /></section>,
   };

@@ -53,6 +53,8 @@ export const EVENT_LABEL: Record<string, string> = {
   group_lang: N("a changé la langue du bot"),
   // Sondages (site, /sondage et /dispos)
   poll_created: N("a posé un sondage"), poll_closed: N("a clos un sondage"), poll_deleted: N("a effacé un sondage"), poll_end_changed: N("a changé la fin d'un sondage"),
+  // Suivi des consommables (allègement du 08/12/2026) : réglage de la guilde ; la réponse d'un membre n'est que dans son journal
+  group_consumables: N("a changé le suivi des consommables"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */
 const BOT_LANG: Record<"fr" | "en", string> = { fr: "Français", en: "English" };
@@ -67,6 +69,7 @@ export function eventDetail(e: GroupEvent) {
   if (e.type.startsWith("poll_") && str("question")) return ` · ${getLang() === "en" ? `“${str("question")}”` : `« ${str("question")} »`}`;
   if (e.type === "guild_linked") return ` · ${str("guild") ?? "?"}${m.auto === true ? t(" (à son premier relevé)") : ""}${str("replaced") ? t(", à la place de {name}", { name: str("replaced")! }) : ""}`;
   if (e.type === "guild_unlinked") return ` · ${str("guild") ?? "?"}`;
+  if (e.type === "group_consumables") return ` · ${m.tracking === true ? t("activé") : t("coupé")}`;
   if (e.type === "group_lang") { const l = str("lang"); return ` · ${l === "fr" || l === "en" ? BOT_LANG[l] : l ?? "?"}`; }
   if (e.type === "guild_announces") { const a = ANNOUNCE_LABEL[str("announce") ?? ""]; return ` · ${a ? t(a) : str("announce") ?? ""}`; }
   if (e.type === "guild_member_linked") return ` · ${str("character") ?? "?"}${m.note === true ? t(" (note de guilde)") : str("to") === "new" ? t(" (joueur à part)") : ""}`;

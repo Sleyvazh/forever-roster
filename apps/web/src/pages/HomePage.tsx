@@ -10,6 +10,7 @@ import { absenceLabel, MyAbsences, type Absence } from "../components/Absences";
 import { GuildHead, InviteButton } from "../components/GuildHead";
 import { QuestionBand, refreshGuild } from "../components/GuildMembers";
 import { CharName } from "../components/CharName";
+import { answerConsumables } from "../components/ConsumablesSettings";
 import { FactionBadge } from "../components/Icons";
 import { ClassDot } from "../components/Outings";
 import { AnswerState, QuickAnswerButtons, useQuickAnswer } from "../components/QuickAnswer";
@@ -137,7 +138,8 @@ function OutingRow({ groupId, a, today }: { groupId: string; a: Extract<HomeAgen
 interface TodoItem { key: string; n?: number; t: ReactNode; sub?: ReactNode; action: ReactNode; wide?: boolean }
 
 /**
- * Mes actions (perso à ajouter, synchro, raids sans réponse, spé manquante, perso à choisir), puis, pour les officiers, ce
+ * Mes actions (perso à ajouter, synchro, raids sans réponse, spé manquante, perso à choisir, suivi des consommables à
+ * accepter ou refuser), puis, pour les officiers, ce
  * qui attend la guilde (sans réponse au prochain raid, persos à rattacher, commandes, avis, guilde du jeu à lier) et les
  * demandes de retrait (officiers et banquiers). Mot-clé en tête ; la carte disparaît quand il n'y a rien.
  */
@@ -186,6 +188,14 @@ function TodoCard({ groupId, groupName, chars, officer, nextRaid, feedback, bank
           ? <span className="acts" role="group" aria-label={t("Spé de {name}", { name: c.name })}>{specs.map(x => <button key={x.name} type="button" className="btn sm" disabled={busy === td.characterId}
               onClick={() => void run(td.characterId, () => patch(`/characters/${c.id}`, { spec1: x.name }))}>{gt.spec(c.cls, x.name)}</button>)}</span>
           : <Link className="btn sm" to={`/persos/${c.id}`}>{t("Compléter la fiche")}</Link> });
+    } else if (td.kind === "consent" && td.groupId === groupId) {
+      // Suivi des consommables activé par la guilde, sans réponse de ma part (allègement du 08/12/2026)
+      mine.push({ key: "consent", wide: true, t: <><b>{t("Consommables")}</b> · {t("la guilde aimerait que ton addon compte tes flacons et potions")}</>,
+        sub: t("ceux demandés pour les raids, dans tes sacs et ta banque ; visible des membres dans l'onglet Préparation"),
+        action: <span className="acts" role="group" aria-label={t("Consommables : ta réponse")}>
+          <button type="button" className="btn sm primary" disabled={busy === "consent"} onClick={() => void run("consent", () => answerConsumables(qc, groupId, true))}>{t("Accepter")}</button>
+          <button type="button" className="btn sm" disabled={busy === "consent"} onClick={() => void run("consent", () => answerConsumables(qc, groupId, false))}>{t("Refuser")}</button>
+        </span> });
     } else if (td.kind === "assign" && td.groupId === groupId) {
       const free = chars.filter(c => !c.group && c.cls);
       mine.push({ key: "assign", wide: free.length > 0, t: <><b>{t("Ton perso")}</b> · {t("à choisir dans {guild}", { guild: groupName })}</>,
