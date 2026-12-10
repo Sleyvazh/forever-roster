@@ -12,7 +12,7 @@ import { NumberField } from "../components/NumberField";
 import { ClassDot } from "../components/Outings";
 import { CharName } from "../components/CharName";
 import { ClassSpecPicker } from "../components/ClassSpecPicker";
-import { CreateForm } from "./GroupsPage";
+import { CreateForm } from "../components/CreateGuild";
 import { N, t, tn, tx } from "../i18n";
 
 /**

@@ -194,36 +194,6 @@ describe("parcours d'inscription", () => {
   });
 });
 
-describe("Roster (WoW Retail)", () => {
-  const opts = (s: ReturnType<typeof onStatus>) => (s.kind === "reply" ? (s.components[0]!.components[0] as { options: { label: string; value: string }[] }).options : []);
-  it("inscription libre : classes et spés de Retail, dans la langue du Discord du joueur", () => {
-    const cls = opts(onStatus(RAID, "present", { mode: "guest", linked: false, current: null, game: "retail" }, false, "fr"));
-    expect(cls).toHaveLength(13);
-    expect(cls).toContainEqual(expect.objectContaining({ label: "Moine", value: "Monk" }));
-    expect(opts(onClassPicked(RAID, "present", "Monk", "retail", "fr"))).toContainEqual(expect.objectContaining({ label: "Tisse-brume", value: "Monk:Mistweaver" }));
-    expect(opts(onClassPicked(RAID, "present", "Monk", "retail", "en"))).toContainEqual(expect.objectContaining({ label: "Mistweaver", value: "Monk:Mistweaver" }));
-    expect(onClassPicked(RAID, "present", "Monk").kind === "reply" && onClassPicked(RAID, "present", "Monk")).toMatchObject({ content: "Classe inconnue." });
-    expect(guestLabel("retail", "fr", "Evoker", "Preservation")).toBe("Préservation Évocateur");
-    expect(guestLabel("forever", "fr", "Priest", "Shadow")).toBe("Shadow Priest");
-  });
-  it("persos : spés traduites, valeur en anglais", () => {
-    const c: Choices = { mode: "member", linked: true, current: null, game: "retail",
-      characters: [{ id: CHAR, name: "Brumelune", cls: "Monk", spec1: "Mistweaver", spec2: "", specs: [{ name: "Mistweaver", role: "Heal" }, { name: "Windwalker", role: "DPS" }] }] };
-    expect(opts(onStatus(RAID, "present", c, false, "fr"))).toContainEqual(expect.objectContaining({ label: "Brumelune — Tisse-brume", value: `${CHAR}:Mistweaver` }));
-  });
-  it("annonce : difficulté, noms en français, 13 classes", () => {
-    const v = view({
-      raid: { ...view().raid, name: "Flèche du Vide", difficulty: "heroic", size: 20 },
-      group: { id: "g", name: "Pasta e Basta", game: "retail" },
-      signups: [{ displayName: "Lia", characterName: "Brumelune", cls: "Monk", spec: "Mistweaver", role: "Heal", status: "present", note: "", guest: false, group: null }],
-    });
-    const e = renderAnnouncement(v).embeds[0]!;
-    expect(e.title).toBe("Flèche du Vide · Héroïque");
-    expect(JSON.stringify(e.fields)).toContain("Tisse-brume");
-    expect(e.footer?.text).toContain("1/13 classes");
-  });
-});
-
 describe("synchronisation", () => {
   const setup = () => {
     const api = { outbox: vi.fn(), published: vi.fn(async () => ({ ok: true as const })), deletionDone: vi.fn(async () => ({ ok: true as const })) };
@@ -283,14 +253,6 @@ describe("compo publiée, rappels et émojis", () => {
     expect(emoji("Druid", "Balance")).toBe("<:fr_druid:11>");
     expect(emoji("Mage", "Frost")).toBe("<:fr_mage:33>");
     expect(emoji("Priest", "Shadow")).toBe("");
-  });
-
-  it("spés de Roster : émoji de leur équivalent sur Forever", () => {
-    const e = makeLookup(new Map([["fr_druid", "11"], ["fr_druid_feral_bear", "45"], ["fr_paladin_holy_heal", "46"], ["fr_mage_frostfire", "47"]]));
-    expect(e("Druid", "Guardian")).toBe("<:fr_druid_feral_bear:45>");
-    expect(e("Paladin", "Holy")).toBe("<:fr_paladin_holy_heal:46>");
-    expect(e("Mage", "Frostfire")).toBe("<:fr_mage_frostfire:47>");
-    expect(e("Death Knight", "Frost")).toBe("");
   });
 
   it("l'annonce montre les groupes de la compo validée et les inscrits non placés", () => {

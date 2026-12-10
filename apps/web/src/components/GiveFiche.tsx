@@ -6,7 +6,7 @@ import { shortDay } from "../guild";
 import { DialogHead, Modal } from "./Dialog";
 import { Portrait } from "./ImageUpload";
 import { t } from "../i18n";
-import { roleLabel } from "../pages/GroupsPage";
+import { roleLabel } from "../i18n/game";
 
 /**
  * « Donner la fiche à… » (Forever, 8/11) : la fiche passe sur le compte d'un autre membre de la guilde où elle est rangée

@@ -3,7 +3,7 @@ import { tr, type Lang } from "./i18n";
 import type { Logger } from "./sync";
 
 /**
- * Salons des raids récurrents (un salon à part par raid récurrent, lié par /forever-lier ou /roster-lier) :
+ * Salons des raids récurrents (un salon à part par raid récurrent, lié par /forever-lier) :
  * le bot les renomme avec la date du raid courant (ex. jeudi-15-10) et rapporte au site le nom obtenu ou l'erreur.
  * Il ne renomme que les salons que l'API lui donne (raid récurrent lié, renommage activé sur le site).
  * Ensuite, pour tous les salons liés (groupe, commandes, raids récurrents), il rapporte le nom réel quand il diffère
@@ -43,7 +43,7 @@ export function renameError(e: unknown): string {
   return ERR_OTHER;
 }
 
-/** Réponse de /forever-lier (ou /roster-lier) pour le salon d'un raid récurrent. */
+/** Réponse de /forever-lier pour le salon d'un raid récurrent. */
 export function templateLinkedReply(t: { name: string; rename?: boolean; next?: string | null }, canRename: boolean, lang: Lang = "fr") {
   const lines = [tr(lang, "✅ Ce salon reçoit maintenant les annonces du raid récurrent « {name} ».", { name: t.name })];
   if (t.rename === false) {

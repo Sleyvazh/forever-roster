@@ -3,10 +3,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, del, get, patch, post, type Character, type GroupDetail } from "../api";
 import { useMe } from "../auth";
-import { useSite } from "../site";
 import { rememberGuild } from "../nav";
 import { agoText, useGuildLink, useGuildMembers } from "../guild";
-import { GroupPage, OtherSite } from "./GroupPage";
 import { HomePage } from "./HomePage";
 import { GuildHead, InviteButton } from "../components/GuildHead";
 import { GroupRaids, type RaidSummary } from "../components/GroupRaids";
@@ -30,25 +28,19 @@ import { isMany, N, t, tn, tx } from "../i18n";
  * Pages d'une guilde de Forever Roster (refonte du 23/10) : Accueil (/groups/:id), Sorties, Raids (À venir · Passés ·
  * Présence), Guilde (Membres · Artisans · Sondages · Banque · Historique) et Administration. Les anciennes
  * adresses d'onglets redirigent ; /groups/:id/membres/course (ancien lien du bot) mène à Membres et /membres/banque à la
- * banque de guilde (components/GuildBank.tsx). Roster garde sa page à onglets.
+ * banque de guilde (components/GuildBank.tsx).
  */
 
-/** /groups/:groupId/… : Roster (WoW Retail) garde GroupPage, Forever Roster passe par la nouvelle navigation. */
-export function GroupRoute({ tab, sub }: { tab?: string; sub?: string }) {
-  const site = useSite();
-  return site.game === "retail" ? <GroupPage /> : <ForeverGroupPage tab={tab} sub={sub} />;
-}
-
-function ForeverGroupPage({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub?: string }) {
+/** /groups/:groupId/… */
+export function GroupRoute({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub?: string }) {
   const params = useParams();
   const groupId = params.groupId ?? "";
   const tab = fixedTab ?? params.tab;
   const sub = fixedSub ?? params.sub;
   const loc = useLocation();
-  const site = useSite();
   const [error, setError] = useState<string | null>(null);
   const detail = useQuery({ queryKey: ["group", groupId], queryFn: () => get<GroupDetail>(`/groups/${groupId}`) });
-  useEffect(() => { if (detail.data && detail.data.group.game === site.game) rememberGuild(groupId); }, [detail.data, groupId, site.game]);
+  useEffect(() => { if (detail.data) rememberGuild(groupId); }, [detail.data, groupId]);
   const guard: Guard = async fn => {
     setError(null);
     try { await fn(); } catch (e) { setError(e instanceof ApiError ? e.message : t("Action impossible.")); }
@@ -62,7 +54,6 @@ function ForeverGroupPage({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub?
 
   if (detail.isLoading) return <p className="muted">{t("Chargement…")}</p>;
   if (detail.error || !detail.data) return <div className="panel empty"><h2>{t("Guilde introuvable")}</h2><Link to="/">{t("Retour à l'accueil")}</Link></div>;
-  if (detail.data.group.game !== site.game) return <OtherSite group={detail.data.group} />;
   const d = detail.data;
   const err = error && <div className="alert error" role="alert">{error}</div>;
   let page: ReactNode;

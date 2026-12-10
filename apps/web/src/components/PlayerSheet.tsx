@@ -1,4 +1,4 @@
-import { classColor, CLASSES, itemLinks, LOOT_CATEGORIES, retailItemLink, type AttendanceStatus, type ClassName, type GearStats, type LootCategory, type LootCategoryCounts } from "@forever/game-data";
+import { classColor, CLASSES, itemLinks, LOOT_CATEGORIES, type AttendanceStatus, type ClassName, type GearStats, type LootCategory, type LootCategoryCounts } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -10,9 +10,8 @@ import { ClassIcon, SpecIcon } from "./Icons";
 import { Portrait } from "./ImageUpload";
 import { absenceLabel } from "./Absences";
 import { LootDetail } from "./Loot";
-import { attendanceLabel, lootCategoryLabel } from "../i18n/game";
+import { attendanceLabel, lootCategoryLabel, roleLabel } from "../i18n/game";
 import { dateLocale, getLang, isMany, t, tx } from "../i18n";
-import { roleLabel } from "../pages/GroupsPage";
 
 /** Fiche d'un joueur dans le groupe (lot D1) : persos joués ici, présence, banc, butin reçu. Classes CSS « ps- ». */
 
@@ -63,7 +62,7 @@ export function PlayerSheet({ groupId, userId, officer, onClose }: { groupId: st
         <div><b className="num">{a.raids ? `${a.attended}/${a.raids}` : "—"}</b><span>{t("raids venus")}</span></div>
         <div><b className="num">{a.benched}</b><span>{t("fois sur le banc")}</span></div>
         <div title={data.lootCount.by === "player" ? t("Objets de spé principale reçus {period}, main et alts ensemble", { period: data.lootCount.label }) : t("Objets de spé principale reçus {period}", { period: data.lootCount.label })}><b className="num">{data.lootCount.player}</b><span>{data.lootCount.player > 1 ? t("objets · {period}", { period: data.lootCount.short }) : t("objet · {period}", { period: data.lootCount.short })}</span><LootDetail detail={data.lootCount.detail} /></div>
-        {gt.game !== "retail" && <div><b className="num">{bis ? `${bis.got}/${bis.total}` : "—"}</b><span>{t("BiS du main")}</span></div>}
+        <div><b className="num">{bis ? `${bis.got}/${bis.total}` : "—"}</b><span>{t("BiS du main")}</span></div>
       </div>
       <div className="ps-cols">
         <div>
@@ -106,7 +105,7 @@ export function PlayerSheet({ groupId, userId, officer, onClose }: { groupId: st
             <ul className="ps-loot">
               {loot.map((l, i) => (
                 <li key={`${l.itemId}-${l.at}-${i}`}>
-                  <ExternalLink className={`q${l.quality}`} href={gt.game === "retail" ? retailItemLink(l.itemId, gt.lang) : itemLinks(l.itemId).wowhead}>[{l.name}]</ExternalLink>
+                  <ExternalLink className={`q${l.quality}`} href={itemLinks(l.itemId).wowhead}>[{l.name}]</ExternalLink>
                   <span className="muted small"> · {l.character}{l.boss ? ` · ${l.boss}` : ""} · <Link to={`/groups/${groupId}/raids/${l.raidId}/bilan`}>{l.raidName}</Link></span>
                   {l.bis && <span className="rl-chip ok" style={{ marginLeft: 6 }}>{t("BiS ✓")}</span>}
                   {(l.skip || l.excluded) && <span className="rl-chip muted" style={{ marginLeft: 6 }} title={t("Ne compte pas dans les objets reçus")}>{l.skip ? t("ne compte pas · {reason}", { reason: l.skip }) : t("ne compte pas")}</span>}

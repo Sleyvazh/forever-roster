@@ -1,8 +1,7 @@
 import { RaidLogPanel, type RaidLogView } from "../components/RaidLog";
 import { RaidSummaryPanel } from "../components/RaidSummary";
-import { DIFFICULTY_LABEL, effectsOf, type RetailDifficulty, computeCoverage, exclusiveBudget, GROUP_SIZE, RAID_EFFECTS, RAID_GROUPS, roleCounts, roleOf, type EffectKind } from "@forever/game-data";
+import { effectsOf, computeCoverage, exclusiveBudget, GROUP_SIZE, RAID_EFFECTS, RAID_GROUPS, roleCounts, roleOf, type EffectKind } from "@forever/game-data";
 import { useGameText } from "../gameText";
-import { RetailFormat } from "../components/RetailFormat";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -30,8 +29,7 @@ import { lootModeHintText, lootModeName, signupLabel } from "../i18n/game";
 function PlayerCard({ e, c }: { e: Entry; c?: Character }) {
   const gt = useGameText();
   const cl = { color: gt.color(e.cls) };
-  const retail = gt.game === "retail";
-  const st = retail ? null : c?.gearStats;
+  const st = c?.gearStats;
   const profs = c ? [c.professions.prof1, c.professions.prof2].filter(p => p.name) : [];
   return (
     <>
@@ -40,7 +38,7 @@ function PlayerCard({ e, c }: { e: Entry; c?: Character }) {
       <div className="t-dim">{e.guest ? t("Inscrit depuis Discord, sans compte sur le site") : t("Joueur : {name}", { name: e.owner })}</div>
       {e.signup && <div className="t-row">{t("Inscription : {status}", { status: signupLabel(e.signup.status) })}{e.signup.note ? t(" — « {note} »", { note: e.signup.note }) : ""}</div>}
       {profs.length > 0 && <div className="t-row">{t("Métiers : {list}", { list: profs.map(p => `${p.name} ${p.skill}`).join(", ") })}</div>}
-      {c && !e.guest && !retail && <div className={c.addonSyncedAt ? "t-dim" : "t-warn"}>{t("Addon : {state}", { state: syncAge(c.addonSyncedAt).text })}{!c.addonSyncedAt && t(" (équipement et talents saisis à la main)")}</div>}
+      {c && !e.guest && <div className={c.addonSyncedAt ? "t-dim" : "t-warn"}>{t("Addon : {state}", { state: syncAge(c.addonSyncedAt).text })}{!c.addonSyncedAt && t(" (équipement et talents saisis à la main)")}</div>}
       {st && (
         <div className="t-where">
           <div className="t-row t-split"><span>{t("Niveau d'objet moyen")}</span><b className="t-ilvl">{st.ilvl != null ? String(st.ilvl).replace(".", ",") : "—"}</b></div>
@@ -54,7 +52,7 @@ function PlayerCard({ e, c }: { e: Entry; c?: Character }) {
   );
 }
 
-interface RaidResponse { raid: { id: string; name: string; scheduledAt: string | null; description: string; rosterPublished: boolean; lootMode: LootMode; srHidden: boolean; size: RaidSize; difficulty: RetailDifficulty | null; targets: RoleTargets; customTargets: boolean }; version: string; canEdit: boolean; slots: RaidSlot[]; characters: RaidChar[]; signups: RaidSignup[]; log: RaidLogView | null }
+interface RaidResponse { raid: { id: string; name: string; scheduledAt: string | null; description: string; rosterPublished: boolean; lootMode: LootMode; srHidden: boolean; size: RaidSize; targets: RoleTargets; customTargets: boolean }; version: string; canEdit: boolean; slots: RaidSlot[]; characters: RaidChar[]; signups: RaidSignup[]; log: RaidLogView | null }
 interface SaveResponse { slots: RaidSlot[]; version: string; merged: boolean; raid: { name: string; scheduledAt: string | null; description: string } }
 /** Dernier état connu du serveur : base de la fusion quand deux officiers modifient la compo en même temps. */
 interface ServerState { version: string; slots: RaidSlot[]; name: string; scheduledAt: string | null; description: string }
@@ -294,11 +292,6 @@ export function RaidPage() {
       <LootModePicker mode={r.lootMode} hidden={r.srHidden} idPrefix="rp"
         onChange={(lootMode, srHidden) => void patch(`/groups/${groupId}/raids/${raidId}/loot`, { lootMode, srHidden })
           .then(() => qc.invalidateQueries({ queryKey: ["raid", raidId] })).catch(e => setError(e instanceof ApiError ? e.message : t("Changement impossible.")))} />
-      {gt.game === "retail" && (
-        <p className="hint" style={{ margin: 0 }}>{r.lootMode === "council"
-          ? t("En jeu, l'addon Roster active la distribution pour ce raid : chacun passe sur le butin de groupe, le chef de butin (le chef de raid, sauf autre choix) reçoit les objets puis les attribue d'un clic. Les objets reçus comptent dans la colonne « Reçus » (onglet Présence & butin).")
-          : t("En jeu, chacun joue le butin de groupe du jeu ; l'addon Roster note qui reçoit quoi pour le bilan du raid. Choisis « Conseil » pour que le chef de butin distribue avec l'addon Roster.")}</p>
-      )}
     </section>
   );
 
@@ -310,7 +303,7 @@ export function RaidPage() {
           <h1>{name || t("Raid")}</h1>
           <p className="rp-meta">
             <span>{longDate(partsOf(when))}</span>
-            <span aria-hidden="true">·</span><span>{r.difficulty ? `${DIFFICULTY_LABEL[r.difficulty][gt.lang]} · ` : ""}{t("{n} joueurs", { n: size })}</span>
+            <span aria-hidden="true">·</span><span>{t("{n} joueurs", { n: size })}</span>
             <span aria-hidden="true">·</span><span>{lootModeName(r.lootMode, gt.game)}</span>
             {r.rosterPublished && <span className="tag ok" title={t("L'annonce Discord affiche la compo")}>{t("Compo publiée")}</span>}
           </p>
@@ -414,7 +407,7 @@ export function RaidPage() {
                       <span className="grip" aria-hidden="true">⋮⋮</span>
                       <span className="who"><ClassIcon cls={c.cls} size={14} className="inline" />{c.name}{c.guest && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")}> ✱</span>}<small>{[c.level ? t("Niv. {n}", { n: c.level }) : null, (c.cls && gt.specOrClass(c.cls, c.spec)) || "?", c.guest ? t("Discord, sans compte") : c.owner].filter(Boolean).join(" · ")}</small></span>
                       {su && su.status !== "present" && <span className="tag">{signupLabel(su.status)}</span>}
-                      {gt.game !== "retail" && !c.guest && "characterId" in c.ref && chars.get(c.ref.characterId) && !chars.get(c.ref.characterId)!.addonSyncedAt && <span className="rp-nosync" title={t("Jamais synchronisé avec l'addon")}>⚠</span>}
+                      {!c.guest && "characterId" in c.ref && chars.get(c.ref.characterId) && !chars.get(c.ref.characterId)!.addonSyncedAt && <span className="rp-nosync" title={t("Jamais synchronisé avec l'addon")}>⚠</span>}
                     </button>
                     <button type="button" className="btn rp-add" title={t("Placer à la première place libre")} aria-label={t("Ajouter {name} au raid", { name: c.name })} onClick={() => addToRaid(c)}>+</button>
                   </div>
@@ -434,7 +427,7 @@ export function RaidPage() {
             <div className="cov">
               {(["buff", "aura", "debuff", "utility"] as EffectKind[]).map(k => (
                 <div key={k} className="stack" style={{ gap: 4 }}>
-                  <h4>{gt.game === "retail" && k === "aura" ? t("Auras") : t(KIND_LABEL[k])}</h4>
+                  <h4>{t(KIND_LABEL[k])}</h4>
                   {byKind(k).map(c => {
                     const partial = c.effect.scope === "party" && c.sources > 0 && !c.covered;
                     return (
@@ -455,12 +448,10 @@ export function RaidPage() {
                   ))}
                 </div>
               )}
-              <p className="hint" style={{ margin: "8px 0 0" }}>{gt.game === "retail"
-                ? t("Buffs et affaiblissements de raid de Midnight ({n}), une source suffit pour tout le raid. Spé choisie à l'inscription, sinon spé principale.", { n: coverage.length })
-                : t("Règles de WoW Classic ({n} effets), à ajuster selon les changements de Forever. Spé choisie à l'inscription, sinon spé principale.", { n: RAID_EFFECTS.length })}</p>
+              <p className="hint" style={{ margin: "8px 0 0" }}>{t("Règles de WoW Classic ({n} effets), à ajuster selon les changements de Forever. Spé choisie à l'inscription, sinon spé principale.", { n: RAID_EFFECTS.length })}</p>
             </div>
             </details>
-            <RaidExport raid={{ id: raidId, name: name || raidQ.data.raid.name, scheduledAt: when, difficulty: r.difficulty, size }} slots={slots} chars={chars} signups={raidQ.data.signups} retail={gt.game === "retail"} />
+            <RaidExport raid={{ id: raidId, name: name || raidQ.data.raid.name, scheduledAt: when }} slots={slots} chars={chars} signups={raidQ.data.signups} />
             {sheetEntry && (
               <PlaceSheet name={sheetEntry.name} groups={Array.from({ length: groupsFor(size) }, (_, i) => ({ g: i + 1, filled: slots.filter(x => x.group === i + 1).length }))}
                 onPick={g => { addToRaid(sheetEntry, g); setSheet(null); }} onFirst={() => { addToRaid(sheetEntry); setSheet(null); }} onClose={() => setSheet(null)} />
@@ -474,9 +465,8 @@ export function RaidPage() {
 
           {tab === "butin" && <>
             <p style={{ margin: 0 }}>{tx("Butin : {mode}", { mode: <b>{lootModeName(r.lootMode, gt.game)}</b> })} · {lootModeHintText(r.lootMode, gt.game)}{canEdit && <> · <button type="button" className="link" onClick={() => setTab("reglages")}>{t("changer dans Réglages")}</button></>}</p>
-            {/* Roster : pas de soft reserve (lot R3b) */}
-            {r.lootMode === "softres" && gt.game !== "retail" && <SoftReservePanel groupId={groupId} raidId={raidId} officer={canEdit} myChars={myLootChars} />}
-            {r.lootMode === "council" && <CouncilPicker groupId={groupId} raidId={raidId} retail={gt.game === "retail"} />}
+            {r.lootMode === "softres" && <SoftReservePanel groupId={groupId} raidId={raidId} officer={canEdit} myChars={myLootChars} />}
+            {r.lootMode === "council" && <CouncilPicker groupId={groupId} raidId={raidId} />}
           </>}
 
           {tab === "preparation" && <RaidPrepPanel groupId={groupId} raidId={raidId} />}
@@ -492,7 +482,7 @@ export function RaidPage() {
                 <textarea id="rd" maxLength={1000} style={{ minHeight: 70 }} placeholder={t("Ex. Pull à 21 h, flasques obligatoires, loot council.")} value={desc} onChange={e => { setDesc(e.target.value); persist(slots, { name, when, desc: e.target.value }); }} />
               </div>
               <div className="rp-wide">
-                <RaidFormat size={size} targets={r.targets} custom={r.customTargets} retail={r.difficulty ? { name: r.name, difficulty: r.difficulty } : null}
+                <RaidFormat size={size} targets={r.targets} custom={r.customTargets}
                   onChange={body => void patch(`/groups/${groupId}/raids/${raidId}/format`, body).then(() => qc.invalidateQueries({ queryKey: ["raid", raidId] }))
                     .catch(e => setError(e instanceof ApiError ? e.message : t("Changement impossible.")))} />
               </div>
@@ -536,9 +526,9 @@ function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; 
 }
 
 /** Format du raid (10, 20, 40) et rôles visés ; « par défaut » reprend ceux du format. */
-function RaidFormat({ size, targets, custom, retail, onChange }: {
-  size: number; targets: RoleTargets; custom: boolean; retail: { name: string; difficulty: RetailDifficulty } | null;
-  onChange: (b: { size?: number; difficulty?: RetailDifficulty; targets?: RoleTargets | null }) => void;
+function RaidFormat({ size, targets, custom, onChange }: {
+  size: number; targets: RoleTargets; custom: boolean;
+  onChange: (b: { size?: number; targets?: RoleTargets | null }) => void;
 }) {
   const [tg, setTg] = useState(targets);
   useEffect(() => setTg(targets), [targets.tank, targets.heal, targets.dps]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -549,13 +539,11 @@ function RaidFormat({ size, targets, custom, retail, onChange }: {
   );
   return (
     <div className="fld ra-format" style={{ flex: "1 1 100%" }}>
-      <span className="lbl">{retail ? t("Difficulté, effectif et rôles visés") : t("Format et rôles visés")}</span>
-      {retail && <RetailFormat name={retail.name} difficulty={retail.difficulty} size={size} idPrefix="rf" hideTargets
-        onChange={f => onChange(f.difficulty !== retail.difficulty ? { difficulty: f.difficulty } : { size: f.size })} />}
+      <span className="lbl">{t("Format et rôles visés")}</span>
       <div className="row" style={{ alignItems: "center" }}>
-        {!retail && <div className="seg" role="group" aria-label={t("Format du raid")}>
+        <div className="seg" role="group" aria-label={t("Format du raid")}>
           {RAID_SIZES.map(n => <button key={n} type="button" className={size === n ? "on" : ""} aria-pressed={size === n} onClick={() => size !== n && onChange({ size: n })}>{n}</button>)}
-        </div>}
+        </div>
         {field("tank", "Tank", t("Tanks"))}{field("heal", "Heal", t("Heals"))}{field("dps", "DPS", "DPS")}
         {custom
           ? <button type="button" className="btn ghost sm" onClick={() => onChange({ targets: null })}>{t("Par défaut")}</button>

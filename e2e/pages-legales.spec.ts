@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Mentions légales et confidentialité : pages publiques sur les deux adresses (Forever Roster et Roster), avec le nom du
- * site, liens du pied de page (site et accueils publics), de l'inscription et de Compte & sécurité, lisibles à 375 px.
+ * Mentions légales et confidentialité : pages publiques, avec le nom du site, liens du pied de page (site et accueil
+ * public), de l'inscription et de Compte & sécurité, lisibles à 375 px.
  * Chaque test échoue s'il y a une erreur JavaScript ou une violation de la CSP.
  */
 const test = base.extend<{ page: Page }>({
@@ -17,10 +17,7 @@ const test = base.extend<{ page: Page }>({
   },
 });
 
-const SITES = [
-  { name: "Forever Roster", origin: "http://localhost:4173" },
-  { name: "Roster", origin: "http://127.0.0.1:4173" },
-];
+const SITES = [{ name: "Forever Roster", origin: "http://localhost:4173" }];
 // Adresse par défaut (CONTACT_EMAIL non réglé dans e2e/start.mjs)
 const CONTACT = "contact@sleyvazh.fr";
 const LOG = path.resolve("test-results/api.log");
@@ -38,7 +35,6 @@ for (const site of SITES) {
       await expect(page.locator("#hebergeur")).toContainText("OVH SAS");
       await expect(page.locator("#hebergeur")).toContainText(/2 rue Kellermann,\s59100\sRoubaix, France/);
       await expect(page.locator("#propriete")).toContainText("Pahpool");
-      // Les deux adresses du site sont nommées, celle qu'on visite d'abord
       await expect(page.locator(".legal-lead b").first()).toHaveText(site.name);
     });
     await test.step("confidentialité", async () => {
@@ -58,7 +54,7 @@ for (const site of SITES) {
   });
 }
 
-test("liens du pied de page : site, accueils publics, inscription", async ({ page }) => {
+test("liens du pied de page : site, accueil public, inscription", async ({ page }) => {
   for (const site of SITES) {
     await test.step(`accueil public de ${site.name}`, async () => {
       await page.goto(`${site.origin}/`);

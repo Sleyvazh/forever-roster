@@ -23,7 +23,7 @@ const gameData = (f) => path.join(root, "packages/game-data/src", f);
 // comme des textes (chaînes de la valeur d'une table, pas ses noms de propriétés)
 const GAME_LABELS_SITE = [
   ["core.ts", "SIGNUP_LABEL"], ["core.ts", "SIGNUP_HINT"],
-  ["loot.ts", "LOOT_MODE_LABEL"], ["loot.ts", "LOOT_MODE_HINT"], ["loot.ts", "RETAIL_LOOT_MODE_LABEL"], ["loot.ts", "RETAIL_LOOT_MODE_HINT"],
+  ["loot.ts", "LOOT_MODE_LABEL"], ["loot.ts", "LOOT_MODE_HINT"],
   ["loot.ts", "LOOT_RESPONSE_LABEL"], ["loot.ts", "LOOT_METHOD_LABEL"], ["loot.ts", "LOOT_CATEGORY_LABEL"],
   ["prep.ts", "CONSUMABLE_TARGET_LABEL"], ["raidlog.ts", "ATTENDANCE_LABEL"],
   ["bank.ts", "ITEM_VERBS"], ["bank.ts", "MONEY_TEXTS"], ["bank.ts", "BANK_REQUEST_STATUS_LABEL"],

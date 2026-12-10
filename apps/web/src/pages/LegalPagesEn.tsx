@@ -10,16 +10,16 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  */
 const UPDATED = "November 30, 2026";
 
-const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
+const gameOf = (_game: SiteData["game"]) => "WoW Forever";
 
-/** "Forever Roster (forever-roster.sleyvazh.fr, for WoW Forever) and Roster (…)": the open address first. */
+/** "Forever Roster (forever-roster.sleyvazh.fr, for WoW Forever)". */
 function Sites() {
   const site = useSite();
   const one = (s: { game: SiteData["game"]; name: string; origin: string }) =>
     <><b>{s.name}</b> ({host(s.origin)}, for {gameOf(s.game)})</>;
-  return site.other ? <>{one(site)} and {one(site.other)}</> : one(site);
+  return one(site);
 }
-const names = (site: SiteData) => (site.other ? `${site.name} and ${site.other.name}` : site.name);
+const names = (site: SiteData) => site.name;
 
 function Head({ title }: { title: string }) {
   const site = useSite();
@@ -40,9 +40,7 @@ export function LegalNoticeEn() {
     <article className="legal stack">
       <Head title="Legal notice" />
       <p className="legal-lead">
-        {site.other
-          ? <><Sites /> are one website with two addresses: same server, same code and same accounts. It is a free fan project, with no ads, made by a player in their spare time.</>
-          : <><Sites /> is a free fan project, with no ads, made by a player in their spare time.</>}
+        <Sites /> is a free fan project, with no ads, made by a player in their spare time.
       </p>
       <p className="hint">This is a translation. The French version of this page is the one that applies.</p>
 
@@ -77,9 +75,7 @@ export function LegalNoticeEn() {
         <ul className="legal-list">
           <li>
             World of Warcraft, WoW, Battle.net and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc.
-            {" "}{site.other
-              ? `${names(site)} are fan projects, not affiliated with Blizzard Entertainment, which has neither approved nor endorsed them.`
-              : `${names(site)} is a fan project, not affiliated with Blizzard Entertainment, which has neither approved nor endorsed it.`}
+            {" "}{`${names(site)} is a fan project, not affiliated with Blizzard Entertainment, which has neither approved nor endorsed it.`}
           </li>
           <li>
             The game's names, texts and images (items, spells, talents, icons of professions, roles, items and of the classes
@@ -357,7 +353,7 @@ export function PrivacyEn() {
       <div className="legal-lead stack">
         <p>
           This page says what data the website keeps about you, why, for how long and who sees it. It applies
-          to {site.other ? <>both addresses of the website, <Sites />, which share the same server, database and accounts,</> : <><Sites />,</>} and
+          to <Sites />, and
           to the Discord bot, the addon and Roster Companion when they exchange data with the website.
         </p>
         <ul className="legal-list">

@@ -14,7 +14,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
 const UPDATED = "30 novembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
-const gameOf = (game: SiteData["game"]) => (game === "retail" ? "WoW Retail" : "WoW Forever");
+const gameOf = (_game: SiteData["game"]) => "WoW Forever";
 
 export function useTitle(title: string) {
   const site = useSite();
@@ -30,16 +30,16 @@ export function Contact() {
   return contact ? <a href={`mailto:${contact}`}>{contact}</a> : <span className="muted">…</span>;
 }
 
-/** « Forever Roster (forever-roster.sleyvazh.fr, pour WoW Forever) et Roster (…) » : l'adresse ouverte d'abord. */
+/** « Forever Roster (forever-roster.sleyvazh.fr, pour WoW Forever) ». */
 function Sites() {
   const site = useSite();
   const one = (s: { game: SiteData["game"]; name: string; origin: string }) =>
     <><b>{s.name}</b> ({host(s.origin)}, pour {gameOf(s.game)})</>;
-  return site.other ? <>{one(site)} et {one(site.other)}</> : one(site);
+  return one(site);
 }
 
-/** Les noms du site : « Forever Roster et Roster », ou un seul. */
-const names = (site: SiteData) => (site.other ? `${site.name} et ${site.other.name}` : site.name);
+/** Le nom du site. */
+const names = (site: SiteData) => site.name;
 
 export function Sec({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return <section className="panel pad legal-sec" id={id} aria-labelledby={`${id}-t`}><h2 id={`${id}-t`}>{title}</h2>{children}</section>;
@@ -67,9 +67,7 @@ function LegalNoticeFr() {
     <article className="legal stack">
       <Head title="Mentions légales" />
       <p className="legal-lead">
-        {site.other
-          ? <><Sites /> forment un seul site, à deux adresses : même serveur, même code et mêmes comptes. C'est un projet de fan gratuit, sans publicité, fait par un joueur sur son temps libre.</>
-          : <><Sites /> est un projet de fan gratuit, sans publicité, fait par un joueur sur son temps libre.</>}
+        <Sites /> est un projet de fan gratuit, sans publicité, fait par un joueur sur son temps libre.
       </p>
 
       <Sec id="editeur" title="Éditeur">
@@ -103,9 +101,7 @@ function LegalNoticeFr() {
         <ul className="legal-list">
           <li>
             World of Warcraft, WoW, Battle.net et Blizzard Entertainment sont des marques de Blizzard Entertainment, Inc.
-            {" "}{site.other
-              ? `${names(site)} sont des projets de fan, sans lien avec Blizzard Entertainment, qui ne les a ni approuvés ni soutenus.`
-              : `${names(site)} est un projet de fan, sans lien avec Blizzard Entertainment, qui ne l'a ni approuvé ni soutenu.`}
+            {" "}{`${names(site)} est un projet de fan, sans lien avec Blizzard Entertainment, qui ne l'a ni approuvé ni soutenu.`}
           </li>
           <li>
             Les noms, textes et images du jeu (objets, sorts, talents, icônes des métiers, des rôles, des objets et des classes
@@ -386,7 +382,7 @@ function PrivacyFr() {
       <div className="legal-lead stack">
         <p>
           Cette page dit quelles données le site garde sur toi, pourquoi, combien de temps et qui les voit. Elle vaut
-          pour {site.other ? <>les deux adresses du site, <Sites />, qui partagent le même serveur, la même base et les mêmes comptes,</> : <><Sites />,</>} et
+          pour <Sites />, et
           pour le bot Discord, l'addon et Roster Companion quand ils échangent avec le site.
         </p>
         <ul className="legal-list">

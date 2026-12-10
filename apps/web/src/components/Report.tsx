@@ -197,13 +197,12 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Étiquettes d'un signalement : type, partie concernée, site, statut. */
-export function ReportTags({ r, otherSite }: { r: Report; otherSite?: boolean }) {
+/** Étiquettes d'un signalement : type, partie concernée, statut. */
+export function ReportTags({ r }: { r: Report }) {
   return (
     <span className="row sg-tags">
       <span className="tag">{KIND_ICON[r.kind]} {t(KIND_LABEL[r.kind])}</span>
       <span className="tag">{t(AREA_LABEL[r.area])}</span>
-      {otherSite && <span className="tag">{r.game === "retail" ? t("Roster") : t("Forever Roster")}</span>}
       <span className={`tag ${STATUS_TAG[r.status]}`}>{t(STATUS_LABEL[r.status])}</span>
     </span>
   );

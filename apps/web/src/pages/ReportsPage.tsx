@@ -6,13 +6,11 @@ import { useMe } from "../auth";
 import { ReportDialog, ReportShot, ReportTags, reportDate, STATUS_LABEL } from "../components/Report";
 import { SiteStatus } from "../components/SiteStatus";
 import { GameDataAdmin } from "../components/GameDataAdmin";
-import { useSite } from "../site";
 import { N, t, tx } from "../i18n";
 
 /** « Mes signalements » : ceux des deux adresses, avec la réponse de l'équipe. */
 export function MyReportsPage() {
   const qc = useQueryClient();
-  const site = useSite();
   const [writing, setWriting] = useState(false);
   const q = useQuery({ queryKey: ["reports-mine"], queryFn: () => get<{ reports: Report[] }>("/reports/mine") });
   // Réponses nouvelles : marquées lues à l'ouverture, mais encore signalées « Nouveau » pendant la lecture
@@ -45,7 +43,7 @@ export function MyReportsPage() {
       {list?.map(r => (
         <article key={r.id} className="panel pad sg-item">
           <div className="row between">
-            <ReportTags r={r} otherSite={r.game !== site.game} />
+            <ReportTags r={r} />
             <span className="small muted">{reportDate(r.createdAt)}</span>
           </div>
           <h3>{r.title}</h3>
@@ -137,7 +135,7 @@ function AdminReport({ r, focus }: { r: Report; focus: boolean }) {
   return (
     <article ref={ref} className={`panel pad sg-item ${focus ? "focus" : ""}`}>
       <div className="row between">
-        <ReportTags r={r} otherSite />
+        <ReportTags r={r} />
         <span className="small muted">{r.author} · {reportDate(r.createdAt)}</span>
       </div>
       <h3>{r.title}</h3>

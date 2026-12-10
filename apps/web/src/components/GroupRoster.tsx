@@ -9,12 +9,10 @@ import { NumberField } from "./NumberField";
 import { ClassIcon, FactionBadge, SpecIcon } from "./Icons";
 import { Portrait } from "./ImageUpload";
 import { RoleIcon } from "./RoleIcon";
-import { RetailCharacterView } from "./RetailCharacter";
 import { GiveFicheDialog } from "./GiveFiche";
-import { BnetGroupRefresh } from "./BnetImport";
 import { useGameText } from "../gameText";
 import { colon, N, t, tn } from "../i18n";
-import { roleLabel } from "../pages/GroupsPage";
+import { roleLabel } from "../i18n/game";
 
 /**
  * Onglet Personnages d'un groupe : les persos que chaque membre y joue (son main marqué ★, ses alts),
@@ -24,8 +22,8 @@ import { roleLabel } from "../pages/GroupsPage";
  * qui regroupe Persos et Vue ; mes persos surlignés d'or ; la faction n'est plus sur chaque ligne (une fois dans l'en-tête),
  * sauf dans un groupe aux deux factions.
  * 12/11 (maquette-fiche-guilde.png) : la fiche s'ouvre sous la ligne cliquée (comme la fiche d'un joueur dans « Par joueur »),
- * plus tout en bas de la liste ; en tuiles, sous la rangée ; par rôle, sous les colonnes. Sur Forever, c'est la fiche de
- * Mes persos en lecture (CharacterSheet) : identité en texte, plus de cases grisées. Roster garde sa fiche (RetailCharacterView).
+ * plus tout en bas de la liste ; en tuiles, sous la rangée ; par rôle, sous les colonnes. C'est la fiche de Mes persos
+ * en lecture (CharacterSheet) : identité en texte, plus de cases grisées.
  */
 
 type Scope = "mains" | "all" | "split";
@@ -224,7 +222,7 @@ export function GroupCharacters({ groupId, groupName, members, myId, myRole, byP
   };
 
   // Niveau d'une fiche que la liste du jeu ne connaît pas (fiche-levels.ts) : un officier le fixe, ou rend la main au joueur
-  const fixable = (c: Character) => gt.game !== "retail" && c.userId !== myId && canManage(c) && c.levelLock?.by !== "game";
+  const fixable = (c: Character) => c.userId !== myId && canManage(c) && c.levelLock?.by !== "game";
   const fixLevel = async (c: Character, level: number | null) => {
     setBusy(true); setError(null);
     try {
@@ -250,42 +248,32 @@ export function GroupCharacters({ groupId, groupName, members, myId, myRole, byP
   );
 
   // Ce que gère celui qui a la main sur le perso (lui-même, ou un officier) : main, niveau, don de la fiche, retrait.
-  // Sur Forever, la barre est dans la fiche (le nom, le joueur et main / alt sont dans son en-tête) : il n'y reste que
-  // le niveau verrouillé ; Roster garde la ligne « main de … dans cette guilde ».
+  // La barre est dans la fiche (le nom, le joueur et main / alt sont dans son en-tête) : il n'y reste que le niveau verrouillé.
   const actionBar = (c: Character) => {
     if (!canManage(c)) return null;
-    const inSheet = gt.game !== "retail";
     const lock = c.levelLock?.by === "game" ? t("niveau {n} relevé en jeu ({name})", { n: c.levelLock.level, name: c.levelLock.name })
       : c.levelLock?.by === "officer" ? (c.levelLock.userId === myId ? t("niveau {n} fixé par toi", { n: c.level }) : t("niveau {n} fixé par {name}", { n: c.level, name: c.levelLock.name }))
       : null;
-    const who = inSheet ? (lock && <span className="gm-who gm-lock">{lock}</span>) : (
-      <span className="gm-who"><Face c={c} size={22} /><b style={{ color: color(c) }}>{c.name}</b>
-        <span className="muted">· {c.userId === myId ? (c.isMain ? t("ton main dans cette guilde") : t("un de tes alts dans cette guilde"))
-          : c.isMain ? t("main de {name} dans cette guilde", { name: c.owner ?? "" }) : t("alt de {name} dans cette guilde", { name: c.owner ?? "" })}</span>
-        {lock && <span className="muted">· {lock}</span>}</span>
-    );
-    const side = inSheet ? undefined : { marginLeft: "auto" };
     return (
       <div className="gm-act">
-        {!inSheet && who}
         {lvEdit?.id === c.id ? (
-          <form className="row gm-lv" style={{ gap: 8, ...side }} onSubmit={e => { e.preventDefault(); void fixLevel(c, lvEdit.level); }}>
+          <form className="row gm-lv" style={{ gap: 8 }} onSubmit={e => { e.preventDefault(); void fixLevel(c, lvEdit.level); }}>
             <label className="muted" htmlFor="gm-lv">{t("Niveau de {name}", { name: c.name })}</label>
             <NumberField id="gm-lv" min={1} max={60} value={lvEdit.level} onChange={level => setLvEdit({ id: c.id, level })} className="gm-lv-n" />
             <button type="submit" className="btn sm primary" disabled={busy}>{t("Enregistrer")}</button>
             <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setLvEdit(null)}>{t("Annuler")}</button>
           </form>
         ) : (
-          <span className="row" style={{ gap: 8, ...side }}>
+          <span className="row" style={{ gap: 8 }}>
             {!c.isMain && <button type="button" className="btn sm" disabled={busy} onClick={() => void act(c, { assigned: true, main: true })}>{t("★ En faire le main")}</button>}
             {fixable(c) && (c.levelLock?.by === "officer"
               ? <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void fixLevel(c, null)}>{t("Rendre la main sur le niveau")}</button>
               : <button type="button" className="btn sm" disabled={busy} onClick={() => setLvEdit({ id: c.id, level: c.level })}>{t("Corriger le niveau")}</button>)}
-            {gt.game !== "retail" && <button type="button" className="btn sm" disabled={busy} onClick={() => setGiving(c.id)}>{t("Donner la fiche à…")}</button>}
+            <button type="button" className="btn sm" disabled={busy} onClick={() => setGiving(c.id)}>{t("Donner la fiche à…")}</button>
             <button type="button" className="btn ghost sm danger-t" disabled={busy} onClick={() => void act(c, { assigned: false })}>{t("Retirer de la guilde")}</button>
           </span>
         )}
-        {inSheet && who}
+        {lock && <span className="gm-who gm-lock">{lock}</span>}
         {c.userId !== myId && <span className="hint" style={{ flexBasis: "100%", margin: 0 }}>{lvEdit?.id === c.id
           ? `${data.gameLinked ? t("{name} n'est pas dans la liste de guilde du jeu", { name: c.name }) : t("La guilde n'est pas encore liée au jeu")}${colon()}${t("son niveau ne peut pas être relevé. Une fois fixé, {who} ne pourra plus le changer, jusqu'à ce que tu lui rendes la main. C'est noté au journal de la guilde.", { who: c.owner ?? t("le joueur") })}`
           : t("Tu es officier : la modification est notée au journal de la guilde. Le joueur garde la main sur ses persos.")}</span>}
@@ -295,9 +283,7 @@ export function GroupCharacters({ groupId, groupName, members, myId, myRole, byP
   // La fiche du perso ouvert, dépliée sous sa ligne
   const sheetOf = (c: Character, role?: "listitem") => (
     <div className="gsheet" role={role} ref={sheetRef}>
-      {gt.game === "retail"
-        ? <>{actionBar(c)}<RetailCharacterView c={c} /></>
-        : <CharacterSheet key={c.id} c={c} groupName={groupName} mine={c.userId === myId} actions={actionBar(c)} onClose={() => setOpen(null)} />}
+      <CharacterSheet key={c.id} c={c} groupName={groupName} mine={c.userId === myId} actions={actionBar(c)} onClose={() => setOpen(null)} />
       {giving === c.id && <GiveFicheDialog groupId={groupId} groupName={groupName} c={c} members={members} onClose={() => setGiving(null)} />}
     </div>
   );
@@ -408,7 +394,6 @@ export function GroupCharacters({ groupId, groupName, members, myId, myRole, byP
             </div>
             <DisplayMenu scope={scope} onScope={setScope} view={view} onView={setView} views={views} />
           </div>
-          {gt.game === "retail" && RANK[myRole] >= 1 && <BnetGroupRefresh groupId={groupId} onDone={() => void qc.invalidateQueries({ queryKey: ["group-chars", groupId] })} />}
           {/* Perso ouvert que la recherche ou « Mains » cache (lien ?perso=) : sa fiche au-dessus de la liste */}
           {opened && !shown.some(c => c.id === opened.id) && sheetOf(opened)}
           {!shown.length && <p className="muted">{t("Aucun perso ne correspond.")}</p>}

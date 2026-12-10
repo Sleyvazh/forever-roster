@@ -16,14 +16,6 @@ export const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     options: [{ type: ApplicationCommandOptionType.String, name: "code", ...d("Code affiché sur la page de la guilde (valable 30 min)", "Code shown on the guild's page (valid 30 min)"), required: true, min_length: 6, max_length: 32 }],
   },
   {
-    // Même commande pour Roster (WoW Retail) : un seul bot, deux sites
-    type: ApplicationCommandType.ChatInput,
-    name: "roster-lier",
-    ...d("Lie ce salon à une guilde Roster ou Forever Roster : raids ou commandes (code donné par le site).", "Links this channel to a Roster or Forever Roster guild: raids or orders (code given by the website)."),
-    contexts: [InteractionContextType.Guild],
-    options: [{ type: ApplicationCommandOptionType.String, name: "code", ...d("Code affiché sur la page de la guilde (valable 30 min)", "Code shown on the guild's page (valid 30 min)"), required: true, min_length: 6, max_length: 32 }],
-  },
-  {
     type: ApplicationCommandType.ChatInput,
     name: "raid",
     ...d("Crée un raid dans la guilde liée à ce salon (officiers).", "Creates a raid in the guild linked to this channel (officers)."),
@@ -104,8 +96,6 @@ export const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
           { type: ApplicationCommandOptionType.Channel, name: "bouton", ...d("Salon dédié où le bot pose le bouton « Donner mon avis » (il le verrouille)", "Dedicated channel where the bot posts the “Give my feedback” button (it locks it)"), required: false, channel_types: [ChannelType.GuildText] },
           { type: ApplicationCommandOptionType.Boolean, name: "anonyme", ...d("Autoriser les avis anonymes (oui par défaut)", "Allow anonymous feedback (yes by default)"), required: false },
           // Suivi sur le site (facultatif) : groupe déjà lié à ce serveur ; absent = on garde le réglage actuel
-          { type: ApplicationCommandOptionType.String, name: "site", ...d("Site de la guilde qui suit les avis (filtre la liste des guildes)", "Website of the guild that tracks feedback (filters the guild list)"), required: false,
-            choices: [{ name: "Forever Roster", value: "forever" }, { name: "Roster", value: "retail" }] },
           { type: ApplicationCommandOptionType.String, name: "guilde", ...d("Guilde du site qui suit les avis (Administration → Avis), liée à ce serveur", "Website guild that tracks feedback (Administration → Feedback), linked to this server"), required: false, autocomplete: true },
         ],
       },

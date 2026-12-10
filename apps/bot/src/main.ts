@@ -306,7 +306,7 @@ async function start() {
 
     if (i.commandName === "feedback" || i.commandName === "feedback-config") return feedback.command(i);
 
-    if (i.commandName === "forever-lier" || i.commandName === "roster-lier") {
+    if (i.commandName === "forever-lier") {
       const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
       if (!i.appPermissions.has(need)) {
         return i.editReply(tr(lang, "Il me manque des droits dans ce salon : Voir le salon, Envoyer des messages et Intégrer des liens."));
@@ -496,7 +496,7 @@ async function start() {
     await i.deferUpdate();
     const a = api.withLang(replyLang(i, id.raidId));
     if (id.a === "char") return apply(i, id.raidId, onCharPicked(id.raidId, id.status, await a.choices(id.raidId, i.user.id), value, gameLangOf(i)));
-    // Classes et spés du jeu du groupe (Roster : WoW Retail)
+    // Classes et spés du jeu du groupe
     if (id.a === "cls") {
       const c = await a.choices(id.raidId, i.user.id);
       return apply(i, id.raidId, onClassPicked(id.raidId, id.status, value, c.game, gameLangOf(i), langOf(c)));

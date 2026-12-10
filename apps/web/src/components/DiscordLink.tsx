@@ -2,8 +2,8 @@ import type { Game } from "@forever/game-data";
 import { useState, type ReactNode } from "react";
 import { dateLocale, t, tx } from "../i18n";
 
-/** Commande du bot pour lier un salon : la même, sous le nom du site (un seul bot pour les deux). */
-export const linkCommand = (game: Game) => (game === "retail" ? "/roster-lier" : "/forever-lier");
+/** Commande du bot pour lier un salon. */
+export const linkCommand = (_game: Game) => "/forever-lier";
 
 /**
  * Code de liaison à usage unique : la commande à taper dans le salon Discord voulu, avec « Copier ».

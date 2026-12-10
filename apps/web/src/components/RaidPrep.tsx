@@ -280,7 +280,7 @@ function Sheet({ sheet, d, roster, onChange, onDrop }: { sheet: BossSheet; d: Pr
 type CouncilData = Pick<PrepData, "council" | "members" | "canEdit">;
 
 /** Conseil choisi pour le raid (null : les officiers du groupe). Seul, sans le reste de la préparation (Roster : lot R3b). */
-export function CouncilPicker({ groupId, raidId, retail = false }: { groupId: string; raidId: string; retail?: boolean }) {
+export function CouncilPicker({ groupId, raidId }: { groupId: string; raidId: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["council", raidId], queryFn: () => get<CouncilData>(`/groups/${groupId}/raids/${raidId}/council`) });
   const [error, setError] = useState<string | null>(null);
@@ -297,9 +297,7 @@ export function CouncilPicker({ groupId, raidId, retail = false }: { groupId: st
     <section className="stack" aria-labelledby="pr-council" style={{ gap: 8 }}>
       <div className="row between"><h3 id="pr-council" style={{ margin: 0 }}>{t("Conseil du butin")}</h3>
         {d.council && <button type="button" className="btn ghost sm" onClick={() => save(null)}>{t("Revenir aux officiers")}</button>}</div>
-      <p className="hint" style={{ margin: 0 }}>{d.council ? t("Choisi pour ce raid (repris au prochain raid du même nom).") : t("Par défaut : les officiers de la guilde.")} {retail
-        ? t("L'addon Roster le reçoit avec « Copier pour le jeu » : en jeu, réponses et votes ne vont qu'à ses membres et au chef de butin.")
-        : t("En jeu, réponses et votes ne sont envoyés qu'à eux et au maître du butin.")}</p>
+      <p className="hint" style={{ margin: 0 }}>{d.council ? t("Choisi pour ce raid (repris au prochain raid du même nom).") : t("Par défaut : les officiers de la guilde.")} {t("En jeu, réponses et votes ne sont envoyés qu'à eux et au maître du butin.")}</p>
       <div className="pr-council">
         {d.members.map(m => (
           <label key={m.userId} className="pr-cm">

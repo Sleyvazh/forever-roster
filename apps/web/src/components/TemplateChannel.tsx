@@ -1,4 +1,4 @@
-import type { LootMode, RetailDifficulty } from "@forever/game-data";
+import type { LootMode } from "@forever/game-data";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -24,7 +24,7 @@ const RENAME_ERRORS = [
 export interface TemplateDiscord { linked: boolean; channelName: string | null; rename: boolean; renameError: string | null }
 export interface RaidTemplate {
   id: string; name: string; description: string; weekday: number; time: string; leadDays: number; active: boolean; lootMode: LootMode; srHidden: boolean; size: number;
-  difficulty?: RetailDifficulty | null; discord: TemplateDiscord;
+  discord: TemplateDiscord;
 }
 type Guard = (fn: () => Promise<unknown>) => Promise<void>;
 

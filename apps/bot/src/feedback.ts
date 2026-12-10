@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { Game } from "@forever/game-data";
 import {
   ButtonStyle, ChannelType, ComponentType, DiscordAPIError, MessageFlags, PermissionFlagsBits,
   type AutocompleteInteraction, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type Interaction, type Message, type ModalSubmitInteraction, type TextChannel,
@@ -170,10 +169,8 @@ export function createFeedback(client: Client, api: InternalApi, log: Log, nameO
     const panel = i.options.getChannel("bouton", false, [ChannelType.GuildText]);
     const allowAnonymous = i.options.getBoolean("anonyme") ?? true;
     // Suivi sur le site : absent = on garde le groupe actuel ; « none » = plus de suivi ; sinon un groupe proposé par la liste
-    const site = i.options.getString("site");
     const picked = i.options.getString("guilde");
-    if (site && !picked) return i.editReply(tr(lang, "Avec l'option **site**, choisis aussi la **guilde** dans la liste proposée."));
-    if (picked && picked !== "none" && !UUID.test(picked)) return i.editReply(tr(lang, "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier ou /roster-lier)."));
+    if (picked && picked !== "none" && !UUID.test(picked)) return i.editReply(tr(lang, "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier)."));
     const groupId = picked === null ? undefined : picked === "none" ? null : picked.toLowerCase();
     if (panel && panel.id === inbox.id) return i.editReply(tr(lang, "Le salon du bouton doit être différent du salon où arrivent les avis (celui-ci est réservé à l'équipe)."));
     if (!inbox.permissionsFor(me).has(INBOX_NEEDS)) return i.editReply(tr(lang, "Il me manque des droits dans {channel} : Voir le salon, Envoyer des messages, Intégrer des liens et Voir les anciens messages.", { channel: `${inbox}` }));
@@ -235,8 +232,7 @@ export function createFeedback(client: Client, api: InternalApi, log: Log, nameO
     const focused = i.options.getFocused(true);
     if (focused.name !== "guilde") return i.respond([]);
     const q = String(focused.value ?? "").trim();
-    const game = (i.options.getString("site") ?? undefined) as Game | undefined;
-    const { groups } = await api.feedbackGroups(i.guildId, q, game);
+    const { groups } = await api.feedbackGroups(i.guildId, q);
     const lang = localeLang(i.locale);
     const channel = (id: string | null) => (id ? i.guild.channels.cache.get(id)?.name : undefined);
     const choices = groups.map(g => {

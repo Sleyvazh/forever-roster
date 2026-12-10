@@ -74,7 +74,6 @@ export function Options({ s, onJournal }: { s: Status; onJournal: () => void }) 
               {foreverInstalls.map(i => <option key={i.path} value={i.path}>{i.path}</option>)}
             </select>
           )}
-          <div className="row"><span>Retail · <span className="mono">{s.games.find(g => g.game === "retail")?.install?.dirName ?? "introuvable"}</span></span><span className="tag azure">Bientôt</span></div>
         </div>
       </div>
       <div className="opt">

@@ -1,6 +1,6 @@
 /**
- * Paquets des addons servis par le site : à la construction, addon/ForeverRoster (et addon/Roster, s'il existe), avec
- * addon/shared, sont compressés en dist/downloads/<nom>.zip (format ZIP « deflate », sans dépendance). La version vient du .toc.
+ * Paquet de l'addon servi par le site : à la construction, addon/ForeverRoster, avec addon/shared, est compressé en
+ * dist/downloads/<nom>.zip (format ZIP « deflate », sans dépendance). La version vient du .toc.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
 import type { Plugin } from "vite";
 
-/** Forever Roster (WoW Forever) et Roster (WoW Retail, lot R3) : un dossier et un zip chacun, code commun dans addon/shared. */
-export type AddonName = "ForeverRoster" | "Roster";
+/** Forever Roster : son dossier et son zip, avec le code de addon/shared. */
+export type AddonName = "ForeverRoster";
 const ADDONS_DIR = fileURLToPath(new URL("../../addon", import.meta.url));
 const SHARED_DIR = path.join(ADDONS_DIR, "shared");
 const addonDir = (name: AddonName) => path.join(ADDONS_DIR, name);
@@ -52,7 +52,7 @@ export function zip(files: { name: string; data: Buffer }[], date = new Date(202
 }
 
 /**
- * Fichiers d'un addon : les siens (addon/<nom>), puis ceux communs aux deux addons (addon/shared : boîte à outils,
+ * Fichiers d'un addon : les siens (addon/<nom>), puis ceux de addon/shared : boîte à outils,
  * police des titres et sa licence SIL OFL, à distribuer avec la police), et son logo (Media, texture TGA).
  */
 function filesIn(dir: string, re: RegExp, prefix: string) {
@@ -94,7 +94,7 @@ export function addonZip(): Plugin {
     configResolved(c) { outDir = path.resolve(c.root, c.build.outDir); },
     closeBundle() {
       mkdirSync(path.join(outDir, "downloads"), { recursive: true });
-      for (const name of ["ForeverRoster", "Roster"] as const) {
+      for (const name of ["ForeverRoster"] as const) {
         if (!hasAddon(name)) continue;
         const data = zip(addonFiles(name));
         const sha = createHash("sha256").update(data).digest("hex");

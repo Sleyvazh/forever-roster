@@ -14,8 +14,6 @@ const env = {
   ...process.env,
   NODE_ENV: "development",
   APP_ORIGIN: `http://localhost:${process.env.E2E_PORT ?? 4173}`,
-  // Deuxième adresse (Roster, WoW Retail) : même serveur, autre nom d'hôte
-  RETAIL_ORIGIN: `http://127.0.0.1:${process.env.E2E_PORT ?? 4173}`,
   DATABASE_URL: process.env.DATABASE_URL_E2E ?? "postgres://forever:forever@localhost:5432/forever_e2e",
   COOKIE_SECURE: "false",
   HIBP_CHECK: "false",
@@ -25,9 +23,9 @@ const env = {
   MAIL_FROM: "Forever Roster <no-reply@e2e.test>",
   PORT: "3000",
   HOST: "127.0.0.1",
-  // Battle.net simulé (e2e/blizzard-mock.mjs) : import des persos de Roster
+  // Battle.net simulé (e2e/blizzard-mock.mjs) : connexion avec Battle.net
   BNET_CLIENT_ID: "e2e", BNET_CLIENT_SECRET: "e2e",
-  BNET_OAUTH_HOST: "http://127.0.0.1:4199", BNET_API_HOST: "http://127.0.0.1:4199",
+  BNET_OAUTH_HOST: "http://127.0.0.1:4199",
   // Partage entre joueurs : données des groupes signées avec la clé de TEST du site (keyId a3de5db8)
   SYNC_SIGNING_KEY: readFileSync(path.join(root, "addon/tests/fixtures/site-test-key.pem")).toString("base64"),
 };

@@ -2,7 +2,7 @@ import { ATTENDED, classColor, type AttendanceStatus } from "@forever/game-data"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { del, get, patch, put, type Character, type GroupRole, type Member } from "../api";
-import { roleLabel } from "../pages/GroupsPage";
+import { roleLabel } from "../i18n/game";
 import { Portrait } from "./ImageUpload";
 import { PlayerSheet } from "./PlayerSheet";
 import { RowMenu } from "./RowMenu";

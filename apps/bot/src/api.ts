@@ -11,8 +11,8 @@ export interface ViewSignup {
 }
 export interface RosterMember { name: string; cls: string; spec: string; role: Role | null }
 export interface RaidView {
-  raid: { id: string; name: string; description: string; scheduledAt: string | null; url: string; changedAt: string; size?: number; difficulty?: string | null };
-  /** Jeu du groupe (Roster : WoW Retail) ; absent : Forever. Langue du bot pour la guilde (absente : français). */
+  raid: { id: string; name: string; description: string; scheduledAt: string | null; url: string; changedAt: string; size?: number };
+  /** Jeu du groupe (absent : Forever). Langue du bot pour la guilde (absente : français). */
   group: { id: string; name: string; game?: Game; lang?: Lang };
   channelId: string;
   messageId: string | null;
@@ -128,7 +128,7 @@ export interface PollView {
 /** Résumé du raid tiré de Warcraft Logs (podium, 30/11/2026), tel que le site le renvoie. */
 export interface RaidSummaryView {
   id: string; slug: string; url: string; reportUrl: string; raidId: string | null; raidName: string | null;
-  group: { id: string; name: string; lang: "fr" | "en"; game: "forever" | "retail" };
+  group: { id: string; name: string; lang: "fr" | "en"; game: "forever" };
   summary: Omit<RaidLogSummary, "players">; present: string[]; loot: { itemId: number; name: string }[]; createdAt: string; updatedAt: string; canManage: boolean;
 }
 export interface PollVoter { name: string; role: PollRole | null; guest: boolean }

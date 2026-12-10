@@ -55,13 +55,13 @@ export function Pairing({ s }: { s: Status }) {
 }
 
 function InstallCard({ i, selected, onSelect }: { i: Install; selected: boolean; onSelect?: () => void }) {
-  const label = i.game === "forever" ? "Forever" : i.game === "retail" ? "Retail" : "Non pris en charge";
+  const label = i.game === "forever" ? "Forever" : "Non pris en charge";
   return (
     <div className={`inst${i.game !== "forever" ? " off" : ""}${selected ? " sel" : ""}`}>
       <div className="h">
         {onSelect && <input type="radio" checked={selected} onChange={onSelect} aria-label={`Utiliser ${i.dirName}`} />}
         <b>{label}</b>{i.test && <span className="small muted">bêta</span>}
-        {i.game === "forever" ? <span className="tag ok">Trouvé</span> : i.game === "retail" ? <span className="tag azure">Bientôt</span> : <span className="tag">Ignoré</span>}
+        {i.game === "forever" ? <span className="tag ok">Trouvé</span> : <span className="tag">Ignoré</span>}
       </div>
       <div className="path">{i.path}</div>
       {i.game === "forever" && (
@@ -72,7 +72,6 @@ function InstallCard({ i, selected, onSelect }: { i: Install; selected: boolean;
           <dt>Données</dt><dd>ForeverRoster_Data {i.dataAddon ? <span className="tag ok">Installé</span> : <span className="tag warn">À installer</span>}</dd>
         </dl>
       )}
-      {i.game === "retail" && <p className="hint">Rien n'est envoyé tant que l'addon Retail n'existe pas.</p>}
     </div>
   );
 }

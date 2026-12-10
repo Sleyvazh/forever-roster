@@ -3,8 +3,7 @@ import { get } from "../api";
 type GameData = { text: string; groups: { name: string; raids: number; patterns: number; bis: number }[] };
 
 /**
- * Copie les données de tous mes groupes pour l'addon (FRG pour Forever Roster, RRG pour l'addon Roster de WoW Retail :
- * l'adresse du site choisit le format). Le texte est demandé au serveur pendant le clic :
+ * Copie les données de tous mes groupes pour l'addon (FRG). Le texte est demandé au serveur pendant le clic :
  * ClipboardItem avec une promesse garde l'autorisation de copier (Safari), sinon écriture classique.
  */
 export async function copyGameData(): Promise<GameData> {

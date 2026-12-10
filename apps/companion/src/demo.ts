@@ -44,14 +44,10 @@ function game(): GameView {
   };
 }
 
-function retailGame(): GameView {
-  return { ...game(), game: "retail", label: "Retail", enabled: false, site: "https://roster.sleyvazh.fr", install: retail, running: false, history: [], report: null, groups: [], hasFrg: false, lastPush: null, lastPull: null, lastError: null, retryAt: null, unknown: [], manual: [], accounts: [], closedWithoutSave: null, queue: 0, queueErrors: [] };
-}
-
 let state: Status = {
   version: "0.3.3", now: now(), overall: demoScreen === "probleme" ? "error" : "active", tooltip: "Roster Companion",
   device: demoScreen === "appairage" ? null : { id: "d1", name: "PC-FLO", user: "Flo", linkedAt: now() - 3600 },
-  setupDone: !["appairage", "dossiers"].includes(demoScreen), pausedUntil: null, settings, games: [game(), retailGame()],
+  setupDone: !["appairage", "dossiers"].includes(demoScreen), pausedUntil: null, settings, games: [game()],
   installs: [forever, retail, { ...forever, path: "C:\\Games\\World of Warcraft\\_classic_era_", dirName: "_classic_era_", version: "1.15.7.61000", game: null, test: false, addonVersion: null }],
   pairing: demoScreen === "appairage" ? { userCode: "KPTZ-RQMV", verifyUrl: "https://forever-roster.sleyvazh.fr/appairer?code=KPTZ-RQMV", expiresAt: now() + 582, status: "pending", message: null } : null,
   os: "windows", syncing: false, syncRequested: false,

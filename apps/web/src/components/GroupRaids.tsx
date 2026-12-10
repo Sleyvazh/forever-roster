@@ -1,4 +1,4 @@
-import { DEFAULT_TARGETS, DIFFICULTY_LABEL, lootModesOf, RAID_SIZES, retailDefaultSize, retailLootMode, type LootMode, type RaidSize, type RetailDifficulty, type SignupStatus } from "@forever/game-data";
+import { DEFAULT_TARGETS, lootModesOf, RAID_SIZES, type LootMode, type RaidSize, type SignupStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -8,7 +8,6 @@ import { LootModePicker, LootModeTag } from "./Loot";
 import { AnswerState, QuickAnswerButtons, useQuickAnswer } from "./QuickAnswer";
 import { NumberField } from "./NumberField";
 import { RoleTag } from "./RoleIcon";
-import { RetailFormat, RetailRaidChips } from "./RetailFormat";
 import { TemplateChannel, useRaidTemplates, type RaidTemplate } from "./TemplateChannel";
 import { useSite } from "../site";
 import { useGameText } from "../gameText";
@@ -23,7 +22,7 @@ import { lootModeName } from "../i18n/game";
  */
 
 export interface RaidSummary {
-  id: string; name: string; scheduledAt: string | null; filled: number; size: number; difficulty?: RetailDifficulty | null; recurring: boolean; lootMode: LootMode;
+  id: string; name: string; scheduledAt: string | null; filled: number; size: number; recurring: boolean; lootMode: LootMode;
   signups: Partial<Record<SignupStatus, number>>; mySignup: SignupStatus | null; roles: { Tank: number; Heal: number; DPS: number };
   /** Mon inscription : répondre depuis la carte garde le perso et la spé (refonte du 09/11). */
   mine?: { status: SignupStatus; characterId: string | null; spec: string | null } | null;
@@ -94,7 +93,6 @@ export function GroupRaids({ groupId, canEdit, canCreate = canEdit, guard, disco
 function RaidCard({ groupId, r, past, officer, chars, mainId, refresh }: {
   groupId: string; r: RaidSummary; past: boolean; officer: boolean; chars: Character[]; mainId: string | null; refresh: () => Promise<unknown>;
 }) {
-  const gt = useGameText();
   const p = partsOf(r.scheduledAt);
   const wd = p ? new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() || 7 : 0;
   const coming = (r.signups.present ?? 0) + (r.signups.late ?? 0);
@@ -109,7 +107,7 @@ function RaidCard({ groupId, r, past, officer, chars, mainId, refresh }: {
       <span className="gr-main">
         <Link className="gr-name stretch" to={url}>{r.name}</Link>
         <span className="gr-tags">
-          <span className="tag">{r.difficulty ? `${DIFFICULTY_LABEL[r.difficulty][gt.lang]} · ${r.size}` : r.size}</span>
+          <span className="tag">{r.size}</span>
           <LootModeTag mode={r.lootMode} />
           {r.recurring && <span className="tag" title={t("Créé par un raid récurrent")}>{t("↻ chaque semaine")}</span>}
         </span>
@@ -140,10 +138,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
   const [day, setDay] = useState<{ y: number; m: number; d: number } | null>(null);
   const [time, setTime] = useState<string>(h.times[0] ?? "20:30");
   const [size, setSize] = useState<RaidSize>(40);
-  // Roster (WoW Retail) : difficulté et effectif au lieu de 10 / 20 / 40
-  const retail = useSite().game === "retail";
   const gt = useGameText();
-  const [rf, setRf] = useState<{ difficulty: RetailDifficulty; size: number }>({ difficulty: "normal", size: retailDefaultSize("normal") });
   const [loot, setLoot] = useState<{ mode: LootMode; hidden: boolean }>({ mode: "journal", hidden: false });
   const [weekly, setWeekly] = useState(false);
   const [lead, setLead] = useState(7);
@@ -151,7 +146,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
   const [busy, setBusy] = useState(false);
   const parts: Parts | null = day ? { ...day, ...(() => { const [hh, mi] = time.split(":").map(Number) as [number, number]; return { h: hh, mi }; })() } : null;
   const tg = DEFAULT_TARGETS[size];
-  const nPlayers = retail ? rf.size : size;
+  const nPlayers = size;
   const wd = day ? new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay() || 7 : 0;
 
   const submit = (e: FormEvent) => {
@@ -159,7 +154,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
     setBusy(true);
     void guard(async () => {
       const r = await post<{ raid: { id: string } }>(`/groups/${groupId}/raids`, {
-        name, scheduledAt: parts ? isoOf(parts) : null, ...(retail ? rf : { size }), lootMode: loot.mode, srHidden: loot.hidden,
+        name, scheduledAt: parts ? isoOf(parts) : null, size, lootMode: loot.mode, srHidden: loot.hidden,
         ...(desc?.trim() && { description: desc.trim() }), ...(weekly && { weekly: { leadDays: lead } }),
       });
       await Promise.all([qc.invalidateQueries({ queryKey: ["raids", groupId] }), qc.invalidateQueries({ queryKey: ["raid-templates", groupId] })]);
@@ -172,8 +167,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
       <div className="row between"><h3 id="gr-new">{t("Nouveau raid")}</h3><button type="button" className="btn ghost sm" onClick={onClose}>{t("Fermer")}</button></div>
       <div className="gr-line"><label className="lbl" htmlFor="gr-name">{t("Nom")}</label>
         <div>
-          <input id="gr-name" type="text" required minLength={2} maxLength={60} placeholder={retail ? t("Flèche du Vide") : t("Molten Core")} autoFocus value={name} onChange={e => setName(e.target.value)} />
-          {retail && <RetailRaidChips value={name} onPick={n => { setName(n); setRf(f => ({ ...f, size: retailDefaultSize(f.difficulty, n) })); }} />}
+          <input id="gr-name" type="text" required minLength={2} maxLength={60} placeholder={t("Molten Core")} autoFocus value={name} onChange={e => setName(e.target.value)} />
           {recent.length > 0 && <div className="gr-chips"><span className="muted small">{t("Récents :")}</span>
             {recent.map(n => <button key={n} type="button" className={`dt-chip${name === n ? " on" : ""}`} onClick={() => setName(n)}>{n}</button>)}</div>}
         </div>
@@ -183,12 +177,11 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
           {h.days.length > 0 && <p className="hint gr-hint">{t("Soulignés : les jours où la guilde raide d'habitude.")}</p>}</div>
       </div>
       <div className="gr-line"><span className="lbl">{t("Heure")}</span><TimeChips value={time} onChange={setTime} fav={h.times} /></div>
-      <div className="gr-line"><span className="lbl">{retail ? t("Difficulté") : t("Format")}</span>
-        {retail ? <RetailFormat name={name} difficulty={rf.difficulty} size={rf.size} idPrefix="gr" onChange={setRf} /> : (
+      <div className="gr-line"><span className="lbl">{t("Format")}</span>
         <div className="row" style={{ gap: 14 }}>
           <div className="seg" role="group" aria-label={t("Format du raid")}>{RAID_SIZES.map(n => <button key={n} type="button" className={size === n ? "on" : ""} aria-pressed={size === n} onClick={() => setSize(n)}>{n}</button>)}</div>
           <span className="muted small">{t("{tank} tanks · {heal} heals · {dps} DPS visés", { tank: tg.tank, heal: tg.heal, dps: tg.dps })}</span>
-        </div>)}
+        </div>
       </div>
       <div className="gr-line"><span className="lbl">{t("Butin")}</span><LootModePicker mode={loot.mode} hidden={loot.hidden} idPrefix="gr" onChange={(mode, hidden) => setLoot({ mode, hidden })} /></div>
       {weeklyAllowed && <div className="gr-line"><span className="lbl">{t("Récurrent")}</span>
@@ -206,7 +199,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
           : <textarea aria-label={t("Description")} maxLength={1000} style={{ minHeight: 60 }} placeholder={t("Ex. Pull à 21 h 15, flasques obligatoires.")} value={desc} onChange={e => setDesc(e.target.value)} />}
       </div>
       <div className="gr-sum">
-        <p><b>{name || t("Raid")}</b> · {parts ? longDate(parts) : t("date à choisir")} · {retail ? `${DIFFICULTY_LABEL[rf.difficulty][gt.lang]} · ` : ""}{tn(nPlayers, "{n} joueur", "{n} joueurs")} · {lootModeName(loot.mode, gt.game)}{weekly && <> · <b>{t("chaque semaine")}</b></>}</p>
+        <p><b>{name || t("Raid")}</b> · {parts ? longDate(parts) : t("date à choisir")} · {tn(nPlayers, "{n} joueur", "{n} joueurs")} · {lootModeName(loot.mode, gt.game)}{weekly && <> · <b>{t("chaque semaine")}</b></>}</p>
         <div className="row"><button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
           <button type="submit" className="btn primary" disabled={busy || name.trim().length < 2 || (weekly && !day)}>{t("Créer le raid")}</button></div>
       </div>
@@ -233,7 +226,7 @@ function RecurringList({ groupId, templates, canEdit, guard, groupLinked }: { gr
       ) : (
         <div key={tpl.id} className={`gr-recrow${tpl.active ? "" : " off"}`}>
           <span className="tag">↻</span>
-          <span><b>{tpl.name}</b> <span className="muted">{t("chaque {day} {time}", { day: dayLong(tpl.weekday), time: tpl.time })} · {tpl.difficulty ? `${DIFFICULTY_LABEL[tpl.difficulty][gt.lang]} · ` : ""}{tpl.size} · {lootModeName(tpl.lootMode, gt.game, true)} · {tn(tpl.leadDays, "créé {n} jour avant", "créé {n} jours avant")}</span>
+          <span><b>{tpl.name}</b> <span className="muted">{t("chaque {day} {time}", { day: dayLong(tpl.weekday), time: tpl.time })} · {tpl.size} · {lootModeName(tpl.lootMode, gt.game, true)} · {tn(tpl.leadDays, "créé {n} jour avant", "créé {n} jours avant")}</span>
             {!tpl.active && <span className="tag" style={{ marginLeft: 6 }}>{t("En pause")}</span>}</span>
           {canEdit && <span className="row gr-recact">
             <button type="button" className="btn ghost sm" onClick={() => setEdit(tpl.id)}>{t("Modifier")}</button>
@@ -250,10 +243,7 @@ function RecurringList({ groupId, templates, canEdit, guard, groupLinked }: { gr
 
 function TemplateEdit({ t: tpl, onSave, onCancel }: { t: RaidTemplate; onSave: (b: Partial<RaidTemplate>) => Promise<void>; onCancel: () => void }) {
   const game = useSite().game;
-  const retail = game === "retail";
-  // Roster : journal ou conseil (une ancienne soft reserve repart en journal)
-  const [f, setF] = useState({ name: tpl.name, weekday: tpl.weekday, time: tpl.time, leadDays: tpl.leadDays, size: tpl.size, lootMode: retail ? retailLootMode(tpl.lootMode) as LootMode : tpl.lootMode, description: tpl.description,
-    ...(retail && { difficulty: tpl.difficulty ?? "normal" }) });
+  const [f, setF] = useState({ name: tpl.name, weekday: tpl.weekday, time: tpl.time, leadDays: tpl.leadDays, size: tpl.size, lootMode: tpl.lootMode, description: tpl.description });
   return (
     <form className="gr-recedit" onSubmit={e => { e.preventDefault(); void onSave(f); }}>
       <div className="fld" style={{ flex: "2 1 180px" }}><label htmlFor={`te-n-${tpl.id}`}>{t("Nom")}</label><input id={`te-n-${tpl.id}`} type="text" required minLength={2} maxLength={60} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
@@ -261,11 +251,9 @@ function TemplateEdit({ t: tpl, onSave, onCancel }: { t: RaidTemplate; onSave: (
         <select id={`te-d-${tpl.id}`} value={f.weekday} onChange={e => setF({ ...f, weekday: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7].map(wd => <option key={wd} value={wd}>{dayTitle(wd)}</option>)}</select></div>
       <div className="fld" style={{ flex: "0 1 100px" }}><label htmlFor={`te-t-${tpl.id}`}>{t("Heure")}</label><TimeSelect id={`te-t-${tpl.id}`} value={f.time} onChange={time => setF({ ...f, time })} /></div>
       <div className="fld" style={{ flex: "0 1 120px" }}><label htmlFor={`te-l-${tpl.id}`}>{t("Jours avant")}</label><NumberField id={`te-l-${tpl.id}`} min={1} max={28} value={f.leadDays} onChange={leadDays => setF({ ...f, leadDays })} /></div>
-      <div className="fld" style={{ flex: "0 1 auto" }}><span className="lbl">{retail ? t("Difficulté") : t("Format")}</span>
-        {retail
-          ? <RetailFormat name={f.name} difficulty={f.difficulty ?? "normal"} size={f.size} idPrefix={`te-${tpl.id}`} onChange={x => setF({ ...f, ...x })} />
-          : <div className="seg">{RAID_SIZES.map(n => <button key={n} type="button" className={f.size === n ? "on" : ""} onClick={() => setF({ ...f, size: n })}>{n}</button>)}</div>}</div>
-      <div className="fld" style={{ flex: retail ? "0 1 250px" : "0 1 150px" }}><label htmlFor={`te-b-${tpl.id}`}>{t("Butin")}</label>
+      <div className="fld" style={{ flex: "0 1 auto" }}><span className="lbl">{t("Format")}</span>
+        <div className="seg">{RAID_SIZES.map(n => <button key={n} type="button" className={f.size === n ? "on" : ""} onClick={() => setF({ ...f, size: n })}>{n}</button>)}</div></div>
+      <div className="fld" style={{ flex: "0 1 150px" }}><label htmlFor={`te-b-${tpl.id}`}>{t("Butin")}</label>
         <select id={`te-b-${tpl.id}`} value={f.lootMode} onChange={e => setF({ ...f, lootMode: e.target.value as LootMode })}>{lootModesOf(game).map(m => <option key={m} value={m}>{lootModeName(m, game)}</option>)}</select></div>
       <div className="fld" style={{ flex: "1 1 100%" }}><label htmlFor={`te-x-${tpl.id}`}>{t("Description (reprise dans chaque raid)")}</label><input id={`te-x-${tpl.id}`} type="text" maxLength={1000} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></div>
       <div className="row"><button type="submit" className="btn primary sm">{t("Enregistrer")}</button><button type="button" className="btn ghost sm" onClick={onCancel}>{t("Annuler")}</button></div>

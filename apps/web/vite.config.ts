@@ -6,8 +6,6 @@ export default defineConfig({
   plugins: [react(), addonZip()],
   define: {
     __ADDON_VERSION__: JSON.stringify(addonVersion()), __ADDON_SHA256__: JSON.stringify(addonSha256()),
-    // Addon Roster (WoW Retail, lot R3) : page Addon de roster.sleyvazh.fr
-    __ROSTER_ADDON_VERSION__: JSON.stringify(addonVersion("Roster")), __ROSTER_ADDON_SHA256__: JSON.stringify(addonSha256("Roster")),
   },
   server: {
     port: 5173,

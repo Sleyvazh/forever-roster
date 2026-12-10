@@ -138,11 +138,10 @@ describe("avis suivis par une guilde du site", () => {
     expect(json(previewMessage({ ...s, track: null }))).not.toContain("officiers");
   });
 
-  it("commande : options site et guilde (autocomplétion), facultatives", () => {
+  it("commande : option guilde (autocomplétion), facultative ; plus d'option site", () => {
     const regler = COMMANDS.find(c => c.name === "feedback-config")!.options!.find(o => o.name === "regler") as { options: { name: string; description: string; required?: boolean; autocomplete?: boolean; choices?: unknown[] }[] };
-    const site = regler.options.find(o => o.name === "site")!, guilde = regler.options.find(o => o.name === "guilde")!;
-    expect(site.required).toBe(false);
-    expect(site.choices).toEqual([{ name: "Forever Roster", value: "forever" }, { name: "Roster", value: "retail" }]);
+    const guilde = regler.options.find(o => o.name === "guilde")!;
+    expect(regler.options.some(o => o.name === "site")).toBe(false);
     expect(guilde).toMatchObject({ required: false, autocomplete: true });
     for (const o of regler.options) expect(o.description.length).toBeLessThanOrEqual(100);
   });

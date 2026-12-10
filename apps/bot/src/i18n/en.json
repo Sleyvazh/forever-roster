@@ -97,8 +97,6 @@
  "Réessaie dans un instant.": "Try again in a moment.",
  "Avis désactivés : /feedback ne répond plus et le bouton est retiré. Les salons, eux, restent tels quels.": "Feedback turned off: /feedback no longer answers and the button is removed. The channels stay as they are.",
  "Les avis n'étaient pas activés ici.": "Feedback wasn't turned on here.",
- "Avec l'option **site**, choisis aussi la **guilde** dans la liste proposée.": "With the **site** option, also choose the **guild** from the suggested list.",
- "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier ou /roster-lier).": "Choose the guild from the suggested list (this server's guilds, linked with /forever-lier or /roster-lier).",
  "Le salon du bouton doit être différent du salon où arrivent les avis (celui-ci est réservé à l'équipe).": "The button's channel must be different from the channel where feedback arrives (that one is reserved for the team).",
  "Il me manque des droits dans {channel} : Voir le salon, Envoyer des messages, Intégrer des liens et Voir les anciens messages.": "I'm missing permissions in {channel}: View Channel, Send Messages, Embed Links and Read Message History.",
  "⚠️ {channel} est visible par tout le monde : les avis y seraient publics. Réserve-le à l'équipe.": "⚠️ {channel} is visible to everyone: feedback would be public there. Reserve it for the team.",
@@ -416,5 +414,6 @@
  "{n} mort": "{n} death",
  "{n} morts": "{n} deaths",
  "Voir le résumé": "See the summary",
- "Rapport Warcraft Logs": "Warcraft Logs report"
+ "Rapport Warcraft Logs": "Warcraft Logs report",
+ "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier).": "Choose the guild from the suggested list (this server's guilds, linked with /forever-lier)."
 }

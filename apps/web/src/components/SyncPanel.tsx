@@ -1,4 +1,4 @@
-import { foreignAddonErrors, parseCharacterExports, parseGuildExports, parseRaidLogs, parseRRB, type CharacterExport, type GuildExport, type RaidLogEncounter, type RaidLogExport } from "@forever/game-data";
+import { parseCharacterExports, parseGuildExports, parseRaidLogs, type CharacterExport, type GuildExport, type RaidLogExport } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -7,7 +7,6 @@ import { ALL_PARTS, blockKey, blockSummary, guessTarget, importOnServer, PARTS, 
 import { flushAutosaves } from "../autosave";
 import { GUILD_QUERY_ROOTS } from "../guild";
 import { useMyGuilds } from "../nav";
-import { useSite } from "../site";
 import { isStale, onOpenSync, openSync, rememberedSyncKey, rememberSyncKey, syncState } from "../syncPanel";
 import { copyGameData } from "./CopyForGame";
 import { DialogHead, Modal } from "./Dialog";
@@ -22,28 +21,26 @@ import { ClassDot } from "./Outings";
  * - Vers le site : trois étapes, une zone de collage active dès l'ouverture, l'état de mes persos ; Ctrl+V sur n'importe
  *   quelle page (hors champ) ouvre aussi le panneau. Le collage donne un aperçu, rien n'est enregistré avant le bouton
  *   (choix de Flo) ; fermer pendant l'aperçu demande confirmation.
- * - Vers le jeu (officiers, et tous les joueurs de Roster) : Roster Companion d'abord, « Copier pour le jeu » en secours.
- *   Un membre de Forever garde « Copier pour le jeu » en lien discret en bas du panneau.
- * Roster (WoW Retail) : seuls les bilans de raid (RRB) passent du jeu au site ; un texte de l'autre addon est signalé.
+ * - Vers le jeu (officiers) : Roster Companion d'abord, « Copier pour le jeu » en secours. Un membre garde « Copier pour
+ *   le jeu » en lien discret en bas du panneau.
  */
 
 /** Collage dans un champ de saisie : on laisse faire (c'est du texte tapé ou collé exprès). */
 const typing = (el: Element | null) => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);
-const ADDON_TEXT = /^\s*(FR[CBL]|RRB);/;
+const ADDON_TEXT = /^\s*FR[CBL];/;
 
-/** Bilan lu dans le collage : FRB (Forever Roster) ou RRB (Roster, avec les rencontres de boss). */
-type PastedLog = RaidLogExport & { encounters?: RaidLogEncounter[] };
+/** Bilan lu dans le collage (FRB). */
+type PastedLog = RaidLogExport;
 
 /** « Torvin », « Torvin et Torva », « Torvin, Torva et Grakh ». */
 const joinNames = (list: string[]) => (list.length > 1 ? t("{list} et {last}", { list: list.slice(0, -1).join(", "), last: list.at(-1)! }) : list[0] ?? "");
 const Keys = ({ k }: { k: string[] }) => <span className="sy-keys">{k.map((x, i) => <span key={x}>{i > 0 && "+"}<kbd>{x}</kbd></span>)}</span>;
 
-/** Bouton de la barre du haut : point orange quand un perso déjà synchronisé ne l'est plus depuis 7 jours (Forever). */
+/** Bouton de la barre du haut : point orange quand un perso déjà synchronisé ne l'est plus depuis 7 jours. */
 export function SyncButton() {
-  const forever = useSite().game === "forever";
   const chars = useQuery({ queryKey: ["characters"], queryFn: () => get<{ characters: Character[] }>("/characters"), staleTime: 60_000 }).data?.characters ?? [];
   // Comme le rappel de l'Accueil : seulement les persos déjà synchronisés une fois (sans addon, on ne réclame rien)
-  const late = forever ? chars.filter(c => c.cls && c.addonSyncedAt && isStale(c.addonSyncedAt)).length : 0;
+  const late = chars.filter(c => c.cls && c.addonSyncedAt && isStale(c.addonSyncedAt)).length;
   return (
     <button type="button" className="btn sm sync-btn" aria-haspopup="dialog" onClick={openSync}
       aria-label={late ? tn(late, "Synchro : {n} perso à mettre à jour", "Synchro : {n} persos à mettre à jour") : t("Synchro")} title={late ? tn(late, "{n} perso pas synchronisé depuis 7 jours", "{n} persos pas synchronisés depuis 7 jours") : t("Synchro avec l'addon")}>
@@ -57,10 +54,6 @@ interface Device { id: string; name: string; lastSyncAt: string | null }
 
 export function SyncPanel() {
   const qc = useQueryClient();
-  const site = useSite();
-  const retail = site.game === "retail";
-  let otherHost: string | undefined;
-  try { otherHost = site.other ? new URL(site.other.origin).host : undefined; } catch { otherHost = undefined; }
   const loc = useLocation();
   const guilds = useMyGuilds().data?.groups ?? [];
   const officer = guilds.some(g => g.role !== "member");
@@ -89,8 +82,6 @@ export function SyncPanel() {
   /** Page où le panneau a été ouvert (collage, bouton). */
   const openedAt = useRef("");
 
-  // Roster : un joueur sans rôle d'officier n'a rien à coller (persos par Battle.net) : le panneau s'ouvre sur « Vers le jeu »
-  const canPaste = !retail || officer;
   const reset = useCallback(() => {
     setPasted(""); setBlocks([]); setLogs([]); setSkipLogs(new Set()); setGuildBlocks([]); setSkipGuild(false); setErrors([]);
     setTargets({}); setChanging(new Set()); setResults(null); setConfirmClose(false);
@@ -103,20 +94,12 @@ export function SyncPanel() {
     setOpen(true); setWay("site");
     setPasted(text);
     if (!ADDON_TEXT.test(text)) {
-      setErrors([retail
-        ? t("Ce texte ne vient pas de l'addon Roster : en jeu, /roster, onglet Synchro (ou ta touche), puis Ctrl+C.")
-        : t("Ce texte ne vient pas de l'addon : en jeu, ta touche de synchro, puis Ctrl+C sans cliquer dans le texte.")]);
-      return;
-    }
-    if (retail) {
-      const rrb = parseRRB(text, { otherHost });
-      setLogs(rrb.data);
-      setErrors(rrb.errors.map(x => (x.startsWith("Ce texte vient") ? addonTextError(x) : t("Bilan ignoré : {x}", { x: addonTextError(x) }))));
+      setErrors([t("Ce texte ne vient pas de l'addon : en jeu, ta touche de synchro, puis Ctrl+C sans cliquer dans le texte.")]);
       return;
     }
     const raid = parseRaidLogs(text);
     setLogs(raid.data);
-    const errs = [...foreignAddonErrors(text, "forever", otherHost).map(addonTextError), ...raid.errors.map(x => t("Bilan ignoré : {x}", { x: addonTextError(x) }))];
+    const errs = [...raid.errors.map(x => t("Bilan ignoré : {x}", { x: addonTextError(x) }))];
     if (/(^|\n)\s*FRL;/.test(text)) {
       const g = parseGuildExports(text);
       setGuildBlocks(g.data); errs.push(...g.errors.map(x => t("Relevé de guilde ignoré : {x}", { x: addonTextError(x) })));
@@ -130,7 +113,7 @@ export function SyncPanel() {
       } else errs.push(addonTextError(r.error));
     }
     setErrors(errs);
-  }, [reset, retail, otherHost]);
+  }, [reset]);
 
   // Ctrl+V sur n'importe quelle page (hors champ) : le panneau s'ouvre avec l'aperçu
   useEffect(() => {
@@ -145,7 +128,7 @@ export function SyncPanel() {
     return () => document.removeEventListener("paste", onPaste);
   }, [read]);
   // Bouton Synchro, Accueil, fiche : ouverture sur la zone de collage (ou Vers le jeu pour un joueur de Roster)
-  useEffect(() => onOpenSync(() => { openedAt.current = window.location.pathname; setOpen(true); setWay(canPaste ? "site" : "game"); }), [canPaste]);
+  useEffect(() => onOpenSync(() => { openedAt.current = window.location.pathname; setOpen(true); setWay("site"); }), []);
   // Changement de page : le panneau reste ouvert seulement s'il attend un clic (aperçu) ; après une réussite, il se referme.
   // Ouvert sur la nouvelle page (Ctrl+V juste après le clic d'un lien, avant cet effet) : il reste.
   useEffect(() => {
@@ -197,7 +180,7 @@ export function SyncPanel() {
   });
 
   if (!open) return null;
-  const showWays = canPaste && (officer || retail) && stage === "wait";
+  const showWays = officer && stage === "wait";
   return (
     <>
       <div className="sy-scrim" onClick={requestClose} aria-hidden="true" />
@@ -212,12 +195,11 @@ export function SyncPanel() {
             <button type="button" className={way === "game" ? "on" : ""} aria-pressed={way === "game"} onClick={() => setWay("game")}>{t("Vers le jeu")}</button>
           </div>
         )}
-        {stage === "wait" && (way === "game" || !canPaste ? <ToGame retail={retail} officer={officer} /> : (
+        {stage === "wait" && (way === "game" ? <ToGame officer={officer} /> : (
           <>
-            <p className="sy-sub">{retail ? t("Envoyer le bilan d'un raid depuis l'addon Roster") : t("Mettre à jour mes persos depuis le jeu")}</p>
+            <p className="sy-sub">{t("Mettre à jour mes persos depuis le jeu")}</p>
             <ol className="sy-steps">
-              <li><span className="n">1</span>{retail ? <span>{tx("En jeu : {el}, onglet Synchro (ou ta touche de synchro)", { el: <code>/roster</code> })}</span>
-                : key ? <span>{t("En jeu : ta touche de synchro")} <kbd>{key}</kbd></span>
+              <li><span className="n">1</span>{key ? <span>{t("En jeu : ta touche de synchro")} <kbd>{key}</kbd></span>
                   : <span>{t("En jeu : ta touche de synchro, ou clic droit sur le bouton FR de la minicarte")}</span>}</li>
               <li><span className="n">2</span><span><Keys k={["Ctrl", "C"]} /> {t(": le texte est déjà sélectionné")}</span></li>
               <li><span className="n">3</span><span>{tx("{keys} ici", { keys: <Keys k={["Ctrl", "V"]} /> })}</span></li>
@@ -230,14 +212,14 @@ export function SyncPanel() {
                 onChange={() => { /* seul le collage compte */ }}
                 onPaste={(e: ReactClipboardEvent<HTMLTextAreaElement>) => { e.preventDefault(); read(e.clipboardData.getData("text/plain")); }} />
             </label>
-            {!retail && <MyChars chars={mine} />}
-            {!retail && !officer && (
+            <MyChars chars={mine} />
+            {!officer && (
               <div className="sy-foot">
                 <span>{t("Données du site absentes en jeu ?")}</span>
                 <CopyButton link />
               </div>
             )}
-            {!retail && <Link className="sy-link" to="/addon" onClick={close}>{t("Installer ou mettre à jour l'addon ›")}</Link>}
+            <Link className="sy-link" to="/addon" onClick={close}>{t("Installer ou mettre à jour l'addon ›")}</Link>
           </>
         ))}
 
@@ -318,12 +300,11 @@ export function SyncPanel() {
                 {busy ? t("Mise à jour…") : applyLabel}
               </button>
             )}
-            {retail && logs.length > 0 && <p className="sy-note">{t("Un officier de la guilde (ou le créateur du raid) enregistre le bilan ; un nouveau collage remplace le précédent.")}</p>}
             <button type="button" className="sy-link mid" onClick={() => { reset(); setWay("site"); }}>{t("Coller un autre texte")}</button>
           </>
         )}
 
-        {stage === "done" && results && <Done results={results} blocks={blocks} retail={retail} syncKey={key} onClose={close} onAgain={() => { reset(); setWay("site"); }} />}
+        {stage === "done" && results && <Done results={results} blocks={blocks} syncKey={key} onClose={close} onAgain={() => { reset(); setWay("site"); }} />}
       </aside>
 
       {confirmClose && (
@@ -372,7 +353,7 @@ function ErrorBox({ msg, onAddon }: { msg: string; onAddon: () => void }) {
 }
 
 /** Réussite : ce qui est à jour, et le geste pour la prochaine fois. */
-function Done({ results, blocks, retail, syncKey, onClose, onAgain }: { results: ApplyResult[]; blocks: CharacterExport[]; retail: boolean; syncKey: string | null; onClose: () => void; onAgain: () => void }) {
+function Done({ results, blocks, syncKey, onClose, onAgain }: { results: ApplyResult[]; blocks: CharacterExport[]; syncKey: string | null; onClose: () => void; onAgain: () => void }) {
   const ok = results.filter(x => x.ok === true), bad = results.filter(x => x.ok === false);
   const names = new Set(blocks.map(b => b.name));
   const charsOk = ok.filter(x => names.has(x.name));
@@ -393,22 +374,20 @@ function Done({ results, blocks, retail, syncKey, onClose, onAgain }: { results:
         ))}
         {results.length === 0 && <li>{t("Rien de mis à jour.")}</li>}
       </ul>
-      {!retail && charsOk.length > 0 && <Link className="btn sy-go" to="/persos" onClick={onClose}>{t("Voir mes persos")}</Link>}
-      {retail || !charsOk.length ? <button type="button" className="btn sy-go" onClick={onClose}>{t("Fermer")}</button> : null}
-      {!retail && (
-        <p className="sy-next">{tx("La prochaine fois : {key}, {copy} puis {paste}", { key: syncKey ? <kbd>{syncKey}</kbd> : t("ta touche de synchro"), copy: <Keys k={["Ctrl", "C"]} />, paste: <Keys k={["Ctrl", "V"]} /> })}</p>
-      )}
+      {charsOk.length > 0 && <Link className="btn sy-go" to="/persos" onClick={onClose}>{t("Voir mes persos")}</Link>}
+      {!charsOk.length && <button type="button" className="btn sy-go" onClick={onClose}>{t("Fermer")}</button>}
+      <p className="sy-next">{tx("La prochaine fois : {key}, {copy} puis {paste}", { key: syncKey ? <kbd>{syncKey}</kbd> : t("ta touche de synchro"), copy: <Keys k={["Ctrl", "C"]} />, paste: <Keys k={["Ctrl", "V"]} /> })}</p>
       <button type="button" className="sy-link mid" onClick={onAgain}>{t("Coller un autre texte")}</button>
     </div>
   );
 }
 
-/** Vers le jeu : Roster Companion d'abord (Forever), « Copier pour le jeu » en secours. */
-function ToGame({ retail, officer }: { retail: boolean; officer: boolean }) {
-  const devices = useQuery({ queryKey: ["devices"], queryFn: () => get<{ devices: Device[] }>("/devices"), enabled: !retail && officer }).data?.devices ?? [];
+/** Vers le jeu : Roster Companion d'abord, « Copier pour le jeu » en secours. */
+function ToGame({ officer }: { officer: boolean }) {
+  const devices = useQuery({ queryKey: ["devices"], queryFn: () => get<{ devices: Device[] }>("/devices"), enabled: officer }).data?.devices ?? [];
   return (
     <div className="sy-game">
-      {!retail && officer && (devices.length ? (
+      {officer && (devices.length ? (
         <div className="sy-comp ok">
           <b>{t("Roster Companion · relié")}</b>
           {devices.map(d => {
@@ -425,10 +404,10 @@ function ToGame({ retail, officer }: { retail: boolean; officer: boolean }) {
         </div>
       ))}
       <div className="sy-copy">
-        <b>{retail ? t("Copier pour le jeu") : officer ? t("Sans l'appli") : t("Copier pour le jeu")}</b>
-        <span>{retail ? t("Raids à venir et inscriptions de tes guildes, pour l'addon Roster.") : t("Raids à venir, patrons et BiS recherchés de tes guildes.")}</span>
+        <b>{officer ? t("Sans l'appli") : t("Copier pour le jeu")}</b>
+        <span>{t("Raids à venir, patrons et BiS recherchés de tes guildes.")}</span>
         <CopyButton />
-        <span>{tx("Puis en jeu : {where}, et {paste}.", { where: retail ? tx("{cmd}, onglet Synchro", { cmd: <code>/roster</code> }) : t("ta touche de synchro"), paste: <Keys k={["Ctrl", "V"]} /> })}</span>
+        <span>{tx("Puis en jeu : {where}, et {paste}.", { where: t("ta touche de synchro"), paste: <Keys k={["Ctrl", "V"]} /> })}</span>
       </div>
     </div>
   );
@@ -461,12 +440,7 @@ function guildSummary(g: GuildExport) {
   return parts.join(" · ") || t("rien de relevé");
 }
 
-/** « 18 présents · 4 objets · 3 boss vaincus » (les boss : bilan de Roster). */
+/** « 18 présents · 4 objets ». */
 function logSummary(l: PastedLog) {
-  const parts = [tn(l.attendees.length, "{n} présent", "{n} présents"), tn(l.loot.length, "{n} objet", "{n} objets")];
-  if (l.encounters) {
-    const kills = new Set(l.encounters.filter(e => e.killed).map(e => e.encounterId || e.boss)).size;
-    parts.push(tn(kills, "{n} boss vaincu", "{n} boss vaincus"));
-  }
-  return parts.join(" · ");
+  return [tn(l.attendees.length, "{n} présent", "{n} présents"), tn(l.loot.length, "{n} objet", "{n} objets")].join(" · ");
 }

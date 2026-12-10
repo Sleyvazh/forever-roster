@@ -85,7 +85,6 @@ code, .mono { font-family: var(--f-mono); font-size: .92em; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; background: transparent; padding: 7px 8px; color: var(--ink-2); cursor: pointer; display: flex; gap: 6px; justify-content: center; align-items: center; }
 .seg button[aria-selected="true"] { background: var(--gold-soft); color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--gold); }
-.seg button.rt[aria-selected="true"] { background: var(--azure-soft); box-shadow: inset 0 -2px 0 var(--azure); }
 .state { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); }
 .state b { display: block; font-weight: 600; }
 .state small { color: var(--ink-3); font-size: 12.5px; display: block; }

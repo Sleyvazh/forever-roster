@@ -1,4 +1,4 @@
-import { classesOf, classLabel, DIFFICULTY_LABEL, isRetailDifficulty, SIGNUP_LABEL, SIGNUP_STATUSES, specLabel, type Game, type SignupStatus } from "@forever/game-data";
+import { classesOf, classLabel, SIGNUP_LABEL, SIGNUP_STATUSES, specLabel, type Game, type SignupStatus } from "@forever/game-data";
 import { ButtonStyle, ComponentType, type APIActionRowComponent, type APIComponentInMessageActionRow, type APIEmbed, type APIEmbedField } from "discord.js";
 import type { RaidView, Recipient, RosterMember, ViewSignup } from "./api";
 import { noEmoji, type EmojiLookup } from "./emojis";
@@ -47,7 +47,7 @@ export function fitLines(lines: string[], max = 1024, sep = "\n", lang: Lang = "
 
 const who = (s: ViewSignup) => escapeMd(s.characterName ?? s.displayName);
 
-/** Jeu du groupe : Roster (WoW Retail) affiche les noms de classes et de spés dans la langue du bot pour la guilde. */
+/** Jeu du groupe (Forever). */
 const gameOf = (v: RaidView): Game => v.group.game ?? "forever";
 let nameLang: Lang = "fr";
 const specName = (g: Game, cls: string, spec: string) => specLabel(g, cls, spec, nameLang);
@@ -169,7 +169,7 @@ export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed
   const classes = new Set(coming.map(s => s.cls).filter(Boolean));
 
   return {
-    title: (isRetailDifficulty(v.raid.difficulty) ? `${v.raid.name} · ${DIFFICULTY_LABEL[v.raid.difficulty][lang]}` : v.raid.name).slice(0, 256),
+    title: v.raid.name.slice(0, 256),
     url: v.raid.url,
     description: desc.join("\n\n") || undefined,
     color: GOLD,

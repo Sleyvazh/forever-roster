@@ -132,23 +132,11 @@ function Forever({ s, g }: { s: Status; g: GameView }) {
 }
 
 export function Main({ s }: { s: Status }) {
-  const [tab, setTab] = useState<"forever" | "retail">("forever");
-  const g = s.games.find(x => x.game === tab)!;
+  const g = s.games.find(x => x.game === "forever")!;
   return (
     <>
       <UpdateBanner running={s.games.some(x => x.running)} />
-      <div className="seg" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "forever"} onClick={() => setTab("forever")}>Forever</button>
-        <button type="button" role="tab" aria-selected={tab === "retail"} className="rt" onClick={() => setTab("retail")}>Retail <span className="tag azure">Bientôt</span></button>
-      </div>
-      {tab === "forever" ? <Forever s={s} g={g} /> : (
-        <>
-          <div className="state"><Dot state="idle" /><div><b>Retail · bientôt</b><small>L'addon Retail n'existe pas encore</small></div></div>
-          <Box title="Roster">
-            <p className="hint">{g.install ? <>Le dossier <code>{g.install.dirName}</code> est trouvé. </> : null}Dès que l'addon Retail sortira, l'appli fera la synchro avec roster.sleyvazh.fr, avec le même compte.</p>
-          </Box>
-        </>
-      )}
+      <Forever s={s} g={g} />
     </>
   );
 }

@@ -6,8 +6,6 @@ import { ImageUpload } from "../components/ImageUpload";
 import { PasswordInput, PasswordRules } from "../components/PasswordInput";
 import { EVENT_LABEL } from "../components/AdminSections";
 import { useMe } from "../auth";
-import { useSite } from "../site";
-import type { GameLangPref } from "@forever/game-data";
 import { colon, dateLocale, getLang, N, t, tn } from "../i18n";
 
 interface SessionRow { id: string; ip: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; current: boolean }
@@ -95,7 +93,6 @@ export function AccountPage() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const refreshMe = () => qc.invalidateQueries({ queryKey: ["me"] });
-  const site = useSite();
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => get<{ sessions: SessionRow[] }>("/account/sessions") }).data?.sessions;
   const devices = useQuery({ queryKey: ["devices"], queryFn: () => get<{ devices: DeviceRow[] }>("/devices") }).data?.devices;
   const raw = params.get("section");
@@ -105,7 +102,7 @@ export function AccountPage() {
   const go = (k: Key) => setParams({ section: k }, { replace: false });
   const nDevices = (sessions?.length ?? 0) + (devices?.length ?? 0);
   const subs: Record<Key, string> = {
-    profil: site.game === "retail" ? t("pseudo, image, noms du jeu") : t("pseudo, image"),
+    profil: t("pseudo, image"),
     securite: [user.email ? t("e-mail") : null, "Battle.net", user.hasPassword ? t("mot de passe") : null].filter(Boolean).join(", "),
     discord: user.discordUsername ? (user.discordReminders ? t("lié · messages du bot") : t("lié · sans messages")) : t("non lié"),
     appareils: (sessions ? tn(sessions.length, "{n} session", "{n} sessions") : "…") + (devices?.length ? `, ${tn(devices.length, "{n} appli", "{n} applis")}` : ""),
@@ -120,7 +117,6 @@ export function AccountPage() {
           onUpload={async blob => { await uploadImage("/account/avatar", blob); await refreshMe(); }}
           onRemove={async () => { await del("/account/avatar"); await refreshMe(); }} />
       </Section>
-      {site.game === "retail" && <GameLanguage pref={user.gameLang} onDone={refreshMe} />}
     </>,
     securite: <Security email={user.email} verified={user.emailVerified} battletag={user.battletag} hasPassword={user.hasPassword} hasBnet={user.hasBattlenet}
       bnetEnabled={!!me.data?.battlenetEnabled} canSet={!!user.email && user.emailVerified} onDone={refreshMe} />,
@@ -128,7 +124,7 @@ export function AccountPage() {
     appareils: <>
       <Sessions />
       <Devices />
-      {site.game === "forever" && <GameRelay on={user.gameRelay} onDone={refreshMe} />}
+      <GameRelay on={user.gameRelay} onDone={refreshMe} />
     </>,
     journal: <AuditLog />,
     supprimer: <DeleteAccount hasPassword={user.hasPassword} />,
@@ -397,24 +393,6 @@ function GameRelay({ on, onDone }: { on: boolean; onDone: () => void }) {
           onChange={e => { const gameRelay = e.target.checked; void a.run(async () => { await patch("/account/preferences", { gameRelay }); onDone(); return t("Réglage enregistré."); }); }} />
         <span>{t("Mes inscriptions faites en jeu peuvent passer par un officier")}<br /><span className="hint">{t("Coupé : elles ne partent qu'avec ton export (copier-coller).")}</span></span>
       </label>
-      {a.view}
-    </Section>
-  );
-}
-
-/** Roster : langue des noms du jeu (classes, spés, raids). Par défaut, celle du navigateur. */
-function GameLanguage({ pref, onDone }: { pref: GameLangPref; onDone: () => void }) {
-  const a = useAction();
-  const nav = typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("fr") ? t("français") : t("anglais");
-  const set = (gameLang: GameLangPref) => void a.run(async () => { await patch("/account/preferences", { gameLang }); onDone(); return t("Enregistré."); });
-  return (
-    <Section title={t("Noms du jeu")} hint={t("Classes, spés et raids de Roster : en français ou en anglais.")}>
-      <div className="fld"><label htmlFor="gl">{t("Langue")}</label>
-        <select id="gl" value={pref} onChange={e => set(e.target.value as GameLangPref)}>
-          <option value="auto">{t("Comme mon navigateur ({lang})", { lang: nav })}</option>
-          <option value="fr">{t("Français (Guerrier, Fureur)")}</option>
-          <option value="en">{t("English (Warrior, Fury)")}</option>
-        </select></div>
       {a.view}
     </Section>
   );

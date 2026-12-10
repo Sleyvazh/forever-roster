@@ -65,25 +65,6 @@ export function lootCountText(s: Pick<LootSettings, "countMode" | "countRaids" |
 }
 
 /**
- * Roster : comment un objet a été distribué (retailLootHow, traduit) : « Conseil : BiS · 3 votes », « Jet MS 87 »,
- * « Jet libre 54 », « Chef de butin ». Null pour un objet seulement noté.
- */
-export function lootHowText(l: { method?: LootMethod | null; response?: LootResponse | null; detail?: string | null }): string | null {
-  const d = (l.detail ?? "").trim();
-  switch (l.method) {
-    case "council": return [l.response ? t("Conseil : {response}", { response: lootResponseLabel(l.response) }) : t("Conseil"), d].filter(Boolean).join(" · ");
-    case "roll": {
-      if (/^(MS|OS)\b/i.test(d)) return t("Jet {detail}", { detail: d });
-      const free = d.match(/^jet\b\s*(.*)$/i);
-      return free ? (free[1] ? t("Jet libre {n}", { n: free[1] }) : t("Jet libre")) : d ? `${t("Jet")} · ${d}` : t("Jet");
-    }
-    case "ml": return /^gardé/i.test(d) ? t("Gardé par le chef de butin") : d ? `${t("Chef de butin")} · ${d}` : t("Chef de butin");
-    case "sr": return d ? `Soft reserve · ${d}` : "Soft reserve";
-    default: return null;
-  }
-}
-
-/**
  * Erreurs de lecture d'un texte de l'addon (parse…, sealError et foreignAddonErrors de game-data, en français : l'API
  * s'en sert aussi), traduites à l'affichage par motif (ADDON_ERROR_TEXTS de game-data, lus aussi par i18n-check).
  * Un message inconnu reste tel quel.
@@ -94,3 +75,7 @@ export function addonTextError(e: string): string {
   const text = t(m.key, { v: m.v });
   return m.name ? t("{name} : {error}", { name: m.name, error: text }) : text;
 }
+
+const ROLE_LABEL = { owner: N("Propriétaire"), officer: N("Officier"), member: N("Membre") };
+/** « Propriétaire », « Officier », « Membre » dans la langue du site. */
+export const roleLabel = (r: keyof typeof ROLE_LABEL) => t(ROLE_LABEL[r]);

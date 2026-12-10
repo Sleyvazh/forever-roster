@@ -11,7 +11,6 @@ import { statusLabel, type Row } from "./render";
  *  - sinon un menu (visible par lui seul) propose ses persos et spés (compte lié)
  *    ou sa classe puis sa spé (inscription libre, sans compte).
  * Fonctions pures : elles décident quoi répondre, `main.ts` s'occupe de Discord.
- * Roster (WoW Retail) : classes et spés de Retail, noms dans la langue de Discord du joueur (français par défaut).
  */
 
 export type Step =

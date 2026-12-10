@@ -71,9 +71,7 @@ export async function uploadFile<T>(path: string, file: Blob): Promise<T> {
 export interface User {
   id: string; email: string | null; emailVerified: boolean; displayName: string; battletag: string | null;
   hasPassword: boolean; hasBattlenet: boolean; avatarId: string | null; discordUsername: string | null; discordReminders: boolean; createdAt: string;
-  /** Roster : langue des noms du jeu (auto = navigateur) et accès anticipé tant que Roster est fermé. */
-  gameLang: import("@forever/game-data").GameLangPref; rosterPreview: boolean;
-  /** Forever : mes inscriptions faites en jeu peuvent passer par un officier avec Roster Companion (activé d'office). */
+  /** Mes inscriptions faites en jeu peuvent passer par un officier avec Roster Companion (activé d'office). */
   gameRelay: boolean;
   /** Langue du site (auto = celle du navigateur). */
   lang: import("./i18n").LangPref;

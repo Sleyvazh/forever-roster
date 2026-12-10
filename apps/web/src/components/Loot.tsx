@@ -1,4 +1,4 @@
-import { classColor, CLASSES, itemLinks, lootCategoryText, LOOT_COUNT_DAYS, lootModesOf, retailLootMode, type ClassName, type LootCategoryCounts, type LootCountBy, type LootCountMode, type LootMode, type LootSettings } from "@forever/game-data";
+import { classColor, CLASSES, itemLinks, lootCategoryText, LOOT_COUNT_DAYS, lootModesOf, type ClassName, type LootCategoryCounts, type LootCountBy, type LootCountMode, type LootMode, type LootSettings } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, del, get, post, put, type Character } from "../api";
@@ -9,7 +9,6 @@ import { lootCountText, lootModeHintText, lootModeName } from "../i18n/game";
 
 /**
  * Butin des raids (lot C2) : choix du mode, soft reserve d'un raid, réglages du groupe. Classes CSS « lt- ».
- * Roster (lot R3b) : journal ou conseil (distribution par l'addon Roster), pas de soft reserve.
  */
 
 const clsColor = (cls: string) => classColor(cls);
@@ -17,13 +16,11 @@ const hm = () => new Intl.DateTimeFormat(dateLocale(), { weekday: "short", day: 
 
 /* ---------- Choix du mode (création du raid, raids récurrents, page du raid) ---------- */
 
-export function LootModePicker({ mode: raw, hidden, onChange, idPrefix = "lt" }: {
+export function LootModePicker({ mode, hidden, onChange, idPrefix = "lt" }: {
   mode: LootMode; hidden: boolean; onChange: (mode: LootMode, hidden: boolean) => void; idPrefix?: string;
 }) {
   const game = useSite().game;
-  // Roster : une ancienne soft reserve se lit comme un journal
-  const mode = game === "retail" ? retailLootMode(raw) : raw;
-  // Trois choix (deux sur Roster) en un sélecteur ; l'explication seulement pour le choix fait (lot E)
+  // Trois choix en un sélecteur ; l'explication seulement pour le choix fait (lot E)
   return (
     <div className="lt-pick">
       <div className="seg" role="radiogroup" aria-label={t("Butin")} id={`${idPrefix}-mode`}>
@@ -42,8 +39,7 @@ export function LootModePicker({ mode: raw, hidden, onChange, idPrefix = "lt" }:
 
 export function LootModeTag({ mode }: { mode: LootMode }) {
   const game = useSite().game;
-  const m = game === "retail" ? retailLootMode(mode) : mode;
-  return m === "journal" ? null : <span className="tag gold">{lootModeName(m, game, true)}</span>;
+  return mode === "journal" ? null : <span className="tag gold">{lootModeName(mode, game, true)}</span>;
 }
 
 /** Détail des objets reçus, après le total : « 2 BiS · 3 Up · 1 MS » ; rien si tout est à 0. Classe « lc-det ». */
@@ -177,7 +173,6 @@ const todayParis = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Pa
 
 export function LootSettingsPanel({ groupId }: { groupId: string }) {
   const qc = useQueryClient();
-  const retail = useSite().game === "retail";
   const { data } = useQuery({ queryKey: ["loot-settings", groupId], queryFn: () => get<{ settings: LootSettings }>(`/groups/${groupId}/loot-settings`) });
   const [s, setS] = useState<LootSettings | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -196,10 +191,8 @@ export function LootSettingsPanel({ groupId }: { groupId: string }) {
   return (
     <section className="stack admin-sec" aria-labelledby="lt-set">
       <h3 id="lt-set">{t("Butin")}</h3>
-      {retail
-        ? <p className="hint" style={{ margin: 0 }}>{t("Le mode (journal, ou conseil : distribution par l'addon Roster) se choisit à la création de chaque raid. Pas de soft reserve sur Roster. Ici, le compte des objets reçus.")}</p>
-        : <p className="hint" style={{ margin: 0 }}>{t("Le mode (journal, loot council, soft reserve) se choisit à la création de chaque raid. Ici, les réglages communs.")}</p>}
-      {!retail && <div className="row" style={{ alignItems: "flex-end" }}>
+      <p className="hint" style={{ margin: 0 }}>{t("Le mode (journal, loot council, soft reserve) se choisit à la création de chaque raid. Ici, les réglages communs.")}</p>
+      <div className="row" style={{ alignItems: "flex-end" }}>
         <div className="fld" style={{ flex: "0 1 170px" }}><label htmlFor="lt-count">{t("Réservations par perso")}</label>
           <select id="lt-count" value={s.srCount} onChange={e => setS2({ ...s, srCount: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
         <div className="fld" style={{ flex: "0 1 200px" }}><label htmlFor="lt-close">{t("Fermeture SR")}</label>
@@ -210,11 +203,9 @@ export function LootSettingsPanel({ groupId }: { groupId: string }) {
         {s.srPlus && <div className="fld" style={{ flex: "0 1 140px" }}><label htmlFor="lt-step">{t("Bonus par raid")}</label>
           <select id="lt-step" value={s.srPlusStep} onChange={e => setS2({ ...s, srPlusStep: Number(e.target.value) })}>{[5, 10, 15, 20, 25].map(n => <option key={n} value={n}>+{n}</option>)}</select></div>}
         <label className="lt-check"><input type="checkbox" checked={s.mainsFirst} onChange={e => setS2({ ...s, mainsFirst: e.target.checked })} /> {t("Mains avant alts")}</label>
-      </div>}
+      </div>
       <h4 className="gm-sec" style={{ marginTop: 6 }}>{t("Objets reçus")}</h4>
-      {retail
-        ? <p className="hint" style={{ margin: 0 }}>{t("Compte montré au conseil du butin (colonne « Reçus » de l'addon Roster) et dans l'onglet Présence & butin, d'après les bilans des raids. Comptent le conseil BiS et Upgrade, les jets MS, les objets donnés par le chef de butin et ceux seulement notés ; pas les jets OS, le jet libre, Off-Spec, Transmo ni les objets gardés par le chef de butin. Détail sous le total : BiS, Upgrade et jets MS. Corrections : fiche du joueur (onglet Membres) et bilan de chaque raid.")}</p>
-        : <p className="hint" style={{ margin: 0 }}>{t("Compte montré au conseil du butin (addon) et dans l'onglet Présence & butin. Comptent la soft reserve, les jets MS, le conseil BiS et Upgrade, et les objets notés sans méthode ; pas les jets OS, le jet libre, Off-Spec ni Transmo. Détail sous le total : BiS, Upgrade et jets MS. Corrections : fiche du joueur (onglet Membres) et bilan de chaque raid.")}</p>}
+      <p className="hint" style={{ margin: 0 }}>{t("Compte montré au conseil du butin (addon) et dans l'onglet Présence & butin. Comptent la soft reserve, les jets MS, le conseil BiS et Upgrade, et les objets notés sans méthode ; pas les jets OS, le jet libre, Off-Spec ni Transmo. Détail sous le total : BiS, Upgrade et jets MS. Corrections : fiche du joueur (onglet Membres) et bilan de chaque raid.")}</p>
       <div className="row" style={{ alignItems: "flex-end" }}>
         <div className="fld" style={{ flex: "0 1 200px" }}><label htmlFor="lt-cm">{t("Période")}</label>
           <select id="lt-cm" value={s.countMode} onChange={e => setS2({ ...s, countMode: e.target.value as LootCountMode })}>
@@ -235,9 +226,7 @@ export function LootSettingsPanel({ groupId }: { groupId: string }) {
       <p className="small muted" style={{ margin: 0 }}>{s.countBy === "player" ? t("Compte actuel : objets reçus {period}, main et alts ensemble.", { period: lootCountText(s) }) : t("Compte actuel : objets reçus {period}, perso par perso.", { period: lootCountText(s) })}</p>
       {msg && (msg.ok ? <span className="small muted" role="status">{msg.text}</span> : <div className="alert error" role="alert">{msg.text}</div>)}
       <LootHistoryImport groupId={groupId} />
-      {retail
-        ? <p className="hint" style={{ margin: 0 }}>{t("Conseil : les officiers de la guilde le forment, sauf choix fait pour un raid (onglet Butin du raid). En jeu, le chef de butin reçoit les objets ; chaque joueur répond BiS, Upgrade, Off-Spec ou Transmo, le conseil vote, ou le chef de butin lance les jets (MS / OS, jet libre).")}</p>
-        : <p className="hint" style={{ margin: 0 }}>{t("Loot council : les officiers de la guilde forment le conseil. En jeu, chaque joueur répond BiS, Upgrade, Off-Spec ou Transmo ; le conseil vote, objet par objet.")}</p>}
+      <p className="hint" style={{ margin: 0 }}>{t("Loot council : les officiers de la guilde forment le conseil. En jeu, chaque joueur répond BiS, Upgrade, Off-Spec ou Transmo ; le conseil vote, objet par objet.")}</p>
     </section>
   );
 }

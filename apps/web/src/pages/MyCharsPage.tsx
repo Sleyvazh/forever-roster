@@ -18,14 +18,14 @@ import { GiveFicheDialog } from "../components/GiveFiche";
 import { dayMonth } from "../guild";
 import { useGameText } from "../gameText";
 import { openSync, syncState } from "../syncPanel";
-import { useAutosave } from "./CharactersPage";
+import { useAutosave } from "../autosave";
 import { N, t, tx } from "../i18n";
 
 /**
  * Mes persos de Forever (refonte du 23/10) : la liste, puis la fiche. Au bureau, la fiche du perso choisi s'ouvre à droite ;
  * sur téléphone, deux écrans (/persos, puis /persos/:id avec « ← Mes persos »). L'essentiel tient en deux lignes (nom,
  * niveau, race, classe ; spé, off-spec, guilde, main ou alt) ; les talents, que l'addon remplit, sont repliés.
- * « + Ajouter un perso » : /persos/nouveau, nom, classe et spé. Roster (WoW Retail) garde CharactersPage.
+ * « + Ajouter un perso » : /persos/nouveau, nom, classe et spé.
  * L'ordre de la liste se change en glissant la poignée ⋮⋮ (ou flèches haut/bas) : il sert aussi sur l'Accueil.
  * Refonte du 09/11 (maquette-persos-modifier-le-profil.png) : plus d'onglet Profil ; l'en-tête montre l'identité en texte
  * (nom ; Niv. 60 · Druide · Tauren ; guilde · ★ main ; spé, off-spec, « Talents 31 / 20 / 0 › ») et l'état de la synchro ;
