@@ -237,4 +237,3 @@ end
 if CharacterFrame and CharacterFrame.HookScript then
   CharacterFrame:HookScript("OnShow", function() ns.safe(N("feuille de perso"), H.PaintPaperDoll) end)
 end
-

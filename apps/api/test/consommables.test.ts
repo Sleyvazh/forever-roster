@@ -216,4 +216,3 @@ describe("addon, Accueil et Préparation", () => {
     expect(row(pikou.name)).toMatchObject({ source: "noconsent", counts: null });
   });
 });
-
