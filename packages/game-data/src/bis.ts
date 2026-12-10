@@ -97,7 +97,7 @@ export interface BisProfile {
   spec: string;
   /** Sous-classes d'armure portées (classe d'objet 4 ; 0 = divers : cou, doigts, bijoux, et tissu des capes). */
   armor: number[];
-  /** Sous-classes d'armes (classe d'objet 2). */
+  /** Sous-classes d'armes (classe d'objet 2). Druides de Forever : armes d'hast (6) en plus de celles de Classic. */
   weapons: number[];
   /** Sous-classe de relique (idole, libram, totem), dans l'emplacement « Ranged / Relic ». */
   relic?: number;
@@ -150,11 +150,11 @@ export type HitTarget = keyof typeof HIT_TARGETS;
  */
 export const BIS_PROFILES: BisProfile[] = [
   {
-    key: "druid-feral-cat", cls: "Druid", spec: "Feral Cat", armor: [0, 1, 2], weapons: [4, 5, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "melee",
+    key: "druid-feral-cat", cls: "Druid", spec: "Feral Cat", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "melee",
     weights: { str: 2, agi: 2.1, ap: 1, fap: 1, crit: 22, hit: 20, wdps: 14, sta: 0, exp: 1.5 }, enchants: CAT_ENCHANTS,
   },
   {
-    key: "druid-feral-bear", cls: "Druid", spec: "Feral Bear", armor: [0, 1, 2], weapons: [4, 5, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "tank",
+    key: "druid-feral-bear", cls: "Druid", spec: "Feral Bear", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "tank",
     weights: { sta: 1.5, armor: 0.1, def: 1.5, dodge: 1.2, agi: 1.2, str: 0.6, ap: 0.3, fap: 0.3, hit: 8, crit: 4, wdps: 3, exp: 1 },
   },
 ];

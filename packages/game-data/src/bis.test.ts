@@ -61,6 +61,14 @@ describe("filtres", () => {
     expect(usable({ ...darkspear, unobtainable: true }, cat)).toBe(false);
   });
 
+  it("armes d'hast : permises aux druides de Forever (Ice Barbed Spear de Tournicoti, capture de Flo du 10/12)", () => {
+    const dreampiercer = item({ id: 278202, name: "Dreampiercer", quality: 4, itemLevel: 65, reqLevel: 60, classId: 2, subclassId: 6, inventoryType: 17,
+      details: { stats: [[4, 21], [7, 18], [6, 14]], dmg: { min: 147, max: 222, speed: 3, dps: 61.5 } } });
+    expect(usable(dreampiercer, cat)).toBe(true);
+    expect(usable(dreampiercer, bisProfile("Druid", "Feral Bear")!)).toBe(true);
+    expect(rankSlot([...all, dreampiercer], "Main Hand", cat, w, 4).scored.map(x => x.item.name)).toEqual(["Blackfury", "Dreampiercer"]);
+  });
+
   it("PvP et BoE", () => {
     expect(usable(pvpLegs, cat, { pvp: "none" })).toBe(false);
     expect(usable(pvpLegs, cat, { pvp: 10 })).toBe(false);
