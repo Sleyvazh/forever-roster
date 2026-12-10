@@ -23,7 +23,7 @@ beforeAll(async () => {
     { ...base, id: 3, name: "Crafted Pants", classId: 4, subclassId: 2, inventoryType: 7, details: { stats: [[38, 46]] } },
     // JcJ : faction lue dans le nom
     { ...base, id: 16564, name: "General's Leather Legguards", quality: 4, classId: 4, subclassId: 2, inventoryType: 7, details: { pvpRank: 12, stats: [[3, 20]] } },
-    // Plaques : jamais pour un Druide ; arme d'hast non plus
+    // Plaques : jamais pour un Druide ; arme d'hast : oui, sur Forever (10/12/2026)
     { ...base, id: 1, name: "Plate Helm", classId: 4, subclassId: 4, inventoryType: 1, details: {} },
     { ...base, id: 19167, name: "Blackfury", classId: 2, subclassId: 6, inventoryType: 17, details: {} },
     // Idole (relique 8) et masse à deux mains
@@ -69,7 +69,7 @@ describe("objets candidats", () => {
     const items = r.json().items as any[];
     const by = Object.fromEntries(items.map(i => [i.name, i]));
     expect(Object.keys(by).sort()).toEqual([
-      "Bonecrusher", "Crafted Pants", "Don Julio's Band", "Feralheart Bands", "General's Leather Legguards", "Guise of the Devourer", "Hammer of the Titans",
+      "Blackfury", "Bonecrusher", "Crafted Pants", "Don Julio's Band", "Feralheart Bands", "General's Leather Legguards", "Guise of the Devourer", "Hammer of the Titans",
       "Idol of the Dream", "Mask of the Unforgiven",
     ]);
     expect(by["Mask of the Unforgiven"]).toMatchObject({ seen: true, faction: null, source: { kind: "drop", where: "Stratholme", from: "seed" } });
