@@ -78,8 +78,8 @@ export function LegalNoticeEn() {
             {" "}{`${names(site)} is a fan project, not affiliated with Blizzard Entertainment, which has neither approved nor endorsed it.`}
           </li>
           <li>
-            The game's names, texts and images (items, spells, talents, icons of professions, roles, items and of the classes
-            specific to WoW Retail) belong to Blizzard Entertainment. They are shown to describe the game.
+            The game's names, texts and images (items, spells, talents, icons of professions, roles and items) belong to Blizzard
+            Entertainment. They are shown to describe the game.
           </li>
           <li>
             The class and specialization icons were made by <b>Pahpool</b> for the website. They remain their work: do not reuse
@@ -117,13 +117,13 @@ export function LegalNoticeEn() {
 
 /* ---------- Privacy policy ---------- */
 
-type Basis = "Contract" | "Legitimate interest";
+type Basis = "Contract" | "Legitimate interest" | "Consent";
 interface Row { title: string; data: ReactNode; why: ReactNode; basis: Basis; keep: ReactNode; who: ReactNode }
 
 const ROWS: Row[] = [
   {
     title: "Your account",
-    data: "E-mail address, nickname, password (hashed: nobody can read it back), creation date, account image, language of the website and of the game names, last addon version used.",
+    data: "E-mail address, nickname, password (hashed: nobody can read it back), creation date, account image, language of the website, last addon version used.",
     why: "Signing you in, sending you the account e-mails, showing you in your guilds.",
     basis: "Contract",
     keep: "As long as the account exists.",
@@ -139,7 +139,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Your characters",
-    data: "Name, realm, race, class, specs, level, talents, gear and goals, professions and recipes, consumables counted by the addon, notes, portrait. What the addon and Roster Companion send: this information, your in-game signups and the addon version; the character's in-game GUID and full name (sent by the addon). On Forever, the level of a character sheet placed in a guild linked to the game follows the guild roster; for a character the roster doesn't know, the officer who set its level, and when; for a sheet created by an officer or given by another member, who did it and when (until you edit or sync it). On Roster: the character's Battle.net ID, item level and active spec read from Blizzard.",
+    data: "Name, realm, race, class, specs, level, talents, gear and goals, professions and recipes, consumables counted by the addon (only with your consent: see \"Consumables tracking\"), notes, portrait. What the addon and Roster Companion send: this information, your in-game signups and the addon version; the character's in-game GUID and full name (sent by the addon). On Forever, the level of a character sheet placed in a guild linked to the game follows the guild roster; for a character the roster doesn't know, the officer who set its level, and when; for a sheet created by an officer or given by another member, who did it and when (until you edit or sync it).",
     why: "Keeping your character sheet up to date and preparing raids; an accurate level for runs and the guild.",
     basis: "Contract",
     keep: "As long as the character exists (you can delete it), and at most as long as the account exists.",
@@ -179,7 +179,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Raid reports: attendance and loot",
-    data: "In-game first names of the raid's players, including those without an account on the website; attendance times; items received and how (council, votes, roll); consumable counts during a check; the character who recorded the report; officers' corrections of the item counts.",
+    data: "In-game first names of the raid's players, including those without an account on the website; attendance times; items received and how (council, votes, roll); consumable counts during a call (only for players who accepted their tracking); the character who recorded the report; officers' corrections of the item counts.",
     why: "Tracking attendance and the count of items received, for fair loot.",
     basis: "Legitimate interest",
     keep: "As long as the raid exists: nothing is deleted automatically.",
@@ -202,12 +202,12 @@ const ROWS: Row[] = [
     who: "The guild's members and the run's Discord channel.",
   },
   {
-    title: "Guild quests",
-    data: "Quest (title, description, objective, reward, spots, deadline) and its giver; for each player who takes it: their main character's name, the steps (taken, turned in, validated, reward handed over, received) with their date, the note left when turning in or in reply; your reliability (quests done, given, rewards paid), computed from these steps.",
-    why: "Offering favors between guild members and tracking the handover of rewards, which happens in game.",
-    basis: "Contract",
-    keep: "Deleted automatically 12 months after their last activity, unless a player is still on them, with their Discord message. The bot's private messages: deleted 7 days after they are sent.",
-    who: "The guild's members (board, player sheet) and the Discord quests channel.",
+    title: "Consumables tracking",
+    data: "Each guild's setting (on or off, set by an officer) and your answer for each guild (accepted, declined or not given yet). Only with your consent: the amounts of the consumables requested for raids, counted by your addon in your bags and bank, and your answer to the call started in raid.",
+    why: "Knowing, before and during a raid, who has their flasks and potions, among the players who are happy to share it.",
+    basis: "Consent",
+    keep: "Your answer: as long as you are a member of the guild; it is also noted in your account log. The amounts: replaced at each sync, deleted if you withdraw your consent (Account) or if the guild turns tracking off.",
+    who: "The guild's members (the raids' Preparation tab, the raid leader's addon). Without your consent, they only see \"doesn't share\", and your name is never given in raid chat. Officers see how many members accept, decline or haven't answered, not who answered what.",
   },
   {
     title: "Raid summaries (Warcraft Logs)",
@@ -228,9 +228,9 @@ const ROWS: Row[] = [
   {
     title: "In-game guild (Forever)",
     data: "The in-game guild roster recorded by a member's addon: full name, class, level, rank, guild notes (officer notes recorded by an officer, shown to officers only), online status and last login, joining and leaving; guild log (joins, departures, promotions, with names); levels reached and XP (exact time with the addon); characters attached to their players. Guild bank: tab contents, gold, deposit and withdrawal log (with names), the website account that sent each bank scan (never shown). Last scan set aside because it came from another game guild: when, the character who sent it and the game guild it carried (shown to officers and site admins when the roster is no longer up to date; replaced at the next scan set aside).",
-    why: "Showing who plays what in the guild (mains and alts), the Race to 60, the guild's history and bank.",
+    why: "Showing who plays what in the guild (mains and alts), the guild's history and bank; announcing level-ups on Discord.",
     basis: "Legitimate interest",
-    keep: "As long as the website guild is linked to the in-game guild (\"Unlink\" deletes the roster, log, levels and bank). A member who left is deleted 90 days after leaving, with their levels and attachment; the guild log after 12 months; a suggested in-game guild (and its scan) after 30 days. The \"First 60s\" podium stays. Guild bank log: 12 months; tab contents and gold: replaced at each scan, deleted when the guild is unlinked.",
+    keep: "As long as the website guild is linked to the in-game guild (\"Unlink\" deletes the roster, log, levels and bank). A member who left is deleted 90 days after leaving, with their levels and attachment; the guild log after 12 months; a suggested in-game guild (and its scan) after 30 days. Guild bank log: 12 months; tab contents and gold: replaced at each scan, deleted when the guild is unlinked.",
     who: "The guild's members; officer notes: the officers; level-up announcements: the guild's Discord channel.",
   },
   {
@@ -282,14 +282,6 @@ const ROWS: Row[] = [
     who: "The site admins. The game data serves all players.",
   },
   {
-    title: "Battle.net import (Roster)",
-    data: "List of your Battle.net account's characters: name, realm, class, level, faction.",
-    why: "Choosing the characters to import.",
-    basis: "Contract",
-    keep: "Usable for 30 minutes, then deleted within the hour. The token given by Blizzard is never kept.",
-    who: "You.",
-  },
-  {
     title: "Account e-mails",
     data: "Your address and the links sent (address confirmation: 24 hours; new password: 30 minutes), kept hashed.",
     why: "Confirming your address, resetting your password, warning you about a signup attempt with your address.",
@@ -335,10 +327,9 @@ const COOKIES: [string, string, string][] = [
 const STORAGE: [string, string][] = [
   ["fr-theme", "Chosen theme (light or dark); absent: your device's."],
   ["fr-news-seen", "Last news item read (gold dot on the \"News\" button)."],
-  ["fr-steps-hidden", "Getting started steps hidden (Roster)."],
   ["fr-view-…", "Chosen views: guild character list, Guild › Members (by character or by player, in-game roster or website sheets), talent trees, \"This week\" banner."],
   ["fr-addon-fiches", "Old choice of character sheets for the addon import: only read, never written again."],
-  ["fr-invite", "Token of a guild invitation link, with the e-mail typed when creating your account (to prefill it at login): kept 24 h at most, so the invitation survives the e-mail confirmation, and deleted as soon as you join the guild. On Roster: while you sign in (tab session)."],
+  ["fr-invite", "Token of a guild invitation link, with the e-mail typed when creating your account (to prefill it at login): kept 24 h at most, so the invitation survives the e-mail confirmation, and deleted as soon as you join the guild."],
   ["fr-guild", "Last guild opened, to land on its Home page."],
   ["fr-tab", "Last tab opened on a character sheet (tab session)."],
   ["fr-sync-key", "Your addon sync key (e.g. F9), read from the last text pasted, to remind you of it in the Sync panel."],
@@ -411,7 +402,7 @@ export function PrivacyEn() {
         <ul className="legal-list">
           <li>
             <span className="tag legal-basis">Contract</span>: the service you ask for by creating an account or using the bot
-            (account, characters, guilds, raids, absences, orders, runs, polls, guild quests, Roster Companion, account e-mails).
+            (account, characters, guilds, raids, absences, orders, runs, polls, Roster Companion, account e-mails).
           </li>
           <li>
             <span className="tag legal-basis li">Legitimate interest</span>: the website's security (log, sessions, server logs),
@@ -419,8 +410,12 @@ export function PrivacyEn() {
             (reports, feedback). You can object to it (see "Your rights").
           </li>
           <li>
-            The website doesn't ask for your consent, because it does nothing that needs it: no ads, no audience measurement, no
-            resale of data.
+            <span className="tag legal-basis li">Consent</span>: consumables tracking by the addon, only in a guild that turned it
+            on and if you accepted it. You can withdraw your consent at any time (Account): what was counted for you is deleted.
+          </li>
+          <li>
+            For everything else, the website doesn't ask for your consent, because it does nothing that needs it: no ads, no
+            audience measurement, no resale of data.
           </li>
         </ul>
       </Sec>
@@ -433,15 +428,14 @@ export function PrivacyEn() {
           </li>
           <li>
             <b>Discord</b> (Discord Inc., United States), only if you link your Discord account or use the bot. Discord receives what
-            the bot posts: announcements (nicknames, characters and specs of those signed up, Race to 60 level-ups), direct messages,
+            the bot posts: announcements (nicknames, characters and specs of those signed up, level-ups), direct messages,
             feedback, and reports in the admins' private channel. The website receives your ID and username from Discord, nothing else
             (neither your e-mail nor your servers). This data is processed by Discord, including in the United States, under its own
             privacy policy.
           </li>
           <li>
-            <b>Blizzard Entertainment</b>, for Battle.net login: the website receives your Battle.net ID and BattleTag. On Roster,
-            for the import (your account's character list) and the "Update" button (the character's public profile: level, item
-            level, active spec). The token given by Blizzard is never kept.
+            <b>Blizzard Entertainment</b>, for Battle.net login: the website receives your Battle.net ID and BattleTag. The token given
+            by Blizzard is never kept.
           </li>
           <li>
             <b>Have I Been Pwned</b>: when you choose a password, the website checks it doesn't appear in a known breach. Only the
@@ -452,7 +446,8 @@ export function PrivacyEn() {
             <b>Your addon</b>: "Copy for the game" and Roster Companion put your guilds' data in the addon, on your computer. The addon
             can pass it on in game to the players of your guild and raid who have it too; each one keeps only the guilds they belong
             to. This data includes the BiS goal of members' characters (with what the website knows of their gear and where the
-            items come from) and the open guild quests (title, giver, reward, takers). When your BiS is complete, the addon tells
+            items come from) and, if the guild turned consumables tracking on, the first names of the characters of the players who
+            accepted it. When your BiS is complete, the addon tells
             guildmates who have it (your in-game first name, your spec, the number of items), without writing anything in guild
             chat. You can turn this sharing off in the addon's options, and the BiS complete announcement separately.
           </li>

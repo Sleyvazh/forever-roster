@@ -1,6 +1,6 @@
 import { type SignupStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { cloneElement, useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, get, put, type Character } from "../api";
 import { useMe } from "../auth";
@@ -215,57 +215,3 @@ export function WeekBand() {
     </section>
   );
 }
-
-/* ---------- Démarrage ---------- */
-
-const HIDE_STEPS = "fr-steps-hidden";
-
-/** Les trois étapes : en grand quand le compte n'a aucun perso, sinon une ligne masquable tant qu'il en reste. */
-export function StartSteps({ onCreate, compact }: { onCreate: () => void; compact?: boolean }) {
-  const week = useWeek();
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_STEPS) === "1"; } catch { return false; } });
-  const s = week.data?.steps ?? { character: !compact, group: false, addon: false };
-  const steps = [
-    { done: s.character, title: t("Crée ton perso"), text: t("Nom, race, classe et spé. Le reste peut attendre, ou venir de l'addon."),
-      action: <button type="button" className="btn primary" onClick={onCreate}>{t("+ Créer mon perso")}</button> },
-    { done: s.group, title: t("Rejoins ta guilde"), text: t("Ouvre le lien d'invitation donné par ton officier, ou crée ta propre guilde."),
-      action: <Link className="btn" to="/groups">{t("Créer une guilde")}</Link> },
-    { done: s.addon, title: t("Installe l'addon"), optional: true, text: t("Il remplit ta fiche depuis le jeu : équipement, métiers, talents."),
-      action: <Link className="btn" to="/addon">{t("Page Addon")}</Link> },
-  ];
-  const current = steps.findIndex(x => !x.done);
-
-  if (compact) {
-    // Plus que l'étape facultative (l'addon) : le bandeau disparaît de lui-même
-    if (hidden || current < 0 || !week.data || steps.slice(current).every(x => x.optional)) return null;
-    const next = steps[current]!;
-    return (
-      <div className="steps-line" role="note" aria-label={t("Pour bien démarrer")}>
-        {steps.map((x, i) => (
-          <span key={x.title} className={`sl-step${x.done ? " done" : ""}`}>{x.done ? "✓" : <b className="num">{i + 1}</b>} {x.title}{x.optional && !x.done && <span className="muted small"> {t("(facultatif)")}</span>}</span>
-        ))}
-        <span className="sl-action">{small(next.action)}</span>
-        <button type="button" className="sl-hide" aria-label={t("Masquer ces étapes")} title={t("Masquer")} onClick={() => { setHidden(true); try { localStorage.setItem(HIDE_STEPS, "1"); } catch { /* masqué pour cette visite */ } }}>✕</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="start">
-      <h2>{t("Trois étapes pour commencer")}</h2>
-      <p className="muted">{t("Ta fiche sert à ta guilde pour monter les raids : classe, spés, talents, métiers et objectifs BiS. Les étapes se cochent toutes seules.")}</p>
-      <ol className="start-steps">
-        {steps.map((x, i) => (
-          <li key={x.title} className={x.done ? "done" : i === current ? "current" : ""}>
-            <span className="n" aria-hidden="true">{x.done ? "✓" : i + 1}</span>
-            <div><h3>{x.title}{x.optional && <span className="opt"> {t("facultatif")}</span>}</h3><p>{x.text}</p></div>
-            {!x.done && x.action}
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-/** Bouton d'étape en petite taille dans la ligne compacte. */
-const small = (el: ReactElement<{ className?: string }>) => cloneElement(el, { className: `${el.props.className ?? ""} sm`.trim() });

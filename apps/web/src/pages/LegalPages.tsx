@@ -104,8 +104,8 @@ function LegalNoticeFr() {
             {" "}{`${names(site)} est un projet de fan, sans lien avec Blizzard Entertainment, qui ne l'a ni approuvé ni soutenu.`}
           </li>
           <li>
-            Les noms, textes et images du jeu (objets, sorts, talents, icônes des métiers, des rôles, des objets et des classes
-            propres à WoW Retail) appartiennent à Blizzard Entertainment. Ils sont affichés pour décrire le jeu.
+            Les noms, textes et images du jeu (objets, sorts, talents, icônes des métiers, des rôles et des objets) appartiennent à
+            Blizzard Entertainment. Ils sont affichés pour décrire le jeu.
           </li>
           <li>
             Les icônes des classes et des spécialisations ont été réalisées par <b>Pahpool</b> pour le site. Elles restent son
@@ -143,13 +143,13 @@ function LegalNoticeFr() {
 
 /* ---------- Politique de confidentialité ---------- */
 
-type Basis = "Contrat" | "Intérêt légitime";
+type Basis = "Contrat" | "Intérêt légitime" | "Consentement";
 interface Row { title: string; data: ReactNode; why: ReactNode; basis: Basis; keep: ReactNode; who: ReactNode }
 
 const ROWS: Row[] = [
   {
     title: "Ton compte",
-    data: "Adresse e-mail, pseudo, mot de passe (haché : personne ne peut le relire), date de création, image du compte, langue du site et des noms du jeu, dernière version de l'addon utilisée.",
+    data: "Adresse e-mail, pseudo, mot de passe (haché : personne ne peut le relire), date de création, image du compte, langue du site, dernière version de l'addon utilisée.",
     why: "Te connecter, t'envoyer les e-mails du compte, te montrer dans tes guildes.",
     basis: "Contrat",
     keep: "Tant que le compte existe.",
@@ -165,7 +165,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Tes persos",
-    data: "Nom, royaume, race, classe, spés, niveau, talents, équipement et objectifs, métiers et patrons, consommables comptés par l'addon, notes, portrait. Ce qu'envoient l'addon et Roster Companion : ces informations, tes inscriptions faites en jeu et la version de l'addon ; GUID du perso en jeu et nom complet (envoyés par l'addon). Sur Forever, le niveau d'une fiche rangée dans une guilde liée au jeu suit la liste de guilde ; pour un perso que la liste ne connaît pas, l'officier qui a fixé son niveau, et quand ; pour une fiche créée par un officier ou donnée par un autre membre, qui l'a fait et quand (jusqu'à ce que tu la modifies ou la synchronises). Sur Roster : identifiant Battle.net du perso, niveau d'objet et spé active lus chez Blizzard.",
+    data: "Nom, royaume, race, classe, spés, niveau, talents, équipement et objectifs, métiers et patrons, consommables comptés par l'addon (seulement avec ton accord : voir « Suivi des consommables »), notes, portrait. Ce qu'envoient l'addon et Roster Companion : ces informations, tes inscriptions faites en jeu et la version de l'addon ; GUID du perso en jeu et nom complet (envoyés par l'addon). Sur Forever, le niveau d'une fiche rangée dans une guilde liée au jeu suit la liste de guilde ; pour un perso que la liste ne connaît pas, l'officier qui a fixé son niveau, et quand ; pour une fiche créée par un officier ou donnée par un autre membre, qui l'a fait et quand (jusqu'à ce que tu la modifies ou la synchronises).",
     why: "Tenir ta fiche à jour et préparer les raids ; un niveau juste pour les sorties et la guilde.",
     basis: "Contrat",
     keep: "Tant que le perso existe (tu peux le supprimer), et au plus tant que le compte existe.",
@@ -205,7 +205,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Bilans de raid : présence et butin",
-    data: "Prénoms en jeu des joueurs du raid, y compris ceux qui n'ont pas de compte sur le site ; heures de présence ; objets reçus et comment (conseil, votes, jet) ; quantités de consommables lors d'un appel ; perso qui a fait le relevé ; corrections du compte des objets par les officiers.",
+    data: "Prénoms en jeu des joueurs du raid, y compris ceux qui n'ont pas de compte sur le site ; heures de présence ; objets reçus et comment (conseil, votes, jet) ; quantités de consommables lors d'un appel (seulement pour les joueurs qui ont accepté leur suivi) ; perso qui a fait le relevé ; corrections du compte des objets par les officiers.",
     why: "Suivre la présence et le compte des objets reçus, pour un butin équitable.",
     basis: "Intérêt légitime",
     keep: "Tant que le raid existe : rien n'est effacé automatiquement.",
@@ -228,12 +228,12 @@ const ROWS: Row[] = [
     who: "Les membres de la guilde et le salon Discord de la sortie.",
   },
   {
-    title: "Quêtes de guilde",
-    data: "Quête (titre, description, objectif, récompense, places, échéance) et son donneur ; pour chaque preneur : le nom de son perso principal, les étapes (prise, rendue, validée, récompense remise, reçue) avec leur date, le mot laissé au rendu ou en réponse ; ta fiabilité (quêtes faites, données, récompenses payées), calculée à partir de ces étapes.",
-    why: "Proposer des services entre membres de la guilde et suivre la remise des récompenses, qui se fait en jeu.",
-    basis: "Contrat",
-    keep: "Effacées automatiquement 12 mois après leur dernière activité, sauf si un preneur est encore en cours, avec leur message Discord. Messages privés du bot : effacés 7 jours après leur envoi.",
-    who: "Les membres de la guilde (tableau, fiche du joueur) et le salon Discord des quêtes.",
+    title: "Suivi des consommables",
+    data: "Le réglage de chaque guilde (activé ou coupé, par un officier) et ta réponse pour chaque guilde (acceptée, refusée ou pas encore donnée). Avec ton accord seulement : les quantités des consommables demandés pour les raids, comptées par ton addon dans tes sacs et ta banque, et ta réponse à l'appel lancé en raid.",
+    why: "Savoir, avant et pendant un raid, qui a ses flacons et ses potions, parmi les joueurs qui veulent bien le partager.",
+    basis: "Consentement",
+    keep: "Ta réponse : tant que tu es membre de la guilde ; elle est aussi notée dans le journal de ton compte. Les quantités : remplacées à chaque synchro, effacées si tu retires ton accord (Compte) ou si la guilde coupe le suivi.",
+    who: "Les membres de la guilde (onglet Préparation des raids, addon du chef de raid). Sans ton accord, ils voient seulement « ne partage pas », et ton nom n'est jamais donné dans le chat du raid. Les officiers voient combien de membres acceptent, refusent ou n'ont pas répondu, pas qui a répondu quoi.",
   },
   {
     title: "Résumés de raid (Warcraft Logs)",
@@ -254,9 +254,9 @@ const ROWS: Row[] = [
   {
     title: "Guilde du jeu (Forever)",
     data: "Liste de la guilde du jeu relevée par l'addon d'un membre : nom complet, classe, niveau, rang, notes de guilde (notes d'officier relevées par un officier, montrées aux officiers seulement), en ligne et dernière connexion, arrivée et départ ; journal de guilde (arrivées, départs, promotions, avec les noms) ; niveaux atteints et XP (heure exacte avec l'addon) ; rattachement des persos à leurs joueurs. Banque de la guilde : contenu des onglets, or, journal des dépôts et retraits (avec les noms), le compte du site qui a envoyé chaque relevé de la banque (jamais affiché). Dernier relevé écarté parce qu'il venait d'une autre guilde du jeu : quand, le perso qui l'a envoyé et la guilde du jeu qu'il portait (montrés aux officiers et aux admins du site quand la liste n'est plus à jour ; remplacés au relevé écarté suivant).",
-    why: "Montrer qui joue quoi dans la guilde (mains et alts), la Course au 60, l'historique et la banque de la guilde.",
+    why: "Montrer qui joue quoi dans la guilde (mains et alts), l'historique et la banque de la guilde ; annoncer les montées de niveau sur Discord.",
     basis: "Intérêt légitime",
-    keep: "Tant que la guilde du site est liée à la guilde du jeu (« Délier » efface la liste, le journal, les niveaux et la banque). Un membre parti est effacé 90 jours après son départ, avec ses niveaux et son rattachement ; le journal de guilde au bout de 12 mois ; une guilde du jeu proposée (et son relevé) au bout de 30 jours. Le podium « Premiers 60 » reste. Journal de la banque de guilde : 12 mois ; contenu des onglets et or : remplacés à chaque relevé, effacés quand la guilde est déliée.",
+    keep: "Tant que la guilde du site est liée à la guilde du jeu (« Délier » efface la liste, le journal, les niveaux et la banque). Un membre parti est effacé 90 jours après son départ, avec ses niveaux et son rattachement ; le journal de guilde au bout de 12 mois ; une guilde du jeu proposée (et son relevé) au bout de 30 jours. Journal de la banque de guilde : 12 mois ; contenu des onglets et or : remplacés à chaque relevé, effacés quand la guilde est déliée.",
     who: "Les membres de la guilde ; notes d'officier : les officiers ; annonces de niveaux : le salon Discord de la guilde.",
   },
   {
@@ -308,14 +308,6 @@ const ROWS: Row[] = [
     who: "Les admins du site. Les données du jeu servent à tous les joueurs.",
   },
   {
-    title: "Import Battle.net (Roster)",
-    data: "Liste des persos de ton compte Battle.net : nom, royaume, classe, niveau, faction.",
-    why: "Choisir les persos à importer.",
-    basis: "Contrat",
-    keep: "Utilisable 30 minutes, puis effacée dans l'heure. Le jeton donné par Blizzard n'est jamais gardé.",
-    who: "Toi.",
-  },
-  {
     title: "E-mails du compte",
     data: "Ton adresse et les liens envoyés (confirmation d'adresse : 24 heures ; nouveau mot de passe : 30 minutes), gardés hachés.",
     why: "Confirmer ton adresse, réinitialiser ton mot de passe, te prévenir d'une tentative d'inscription avec ton adresse.",
@@ -361,10 +353,9 @@ const COOKIES: [string, string, string][] = [
 const STORAGE: [string, string][] = [
   ["fr-theme", "Thème choisi (clair ou sombre) ; absent : celui de ton appareil."],
   ["fr-news-seen", "Dernière nouveauté lue (point doré du bouton « Nouveautés »)."],
-  ["fr-steps-hidden", "Étapes de démarrage masquées (Roster)."],
   ["fr-view-…", "Affichages choisis : liste des persos de la guilde, Guilde › Membres (par perso ou par joueur, liste du jeu ou fiches du site), arbres de talents, bandeau « Cette semaine »."],
   ["fr-addon-fiches", "Ancien choix des fiches à l'import de l'addon : seulement relu, plus jamais écrit."],
-  ["fr-invite", "Jeton du lien d'invitation à une guilde, avec l'e-mail saisi en créant ton compte (pour le préremplir à la connexion) : gardés 24 h au plus, pour que l'invitation survive à la confirmation de l'e-mail, et effacés dès que tu rejoins la guilde. Sur Roster : le temps de te connecter (session de l'onglet)."],
+  ["fr-invite", "Jeton du lien d'invitation à une guilde, avec l'e-mail saisi en créant ton compte (pour le préremplir à la connexion) : gardés 24 h au plus, pour que l'invitation survive à la confirmation de l'e-mail, et effacés dès que tu rejoins la guilde."],
   ["fr-guild", "Dernière guilde ouverte, pour arriver sur son Accueil."],
   ["fr-tab", "Dernier onglet ouvert d'une fiche de perso (session de l'onglet)."],
   ["fr-sync-key", "Ta touche de synchro de l'addon (ex. F9), lue dans le dernier texte collé, pour la rappeler dans le panneau Synchro."],
@@ -441,7 +432,7 @@ function PrivacyFr() {
         <ul className="legal-list">
           <li>
             <span className="tag legal-basis">Contrat</span> : le service que tu demandes en créant un compte ou en utilisant le bot
-            (compte, persos, guildes, raids, absences, commandes, sorties, sondages, quêtes de guilde, Roster Companion, e-mails du compte).
+            (compte, persos, guildes, raids, absences, commandes, sorties, sondages, Roster Companion, e-mails du compte).
           </li>
           <li>
             <span className="tag legal-basis li">Intérêt légitime</span> : la sécurité du site (journal, sessions, journaux du
@@ -449,8 +440,13 @@ function PrivacyFr() {
             (signalements, avis). Tu peux t'y opposer (voir « Tes droits »).
           </li>
           <li>
-            Le site ne te demande pas ton consentement, car il ne fait rien qui en ait besoin : pas de publicité, pas de mesure
-            d'audience, pas de revente de données.
+            <span className="tag legal-basis li">Consentement</span> : le suivi des consommables par l'addon, seulement dans une
+            guilde qui l'a activé et si tu l'as accepté. Tu retires ton accord quand tu veux (Compte) : ce qui a été compté pour toi
+            est effacé.
+          </li>
+          <li>
+            Pour le reste, le site ne te demande pas ton consentement, car il ne fait rien qui en ait besoin : pas de publicité,
+            pas de mesure d'audience, pas de revente de données.
           </li>
         </ul>
       </Sec>
@@ -463,14 +459,13 @@ function PrivacyFr() {
           </li>
           <li>
             <b>Discord</b> (Discord Inc., États-Unis), seulement si tu lies ton compte Discord ou utilises le bot. Discord reçoit ce
-            que le bot publie : annonces (pseudos, persos et spés des inscrits, montées de niveau de la Course au 60), messages privés, avis, et les signalements dans le
+            que le bot publie : annonces (pseudos, persos et spés des inscrits, montées de niveau), messages privés, avis, et les signalements dans le
             salon privé des admins. Le site reçoit de Discord ton identifiant et ton pseudo, rien d'autre (ni ton e-mail, ni tes
             serveurs). Ces données sont traitées par Discord, y compris aux États-Unis, selon sa propre politique de confidentialité.
           </li>
           <li>
             <b>Blizzard Entertainment</b>, pour la connexion avec Battle.net : le site reçoit ton identifiant Battle.net et ton
-            BattleTag. Sur Roster, pour l'import (liste des persos de ton compte) et le bouton « Mettre à jour » (profil public du
-            perso : niveau, niveau d'objet, spé active). Le jeton donné par Blizzard n'est jamais gardé.
+            BattleTag. Le jeton donné par Blizzard n'est jamais gardé.
           </li>
           <li>
             <b>Have I Been Pwned</b> : quand tu choisis un mot de passe, le site vérifie qu'il n'apparaît pas dans une fuite connue.
@@ -481,8 +476,8 @@ function PrivacyFr() {
             <b>Ton addon</b> : « Copier pour le jeu » et Roster Companion mettent les données de tes guildes dans l'addon, sur ton
             ordinateur. L'addon peut les transmettre en jeu aux joueurs de ta guilde et de ton raid qui l'ont aussi ; chacun ne garde
             que les guildes dont il fait partie. Ces données comprennent l'Objectif BiS des persos des membres (avec ce que le site
-            sait de leur équipement et la provenance des objets visés) et les quêtes de guilde en cours (titre, donneur,
-            récompense, preneurs). Quand ta BiS est complète, l'addon le dit aux guildés qui l'ont (ton prénom en jeu, ta spé, le
+            sait de leur équipement et la provenance des objets visés) et, si la guilde a activé le suivi des consommables, les
+            prénoms des persos des joueurs qui l'ont accepté. Quand ta BiS est complète, l'addon le dit aux guildés qui l'ont (ton prénom en jeu, ta spé, le
             nombre d'objets), sans rien écrire dans le chat de guilde. Tu peux couper ce partage dans les options de l'addon, et
             l'annonce de BiS complète à part.
           </li>
