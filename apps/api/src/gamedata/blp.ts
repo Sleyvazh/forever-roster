@@ -111,9 +111,3 @@ export async function blpToJpeg(blp: Buffer) {
   return sharp(img.data, { raw: { width: img.width, height: img.height, channels: 4 } })
     .resize(56, 56, { fit: "fill" }).flatten({ background: "#000000" }).jpeg({ quality: 90 }).toBuffer();
 }
-
-/** BLP → PNG carré (64×64 par défaut), transparence conservée : icônes des classes propres à Retail, comme celles de rôle. */
-export async function blpToPng(blp: Buffer, size = 64) {
-  const img = decodeBlp(blp);
-  return sharp(img.data, { raw: { width: img.width, height: img.height, channels: 4 } }).resize(size, size, { fit: "fill" }).png().toBuffer();
-}

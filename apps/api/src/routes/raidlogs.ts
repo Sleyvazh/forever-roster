@@ -94,7 +94,6 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
   const ORDER: AttendanceStatus[] = ["present", "late", "left", "bench", "absent"];
   attendance.sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || x.name.localeCompare(y.name));
 
-  // Roster : pas de base des objets de Retail (celle du site est celle de Forever) ; nom donné par l'addon, s'il l'est
   const ids = [...new Set(log.loot.map(l => l.itemId))];
   const items = ids.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, ids)) : [];
   const itemOf = new Map(items.map(i => [i.id, i]));
@@ -191,7 +190,6 @@ export async function raidLogRoutes(app: FastifyInstance) {
 
     const counts = await groupLootCounts(db, id, undefined, new Date(), reqLang(req));
     const countOf = new Map(counts.rows.map(r => [r.characterId, r]));
-    // Roster : pas de base des objets de Retail (nom donné par l'addon, s'il l'est)
     const itemIds = [...new Set(logs.flatMap(l => l.loot.map(x => x.itemId)))];
     const items = itemIds.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, itemIds)) : [];
     const itemOf = new Map(items.map(i => [i.id, i]));

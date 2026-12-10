@@ -3,7 +3,6 @@
  "Requête invalide.": "Invalid request.",
  "Erreur interne. Réessaie plus tard.": "Internal error. Try again later.",
  "Introuvable.": "Not found.",
- "Cette guilde n'est pas liée à ce serveur Discord : un officier la lie d'abord avec /forever-lier ou /roster-lier (salon des raids ou des commandes).": "This guild isn't linked to this Discord server: an officer links it first with /forever-lier or /roster-lier (raids or orders channel).",
  "Cet avis a plus de {v} jours, ou il a été supprimé : il n'est plus possible d'y répondre.": "This feedback is more than {v} days old, or it was deleted: it can no longer be answered.",
  "L'auteur de cet avis n'est plus joignable : l'avis est clos depuis plus de {v} jours.": "The author of this feedback can no longer be reached: it has been closed for more than {v} days.",
  "Cette sortie n'existe plus.": "This run no longer exists.",
@@ -12,7 +11,6 @@
  "Aucun de tes persos n'a le niveau de {name} ({min}-{max}).": "None of your characters has the level for {name} ({min}-{max}).",
  "Tu n'as aucun perso de WoW Forever sur le site : ajoute-en un dans « Mes persos ».": "You have no WoW Forever character on the website: add one in “My characters”.",
  "Non autorisé.": "Not authorized.",
- "Ce salon n'est lié à aucune guilde (Forever Roster ou Roster). Un officier peut le lier avec /forever-lier ou /roster-lier.": "This channel isn't linked to any guild (Forever Roster or Roster). An officer can link it with /forever-lier or /roster-lier.",
  "Raid introuvable.": "Raid not found.",
  "Ce salon est déjà celui du raid récurrent « {name} » : choisis un autre salon pour {what}.": "This channel is already the one of the recurring raid “{name}”: choose another channel for {what}.",
  "Ce salon est déjà celui d'un raid récurrent d'une autre guilde : choisis un autre salon pour {what}.": "This channel is already the one of another guild's recurring raid: choose another channel for {what}.",
@@ -462,5 +460,7 @@
  "Réservé aux officiers et à celui qui a créé le raid.": "For officers and the raid's creator only.",
  "Résumé introuvable.": "Summary not found.",
  "Plusieurs guildes du site sont liées à ce serveur Discord : tape /logs dans un salon lié à ta guilde.": "Several website guilds are linked to this Discord server: type /logs in a channel linked to your guild.",
- "La guilde du jeu et l'accueil sont pour WoW Forever.": "The in-game guild and the home page are for WoW Forever."
+ "La guilde du jeu et l'accueil sont pour WoW Forever.": "The in-game guild and the home page are for WoW Forever.",
+ "Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.": "This channel isn't linked to any guild. An officer can link it with /forever-lier.",
+ "Cette guilde n'est pas liée à ce serveur Discord : un officier la lie d'abord avec /forever-lier (salon des raids ou des commandes).": "This guild isn't linked to this Discord server: an officer links it first with /forever-lier (raids or orders channel)."
 }

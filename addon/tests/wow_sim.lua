@@ -961,7 +961,7 @@ do
   ForeverRosterData = nil
 end
 
--- 8 ter. Partage des données du site entre joueurs (addon/shared/Share.lua, branché en bas de Group.lua ; file de fond
+-- 8 ter. Partage des données du site entre joueurs (protocole de la 1.7.3, addon/tests/fixtures/Share-1.7.3.lua ; file de fond
 -- de Raid.lua) : annonces, demandes, morceaux, vraie signature du site (sample.frg, clé de test des fixtures), refus,
 -- mes champs personnels et mes inscriptions faites en jeu gardés, raid, relais, option coupée, combat, pas de tempête,
 -- Roster Companion. Les autres joueurs sont d'autres exemplaires de Share.lua (même horloge, mêmes minuteurs) reliés
@@ -1042,7 +1042,7 @@ local function sharing()
     opts = opts or {}
     local cl = { name = name, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {}, notes = {}, sent = {}, chars = opts.chars or { name } }
     local cns = { L = ns.L, N = ns.N, Crypto = ns.Crypto, SITE_KEYS = ns.SITE_KEYS }
-    assert(loadfile("addon/shared/Share.lua"))("ForeverRoster", cns)
+    assert(loadfile("addon/tests/fixtures/Share-1.7.3.lua"))("ForeverRoster", cns)
     cl.Sh = cns.Share
     cl.Sh.random = function() return opts.rand or 0.5 end
     cl.Sh.Setup({
@@ -4518,7 +4518,7 @@ bisInGame()
 
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
--- fichier, mêmes fonctions de compression), soit l'ancienne (addon/shared/Share.lua, celle de la 1.7.3 et de Roster),
+-- fichier, mêmes fonctions de compression), soit l'ancienne (addon/tests/fixtures/Share-1.7.3.lua, celle de la 1.7.3),
 -- qui n'écoute pas les préfixes réservés. Compressé entre nouvelles versions, en clair dès qu'une ancienne demande,
 -- repli sur le clair si le compressé est illisible, « bombe » refusée, débit plafonné, rien en combat.
 local function sharingZ()
@@ -4597,7 +4597,7 @@ local function sharingZ()
     opts = opts or {}
     local cl = { name = name, new = opts.new or false, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {}, sent = {}, bulk = {}, chars = opts.chars or { name } }
     local cns = { L = ns.L, N = ns.N, Crypto = ns.Crypto, SITE_KEYS = ns.SITE_KEYS, Inflate = ns.Inflate }
-    assert(loadfile(cl.new and "addon/ForeverRoster/Share.lua" or "addon/shared/Share.lua"))("ForeverRoster", cns)
+    assert(loadfile(cl.new and "addon/ForeverRoster/Share.lua" or "addon/tests/fixtures/Share-1.7.3.lua"))("ForeverRoster", cns)
     cl.Sh = cns.Share
     cl.Sh.random = function() return opts.rand or 0.5 end
     local adapter = {

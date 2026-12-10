@@ -1,5 +1,6 @@
 -- Partage des données du site entre joueurs (guilde et raid), vérifiées par la signature du site.
--- Commun aux deux addons (addon/shared, copié dans chaque zip) : ce fichier ne connaît ni Roster ni Forever Roster.
+-- Ancien partage (addon/shared/Share.lua jusqu'au 08/12/2026, celui de Forever Roster 1.7.3 et de Roster), gardé pour les
+-- tests : la version actuelle (addon/ForeverRoster/Share.lua) doit rester compatible avec les joueurs restés en 1.7.3.
 -- Un seul joueur colle « Copier pour le jeu » ; son addon annonce les groupes qu'il détient, et ceux qui ont une version
 -- plus ancienne (ou rien) la demandent. Chaque bloc de groupe (RRG pour Roster, FRG pour Forever Roster) est signé par
 -- le site (RSA-2048, PKCS#1 v1.5, SHA-256 : ns.Crypto.VerifyRSA, clés publiques dans ns.SITE_KEYS, SiteKey.lua).
@@ -705,7 +706,8 @@ local function onWant(sender, msg, dist)
   end
   for k, at in pairs(wanted) do if t - at >= Sh.WANT_GAP then wanted[k] = nil end end
   wanted[sender] = t
-  note(N("SHW de %s sur %s : j'annonce mes groupes dans quelques secondes."), who, dist)
+  -- Seul changement par rapport à la 1.7.3 : le texte de cette note locale (jamais envoyée), celui de la version actuelle
+  note(N("SHW de %s sur %s : j'annonce mes groupes dans quelques secondes, si personne ne vient de le faire."), who, dist)
   after(Sh.Jitter(1, 5), function() Sh.Announce(dist, true) end)
 end
 

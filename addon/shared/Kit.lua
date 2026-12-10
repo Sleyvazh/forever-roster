@@ -1,6 +1,6 @@
--- Boîte à outils commune aux addons Forever Roster et Roster (dossier addon/shared, copié dans chaque zip) :
+-- Boîte à outils de l'addon (dossier addon/shared, copié dans le zip) :
 -- fenêtres, boutons, listes, tableaux, habillages « jeu » et « site », infobulles d'objets, icônes de rôle.
--- Chaque addon pose avant ce fichier (Core.lua) : ns.db() (sa sauvegarde), ns.LOGO, et au besoin ns.palette.
+-- L'addon pose avant ce fichier (Core.lua) : ns.db() (sa sauvegarde), ns.LOGO, et au besoin ns.palette.
 local ADDON, ns = ...
 local L, N = ns.L, ns.N
 local K = {}
@@ -36,7 +36,7 @@ local C = {
   gold = { 0.902, 0.749, 0.341 }, ink = { 0.925, 0.906, 0.847 },
 }
 -- Refonte du 09/11 : plus de texte gris (comme sur le site) ; le texte est à l'encre (INK) ou d'une couleur qui a un sens
--- Couleurs propres à l'addon (Roster : argent-azur à la place de l'or), posées par son Core.lua avant ce fichier
+-- Couleurs propres à l'addon, posées par son Core.lua avant ce fichier
 for k, v in pairs(ns.palette or {}) do C[k] = v end
 local TITLE_FONT = "Interface\\AddOns\\" .. (ADDON or "ForeverRoster") .. "\\Fonts\\MarcellusSC.ttf"
 local function solid(tex, c, a) tex:SetColorTexture(c[1], c[2], c[3], a or 1) end
@@ -729,112 +729,10 @@ K.solid, K.edges, K.recolor, K.titleFont, K.diamond, K.gapX, K.atlas, K.inset, K
 K.C, K.ART, K.CLASS_COLOR = C, ART, CLASS_COLOR
 K.GOLD, K.INK, K.GREEN, K.BLUE = GOLD, INK, GREEN, BLUE
 
--- Ajouts du lot R3a (addon Roster) : fenêtre à onglets. Forever Roster garde ses propres copies (UI.lua).
-
--- Atlas vraiment présent dans ce client (atlas le vérifie désormais lui-même)
-local hasAtlas = atlas
-
--- Code couleur du chat (|cffrrggbb) d'une couleur { r, g, b } ; K.ACCENT : la couleur d'accent de l'addon (or ou argent-azur)
+-- Code couleur du chat (|cffrrggbb) d'une couleur { r, g, b }
 local function hex(c)
   local function byte(v) return math.max(0, math.min(255, math.floor(v * 255 + 0.5))) end
   return string.format("|cff%02x%02x%02x", byte(c[1]), byte(c[2]), byte(c[3]))
 end
 
--- Barre de titre de section fixe (comme « General » sur la fiche de perso) ; habillage du site : titre et filet
-local function headerBar(parent, y, text)
-  if site() then
-    local fs = parent:CreateFontString(nil, "ARTWORK")
-    titleFont(fs, 15)
-    fs:SetPoint("TOPLEFT", 8, y - 6)
-    fs:SetText(text)
-    local rule = parent:CreateTexture(nil, "BORDER")
-    rule:SetPoint("TOPLEFT", 8, y - 26) rule:SetPoint("TOPRIGHT", -8, y - 26) rule:SetHeight(1) solid(rule, C.line)
-    return fs
-  end
-  local bg = parent:CreateTexture(nil, "BACKGROUND")
-  bg:SetPoint("TOP", 0, y) bg:SetSize(340, 34)
-  if not hasAtlas(bg, ART.header) then solid(bg, C.panel2, 0.85) end
-  local fs = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  fs:SetPoint("CENTER", bg, "CENTER", 0, 1)
-  fs:SetText(text)
-  return fs
-end
-
--- Onglet à icône sur le côté droit de la fenêtre (habillage du jeu) : textures de Forever si le client les a,
--- sinon cadre sombre et liseré à la couleur d'accent. t = { key, label, icon } ; b:SetOn(choisi)
-local function sideTab(parent, index, t, onClick)
-  local b = CreateFrame("Button", nil, parent)
-  b:SetSize(54, 54)
-  b:SetPoint("TOPLEFT", parent, "TOPRIGHT", -4, -44 - (index - 1) * 58)
-  b:SetFrameLevel((parent:GetFrameLevel() or 1) + 5)
-  local bg = b:CreateTexture(nil, "BACKGROUND")
-  bg:SetSize(54, 60) bg:SetPoint("CENTER")
-  local drawn = not hasAtlas(bg, ART.tab)
-  b.edges = false
-  if drawn then
-    bg:ClearAllPoints() bg:SetAllPoints() solid(bg, C.panel, 0.95)
-    b.edges = edges(b, C.line2)
-  end
-  local icon = b:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(drawn and 40 or 46, drawn and 40 or 46) icon:SetPoint("CENTER", drawn and 0 or -3, 0)
-  icon:SetTexture(t.icon)
-  local okMask, mask = pcall(b.CreateMaskTexture, b)
-  if not drawn and okMask and mask and hasAtlas(mask, ART.tabMask) then
-    mask:SetSize(54, 60) mask:SetPoint("CENTER")
-    icon:AddMaskTexture(mask)
-  else
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  end
-  b.selected = b:CreateTexture(nil, "OVERLAY")
-  b.selected:SetSize(54, 60) b.selected:SetPoint("CENTER")
-  if drawn or not hasAtlas(b.selected, ART.tabSelected) then b.selected:SetAllPoints() solid(b.selected, C.gold, 0.22) end
-  b.selected:Hide()
-  local hl = b:CreateTexture(nil, "HIGHLIGHT")
-  hl:SetSize(54, 60) hl:SetPoint("CENTER")
-  if drawn or not hasAtlas(hl, ART.tabHover) then hl:SetAllPoints() hl:SetColorTexture(1, 1, 1, 0.12) end
-  function b:SetOn(on)
-    if on then self.selected:Show() else self.selected:Hide() end
-    if self.edges then recolor(self.edges, on and C.gold or C.line2) end
-  end
-  b:SetScript("OnClick", function() if onClick then onClick(t.key) end end)
-  b:SetScript("OnEnter", function(self)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(t.label)
-    GameTooltip:Show()
-  end)
-  b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-  return b
-end
-
--- Onglet du site : texte sur la bande sous le titre, souligné à la couleur d'accent avec un losange quand il est choisi
-local function topTab(parent, index, t, onClick, width)
-  width = width or 98
-  local b = CreateFrame("Button", nil, parent)
-  b:SetSize(width, 28)
-  b:SetPoint("TOPLEFT", parent, "TOPLEFT", 1 + (index - 1) * width, -28)
-  local icon = b:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(16, 16) icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) icon:SetTexture(t.icon)
-  local label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  label:SetText(t.label)
-  local w = 20 + (label.GetStringWidth and label:GetStringWidth() or 50)
-  icon:SetPoint("LEFT", b, "CENTER", -w / 2, 0)
-  label:SetPoint("LEFT", icon, "RIGHT", 4, 0)
-  b.label, b.icon = label, icon
-  b.selected = b:CreateTexture(nil, "OVERLAY")
-  b.selected:SetPoint("BOTTOMLEFT", 10, 0) b.selected:SetPoint("BOTTOMRIGHT", -10, 0) b.selected:SetHeight(2) solid(b.selected, C.gold)
-  b.mark = diamond(b, 6, C.gold)
-  b.mark:SetPoint("CENTER", b, "BOTTOM", 0, 1)
-  local hl = b:CreateTexture(nil, "HIGHLIGHT")
-  hl:SetAllPoints() solid(hl, C.panel2, 0.8)
-  function b:SetOn(on)
-    if on then self.selected:Show() self.mark:Show() label:SetTextColor(C.gold[1], C.gold[2], C.gold[3]) icon:SetDesaturated(false)
-    else self.selected:Hide() self.mark:Hide() label:SetTextColor(C.ink[1], C.ink[2], C.ink[3]) icon:SetDesaturated(true) end
-  end
-  b:SetOn(false)
-  b:SetScript("OnClick", function() if onClick then onClick(t.key) end end)
-  return b
-end
-
-K.hasAtlas, K.hex, K.headerBar, K.sideTab, K.topTab = hasAtlas, hex, headerBar, sideTab, topTab
-K.ACCENT = hex(C.gold)
+K.hex = hex

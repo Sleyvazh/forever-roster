@@ -46,10 +46,8 @@ toc_field() { sed -n "s/^## $2:[[:space:]]*//p" "$1" 2>/dev/null | head -n 1 | t
 fmt_date() { date -d "$1" '+%d/%m/%Y %H:%M' 2>/dev/null || printf '%s' "$1"; }
 
 DOMAIN=$(env_get DOMAIN)
-RETAIL_DOMAIN=$(env_get RETAIL_DOMAIN)
 case $DOMAIN in '' | localhost) DOMAIN=forever-roster.sleyvazh.fr ;; esac
 DOMAINS=("$DOMAIN")
-[ -n "$RETAIL_DOMAIN" ] && DOMAINS+=("$RETAIL_DOMAIN")
 NOW=$(date +%s)
 
 printf '%sForever Roster : vérification avant lancement (lecture seule), %s%s\n' "$B" "$(date '+%d/%m/%Y %H:%M')" "$Z"
@@ -105,7 +103,7 @@ fi
 # ---------------------------------------------------------------------------------------------------------------------
 section "Site et API (adresses publiques)"
 for d in "${DOMAINS[@]}"; do
-  if [ "$d" = "$DOMAIN" ]; then game=forever; else game=retail; fi
+  game=forever
   fetch "https://$d/api/health"
   if [ "$CODE" = 200 ] && [[ $BODY == *'"ok":true'* ]]; then ok "https://$d/api/health répond"
   else ko "https://$d/api/health : HTTP $CODE (sudo docker compose logs --tail=50 api web)"; fi
@@ -312,7 +310,6 @@ else
   check_vars "Discord" DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET DISCORD_BOT_TOKEN INTERNAL_API_SECRET
   check_vars "Partage signé" SYNC_SIGNING_KEY
   check_pair "Battle.net" BNET_CLIENT_ID BNET_CLIENT_SECRET "connexion Battle.net désactivée, facultative pour Forever"
-  check_pair "Roster (Retail)" RETAIL_ORIGIN RETAIL_DOMAIN "deuxième adresse désactivée"
 fi
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -327,12 +324,6 @@ elif [ -n "${INTERFACE_SORTIE:-}" ]; then
   else ko "ForeverRoster $fr_ver : ## Interface: $fr_iface, le client de sortie est en $INTERFACE_SORTIE"; fi
 else
   unk "ForeverRoster $fr_ver : ## Interface: $fr_iface, à comparer au client de sortie (en jeu : /run print((select(4, GetBuildInfo())))), puis INTERFACE_SORTIE=<numéro> bash scripts/launch-check.sh"
-fi
-ro_toc=addon/Roster/Roster.toc
-if [ -n "$(toc_field "$ro_toc" Interface)" ]; then
-  ok "Roster $(toc_field "$ro_toc" Version) : ## Interface: $(toc_field "$ro_toc" Interface) (WoW Retail, rien à changer pour Forever)"
-else
-  ko "$ro_toc : « ## Interface » illisible"
 fi
 
 fetch "https://$DOMAIN/downloads/ForeverRoster.json"

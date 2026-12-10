@@ -1,6 +1,6 @@
 -- Données des groupes (FRG v1, collées depuis le site) : inscriptions aux raids en jeu,
 -- patrons recherchés et BiS (infobulles, sacs, alerte au butin), patrons « recherchés » marqués en jeu ; partage des
--- groupes signés par le site avec la guilde et le raid (addon/shared/Share.lua, en bas de ce fichier).
+-- groupes signés par le site avec la guilde et le raid (Share.lua, en bas de ce fichier).
 local _, ns = ...
 local L, N = ns.L, ns.N
 local G = {}
@@ -622,7 +622,7 @@ end
 ns.on("CHAT_MSG_LOOT", function(...) G.OnLoot(...) end)
 
 --------------------------------------------------------------------------------------------------------------------
--- Partage entre joueurs (addon/shared/Share.lua) : un joueur colle les données du site (ou les reçoit de Roster
+-- Partage entre joueurs (Share.lua) : un joueur colle les données du site (ou les reçoit de Roster
 -- Companion), son addon les annonce à la guilde et au raid ; les addons qui ont une version plus ancienne (ou rien)
 -- la demandent, la vérifient (signature du site, ligne M : un de mes persos est membre du groupe) et l'appliquent en
 -- gardant mes champs personnels. Option : ForeverRosterDB.share (nil : oui, par défaut ; false : ni annonce ni envoi,

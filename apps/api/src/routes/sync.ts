@@ -14,8 +14,7 @@ import { N, reqLang } from "../lib/i18n";
 import { CACHE_MAX_BYTES, receiveCache } from "../gamedata/cache-store";
 
 /**
- * Synchro de Roster Companion (lot K1), jeton de l'appareil obligatoire. Le jeu suit l'adresse appelée (un site,
- * deux adresses) : l'appli appelle forever-roster.… pour Forever et roster.… pour Retail, avec le même jeton.
+ * Synchro de Roster Companion (lot K1), jeton de l'appareil obligatoire.
  */
 const key = z.string().trim().min(3).max(100);
 

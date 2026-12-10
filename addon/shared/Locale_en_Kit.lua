@@ -15,7 +15,6 @@ T["Données de %s reçues de %s (site : %s)."] = "Data for %s received from %s (
 
 -- Journal du partage (Share.lua : /fr partage, texte copié pour le diagnostic)
 T["Demande SHW envoyée sur %s."] = "SHW request sent on %s."
-T["SHW de %s sur %s : j'annonce mes groupes dans quelques secondes."] = "SHW from %s on %s: announcing my groups in a few seconds."
 T["SHW de %s sur %s : ignoré, %s."] = "SHW from %s on %s: ignored, %s."
 T["Annonce SHV faite sur %s : %s, version du %s."] = "SHV announcement made on %s: %s, version of %s."
 T["Annonce SHV de %s sur %s : %s, version du %s."] = "SHV announcement from %s on %s: %s, version of %s."

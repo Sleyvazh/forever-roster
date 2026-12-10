@@ -107,7 +107,7 @@ check(big and #big[1].members == 120, "ligne M : plus de 40 persos")
 -- personnels (5 et 6 des lignes R) hors de la signature
 local function read(path) local f = io.open(path) if not f then return nil end local t = f:read("*a") f:close() return t end
 local SNS = {}
-for _, path in ipairs({ "addon/shared/Crypto.lua", "addon/shared/SiteKey.lua", "addon/tests/fixtures/SiteKeyTest.lua", "addon/shared/Share.lua" }) do
+for _, path in ipairs({ "addon/shared/Crypto.lua", "addon/shared/SiteKey.lua", "addon/tests/fixtures/SiteKeyTest.lua", "addon/tests/fixtures/Share-1.7.3.lua" }) do
   assert(loadfile(path))("ForeverRoster", SNS)
 end
 -- 1.7.8 : une ligne W, V, J ou K abîmée est ignorée sans erreur

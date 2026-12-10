@@ -1,8 +1,7 @@
 -- Partage des données du site entre joueurs (guilde et raid), vérifiées par la signature du site.
--- COPIE DE FOREVER ROSTER (1.7.4, décision de Flo du 12/11/2026) : ce fichier part de addon/shared/Share.lua, que Roster
--- (Retail) garde tel quel, et lui ajoute le format compressé (SHZ, plus bas). Dans le zip de Forever Roster, il
--- remplace le fichier commun de même nom (apps/web/addon-zip.ts). Une correction qui vaut pour les deux addons se fait
--- dans les deux fichiers. Il ne connaît toujours rien de Forever Roster : tout passe par l'adaptateur (Setup).
+-- Forever Roster 1.7.4 (décision de Flo du 12/11/2026) : l'ancien partage commun aux deux addons, plus le format
+-- compressé (SHZ, plus bas). L'ancienne version, celle des joueurs restés en 1.7.3, est gardée pour les tests
+-- (addon/tests/fixtures/Share-1.7.3.lua). Il ne connaît rien de Forever Roster : tout passe par l'adaptateur (Setup).
 -- Un seul joueur colle « Copier pour le jeu » ; son addon annonce les groupes qu'il détient, et ceux qui ont une version
 -- plus ancienne (ou rien) la demandent. Chaque bloc de groupe (RRG pour Roster, FRG pour Forever Roster) est signé par
 -- le site (RSA-2048, PKCS#1 v1.5, SHA-256 : ns.Crypto.VerifyRSA, clés publiques dans ns.SITE_KEYS, SiteKey.lua).

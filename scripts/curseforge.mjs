@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Envoi d'un addon sur CurseForge (API d'envoi des auteurs : https://wow.curseforge.com/api).
+ * Envoi de l'addon sur CurseForge (API d'envoi des auteurs : https://wow.curseforge.com/api).
  *
- *   node scripts/curseforge.mjs --tag roster-v0.3.2          (ce que fait l'Action sur un tag)
- *   node scripts/curseforge.mjs Roster --type beta --dry-run  (prépare le zip et le texte, sans rien envoyer)
+ *   node scripts/curseforge.mjs --tag forever-v1.7.9                (ce que fait l'Action sur un tag)
+ *   node scripts/curseforge.mjs ForeverRoster --type beta --dry-run  (prépare le zip et le texte, sans rien envoyer)
  *
  * - Zip : celui du site, octet pour octet (apps/web/addon-zip.ts), nommé <dossier>-<version>.zip.
- * - Version : celle du .toc ; avec --tag, le tag doit la reprendre (roster-v0.3.2 pour 0.3.2), sinon rien ne part.
+ * - Version : celle du .toc ; avec --tag, le tag doit la reprendre (forever-v1.7.9 pour 1.7.9), sinon rien ne part.
  *   Suffixe -beta ou -alpha : fichier Beta ou Alpha ; sinon Release (le seul que l'appli CurseForge installe d'office).
  * - Changements : section « ## <version> » de addon/<dossier>/CHANGELOG.md (obligatoire sur CurseForge).
- * - Versions du jeu : lues dans « ## Interface » (120100 → 12.1.0, 120105 → 12.1.5), retrouvées dans la liste de
+ * - Versions du jeu : lues dans « ## Interface » (16001 → 1.60.1), retrouvées dans la liste de
  *   CurseForge ; celles qu'il n'a pas encore sont ignorées (avertissement), aucune : échec.
- * - Projet : « ## X-Curse-Project-ID » du .toc, sinon la variable CF_PROJECT_ROSTER ou CF_PROJECT_FOREVER.
+ * - Projet : « ## X-Curse-Project-ID » du .toc, sinon la variable CF_PROJECT_FOREVER.
  * - Jeton : variable d'environnement CF_API_TOKEN (secret GitHub), jamais affiché ni écrit.
  */
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -21,7 +21,6 @@ import { addonZipData } from "../apps/web/addon-zip.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADDONS = {
-  Roster: { prefix: "roster", projectVar: "CF_PROJECT_ROSTER" },
   ForeverRoster: { prefix: "forever", projectVar: "CF_PROJECT_FOREVER" },
 };
 const TYPES = ["release", "beta", "alpha"];
@@ -45,12 +44,12 @@ for (let i = 0; i < argv.length; i++) {
   else fail(`Argument inconnu : ${a}`);
 }
 
-// Tag : roster-v0.3.2, forever-v1.5.6, avec -beta ou -alpha en option
+// Tag : forever-v1.7.9, avec -beta ou -alpha en option
 let tagVersion = "";
 if (opt.tag) {
   const m = /^([a-z]+)-v(\d+(?:\.\d+)+)(?:-(beta|alpha))?$/.exec(opt.tag);
   const entry = m && Object.entries(ADDONS).find(([, a]) => a.prefix === m[1]);
-  if (!m || !entry) fail(`Tag « ${opt.tag} » non reconnu : roster-v0.3.2 ou forever-v1.5.6 (suffixe -beta ou -alpha en option).`);
+  if (!m || !entry) fail(`Tag « ${opt.tag} » non reconnu : forever-v1.7.9 (suffixe -beta ou -alpha en option).`);
   if (opt.addon && opt.addon !== entry[0]) fail(`Le tag ${opt.tag} est celui de ${entry[0]}, pas de ${opt.addon}.`);
   opt.addon = entry[0];
   tagVersion = m[2];

@@ -24,8 +24,6 @@ import { sealError, sealState } from "./seal";
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
 export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string; method?: LootMethod; response?: LootResponse; detail?: string;
-  /** Roster (RRB) : nom de l'objet s'il est donné en fin de ligne (le site n'a pas la base des objets de Retail). */
-  itemName?: string;
 }
 export interface RaidLogExport {
   raidId: string; start: number; end: number; recorder: string; raidName: string;
@@ -106,7 +104,7 @@ export function parseRaidLogs(text: string): { data: RaidLogExport[]; errors: st
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith("FRB;")) { current = [line]; blocks.push(current); }
-    // Un autre bloc (de Forever, ou de l'addon Roster de Retail) termine le bilan
+    // Un autre bloc de l'addon termine le bilan (ainsi que celui d'un ancien addon Roster collé avec)
     else if (/^(FR|RR)[A-Z];/.test(line)) current = null;
     else if (current && line) current.push(line);
   }

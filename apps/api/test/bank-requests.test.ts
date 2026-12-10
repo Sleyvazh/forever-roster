@@ -184,7 +184,7 @@ describe("demander à la banque", () => {
     expect(race.map(r => r.statusCode).sort()).toEqual([201, 400]);
   });
 
-  it("pas membre : 404 ; pas de banque relevée : 400 ; guilde de Roster (Retail) : 400", async () => {
+  it("pas membre : 404 ; pas de banque relevée : 400", async () => {
     const s = await world("Les Fermes");
     const out = await sceneOf(env, "Les Etrangers", []);
     expect((await out.owner.c.post(reqUrl(s), { itemId: ITEM, quantity: 1 })).statusCode).toBe(404);
@@ -365,7 +365,7 @@ describe("banquiers", () => {
     expect(journal.find(e => e.type === "banker_unset")!.meta.name).toMatch(/Pikou$/);
   });
 
-  it("droits : un membre ou un banquier ne nomme pas (403) ; cible hors de la guilde 404 ; corps invalide 400 ; guilde de Retail 400", async () => {
+  it("droits : un membre ou un banquier ne nomme pas (403) ; cible hors de la guilde 404 ; corps invalide 400", async () => {
     const s = await world("Les Gardes");
     expect((await setBanker(s, s.p.Pikou!, s.p.Vexou!, true)).statusCode).toBe(403);
     expect((await setBanker(s, s.p.Banq!, s.p.Vexou!, true)).statusCode).toBe(403);

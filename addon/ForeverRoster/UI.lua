@@ -650,7 +650,7 @@ refreshers.options = function(p)
   rows.Add(L["Butin noté à partir de"], {
     { L["Rare"], 120, setQ(3), { color = QC[3], selected = q == 3 } }, { L["Épique"], 120, setQ(4), { color = QC[4], selected = q == 4 } },
     { L["Légendaire"], 120, setQ(5), { color = QC[5], selected = q == 5 } } })
-  -- Partage des données du site (Group.lua, addon/shared/Share.lua) : nil = oui (par défaut), false = ni annonce ni envoi
+  -- Partage des données du site (Group.lua, Share.lua) : nil = oui (par défaut), false = ni annonce ni envoi
   rows.Header(L["Partage entre joueurs"])
   local share = ForeverRosterDB.share ~= false
   rows.Add(L["Partager les données du site avec la guilde et le raid"] ..

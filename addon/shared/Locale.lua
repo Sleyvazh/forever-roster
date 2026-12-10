@@ -1,5 +1,5 @@
--- Langue de l'interface, commune aux addons Forever Roster et Roster (dossier addon/shared, copié dans chaque zip).
--- Premier fichier du .toc. Les textes sont écrits en français dans le code ; chaque addon fournit leur traduction
+-- Langue de l'interface (dossier addon/shared, copié dans le zip).
+-- Premier fichier du .toc. Les textes sont écrits en français dans le code ; l'addon fournit leur traduction
 -- anglaise (fichiers Locale_en*.lua : T["texte français"] = "English text").
 --
 --   local L, N = ns.L, ns.N
@@ -9,7 +9,7 @@
 --
 -- Langue : celle du client du jeu (GetLocale : frFR → français, toute autre → anglais), sauf si le joueur en a
 -- choisi une dans les options (sauvegarde : lang = "fr" ou "en"). Jamais traduits : messages entre addons, textes
--- pour le site (FRC, RRB…), clés de la sauvegarde, motifs de lecture du chat (chaînes du jeu : LOOT_ITEM…).
+-- pour le site (FRC, FRB…), clés de la sauvegarde, motifs de lecture du chat (chaînes du jeu : LOOT_ITEM…).
 -- Règles et vérifications : addon/tests/locale_check.lua (toutes les chaînes) et addon/tests/locale_audit.lua (jeu simulé).
 local _, ns = ...
 

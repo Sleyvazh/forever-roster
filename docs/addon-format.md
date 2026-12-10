@@ -419,156 +419,17 @@ ForeverRosterData = { v = 1, at = <unix>, app = "0.1.0",
 
 **Fichiers servis par le site** : `/downloads/ForeverRoster.zip` et `/downloads/ForeverRoster.json` (`name`, `file`, `version`, `interface`, `sha256`, `size`), lus par l'appli pour installer ou mettre à jour l'addon.
 
-# Roster : l'addon pour WoW Retail (lot R3)
+# Roster : l'addon pour WoW Retail (retiré)
 
-Addon à part (`addon/Roster`, titre « Roster », sauvegarde `RosterDB`, commande `/roster`), servi par roster.sleyvazh.fr (`/downloads/Roster.zip` et `Roster.json`). Il partage avec Forever Roster la boîte à outils `addon/shared` (fenêtres, listes, habillages, police des titres), copiée dans chaque zip à la construction du site. Interfaces annoncées : `120100, 120105` (12.1.0 et 12.1.5).
-
-Mêmes principes que les formats de Forever (une information par ligne, `;`, aucun `|`, version en tête, `END` qui compte les lignes, ajouts en fin de ligne ou nouveaux types de ligne). Les en-têtes commencent par `RR` : un texte de Roster collé dans Forever Roster (ou l'inverse) est reconnu et refusé avec un message clair, jamais mal lu.
-
-**Noms en jeu** : toujours `Prénom-Royaume`, royaume normalisé comme le jeu (`GetNormalizedRealmName`) : nom du royaume sans espaces, tirets ni points, apostrophes gardées (« Conseil des Ombres » → `ConseildesOmbres`, « Kael'Thas » → `Kael'Thas`). Pour comparer, l'addon et le site ignorent la casse, les accents, les apostrophes, les espaces, les tirets et les points du royaume (le premier tiret sépare le prénom du royaume). Le site génère ces noms avec `normalizedRealm()` et `fullName()` (`packages/game-data/src/roster-addon.ts`), l'addon avec `ns.Format.FullName` (`addon/Roster/Format.lua`).
-
-**Classes** : jetons du jeu `WARRIOR`, `PALADIN`, `HUNTER`, `ROGUE`, `PRIEST`, `DEATHKNIGHT`, `SHAMAN`, `MAGE`, `WARLOCK`, `MONK`, `DRUID`, `DEMONHUNTER`, `EVOKER`. **Spés** : clé anglaise du site (`Beast Mastery`, `Devourer`…). **Difficultés** : `normal`, `heroic`, `mythic`.
-
-## RRG, version 1 : données des groupes (site → jeu)
-
-« Copier pour le jeu » sur Roster (bouton Synchro de la barre du haut), collé dans l'onglet Synchro de l'addon (ou sa synchro rapide). Un bloc par groupe de WoW Retail, à la suite.
-
-```
-RRG;1;<groupe>;<généré le unix>;<nom du groupe>
-R;<raid>;<date unix, 0 : à définir>;<nom>;<difficulté>;<effectif>;<mon statut>;<mon perso Prénom-Royaume>;<mode de butin>
-END;<nombre de lignes R>
-```
-
-Mêmes raids que FRG (à venir ou commencés depuis moins de 3 h, puis sans date ; 15 au plus). `mon statut` et `mon perso` vides si je ne suis pas inscrit. Mode de butin sur Roster : `journal` (le butin est seulement noté) ou `council` (distribution par Roster : conseil, jets). **Pas de soft reserve sur Roster** (choix de Flo, 07/10).
-
-**Lot R3b (addon 0.2)**, après les `R`, hors du compte de `END` (un addon 0.1 les ignore) :
-
-```
-O;<persos des officiers et du propriétaire, Prénom-Royaume, séparés par des virgules>
-L;<raid>;<persos du conseil choisis pour ce raid, Prénom-Royaume, virgules>
-N;<période courte>;<période>;<perso>+<perso>:<nombre>,…
-```
-
-- `O` : conseil du butin par défaut (persos joués dans le groupe par le propriétaire et les officiers).
-- `L` : conseil choisi pour ce raid sur le site (onglet Butin du raid) ; sans `L`, le conseil est celui de `O`. Depuis l'addon 0.4.1, `L` et `O` passent après le conseil défini en jeu quand il a été réglé, et après celui que le chef de butin envoie au raid (`MC`) : voir « Conseil défini en jeu » plus bas.
-- `N` : objets reçus sur la période du groupe (colonne « Reçus » du conseil), comme FRG : libellé court (`saison`, `30 j`, `5 raids`), libellé complet, puis une entrée par joueur (ses persos du groupe joints par `+`, main d'abord) ou par perso. Même règle que la colonne « Reçus » du site (`lootSkipReason`) : tout compte sauf une réponse Off-spec ou Transmo, un jet OS ou libre, un objet gardé par le chef de butin (`ml`, détail « gardé ») et ce qu'un officier exclut. Un objet donné directement par le chef de butin (`ml`) compte. L'addon y ajoute les objets de ce soir (bilan en cours), même règle, sans ceux que le chef de butin n'a pas encore distribués.
-
-**Retours du raid de test (addon 0.3, 09/10)** : détail des objets reçus, juste après `N`, hors du compte de `END` (un addon 0.2 l'ignore) :
-
-```
-D;<perso>+<perso>:<BiS>:<Upgrade>:<jets MS>,…
-```
-
-- `D` : mêmes entrées que `N`, dans le même ordre et avec les mêmes noms, sur la même période. Trois nombres (choix de Flo, « BiS · Upgrade · Jets MS ») : conseil `bis` ; conseil `upgrade` (et le « Spé 1 » d'un historique importé) ; jet dont le détail commence par `MS`. Les autres objets qui comptent (donné directement par le chef de butin, objet seulement noté, conseil sans réponse, correction sans catégorie) sont dans le total `N` seulement : total ≥ BiS + Upgrade + MS. Un objet qui ne compte pas (`lootSkipReason`) ou qu'un officier exclut n'est dans aucun nombre. Le site omet les entrées à 0:0:0, et la ligne `D` entière quand toutes le sont : une entrée de `N` absente de `D` vaut 0:0:0.
-- Corrections du compte (lot I) : une correction peut avoir une catégorie (`bis`, `upgrade`, `ms`, ou aucune ; `kind` de `POST /api/groups/:id/loot-corrections`, colonne `loot_corrections.kind`, migration 0033) ; l'import d'un historique crée une correction BiS (« Historique Season 2 : 3 BiS ») et une correction Upgrade (« Historique Season 2 : 4 Spé 1 ») par joueur, aucune pour une catégorie à 0.
-- Exemple (`addon/tests/sample.rrg`) : `N;saison;depuis le 05/10/2026;Kaeldra-Hyjal+Vex-Kael'Thas:3,Tharok-ConseildesOmbres:2,Brumelune-Ysondre:0` puis `D;Kaeldra-Hyjal+Vex-Kael'Thas:1:1:1,Tharok-ConseildesOmbres:1:0:0` (Tharok a aussi un objet sans catégorie ; Brumelune, à 0:0:0, n'est pas dans `D`).
-
-Ordre : `O`, puis un `L` par raid (dans l'ordre des `R`), puis `N`, puis `D`, puis `M` et `Z` (partage entre joueurs, voir « Partage entre joueurs (signature du site) »). Lignes vides omises (pas de `O` sans officier, pas de `L` si aucun membre du conseil choisi n'a de perso dans le groupe : l'addon prend alors `O`).
-
-## RRR, version 1 : compo d'un raid (site → jeu)
-
-« Export pour le jeu » de l'onglet Compo d'un raid de Roster, collé dans l'onglet Synchro (ou Compo) de l'addon.
-
-```
-RRR;1;<raid>;<date unix, 0 si non fixée>;<nom du raid>;<difficulté>;<effectif>
-M;<Prénom-Royaume>;<CLASSE>;<rôle>;<spé>;<groupe>;<place>;<statut>;<source>
-END;<nombre de lignes M>
-```
-
-Comme FRR : `rôle` `Tank`, `Heal`, `DPS` ou vide ; `groupe` 1–8 et `place` 1–5 (`0;0` : inscrit pas encore placé) ; `statut` `present`, `late`, `tentative`, `alt`, `bench` ou vide ; `source` `site` ou `discord` (pour `discord`, le nom est le pseudo Discord, à inviter à la main). Ordre : placés par groupe et place, puis non placés par nom. Les macros d'invitation du site utilisent `/inv Prénom-Royaume`.
-
-## RRB, version 1 : bilan d'un raid (jeu → site)
-
-Relevé par l'addon pendant un raid chargé (même fenêtre que FRB : heure prévue passée depuis moins de 3 h, ou dans moins de 2 h ; un relevé commencé continue tant que le joueur reste dans le groupe de raid, jusqu'à 6 h après l'heure prévue). Il part avec la synchro rapide (onglet Synchro), collé sur Roster (Ctrl+V n'importe où), enregistré par un officier du groupe ou le créateur du raid.
-
-```
-RRB;1;<raid>;<début unix>;<fin unix>;<relevé par Prénom-Royaume>;<nom du raid>;<instance>;<chef 1|0>;<difficulté du jeu>
-A;<Prénom-Royaume>;<vu la 1re fois unix>;<vu la dernière fois unix>;<nombre de relevés>
-L;<objet>;<reçu par Prénom-Royaume>;<heure unix>;<boss>;<méthode>;<réponse>;<détail>;<nom de l'objet>
-E;<rencontre>;<nom du boss>;<heure de fin unix>;<1 vaincu | 0 échec>
-END;<nombre de lignes A, L et E>
-```
-
-- `A` : présence, un relevé par minute (comme FRB).
-- `L` : objet vu dans le chat (« … reçoit le butin », `CHAT_MSG_LOOT`, plus secret depuis 12.0.7) à partir de la qualité réglée dans l'addon (épique par défaut), équipement seulement depuis 0.3.1 (armes, armures, jetons : pas les composants comme les Étincelles, ni consommables, gemmes, recettes, montures, mascottes) ; chaque attribution du chef de butin est notée même si le relevé était en pause au moment du clic (/reload…), et rattrapée avant l'export ; nom de l'objet tel que le lien le montre (le site n'a pas la base des objets de Retail). En R3a `méthode`, `réponse` et `détail` sont vides (butin de groupe du jeu). **R3b** : pour un objet distribué par Roster, `reçu par` est le gagnant (pas le chef de butin qui l'a ramassé) ; `méthode` : `council` (conseil), `roll` (jets MS / OS ou jet libre), `ml` (donné directement par le chef de butin, ou gardé : détail « gardé ») ; `réponse` (conseil) : `bis`, `upgrade`, `off`, `transmo` ; `détail` comme Forever (le compte des objets reçus en dépend) : « 3 votes » (conseil), « MS 87 », « OS 54 », « jet 54 » (jet libre), « gardé » ; un jet OS ou libre, une réponse Off-spec ou Transmo et un objet gardé ne comptent pas dans « Reçus ». Un objet ramassé par le chef de butin et pas encore distribué reste à son nom, sans méthode.
-- `E` : chaque fin de rencontre (`ENCOUNTER_END`) : identifiant de la rencontre, nom du boss, heure, vaincu ou non.
-- `chef` : 1 si celui qui a relevé menait le raid au moins la moitié des relevés, **ou** s'il a distribué du butin avec Roster (R3b, comme le bilan du maître du butin sur Forever Roster). Les autres relevés apprennent les gagnants par `LW` : le bilan du chef de raid les a aussi.
-- `difficulté du jeu` : `normal`, `heroic`, `mythic` (d'après l'instance), vide si inconnue.
-
-## Messages entre addons Roster
-
-Préfixe `RosterRT`, champs séparés par `;`, canal du raid (ou du groupe ; `INSTANCE_CHAT` pour un groupe formé par la recherche de groupe). Pendant une rencontre de boss, le jeu bloque les messages d'addon (`SendAddonMessage` renvoie `AddOnMessageLockdown`, 12.0) : ils attendent dans une file et partent à la fin du combat, quand le jeu lève la restriction (`ADDON_RESTRICTION_STATE_CHANGED`), ou au nouvel essai suivant, au rythme permis (10 messages d'affilée par préfixe, puis 1 par seconde).
-
-| Message | Sens | Contenu |
-|---|---|---|
-| `VQ` / `VR;<version>` | tous | Qui a l'addon : question à l'arrivée dans un raid (ou « Redemander »), chacun répond avec sa version. Ceux qui ne répondent pas sont signalés au chef de raid, qui peut leur chuchoter d'un clic d'installer l'addon Roster (le nom seulement, sans lien). |
-| `ML;<1 \| 0>;<chef de butin Prénom-Royaume>` | chef de raid ou chef de butin → raid | R3b : distribution par Roster activée (1) ou non (0), et qui est le chef de butin. Envoyé quand ça change, quand quelqu'un rejoint le raid (au plus toutes les 10 s) et en réponse à `MQ`. |
-| `MQ` | joueur → raid | R3b : demande l'état de la distribution (arrivée dans le raid, `/reload`). **0.4.1** : le chef de butin répond aussi par `MC`. |
-| `MC;<id>;<partie>/<parties>;<Prénom-Royaume>,…` | chef de butin → raid | **0.4.1 (R4b)** : conseil de ce soir (voir « Conseil défini en jeu »). |
-| `LR;<objet>` | chef de butin → raid | R3b : le chef de butin a un jet du butin de groupe pour cet objet (`START_LOOT_ROLL`) et l'a pris (Besoin, sinon Transmo, sinon Cupidité) : les addons des autres passent cet objet. |
-| `LO;<session>;<item:…>;<nom>` | chef de butin → raid | R3b : objet proposé au conseil (lien d'objet sans couleurs, avec ses bonus : niveau d'objet juste) : fenêtre de réponse chez chacun. Le nom (affiché tant que le jeu ne connaît pas l'objet) est coupé pour que le message tienne en 250 octets. |
-| `LA;<session>;<réponse>;<objets portés>;<note>[;<joueur>[;r]][;<total>;<BiS>;<Upgrade>;<jets MS>;<main>]` | joueur → chef de butin et conseil (chuchoté) | R3b : `bis`, `upgrade`, `off`, `transmo` ou `pass` ; objets portés sur cet emplacement `objet:niveau` (deux au plus, séparés par des virgules) ; note libre (60 caractères). Le conseil connu du joueur vient des données du site (depuis 0.4.1 : du `MC` du chef de butin, sinon du conseil défini en jeu) : sans rien de tout cela, la réponse ne part qu'au chef de butin. Relais du chef de butin (6e champ : le joueur `Prénom-Royaume`, accepté seulement du chef de butin) : réponse chuchotée par un joueur sans l'addon (« bis », « up », « os », « transmo » ou « passe », et depuis 0.3.2 leurs équivalents anglais : upgrade, off, offspec, off-spec, transmog, tmog, pass ; chuchoté au conseil, note vide) ; depuis 0.2.1, chaque réponse reçue de l'addon d'un joueur est renvoyée **au raid** avec un 7e champ `r` (note et objets portés gardés) : seuls les membres du conseil, qui ont ce conseil, la gardent. **0.4 (R4a)** : champs 8 à 12, les nombres du chef de butin pour ce joueur (voir « Historique durable » ci-dessous). |
-| `LV;<session>;<candidat>` | conseil → conseil et chef de butin (chuchoté) | R3b : vote (vide : vote retiré). |
-| `LC;<session>;<gagnant>` | chef de butin → raid | R3b : conseil terminé, les fenêtres de réponse se ferment. |
-| `LW;<clé>;<objet>;<gagnant>;<méthode>;<réponse>;<détail>[;<id>;<v>;<niveau>]` | chef de butin → raid | R3b : objet attribué (clé : l'objet chez le chef de butin ; méthode, réponse et détail comme la ligne `L` du RRB). Les autres addons qui relèvent le raid notent le gagnant dans leur bilan : le bilan du chef de raid et celui du chef de butin concordent. **0.4 (R4a)** : identifiant et version de l'entrée de l'historique, niveau de l'objet ; chaque addon qui le reçoit crée la même entrée dans son historique. |
-| `RS;<objet>;<msos \| free>` | chef de butin → raid | R3b : jets ouverts pour cet objet (MS : `/roll 100`, OS : `/roll 99` ; libre : `/roll 100`) ; les jets sont lus dans le chat (`RANDOM_ROLL_RESULT`), le premier de chacun compte, égalité : seuls les ex æquo relancent, sur « Relancer » du chef de butin (annoncé dans le raid, pas de nouveau `RS`). |
-
-**Retours du raid de test (addon 0.3, 09/10).**
-- **Objets portables** : chacun ne peut répondre BiS, Upgrade ou Off-spec qu'à un objet qu'il peut porter ; sinon seulement Transmo (et Passer). Armure (tête, épaules, torse, taille, jambes, pieds, poignets, mains) : le type exact de la classe (tissu : mage, prêtre, démoniste ; cuir : chasseur de démons, druide, moine, voleur ; mailles : évocateur, chasseur, chaman ; plaques : chevalier de la mort, paladin, guerrier). Le reste (armes, boucliers, objets tenus en main gauche, jetons réservés à certaines classes) : d'après l'infobulle du jeu (une ligne en rouge = pas pour toi). Le chef de butin applique la règle de l'armure aux réponses chuchotées (sans l'addon) : BiS, Upgrade ou Off-spec sur une armure d'un autre type devient Transmo.
-- **Tout au conseil** : le chef de butin peut proposer d'un coup tous les objets à distribuer (un `LO` par objet). Une seule annonce numérote les objets (« 1 [A], 2 [B]… ») ; sans l'addon, on chuchote la réponse suivie du numéro (« bis 2 ») ; une réponse sans numéro ne vaut que s'il n'y a qu'un conseil ouvert (sinon le chef de butin rappelle la forme en chuchotant). Fenêtres de réponse et du conseil : on passe d'un objet à l'autre (bande d'objets en haut).
-- **Échange** : dès qu'une fenêtre d'échange s'ouvre avec un joueur à qui des objets sont attribués (qu'il l'ait ouverte ou que le chef de butin ait cliqué « Échanger »), l'addon du chef de butin y pose ces objets (6 au plus). « Échanger » sans fenêtre au bout de quelques secondes : le message d'erreur du jeu s'il y en a un, sinon la marche à suivre (le gagnant ouvre l'échange, l'objet sera posé tout seul).
-
-**Retours du raid du 11/10/2026 (Roster).** Pas de BiS, Upgrade ni Off-spec sur une arme que la classe ne peut pas équiper (Transmo et Passer seulement) : la règle de l'armure s'étend aux armes (sous-classe d'arme du jeu), aux boucliers et aux objets tenus en main gauche, chez le joueur (avant l'infobulle), chez le chef de butin (réponses chuchotées : devenues Transmo) et au conseil (réponse grisée, « ne peut pas le porter »). Règles de Retail (Midnight 12.x, sources dans `addon/Roster/Loot.lua`) :
-
-| Classe | Armes, bouclier, main gauche |
-|---|---|
-| Chevalier de la mort | haches, masses et épées (une et deux mains), armes d'hast |
-| Chasseur de démons | haches et épées à une main, glaives de guerre, armes de pugilat, dagues (12.1) ; main gauche : sans avis |
-| Druide | masses (une et deux mains), armes d'hast, bâtons, armes de pugilat, dagues, main gauche |
-| Évocateur | haches, masses et épées (une et deux mains), bâtons, armes de pugilat, dagues, main gauche |
-| Chasseur | haches et épées (une et deux mains), armes d'hast, bâtons, armes de pugilat, dagues, arcs, armes à feu, arbalètes |
-| Mage, démoniste | épées à une main, bâtons, dagues, baguettes, main gauche |
-| Moine | haches, masses et épées à une main, armes d'hast, bâtons, armes de pugilat, main gauche |
-| Paladin | haches, masses et épées (une et deux mains), armes d'hast, bouclier, main gauche |
-| Prêtre | masses à une main, bâtons, dagues, baguettes, main gauche |
-| Voleur | haches, masses et épées à une main, armes de pugilat, dagues ; arcs, armes à feu, arbalètes : sans avis |
-| Chaman | haches et masses (une et deux mains), bâtons, armes de pugilat, dagues, bouclier, main gauche |
-| Guerrier | haches, masses et épées (une et deux mains), armes d'hast, bâtons, armes de pugilat, dagues, bouclier ; arcs, armes à feu, arbalètes : sans avis |
-
-Tout autre type est refusé ; « sans avis » (pas sûr), cannes à pêche et types disparus : rien n'est refusé (chez le joueur, l'infobulle du jeu décide).
-
-**Distribution par Roster (R3b), comme RCLootCouncil.** Le chef de butin est le chef de raid, sauf s'il en désigne un autre (onglet En raid). Il active « Distribution par Roster » pour le raid (activée d'office quand le raid chargé est en mode `council` sur le site). Alors, à chaque jet du butin de groupe, l'addon de chacun attend le `LR` du chef de butin pour cet objet (20 s au plus) puis passe (`RollOnLoot`, passer) ; sans `LR` (chef de butin pas éligible à ce butin…), il ne passe pas et le dit au joueur. Chacun peut couper le passer automatique pour lui (Options, `RosterDB.autoPass = false`). Le chef de butin reçoit les objets, décide entre les pulls (conseil, jets MS / OS, jet libre, garder), puis échange l'objet au gagnant tant que le jeu le permet (2 h, joueurs présents au moment du butin ; minuteur lu dans l'infobulle de l'objet). À chaque attribution (un clic), l'addon l'annonce dans le canal du raid (« Brumelune reçoit [Objet] (conseil : BiS) ») **et** le chuchote au gagnant (« Tu reçois [Objet] : passe me voir pour l'échange »), choix de Flo. Les joueurs sans l'addon qui gagnent un objet au butin de groupe (ils n'ont pas passé) sont signalés au chef de butin, qui peut leur chuchoter de garder l'objet pour l'échange.
-
-**Historique durable (lot R4a, addon 0.4.0).** Étude « Roster autonome » (§5.2, §5.4, §5.7) : l'addon garde lui-même tout ce que Roster distribue, sans raid du site et sans limite de durée (sauvegarde `RosterDB.hist`, `addon/Roster/History.lua`) ; le site n'est plus indispensable pour les compteurs du conseil.
-
-- **Entrées** : une par objet attribué (conseil, jets, choix du chef de butin), gardé (« gardé », ne compte pas) ou gagné au butin de groupe par un joueur qui n'a pas passé (noté chez le chef de butin, détail « butin de groupe », compte sans catégorie comme un objet seulement noté). Identifiant `<node>-<heure base 36>-<n>` (`node` : 5 caractères base 36 tirés au premier lancement de l'addon, un par installation) ; version `v` (heure du serveur, `GetServerTime`) et auteur `by` ; `seq` : horloge locale, +1 à chaque changement fait ici ou reçu (synchro entre officiers à venir). La version la plus récente gagne (`v`, puis `by`, puis une somme du contenu) : un même LW reçu deux fois ne change rien, une attribution refaite (nouveau gagnant) remplace l'ancienne partout. Une suppression sera une tombe (`del`), jamais un retrait. Catégorie `cat` : `bis`, `up` (Upgrade), `ms` (jet MS), `other` (compte, dans le total seulement), absente : ne compte pas (même règle que `lootSkipReason`).
-- **Soirées** : relevées dès que le joueur est dans un groupe de raid, dans une instance de raid (`GetInstanceInfo`), distribution par Roster active, sans raid du site ; une soirée par instance et difficulté, reprise après un `/reload` (moins de 4 h sans relevé) : présence chaque minute (`Prénom-Royaume` → première fois, dernière fois, relevés), boss (`ENCOUNTER_END` : rencontre, nom, heure, vaincu ou non), chef de butin.
-- **`LW` (champs 8 à 10)** : `LW;<clé>;<objet>;<gagnant>;<méthode>;<réponse>;<détail>;<id>;<v>;<niveau>`, par exemple `LW;1794513000-242394-3;242394;Brumelune-Ysondre;council;bis;3 votes;k3f9q-tm1a0x-1n;1794520000;639`. Un addon 0.3 ne lit que les 7 premiers champs. Un LW sans identifiant (chef de butin en 0.3) donne l'identifiant `lw-<somme djb2 (modulo 2³², en base 36) de « <nom du chef de butin, en minuscules, sans accents ni apostrophes>;<clé de l'objet> »>`, le même chez tous, et le même que celui que le chef de butin donne à ses attributions d'avant la 0.4 en passant en 0.4.
-- **`LA` (champs 8 à 12)** : à chaque réponse qu'il relaie (relais au raid `r`, réponse chuchotée relayée au conseil avec un 7e champ vide, ou sa propre réponse avec les champs 6 et 7 vides), le chef de butin joint ses nombres pour ce joueur : `<total>;<BiS>;<Upgrade>;<jets MS>;<main si alt>` (main : lot R4c, vide pour l'instant), ou `-;;;;` s'il n'a ni données du site ni historique. Exemple : `LA;5128830;bis;242111:636;BiS pour moi;Tharok-Hyjal;r;4;2;1;0;`. Seuls ceux du chef de butin sont pris : le conseil voit **ses** nombres (les mêmes pour tous, sans site ni synchro) ; avec `-`, chacun voit les siens et la fenêtre du conseil le dit (« comptes : aucun historique chez Tharok »). Un addon 0.3 ignore ces champs (le 7e reste `r` ou vide).
-- **« Reçus » pendant la transition** : tant que des données du site sont chargées (`N`, `D` du groupe du raid en cours, sinon du seul groupe chargé qui en a), compte = celui du site **plus** les entrées de l'historique postérieures à la date de génération du bloc RRG (`RRG;1;<groupe>;<généré le>`), sans double compte ; sans données du site, l'historique seul. Le butin des alts compte pour la personne (choix de Flo) : les persos d'une même entrée `N` comptent ensemble ; les liens main / alts viendront avec le lot R4c.
-- Rien ne change pour le site dans ce lot : le bilan RRB est toujours relevé pendant un raid du site ; l'envoi de l'historique au site (bloc RRH) viendra avec le lot R4f.
-
-**Conseil défini en jeu (lot R4b, addon 0.4.1).** Étude « Roster autonome » (§5.3, §5.11) : le conseil du butin vient de la guilde, sans le site (`addon/Roster/Council.lua`).
-
-- **Membres** : les membres de la guilde d'un rang 1 à N (rang 1 : maître de guilde ; « rang minimal » N, 2 par défaut), plus les noms ajoutés à la main (de la guilde ou non), moins les noms retirés à la main. Calcul en continu sur la liste de guilde (`GetGuildRosterInfo`, rang `rankIndex + 1` ; noms des rangs : `GuildControlGetRankName`) : un officier promu entre, un ancien officier rétrogradé sort, sans que personne n'y touche.
-- **Qui modifie** (choix de Flo) : les membres d'un rang 1 à N. Un nom ajouté à la main vote mais ne modifie pas le conseil. On ne peut pas choisir un rang minimal au-dessus du sien.
-- **Réglage** (sauvegarde `RosterDB.hist.councils`, un par guilde, clé « nom de la guilde-royaume » sans casse ni accents) : `{ minRank, v, by, seq, extra = { [clé du nom] = { name, on, v, by, seq } } }`, `on` = `true` (ajouté), `false` (retiré), absent (suit son rang). Chaque changement est une version (`v` : heure du serveur, `by` : auteur, `seq` : horloge de l'historique), prête pour la synchro entre officiers (lot R4g, message `HK`) ; en attendant, le réglage reste dans l'addon de celui qui le fait.
-- **Conseil de ce soir**, membres présents dans le raid, pris dans l'ordre : (1) le dernier `MC` complet du chef de butin ; (2) le conseil défini en jeu, s'il a été réglé (rang choisi, ou noms ajoutés ou retirés) ; (3) celui du site (`L` du raid, sinon `O`) ; (4) le conseil de la guilde au rang par défaut. Sans aucun des quatre, le chef de butin décide seul.
-- **`MC;<id>;<partie>/<parties>;<Prénom-Royaume>,<Prénom-Royaume>,…`** (raid) : le chef de butin envoie son conseil de ce soir (lui compris s'il en est) quand la distribution s'active, quand il devient chef de butin, en réponse à `MQ`, 2 s après un changement (réglage, liste de guilde ; plusieurs changements : un seul `MC`) et avant de proposer des objets s'il a changé (ou s'il date de plus de 10 min). Parties de 255 octets au plus (20 au plus), noms jamais coupés ; `id` commun aux parties. Exemple : `MC;5128801;1/1;Kaeldra-Hyjal,Tharok-Hyjal,Brumelune-Ysondre`. Accepté seulement du chef de butin, appliqué quand toutes les parties sont là (dans n'importe quel ordre) ; oublié quand le chef de butin change. Un membre qui devient ainsi du conseil ouvre le conseil des objets déjà proposés. Rien n'est envoyé si le chef de butin ne connaît aucun conseil (chacun garde alors le sien). Un addon 0.4.0 ou 0.3 ignore `MC` et garde son conseil du site.
-- **Confiance** (pour la synchro entre officiers) : « officier » (rang 1 à N), « membre » (au conseil sans être officier), ou rien, d'après la liste de guilde au moment de la question ; tant qu'elle n'est pas lue, la question est mise de côté puis reprise.
-- **Liste de guilde** (client 12.1.5 : `IsInGuild`, `GetGuildInfo("player")`, `GetNumGuildMembers`, `GetGuildRosterInfo`, `GuildControlGetNumRanks`, `GuildControlGetRankName`, `C_GuildInfo.GuildRoster`, `GUILD_ROSTER_UPDATE`) : lue un instant après chaque mise à jour, demandée au serveur à la connexion, à l'arrivée dans un raid et à l'ouverture d'Options › Conseil du butin (au plus toutes les 10 s), sinon au plus toutes les 5 min ; jamais en combat ni pendant une rencontre (reprise après) ; valeurs secrètes ignorées ; rien de la liste n'est gardé dans la sauvegarde.
-
-Sur le site (lot R3a) : « Copier pour le jeu » donne RRG sur Roster (FRG sur Forever Roster ; `GET /api/sync/frg` suit la même règle), l'onglet Compo d'un raid de Roster donne RRR et des macros `/inv Prénom-Royaume`, et le Ctrl+V de Roster n'accepte que des bilans RRB (rencontres gardées dans `raid_logs.encounters`, difficulté dans `raid_logs.difficulty`, migration 0031). Un texte d'un addon collé sur le site de l'autre jeu est refusé avec l'adresse à utiliser. Roster Companion ne gère pas encore Roster.
-
-## Langue des addons (Forever Roster 1.5.6, Roster 0.3.2)
-
-L'interface suit la langue du client du jeu (`GetLocale()` : `frFR` → français, toute autre → anglais), ou celle choisie dans les options (`lang` = `"fr"` ou `"en"` dans la sauvegarde ; `/fr langue`, `/roster langue`, appliquée au rechargement de l'interface). Mécanisme commun : `addon/shared/Locale.lua` (`ns.L["texte français"]`, `ns.L("format", …)`, `ns.N` pour les tables construites au chargement) ; traductions dans `Locale_en.lua` de chaque addon et `addon/shared/Locale_en_Kit.lua`. **Rien de ce qui est décrit dans ce document ne change avec la langue** : messages entre addons, textes pour le site (FRC, FRB, RRG, RRR, RRB…), détails du bilan (« gardé », « 3 votes », « MS 87 »), sauvegarde. Annonces au raid et chuchotements partent dans la langue de celui qui les envoie ; les réponses chuchotées par les joueurs sans l'addon sont lues dans les deux langues. Vérifications : `lua5.1 addon/tests/locale_check.lua` (chaque texte a sa traduction, aucun texte français oublié hors de `L`) et le contrôle des textes à la fin de `wow_sim.lua`, `roster_sim.lua` et `roster_ui_test.lua` (`addon/tests/locale_audit.lua`).
+L'addon Roster (WoW Retail, lots R3 et R4) et ses formats `RRG`, `RRR` et `RRB` ont été retirés le 08/12/2026 avec
+l'adresse roster.sleyvazh.fr (allègement du site). Leur description et leur code sont dans l'archive gardée par Flo
+(`forever-roster-avant-allegement-dab3cb1.zip`), point de départ du futur addon de conseil du butin pour Retail.
 
 # Partage entre joueurs (signature du site)
 
 Décidé avec Flo le 12/10. Avant : chaque joueur cliquait « Copier pour le jeu » et collait dans l'addon avant chaque raid. Maintenant **un** joueur colle (ou reçoit par Roster Companion) et l'addon partage les données de chaque groupe avec les joueurs de la guilde connectés et ceux du raid (pour ceux hors de la guilde) qui ont l'addon. Le **site signe** chaque bloc (RSA 2048, PKCS#1 v1.5, SHA-256) ; chaque addon vérifie avec la clé publique compilée dans l'addon. Signé, plus récent que le mien et d'un groupe dont je suis membre : appliqué tout seul, d'où qu'il vienne. Le reste est ignoré, jamais appliqué. Un bloc non signé (ancien site, pas de clé sur le serveur) n'est jamais partagé. Les deux addons (Forever Roster et Roster), mêmes règles.
 
-## Lignes M et Z (RRG et FRG)
+## Lignes M et Z (FRG)
 
 ```
 M;<persos du groupe, séparés par des virgules>
@@ -576,17 +437,17 @@ Z;<keyId>;<signature base64>
 ```
 
 - Après toutes les autres lignes du bloc, **juste avant `END`**, et **pas comptées par `END`** : un ancien addon les ignore.
-- `M` : tous les persos rangés dans le groupe sur le site (mains et alts des membres actuels), écrits comme la ligne `O` du format : prénom seul en FRG (`Greta`), `Prénom-Royaume` en RRG (`Tharok-ConseildesOmbres`) ; sans doublon, triés. **Toujours là**, même vide (`M;`) et même sans signature. L'addon qui reçoit le bloc d'un autre joueur ne le garde que si l'un de ses persos y est. `M` fait partie du texte signé.
+- `M` : tous les persos rangés dans le groupe sur le site (mains et alts des membres actuels), écrits comme la ligne `O` du format : prénom seul (`Greta`) ; sans doublon, triés. **Toujours là**, même vide (`M;`) et même sans signature. L'addon qui reçoit le bloc d'un autre joueur ne le garde que si l'un de ses persos y est. `M` fait partie du texte signé.
 - `Z` : seulement si le serveur a une clé (`SYNC_SIGNING_KEY`, voir docs/operations.md). Dernière ligne avant `END`.
 - Exception : un bloc FRG avec un raid en soft reserve **cachée** n'est pas signé (chacun y reçoit des réservations différentes, qui ne doivent pas passer à d'autres) : ce groupe n'est pas partagé, chacun colle le sien comme avant.
-- Exemples signés avec la clé de test : `addon/tests/sample.rrg` (écrit par `packages/game-data/src/roster-addon.test.ts`) et `addon/tests/sample.frg` (deux groupes, écrit par `packages/game-data/src/share.test.ts`) ; déterministes (signature PKCS#1 v1.5).
+- Exemple signé avec la clé de test : `addon/tests/sample.frg` (deux groupes, écrit par `packages/game-data/src/share.test.ts`) ; déterministes (signature PKCS#1 v1.5).
 
 ## Forme canonique (ce qui est signé)
 
-Lignes du bloc de l'en-tête (`RRG;…` ou `FRG;…`) à la dernière avant `Z`, sans `Z` ni `END` :
+Lignes du bloc de l'en-tête (`FRG;…`) à la dernière avant `Z`, sans `Z` ni `END` :
 
 - chaque ligne sans `\r`, espaces et tabulations retirés au début et à la fin (lignes vides omises) ;
-- **champs personnels vidés** dans les lignes `R` (champ 1 = `R`) : champs 7 et 8 en RRG (mon statut, mon perso), 5 et 6 en FRG ; les séparateurs restent (`R;<raid>;<date>;<nom>;;;journal` en FRG). Seuls les champs présents sont vidés (le site écrit toujours tous les champs) ;
+- **champs personnels vidés** dans les lignes `R` (champ 1 = `R`) : champs 5 et 6 (mon statut, mon perso) ; les séparateurs restent (`R;<raid>;<date>;<nom>;;;journal` en FRG). Seuls les champs présents sont vidés (le site écrit toujours tous les champs) ;
 - lignes jointes par `\n`, sans `\n` final, en octets UTF-8.
 - (FRG, 1.6.3) les lignes `Y` (liste des inscrits) font partie du texte signé sans autre traitement : elles ne contiennent aucun champ personnel.
 - (FRG, 1.6.4) les lignes `Q` (demandes de retrait en cours) et `H` (banquiers) aussi : elles ne contiennent aucun champ personnel, le même texte sert tous les membres.
@@ -598,15 +459,15 @@ Ainsi le bloc d'un joueur vaut pour tous les membres : deux joueurs du même gro
 - Signature : RSASSA-PKCS1-v1_5 avec SHA-256 sur les octets de la forme canonique, en base64 standard avec `=` (344 caractères pour une clé de 2048 bits).
 - `keyId` : 8 premiers caractères hexadécimaux (minuscules) du SHA-256 du module RSA (octets big-endian, sans zéro de tête).
 - Clé de **test** (tests seulement, jamais dans un zip) : `addon/tests/fixtures/site-test-key.pem` (privée, PKCS#8), `site-test-key.pub.pem`, `SiteKeyTest.lua` ; keyId `a3de5db8`. Les tests de l'API et les tests de bout en bout (`e2e/start.mjs`) signent avec elle.
-- Clés publiques dans les addons : `addon/shared/SiteKey.lua` (chargé par les deux `.toc`, avant `Share.lua`) : `ns.SITE_KEYS["<keyId>"] = { n = "<module hexadécimal>", e = 65537 }`, écrit par `node scripts/site-key.mjs <clé publique.pem> --write` (plusieurs clés possibles lors d'un changement de clé). Vide tant que la clé de production n'y est pas : l'addon n'annonce rien et n'accepte rien.
+- Clés publiques dans les addons : `addon/shared/SiteKey.lua` (chargé par le `.toc`, avant `Share.lua`) : `ns.SITE_KEYS["<keyId>"] = { n = "<module hexadécimal>", e = 65537 }`, écrit par `node scripts/site-key.mjs <clé publique.pem> --write` (plusieurs clés possibles lors d'un changement de clé). Vide tant que la clé de production n'y est pas : l'addon n'annonce rien et n'accepte rien.
 - `GET /api/sync/key` (sans connexion) : `{ keyId, publicKey }` (PEM de la clé publique) ; 404 si le serveur n'a pas de clé.
 - `GET /api/sync/frg` (Roster Companion) : blocs signés comme « Copier pour le jeu » ; l'`ETag` ignore la date de génération et la signature (qui change avec elle) mais garde le keyId.
 
 ## Messages entre addons (SHV, SHQ, SHD, SHW)
 
-**Empreinte des données (Forever Roster 1.7.5 ; Roster ne change pas)** : l'annonce devient `SHV;<kind>;<groupe>;<at>;<len>;<e>`, où `<e>` est l'empreinte des données sans leur date : les 8 premiers caractères hexadécimaux du SHA-256 du texte canonique (champs personnels vidés, sans les lignes `Z` et `END`) dont la date de l'en-tête est vidée (`FRG;1;<groupe>;;<nom>`). `<at>` est l'heure où le joueur a pris le bloc sur le site : deux joueurs qui chargent les mêmes données à quelques secondes d'écart ont deux dates, et la même empreinte. À la réception, si l'empreinte annoncée est celle de mon bloc signé : annonce plus récente, je ne demande rien (une ligne au journal) ; annonce plus ancienne, je ne réponds pas par la mienne. Sans empreinte, ou mal formée (pas 8 caractères hexadécimaux) : comme avant. Une ancienne version ignore le champ en plus. Une diffusion qui passe sur le canal (demandée par un autre) est toujours prise si elle est plus récente. La date des blocs ne change pas : elle sert aussi à l'addon pour savoir si le site a vu une inscription faite en jeu.
+**Empreinte des données (Forever Roster 1.7.5)** : l'annonce devient `SHV;<kind>;<groupe>;<at>;<len>;<e>`, où `<e>` est l'empreinte des données sans leur date : les 8 premiers caractères hexadécimaux du SHA-256 du texte canonique (champs personnels vidés, sans les lignes `Z` et `END`) dont la date de l'en-tête est vidée (`FRG;1;<groupe>;;<nom>`). `<at>` est l'heure où le joueur a pris le bloc sur le site : deux joueurs qui chargent les mêmes données à quelques secondes d'écart ont deux dates, et la même empreinte. À la réception, si l'empreinte annoncée est celle de mon bloc signé : annonce plus récente, je ne demande rien (une ligne au journal) ; annonce plus ancienne, je ne réponds pas par la mienne. Sans empreinte, ou mal formée (pas 8 caractères hexadécimaux) : comme avant. Une ancienne version ignore le champ en plus. Une diffusion qui passe sur le canal (demandée par un autre) est toujours prise si elle est plus récente. La date des blocs ne change pas : elle sert aussi à l'addon pour savoir si le site a vu une inscription faite en jeu.
 
-**Format compressé (Forever Roster 1.7.4, `addon/ForeverRoster/Share.lua` ; Roster ne change pas)** :
+**Format compressé (Forever Roster 1.7.4, `addon/ForeverRoster/Share.lua`)** :
 
 | Message | Sens | Contenu |
 |---|---|---|
@@ -618,18 +479,18 @@ Ainsi le bloc d'un joueur vaut pour tous les membres : deux joueurs du même gro
 - **Envoi** (`Raid.lua`, `RA.SendBulk`) : chaque préfixe a son allocation (10 d'affilée, puis 1 par seconde) ; débit total plafonné comme ChatThrottleLib (4 000 octets d'affilée, puis 800 par seconde, 40 octets comptés en plus par message) ; rien en combat, après les messages du raid, attente si le jeu bloque, 10 min au plus. Les messages `SHV`, `SHQ`, `SHW` et `SHD` restent sur `FRoster`.
 - **Mesures** (jeu simulé) : 4 200 octets, 7 à 10 morceaux partis d'un coup au lieu de 22 en 18 s ; 20 000 octets, 29 à 47 morceaux en 6 à 13 s au lieu de 104 en 100 s.
 
-Préfixe de chaque addon (`RosterRT` pour Roster, `FRoster` pour Forever Roster) et sa file d'envoi ; chaque message ≤ 255 octets.
+Préfixe de l'addon (`FRoster`) et sa file d'envoi ; chaque message ≤ 255 octets.
 
 | Message | Sens | Contenu |
 |---|---|---|
-| `SHV;<kind>;<groupe>;<at>;<len>` | annonce, GUILD ou RAID | « J'ai le groupe `<groupe>` généré à `<at>` » (`kind` : `RRG` ou `FRG` ; `len` : taille en octets). Seulement pour un bloc **signé**. Envoyé sur GUILD 20 à 40 s (au hasard) après la connexion et juste après un collage ou de nouvelles données ; sur RAID en rejoignant ou en formant un raid. |
+| `SHV;<kind>;<groupe>;<at>;<len>` | annonce, GUILD ou RAID | « J'ai le groupe `<groupe>` généré à `<at>` » (`kind` : `FRG` ; `len` : taille en octets). Seulement pour un bloc **signé**. Envoyé sur GUILD 20 à 40 s (au hasard) après la connexion et juste après un collage ou de nouvelles données ; sur RAID en rejoignant ou en formant un raid. |
 | `SHQ;<groupe>;<at>` | chuchoté à celui qui annonce | « Envoie, j'ai `<at>` » (0 : rien). Seulement si le `<at>` annoncé est plus récent que le mien ; sans données pour ce groupe, une fois par groupe et par session au plus. |
 | `SHW;<kind>` | demande, GUILD | « Qui a les données du site ? » (1.6.3) : envoyée **25 à 45 s** (au hasard) après la connexion, une fois par session, en guilde seulement, partage activé ou non (on reçoit toujours). Forever Roster seulement (`Share.Want`) ; Roster (Retail) comprend `SHW` mais n'en envoie pas. Qui l'entend (même `kind`), a le partage activé et détient au moins un bloc signé répond par `Share.Announce("GUILD", true)` **1 à 5 s** plus tard : un groupe annoncé sur GUILD par n'importe qui depuis moins de 60 s est réannoncé à la fin de ce délai (le demandeur vient de se connecter, il a pu manquer l'annonce) ; en pratique un seul joueur répond. Un même expéditeur de `SHW` n'est écouté qu'une fois par 300 s (`Share.WANT_GAP`). Ensuite le chemin d'avant : `SHV`, `SHQ`, `SHD`. |
 | `SHD;<groupe>;<at>;<i>;<n>;<morceau>` | diffusé sur le canal de l'annonce | Morceau `i` sur `n` du texte partagé (forme canonique, puis la ligne `Z`, puis `END`). Une seule diffusion, sur le canal où l'`SHV` demandé a été annoncé, après 0,5 à 3 s au hasard, annulée si quelqu'un d'autre diffuse déjà cette version ou une plus récente ; une diffusion d'une même version par canal et par 60 s au plus. |
 
 À la réception : morceaux réassemblés (abandon après 120 s), signature vérifiée (`keyId` connu de `ns.SITE_KEYS`, signature valable sur la forme canonique), `at` plus récent que le mien, et l'un de mes persos dans `M` ; alors l'addon applique les données en gardant **mes** champs personnels (mon statut et mon perso pour chaque raid, d'après mes données précédentes). Les données appliquées restent signées et peuvent être relayées à leur tour.
 
-Option de chaque addon (onglet Options) : « Partager les données du site avec la guilde et le raid », activée d'office ; désactivée, l'addon n'annonce et n'envoie plus rien (il reçoit toujours). L'onglet Synchro indique, pour chaque groupe, d'où viennent les données (« collées », « reçues de X ») et quand.
+Option de l'addon (onglet Options) : « Partager les données du site avec la guilde et le raid », activée d'office ; désactivée, l'addon n'annonce et n'envoie plus rien (il reçoit toujours). L'onglet Synchro indique, pour chaque groupe, d'où viennent les données (« collées », « reçues de X ») et quand.
 
 ### Forever Roster
 

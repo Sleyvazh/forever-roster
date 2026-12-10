@@ -24,9 +24,9 @@ import { groupOutings, signupName, signupsOf } from "../lib/outings";
 import { currentUser, requireAuth } from "../lib/session";
 
 /**
- * Guilde du jeu (Forever, lot « Guilde ») : membres, mains et alts, historique, Course au 60, accueil de la guilde.
+ * Guilde du jeu (Forever, lot « Guilde ») : membres, mains et alts, historique, accueil de la guilde.
  * Types des réponses dans packages/game-data (src/guild.ts), à utiliser tels quels par le site. Membres de la guilde du
- * site ; « officiers » = officiers et propriétaire. Une guilde de Roster (Retail) répond 400.
+ * site ; « officiers » = officiers et propriétaire.
  *
  * Lecture (membres) :
  *   GET  /:id/guild                       → GuildMembersResponse : joueurs (main et alts), persos, bande « À rattacher »

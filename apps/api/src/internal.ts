@@ -80,7 +80,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     if (g) return g;
     const [t] = await db.select({ group: groups }).from(raidTemplates).innerJoin(groups, eq(groups.id, raidTemplates.groupId))
       .where(and(eq(raidTemplates.discordGuildId, guildId), eq(raidTemplates.discordChannelId, channelId)));
-    if (!t) throw notFound("Ce salon n'est lié à aucune guilde (Forever Roster ou Roster). Un officier peut le lier avec /forever-lier ou /roster-lier.");
+    if (!t) throw notFound("Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.");
     return t.group;
   }
 
@@ -697,7 +697,6 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       .where(and(eq(raidSignups.raidId, raidId), user && role ? eq(raidSignups.userId, user.id) : eq(raidSignups.discordUserId, discordUserId)));
     if (!user || !role) return { mode: "guest" as const, linked: !!user, current: current ?? null, game: group.game, lang: group.lang };
     // Persos rangés dans ce groupe (main en tête), puis ceux sans groupe (s'inscrire les y range) ; pas ceux d'un autre groupe
-    // Persos du jeu du groupe seulement (un compte peut avoir des persos de Forever et de Retail)
     const all = await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1, spec2: characters.spec2, isMain: groupCharacters.isMain, groupId: groupCharacters.groupId })
       .from(characters)
       .leftJoin(groupCharacters, eq(groupCharacters.characterId, characters.id))

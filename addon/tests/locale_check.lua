@@ -1,6 +1,6 @@
--- Vérification des textes des deux addons (anglais / français), sans le jeu :
+-- Vérification des textes de l'addon (anglais / français), sans le jeu :
 --   lua5.1 addon/tests/locale_check.lua            (depuis la racine du dépôt)
--- Pour chaque addon, lit les fichiers de son .toc (dossier de l'addon, sinon addon/shared) et vérifie :
+-- Lit les fichiers du .toc de l'addon (dossier de l'addon, sinon addon/shared) et vérifie :
 --   1. chaque texte L["…"], L("…") ou N("…") a sa traduction anglaise (fichiers Locale_en*.lua) ;
 --   2. la traduction garde les mêmes %s / %d, dans le même ordre ;
 --   3. aucune traduction ne sert à rien, et une même clé n'a pas deux traductions différentes ;
@@ -8,11 +8,10 @@
 --      pour…). Une chaîne qui doit rester telle quelle (données pour le site, message entre addons, motif de lecture)
 --      porte « -- nolocale » en fin de ligne.
 -- Code de sortie 1 au moindre problème.
-local ADDONS = { "ForeverRoster", "Roster" }
+local ADDONS = { "ForeverRoster" }
 local problems, notes = 0, {}
--- Traductions du fichier commun (addon/shared/Locale_en_Kit.lua) : elle n'y sont inutiles que si aucun des deux addons
--- ne s'en sert (Forever Roster a sa propre copie de Share.lua depuis 1.7.4, dont les textes peuvent différer de ceux de
--- Roster). Vérifiées une fois les deux addons lus.
+-- Traductions du fichier commun (addon/shared/Locale_en_Kit.lua) : inutiles si l'addon ne s'en sert pas. Vérifiées une
+-- fois l'addon lu.
 local sharedUnused = {}
 local function problem(fmt, ...) problems = problems + 1 notes[#notes + 1] = string.format(fmt, ...) end
 
@@ -190,7 +189,7 @@ for _, addon in ipairs(ADDONS) do
   print(string.format("%s : %d textes à traduire, %d traductions", addon, keys, (function() local c = 0 for _ in pairs(en) do c = c + 1 end return c end)()))
 end
 
--- Fichier commun : inutile seulement si aucun des deux addons ne s'en sert
+-- Fichier commun : inutile si l'addon ne s'en sert pas
 for k, u in pairs(sharedUnused) do
   if #u.addons == #ADDONS then problem("%s : traduction inutile (%s) : « %s »", table.concat(u.addons, " et "), u.origin, k) end
 end

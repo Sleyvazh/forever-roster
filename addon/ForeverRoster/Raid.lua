@@ -310,7 +310,7 @@ ns.on("CHAT_MSG_ADDON", function(prefix, text, dist, sender)
 end)
 
 --------------------------------------------------------------------------------------------------------------------
--- Partage des données du site entre joueurs (addon/shared/Share.lua, branché en bas de Group.lua) : SHV, SHQ, SHD, SHW
+-- Partage des données du site entre joueurs (Share.lua, branché en bas de Group.lua) : SHV, SHQ, SHD, SHW
 -- sur la guilde, le raid et en chuchotant (SHQ, au nom complet de l'expéditeur : celui que le jeu a donné). Ces messages de fond passent par leur propre file : après les messages du raid
 -- (6 messages de l'allocation toujours laissés libres), au rythme permis (10 d'affilée puis 1 par seconde), jamais en
 -- combat, et en attendant si le jeu bloque les messages d'addon (AddOnMessageLockdown) ; abandonnés après 10 min.

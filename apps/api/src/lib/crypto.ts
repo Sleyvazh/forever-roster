@@ -7,7 +7,7 @@ export const randomToken = (bytes = 32) => randomBytes(bytes).toString("base64ur
 export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /**
- * Code de liaison d'un salon Discord (8 caractères, sans 0/O ni 1/I), à taper avec /forever-lier ou /roster-lier,
+ * Code de liaison d'un salon Discord (8 caractères, sans 0/O ni 1/I), à taper avec /forever-lier,
  * valable 30 minutes. Seul son SHA-256 est gardé.
  */
 export function linkCode() {

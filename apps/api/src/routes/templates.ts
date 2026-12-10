@@ -109,7 +109,7 @@ export async function templateRoutes(app: FastifyInstance) {
 
   /* ----- Salon Discord à part pour un raid récurrent ----- */
 
-  /** Code à usage unique (30 min) à taper avec /forever-lier (ou /roster-lier) dans le salon voulu pour ce raid récurrent. */
+  /** Code à usage unique (30 min) à taper avec /forever-lier dans le salon voulu pour ce raid récurrent. */
   app.post("/:id/raid-templates/:templateId/discord/code", async (req) => {
     const u = currentUser(req);
     const p = parse(tid, req.params);

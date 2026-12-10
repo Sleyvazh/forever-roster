@@ -94,7 +94,7 @@ function provides(effect: RaidEffect, m: RaidMember): boolean {
   return effect.providers.some(p => p.cls === m.cls && (!p.specs || (m.spec !== null && p.specs.includes(m.spec))));
 }
 
-/** Calcule la couverture des buffs/debuffs pour une composition de raid (Forever par défaut, RETAIL_EFFECTS pour Roster). */
+/** Calcule la couverture des buffs/debuffs pour une composition de raid. */
 export function computeCoverage(members: RaidMember[], effects: RaidEffect[] = RAID_EFFECTS): EffectCoverage[] {
   const occupied = [...new Set(members.map(m => m.group))].sort((a, b) => a - b);
   return effects.map(effect => {

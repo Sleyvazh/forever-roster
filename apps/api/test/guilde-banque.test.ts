@@ -337,7 +337,7 @@ describe("banque de guilde : journaux", () => {
 });
 
 describe("banque de guilde : accès et lien", () => {
-  it("membres seulement, comme la guilde ; Roster (Retail) refusé ; guilde pas liée : rien", async () => {
+  it("membres seulement, comme la guilde ; guilde pas liée : rien", async () => {
     const s = await linked("Les Prudents", ["Pikou"]);
     const T = NOW() - HOUR;
     await send(s.p.Pikou!, T, [B(T, 5, 1), "T;1;Soins;1;1", "I;1;1;13446;1"]);

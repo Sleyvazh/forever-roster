@@ -27,7 +27,7 @@ const perk = z.object({ name: shortText(60), rank: z.int().min(0).max(10), max: 
 
 export const characterFields = z.object({
   name: shortText(40).min(1),
-  /** Royaume (Roster, WoW Retail). */
+  /** Royaume (servait à Roster, WoW Retail ; vide sur Forever). */
   realm: shortText(40),
   race: z.union([z.literal(""), z.enum(RACE_NAMES as [string, ...string[]])]),
   // Classes des deux jeux ; crossCheck vérifie que la classe est bien celle du jeu de l'adresse
