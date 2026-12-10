@@ -202,6 +202,11 @@ export const groups = pgTable("groups", {
   discordLinkCodeExpiresAt: ts("discord_link_code_expires_at"),
   /** Réglages du butin (soft reserve, conseil) ; le mode se choisit raid par raid. */
   lootSettings: jsonb("loot_settings").$type<Partial<LootSettings>>().notNull().default({}),
+  /**
+   * Suivi des consommables par l'addon (08/12/2026) : coupé d'office. Allumé par un officier, il ne compte que les persos
+   * des membres qui l'acceptent (group_members.consumables_consent).
+   */
+  consumablesTracking: boolean("consumables_tracking").notNull().default(false),
   /** Relance en MP des membres sans réponse : 24, 48 ou 72 h avant le raid (null : pas de relance automatique). */
   nudgeHours: smallint("nudge_hours").default(48),
   /** La liste des sans-réponse est aussi envoyée en MP aux officiers, au moment de la relance automatique. */
@@ -258,6 +263,8 @@ export const groupMembers = pgTable("group_members", {
   role: text("role", { enum: ["owner", "officer", "member"] }).notNull(),
   /** Banquier (Forever) : nommé par un officier, il traite les demandes de retrait à la banque comme eux. */
   banker: boolean("banker").notNull().default(false),
+  /** Accord pour le suivi des consommables dans cette guilde : true accepte, false refuse, null pas encore répondu. */
+  consumablesConsent: boolean("consumables_consent"),
   joinedAt: ts("joined_at").notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.groupId, t.userId] }),
