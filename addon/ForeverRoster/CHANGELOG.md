@@ -2,6 +2,18 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.7.9
+
+- **Consumables only with each player's consent**: your guild now chooses on the website whether the addon counts consumables (Administration › Addon), and each player accepts or declines for themselves (website Home, then Account). Without consent, your addon counts nothing, sends nothing and doesn't answer the "Consumables call"; the Sync tab tells you so, guild by guild.
+- **For the raid leader**: the call only counts the players who share; the others are listed apart ("Not sharing: …") and are never named in raid chat, not even by "Announce missing". If the guild turned tracking off, the requested list stays visible so everyone knows what to bring, but there is no call.
+- **Guild quests removed**: they are gone from the website, so they are gone from the Home tab, item tooltips and loot messages too.
+
+Français :
+
+- **Les consommables, seulement avec l'accord de chacun** : ta guilde choisit maintenant sur le site si l'addon compte les consommables (Administration › Addon), et chaque joueur accepte ou refuse pour lui (Accueil du site, puis Compte). Sans ton accord, ton addon ne compte rien, n'envoie rien et ne répond pas à l'« Appel aux consommables » ; l'onglet Synchro te le dit, guilde par guilde.
+- **Pour le chef de raid** : l'appel ne compte que ceux qui partagent ; les autres sont à part (« Ne partagent pas : … ») et ne sont jamais nommés dans le chat du raid, pas même par « Annoncer les manques ». Si la guilde a coupé le suivi, la liste demandée reste visible pour savoir quoi apporter, mais il n'y a pas d'appel.
+- **Quêtes de guilde retirées** : elles ont quitté le site, donc l'Accueil de l'addon, les infobulles et les messages au ramassage aussi.
+
 ## 1.7.8
 
 - **Your BiS in game**: a new **BiS** tab shows the BiS goal you chose on your website sheet, sorted by place (dungeons and raids first, then quests, crafting and vendors), with what you wear read live in game. Filters: "Still missing" and "All". The tab's badge counts your equipped BiS items.

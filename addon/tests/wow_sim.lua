@@ -464,12 +464,19 @@ function InitiateTrade(unit) traded = unit end
 function ClickTradeButton() end
 C_Container.PickupContainerItem = function() end
 local RID = "5b1e43ea-54e8-4b49-888f-5e19b5754f62"
-assert(ns.UI.LoadFromSite(table.concat({
-  "FRG;1;g4;1789990000;Lot G", "R;" .. RID .. ";" .. (time() + 300) .. ";Molten Core;;;softres",
-  "S;" .. RID .. ";19865;Gorrak:20,Vesper:0", "O;Tournicoti",
-  "C;" .. RID .. ";13457;5;all;Greater Fire Protection Potion", "C;" .. RID .. ";13510;1;tank;Flask of the Titans",
-  "F;" .. RID .. ";1;672;11502;Ragnaros", "T;" .. RID .. ";1;Tank principal;Tournicoti;", "T;" .. RID .. ";1;Fils de la flamme;;Groupes 3 et 4",
-  "I;" .. RID .. ";Tournicoti;Tank;", "I;" .. RID .. ";Gorrak;DPS;melee", "END;1" }, "\n")), "données du lot G chargées")
+-- Données du lot G ; u : ligne U du suivi des consommables (1.7.9), nil : suivi coupé par la guilde
+local function lotG(u)
+  local lines = {
+    "FRG;1;g4;1789990000;Lot G", "R;" .. RID .. ";" .. (time() + 300) .. ";Molten Core;;;softres",
+    "S;" .. RID .. ";19865;Gorrak:20,Vesper:0", "O;Tournicoti",
+    "C;" .. RID .. ";13457;5;all;Greater Fire Protection Potion", "C;" .. RID .. ";13510;1;tank;Flask of the Titans",
+    "F;" .. RID .. ";1;672;11502;Ragnaros", "T;" .. RID .. ";1;Tank principal;Tournicoti;", "T;" .. RID .. ";1;Fils de la flamme;;Groupes 3 et 4",
+    "I;" .. RID .. ";Tournicoti;Tank;", "I;" .. RID .. ";Gorrak;DPS;melee" }
+  if u then lines[#lines + 1] = u end
+  lines[#lines + 1] = "END;1"
+  return ns.UI.LoadFromSite(table.concat(lines, "\n"))
+end
+assert(lotG("U;Gorrak,Tournicoti,Vesper"), "données du lot G chargées (tous partagent leurs consommables)")
 local RA = ns.Raid
 -- Réservations au survol
 tip.lines = {}
@@ -507,6 +514,55 @@ RA.AnnounceMissing()
 assert(said[#said - 1]:find("Consommables manquants : Tournicoti %(Flask of the Titans 0/1%)") and said[#said]:find("Pas de réponse.*Vesper"), "manques annoncés")
 local frb = ns.Export.Build({})
 assert(frb:find("\nQ;%d+;Tournicoti\n") and frb:find("\nK;Gorrak;13457:5,13510:0\n") and frb:find("\nK;Vesper;%-\n"), "appel gardé avec le bilan")
+-- 1.7.9 : suivi des consommables au choix de la guilde (ligne U, allègement du 08/12/2026)
+-- Texte affiché en ce moment par un cadre (fenêtre fermée ici : on regarde ce que chaque cadre montre, pas s'il est visible)
+local function anyText(text) for t, f in pairs(TEXTS) do if type(t) == "string" and t:find(text, 1, true) and rawget(f, "text") == t then return t end end end
+-- Onglet En raid, lu ligne par ligne (textes et boutons) au lieu de la fenêtre
+local function enRaid()
+  local rows = {}
+  RA.FillTab({ Header = function(t) rows[#rows + 1] = { text = t, buttons = {} } end, Add = function(t, b) rows[#rows + 1] = { text = t, buttons = b or {} } end,
+    Reset = function() end, Done = function() end })
+  local function has(text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return true end end return false end
+  local function button(label) for _, r in ipairs(rows) do for _, b in ipairs(r.buttons) do if b[1] == label then return true end end end return false end
+  return has, button
+end
+-- a. Vesper ne partage pas : à part (ni prêt ni sans réponse), jamais nommé dans le chat ; sa réponse (ancien addon) écartée
+assert(lotG("U;Gorrak,Tournicoti"), "Vesper ne partage plus")
+assert(RA.CallConsumables(), "appel relancé")
+fire("CHAT_MSG_ADDON", "FRoster", "CQ;13457,13510", "RAID", "Tournicoti")
+fire("CHAT_MSG_ADDON", "FRoster", "CR;13457:5,13510:0", "WHISPER", "Gorrak")
+fire("CHAT_MSG_ADDON", "FRoster", "CR;13457:0,13510:0", "WHISPER", "Vesper")
+RA.CloseCall()
+local ps = RA.CallSummary()
+assert(ps.private and #ps.private == 1 and ps.private[1] == "Vesper" and #ps.silent == 0 and #ps.ready == 1 and #ps.missing == 1, "Vesper à part : ni prêt, ni incomplet, ni sans réponse")
+local said0 = #said
+RA.AnnounceMissing()
+assert(#said > said0, "manques annoncés")
+for i = said0 + 1, #said do assert(not said[i]:find("Vesper"), "Vesper jamais nommé dans le chat : " .. said[i]) end
+assert(not ns.Export.Build({}):find("\nK;Vesper;"), "sa réponse ne part pas au site")
+local has, button = enRaid()
+assert(has("Ne partagent pas : Vesper"), "En raid : ceux qui ne partagent pas, à part")
+assert(has("1 ne partage pas") and button("Appel aux consommables") and button("Annoncer les manques"), "En raid : le compteur, l'appel et l'annonce")
+-- b. Tournicoti ne partage pas : rien compté ni envoyé, pas de réponse à l'appel ; l'onglet Synchro le dit
+assert(lotG("U;Gorrak"), "Tournicoti ne partage plus")
+assert(not ns.Group.SharesConsumables(), "Tournicoti : pas d'accord")
+ns.Group.CountConsumables()
+assert(ns.charDB().consumables == nil and not ns.Export.Build({ all = true }):find("\nK;%d"), "rien compté, pas de ligne K")
+local cr0 = #sent
+fire("CHAT_MSG_ADDON", "FRoster", "CQ;13457", "RAID", "Gorrak")
+for i = cr0 + 1, #sent do assert(not sent[i].msg:find("^CR;"), "pas de réponse à l'appel sans accord") end
+ns.UI.Show("synchro")
+assert(anyText("Consommables : tu ne les partages pas avec Lot G (à changer sur le site : Accueil ou Compte)."), "Synchro : tu ne les partages pas")
+-- c. Suivi coupé par la guilde (pas de ligne U) : pas d'appel, une phrase à la place, la liste demandée reste
+assert(lotG(nil), "suivi coupé par la guilde")
+assert(not RA.CallConsumables(), "suivi coupé : pas d'appel")
+assert(printed[#printed]:find("Suivi des consommables coupé par la guilde", 1, true), "suivi coupé : dit au chef")
+has, button = enRaid()
+assert(has("Suivi des consommables coupé par la guilde : l'addon ne compte rien et il n'y a pas d'appel.") and has("Flask of the Titans ×1"), "En raid : la phrase, et la liste demandée")
+assert(not button("Appel aux consommables") and not button("Annoncer les manques"), "En raid : ni appel ni annonce")
+assert(lotG("U;Gorrak,Tournicoti,Vesper"), "données du lot G rechargées")
+RA.call = nil
+ns.Group.CountConsumables()
 -- Fiche du boss : en ciblant Ragnaros (avant le pull), fermée au début du combat ; PNJ appris
 TARGET = "Ragnaros"
 fire("PLAYER_TARGET_CHANGED")
@@ -841,7 +897,8 @@ do
   local acks = { [frc.key] = frc.sig }
   for _, b in ipairs(out.blocks) do if b.kind == "frb" then acks[b.key] = b.sig end end
   ForeverRosterData = { v = 1, at = time(), app = "0.1.0", frgAt = time() + 5, acks = acks,
-    frg = "FRG;1;g1;1790000000;Par l'appli\nR;r1;0;Onyxia;;\nEND;1",
+    -- U (1.7.9) : Tournicoti partage toujours ses consommables, sa ligne K reste et l'accusé vaut pour son bloc
+    frg = "FRG;1;g1;1790000000;Par l'appli\nR;r1;0;Onyxia;;\nU;Tournicoti\nEND;1",
     report = { at = time(), items = { "Tournicoti", "bilan de « Molten Core » |cffff0000piège" } } }
   local before = #printed
   fire("PLAYER_LOGIN")
@@ -4068,10 +4125,14 @@ local function councilAcks()
   check(RA.WhisperName("Vesper") == "Vesper-Lamenoire" and RA.DisplayName("Vesper") == "Vesper Lamenoire", "nom vu dans un message, gardé")
   check(RA.versions.Vesper and RA.versions.Vesper.ack, "VR avec « a » : accusés possibles")
   -- Consommables : la réponse part au nom brut de celui qui demande
+  -- (1.7.9 : Tournicoti partage ses consommables avec un groupe chargé, ligne U ; sinon il ne répond pas)
+  local keepGroups = ForeverRosterDB.groups
+  ForeverRosterDB.groups = { gc = { id = "gc", name = "Conso", raids = {}, tracking = true, sharers = { tournicoti = true } } }
   local n0 = #taken
   fire("CHAT_MSG_ADDON", "FRoster", "CQ;13457", "RAID", "Necko Brisefer")
   advance(1)
   check(#taken == n0 + 1 and taken[#taken].msg:match("^CR;") and taken[#taken].target == "Necko-Brisefer", "CR chuchoté à Necko-Brisefer")
+  ForeverRosterDB.groups = keepGroups
 
   -- b. Ma réponse : numérotée pour Gorrak, Mirelle et Kaeldra (maître du butin) ; Thorn (1.7.6) la reçoit une fois, sans numéro
   n0 = #taken
@@ -4238,13 +4299,14 @@ local function councilAcks()
 end
 councilAcks()
 
--- 8 quaterdecies. BiS et quêtes de guilde en jeu (Bis.lua, 1.7.8) : lignes W (listes BiS), V (provenances), J et K (quêtes)
--- du FRG. Ma liste (prénom du perso connecté), l'équipement lu en direct, les objets qui manquent regroupés par lieu, ce
--- qui tombe dans une instance pour moi et pour mon groupe, la ligne de la fiche du boss, les quêtes qui demandent un objet,
--- et l'annonce de la BiS complète : par message d'addon à la guilde (BC), une seule fois, jamais si l'option est coupée.
+-- 8 quaterdecies. BiS en jeu (Bis.lua, 1.7.8) : lignes W (listes BiS) et V (provenances) du FRG. Ma liste (prénom du perso
+-- connecté), l'équipement lu en direct, les objets qui manquent regroupés par lieu, ce qui tombe dans une instance pour moi
+-- et pour mon groupe, la ligne de la fiche du boss, et l'annonce de la BiS complète : par message d'addon à la guilde (BC),
+-- une seule fois, jamais si l'option est coupée. Quêtes de guilde retirées (1.7.9) : des lignes J et K d'un vieux texte
+-- ne montrent rien, ni à l'Accueil, ni au ramassage, ni dans les infobulles.
 local function bisInGame()
   local B, L = ns.Bis, ns.L
-  assert(B and B.Mine and B.Count and B.ByPlace and B.ForInstance and B.ForBoss and B.IsMine and B.QuestsFor and B.CheckComplete, "Bis.lua chargé")
+  assert(B and B.Mine and B.Count and B.ByPlace and B.ForInstance and B.ForBoss and B.IsMine and B.CheckComplete and not B.QuestsFor, "Bis.lua chargé (sans les quêtes)")
   local keep = { UnitName = UnitName, GetInventoryItemID = GetInventoryItemID, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers,
     groups = ForeverRosterDB.groups, noBisAnnounce = ForeverRosterDB.noBisAnnounce, issecretvalue = issecretvalue, IsInGuild = IsInGuild }
   IsInGuild = function() return true end
@@ -4300,11 +4362,8 @@ local function bisInGame()
   S.party = {}
   check(#B.ForBoss("baron rivendare") == 1 and #B.ForBoss("General Drakkisath") == 0, "fiche du boss : Baron Rivendare, pas Drakkisath (obtenu)")
   check(B.IsMine(13340) == 4 and B.IsMine(999) == nil, "objet de ma BiS : la cape au Dos")
-  local qs = B.QuestsFor(8169)
-  check(#qs == 1 and qs[1].giver == "Brisa" and qs[1].mine == true, "quête qui demande du Cuir épais, prise par moi")
-  check(#B.QuestsFor(4304) == 0, "aucune quête pour un autre objet")
 
-  -- Onglet BiS (par lieu) et Accueil (quêtes en lecture seule)
+  -- Onglet BiS (par lieu) et Accueil (plus de quêtes)
   local function shown(pattern) for t in pairs(TEXTS) do if type(t) == "string" and t:find(pattern, 1, true) then return t end end end
   ns.UI.Show("bis")
   check(ForeverRosterDB.tab == "bis" and ns.UI.pages.bis and ns.UI.pages.bis:IsShown(), "onglet BiS ouvert")
@@ -4332,8 +4391,7 @@ local function bisInGame()
   for t in pairs(TEXTS) do if type(t) == "string" and t:find("\226\156\147", 1, true) then glyph = true end end
   check(not glyph, "pas de caractère ✓ (absent de la police du jeu) : la coche est une texture")
   ns.UI.Show("accueil")
-  check(shown(L["Mes quêtes"]) and shown("20 Cuir épais pour la guilde") and shown(L["Quêtes disponibles"]) and shown("Escorte"), "Accueil : mes quêtes et quêtes disponibles")
-  check(shown(L["Pour prendre ou rendre une quête : Guilde › Quêtes sur le site, ou « Prendre » sur Discord."]), "Accueil : renvoi au site")
+  check(not shown("20 Cuir épais pour la guilde") and not shown("Escorte"), "Accueil : plus de quêtes de guilde")
   ns.UI.Show("options")
   check(shown(L["Bandeau BiS en entrant dans un donjon"]) and shown(L["Annonce de BiS complète"]), "Options : bandeau et annonce")
 
@@ -4423,15 +4481,14 @@ local function bisInGame()
     check(H.SlotMark(1) and H.SlotMark(1):IsShown() and H.SlotMark(14) and H.SlotMark(14):IsShown() and not (H.SlotMark(4) and H.SlotMark(4):IsShown()),
       "feuille de perso : Tête et Bijou 2 marqués, pas le Dos")
 
-    -- Objet de quête ramassé : une ligne, une seule fois par quête et par session
+    -- Objet d'une ancienne quête de guilde ramassé : plus aucune ligne
     p0 = #printed
     fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(8169) .. "x5.", "Tournicoti")
-    fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(8169) .. "x5.", "Tournicoti")
     local n = 0
-    for i = p0 + 1, #printed do if printed[i]:find("Brisa", 1, true) and printed[i]:find("20", 1, true) then n = n + 1 end end
-    check(n == 1, "objet de quête ramassé : une ligne (" .. n .. ")")
+    for i = p0 + 1, #printed do if printed[i]:find("Brisa", 1, true) then n = n + 1 end end
+    check(n == 0, "objet d'une ancienne quête ramassé : rien (" .. n .. ")")
 
-    -- Infobulles : ma BiS et la quête
+    -- Infobulles : ma BiS ; plus de quête
     local lines = {}
     local tip = { AddLine = function(_, t) lines[#lines + 1] = t or "" end, Show = function() end }
     ns.Group.addTooltipLines(tip, 13340)
@@ -4440,7 +4497,7 @@ local function bisInGame()
     lines = {}
     ns.Group.addTooltipLines(tip, 8169)
     all = table.concat(lines, "\n")
-    check(all:find("Brisa", 1, true) and all:find("20", 1, true) and all:find("5 po", 1, true), "infobulle : quête de guilde")
+    check(not all:find("Brisa", 1, true), "infobulle : plus de quête de guilde")
   end
   GetInstanceInfo, GetNumLootItems, GetLootSlotLink, GetMerchantNumItems, GetMerchantItemLink = hk.GetInstanceInfo, hk.GetNumLootItems, hk.GetLootSlotLink, hk.GetMerchantNumItems, hk.GetMerchantItemLink
   MERCHANT_ITEMS_PER_PAGE = hk.MERCHANT_ITEMS_PER_PAGE

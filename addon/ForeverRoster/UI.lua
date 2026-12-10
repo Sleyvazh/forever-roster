@@ -503,7 +503,10 @@ refreshers.synchro = function(p)
     local h = e.snap.header or {}
     all[#all + 1] = colored(h.class, h.name or e.key) .. INK .. " (" .. (e.char.sentAt and L("envoyé le %s", date("%d/%m", e.char.sentAt)) or L["jamais envoyé"]) .. ")|r"
   end
-  p.chars:SetText(L("%sPersos relevés : |r%s%s. Pour retirer un perso supprimé : « Persos de l'export » en haut.|r", INK, table.concat(all, ", "), INK))
+  -- Suivi des consommables (1.7.9) : guildes où il est activé mais où ce perso ne les partage pas
+  local notShared = ns.Group.NotSharedWith()
+  p.chars:SetText(L("%sPersos relevés : |r%s%s. Pour retirer un perso supprimé : « Persos de l'export » en haut.|r", INK, table.concat(all, ", "), INK)
+    .. (#notShared > 0 and ("\n" .. GOLD .. L("Consommables : tu ne les partages pas avec %s (à changer sur le site : Accueil ou Compte).", table.concat(notShared, ", ")) .. "|r") or ""))
   local relayed = companion and ns.Relay and ns.Relay.Count() or 0
   if relayed > 0 then
     p.relay:SetText(GOLD .. (relayed > 1 and L("Relais : %d inscriptions confiées par la guilde, envoyées au site au prochain /reload.", relayed)
@@ -633,7 +636,7 @@ refreshers.options = function(p)
   local nudge = not ForeverRosterDB.noSyncNudge
   rows.Add(L["Rappel de synchro dans le chat"] .. "\n" .. INK .. L["(une fois par session, après un changement d'équipement)"] .. "|r",
     { switch(nudge, function() ForeverRosterDB.noSyncNudge = nudge or nil U.Refresh() end) })
-  rows.Header(L["BiS et quêtes de guilde"])
+  rows.Header(L["BiS"])
   local banner, announce = not ForeverRosterDB.noBisBanner, not ForeverRosterDB.noBisAnnounce
   rows.Add(L["Bandeau BiS en entrant dans un donjon"] .. "\n" .. INK .. L["(ce qui tombe ici pour toi et ton groupe ; se ferme au premier combat)"] .. "|r",
     { switch(banner, function() ForeverRosterDB.noBisBanner = banner or nil U.Refresh() end) })
@@ -768,34 +771,6 @@ refreshers.accueil = function(p)
     rows.Add(L["Données du site"] .. INK .. "  ·  " .. L["aucun groupe chargé"] .. "|r", { { L["Synchro"], 120, function() U.Show("synchro") end } })
   end
   if todo == 0 then rows.Add(INK .. L["Rien à faire pour l'instant."] .. "|r") end
-  -- Quêtes de guilde (1.7.8, lignes J et K du site) : en lecture seule
-  local me = G.First(UnitName("player"))
-  local mineQ, openQ = {}, {}
-  for _, g in ipairs(G.List()) do
-    for _, q in ipairs(g.quests or {}) do
-      local state
-      for _, t in ipairs(q.takers or {}) do for _, n in ipairs(t.names or {}) do if G.First(n) == me then state = t.state end end end
-      if state then mineQ[#mineQ + 1] = { q = q, state = state } elseif (q.free or 0) > 0 and G.First(q.giver) ~= me then openQ[#openQ + 1] = q end
-    end
-  end
-  if #mineQ > 0 or #openQ > 0 then
-    local STATE = { taken = N("Prise"), turned_in = N("Rendue, à valider"), validated = N("Validée, récompense à recevoir"), paid = N("Récompense remise") }
-    if #mineQ > 0 then
-      rows.Header(L["Mes quêtes"])
-      for i, x in ipairs(mineQ) do
-        if i > 3 then break end
-        rows.Add(GOLD .. "? |r" .. x.q.title .. INK .. "  ·  " .. L("pour %s", x.q.giver) .. "  ·  " .. (STATE[x.state] and L[STATE[x.state]] or x.state) .. "  ·  " .. x.q.reward .. "|r")
-      end
-    end
-    if #openQ > 0 then
-      rows.Header(L["Quêtes disponibles"])
-      for i, q in ipairs(openQ) do
-        if i > 3 then break end
-        rows.Add(GOLD .. "! |r" .. q.title .. INK .. "  ·  " .. L("de %s", q.giver) .. "  ·  " .. L("%d place(s) sur %d", q.free, q.places) .. "  ·  " .. q.reward .. "|r")
-      end
-    end
-    rows.Add(INK .. L["Pour prendre ou rendre une quête : Guilde › Quêtes sur le site, ou « Prendre » sur Discord."] .. "|r")
-  end
   rows.Done()
 end
 

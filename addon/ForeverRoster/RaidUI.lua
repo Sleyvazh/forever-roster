@@ -563,20 +563,28 @@ function RA.FillTab(li)
     local want = {}
     for _, c in ipairs(list) do want[#want + 1] = L("%s ×%d", c.name ~= "" and c.name or L("objet %d", c.itemId), c.n) end
     li.Add(INK .. L["Demandé :"] .. " |r" .. table.concat(want, ", "))
-    local s = RA.CallSummary()
-    if s then
-      li.Add(L("Appel de %s%s|r par %s : %s%d prêt(s)|r · %s%d incomplet(s)|r · %s%d sans réponse|r%s", GOLD, date("%H:%M", RA.call.at), RA.call.by,
-        GREEN, #s.ready, ORANGE, #s.missing, RED, #s.silent, RA.call.open and (INK .. " " .. L["(réponses en cours)"] .. "|r") or ""))
-      for _, m in ipairs(s.missing) do
-        local who = d.roster[m.name]
-        li.Add((who and who.role and (K.roleIcon(who.role) .. " ") or "") .. m.name .. "  " .. INK .. table.concat(m.lacks, ", ") .. "|r")
+    if not d.tracking then
+      -- Suivi coupé par la guilde (1.7.9, pas de ligne U) : la liste reste, pour savoir quoi apporter ; ni appel ni annonce
+      li.Add(INK .. L["Suivi des consommables coupé par la guilde : l'addon ne compte rien et il n'y a pas d'appel."] .. "|r")
+    else
+      local s = RA.CallSummary()
+      if s then
+        local private = #s.private > 0 and (" · " .. (#s.private > 1 and L("%s%d ne partagent pas|r", INK, #s.private) or L("%s%d ne partage pas|r", INK, #s.private))) or ""
+        li.Add(L("Appel de %s%s|r par %s : %s%d prêt(s)|r · %s%d incomplet(s)|r · %s%d sans réponse|r%s", GOLD, date("%H:%M", RA.call.at), RA.call.by,
+          GREEN, #s.ready, ORANGE, #s.missing, RED, #s.silent, RA.call.open and (INK .. " " .. L["(réponses en cours)"] .. "|r") or "") .. private)
+        for _, m in ipairs(s.missing) do
+          local who = d.roster[m.name]
+          li.Add((who and who.role and (K.roleIcon(who.role) .. " ") or "") .. m.name .. "  " .. INK .. table.concat(m.lacks, ", ") .. "|r")
+        end
+        if #s.silent > 0 then li.Add(RED .. L["Sans réponse :"] .. " |r" .. names(s.silent, 12)) end
+        -- Ceux qui ne partagent pas (refus ou pas encore de réponse sur le site) : ici seulement, jamais dans le chat
+        if #s.private > 0 then li.Add(INK .. L("Ne partagent pas : %s", names(s.private, 12)) .. "|r") end
       end
-      if #s.silent > 0 then li.Add(RED .. L["Sans réponse :"] .. " |r" .. names(s.silent, 12)) end
+      local buttons = {}
+      if RA.isLeader() then buttons[#buttons + 1] = { L["Appel aux consommables"], 200, function() RA.CallConsumables() end } end
+      if s and RA.isLeader() then buttons[#buttons + 1] = { L["Annoncer les manques"], 180, function() RA.AnnounceMissing() end } end
+      li.Add(INK .. L["Chaque addon répond avec ce qu'il a dans ses sacs, si son joueur l'a accepté sur le site ; le résultat part au site avec ta synchro."] .. "|r", buttons)
     end
-    local buttons = {}
-    if RA.isLeader() then buttons[#buttons + 1] = { L["Appel aux consommables"], 200, function() RA.CallConsumables() end } end
-    if s and RA.isLeader() then buttons[#buttons + 1] = { L["Annoncer les manques"], 180, function() RA.AnnounceMissing() end } end
-    li.Add(INK .. L["Chaque addon répond avec ce qu'il a dans ses sacs ; le résultat part au site avec ta synchro."] .. "|r", buttons)
   end
 
   local hand = RA.Handover()

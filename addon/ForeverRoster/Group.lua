@@ -376,33 +376,68 @@ function G.RaidData(e)
     entry = e, loot = e.raid.loot or "journal", reserves = (g.reserves or {})[id] or {},
     consumables = (g.consumables or {})[id] or {}, bosses = (g.bosses or {})[id] or {},
     council = ((g.council or {})[id] and #g.council[id] > 0) and g.council[id] or (g.officers or {}), roster = (g.roster or {})[id] or {},
-    counts = g.counts,
+    counts = g.counts, tracking = g.tracking == true, sharers = g.sharers or {},
   }
 end
 
--- Consommables demandés par les raids chargés : comptés dans les sacs (et la banque) du perso connecté
+-- Suivi des consommables (1.7.9, ligne U) : le site n'envoie U que si la guilde l'a activé, avec les persos des joueurs qui
+-- l'acceptent. Sans U, ou sans ce perso dans U : rien n'est compté ni envoyé pour lui, et son addon ne répond pas à l'appel.
+function G.Shares(g, name)
+  return (g and g.tracking and g.sharers and g.sharers[first(name)]) == true
+end
+-- Ce perso (le connecté par défaut) partage-t-il ses consommables avec au moins un groupe chargé ?
+function G.SharesConsumables(name)
+  name = name or (UnitName and UnitName("player"))
+  for _, g in pairs(db()) do if G.Shares(g, name) then return true end end
+  return false
+end
+-- Groupes au suivi activé où ce perso ne partage pas (noms, triés) : dit dans l'onglet Synchro
+function G.NotSharedWith(name)
+  name = name or (UnitName and UnitName("player"))
+  local out = {}
+  for _, g in pairs(db()) do if g.tracking and not G.Shares(g, name) then out[#out + 1] = g.name or "?" end end
+  table.sort(out)
+  return out
+end
+
+-- Consommables demandés par les raids des groupes où le perso connecté les partage (1.7.9) : comptés dans ses sacs (et sa
+-- banque). Il ne les partage avec aucun groupe chargé : ce qui avait été compté est effacé.
 function G.ConsumableIds()
   local set, out = {}, {}
+  local me = UnitName and UnitName("player")
   for _, g in pairs(db()) do
-    for _, list in pairs(g.consumables or {}) do
-      for _, c in ipairs(list) do if not set[c.itemId] then set[c.itemId] = true out[#out + 1] = c.itemId end end
+    if G.Shares(g, me) then
+      for _, list in pairs(g.consumables or {}) do
+        for _, c in ipairs(list) do if not set[c.itemId] then set[c.itemId] = true out[#out + 1] = c.itemId end end
+      end
     end
   end
   table.sort(out)
   return out
 end
 function G.CountConsumables()
+  local c = ns.charDB()
+  if not G.SharesConsumables() then c.consumables, c.consumablesAt = nil, nil return nil end
   local ids = G.ConsumableIds()
   if #ids == 0 or not ns.HasItemCount() then return nil end
   local counts = {}
   for _, id in ipairs(ids) do counts[id] = ns.ItemCount(id, true) end
-  local c = ns.charDB()
   c.consumables, c.consumablesAt = counts, time()
   return counts
 end
+-- Prénom d'un perso de la sauvegarde (clé « Prénom-Royaume »)
+local function nameOf(c)
+  if c == ns.charDB() then return ns.charKey() end
+  for key, v in pairs(ForeverRosterDB and ForeverRosterDB.chars or {}) do if v == c then return key end end
+  return nil
+end
+-- Ligne K de l'export : seulement pour un perso qui partage ses consommables avec un groupe chargé
 function G.ConsumableLines(c)
-  local counts = (c or ns.charDB()).consumables
+  c = c or ns.charDB()
+  local counts = c.consumables
   if not counts or not next(counts) then return {} end
+  local name = nameOf(c)
+  if not name or not G.SharesConsumables(name) then return {} end
   local list, parts = {}, {}
   for id in pairs(counts) do list[#list + 1] = id end
   table.sort(list)
@@ -531,9 +566,9 @@ function G.Announce(itemId, link)
 end
 
 -- Infobulles : lignes « Forever Roster » sur les patrons suivis, les BiS et les patrons marqués en jeu
--- BiS en jeu (1.7.8) : « Ta BiS (Dos) » (coche si déjà obtenue ou portée) et les quêtes de guilde qui demandent l'objet
+-- BiS en jeu (1.7.8) : « Ta BiS (Dos) » (coche si déjà obtenue ou portée)
 local CHECK = " |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
-local function bisAndQuestLines(tooltip, itemId)
+local function bisLines(tooltip, itemId)
   local Bi = ns.Bis
   if not Bi then return end
   local slot = Bi.IsMine(itemId)
@@ -541,27 +576,19 @@ local function bisAndQuestLines(tooltip, itemId)
     local e = Bi.Mine().slots[slot]
     tooltip:AddLine(GOLD .. L("Ta BiS (%s)", L[Bi.SLOT_LABELS[slot]]) .. "|r" .. ((e.got or Bi.Equipped(slot) == e.bis) and CHECK or ""))
   end
-  for _, q in ipairs(Bi.QuestsFor(itemId)) do
-    local line
-    if q.mine then line = L("Ta quête de guilde : %s en cherche %d", q.giver, q.qty or 0)
-    else line = L("Quête de guilde : %s en cherche %d", q.giver, q.qty or 0) end
-    if q.reward and q.reward ~= "" then line = line .. " · " .. L("Récompense : %s", q.reward) end
-    if q.due and q.due > 0 then line = line .. " · " .. L("avant le %s", date("%d/%m", q.due)) end
-    tooltip:AddLine(GREEN .. line .. "|r", 1, 1, 1, true)
-  end
 end
-local function hasBisOrQuest(itemId)
+local function hasBis(itemId)
   local Bi = ns.Bis
-  return Bi and itemId and (Bi.IsMine(itemId) or #Bi.QuestsFor(itemId) > 0) or false
+  return Bi and itemId and Bi.IsMine(itemId) and true or false
 end
 local function addLines(tooltip, itemId)
   local info = G.Info(itemId)
   if not tooltip or not tooltip.AddLine then return end
-  if not info and not hasBisOrQuest(itemId) then return end
+  if not info and not hasBis(itemId) then return end
   info = info or {}
   tooltip:AddLine(" ")
   tooltip:AddLine(GOLD .. "Forever Roster|r")
-  bisAndQuestLines(tooltip, itemId)
+  bisLines(tooltip, itemId)
   if info.who then
     tooltip:AddLine(joinNames(info.who.wanted) and L("Recherché par : %s", GREEN .. joinNames(info.who.wanted) .. "|r") or (INK .. L["Personne ne le recherche"] .. "|r"), 1, 1, 1, true)
     if joinNames(info.who.known) then tooltip:AddLine(INK .. L("Connu par : %s", joinNames(info.who.known)) .. "|r", 1, 1, 1, true) end

@@ -71,7 +71,9 @@ end
 -- O persos des officiers ; lot G : C consommable demandé, F fiche de boss, T tâche de la fiche, L conseil du raid,
 -- I inscrit (rôle et type de DPS, pour les consommables) ; lot I : N objets reçus sur la période (« Nom+Alt:3,Autre:0 ») ;
 -- 1.6.1 : X sortie donjon du jour ou de demain (outings, plus haut) ; 1.6.3 : Y liste des inscrits d'un raid (signups) ;
--- 1.6.4 : Q demande de retrait à la banque de la guilde (requests) et H banquiers (bankers).
+-- 1.6.4 : Q demande de retrait à la banque de la guilde (requests) et H banquiers (bankers) ; 1.7.8 : W liste BiS, V provenance ;
+-- 1.7.9 : U persos qui partagent leurs consommables (tracking, sharers). Les lignes J et K (quêtes de guilde, 1.7.8) ne sont
+-- plus lues : le site ne les envoie plus depuis l'allègement du 08/12/2026.
 -- Partage entre joueurs (1.6) : M (persos du groupe : members) et Z (signature du site : sig = { key }) juste avant END ;
 -- un bloc signé garde son texte (text : lignes de l'en-tête à END), relayé tel quel aux autres joueurs (Share.lua). Un
 -- bloc sans Z (ancien site, pas de clé, soft reserve cachée) n'a pas de texte : il ne se partage pas.
@@ -148,9 +150,9 @@ end
 -- et banquiers (ligne H) : H;<prénom>,<prénom>… Aucun champ personnel : le même texte pour tous les membres, signé. Ligne sans
 -- identifiant ni demandeur, objet ou quantité illisibles, étape inconnue (close : le site ne l'écrit pas) : sautée.
 local REQUEST_STATUS = { pending = true, prepared = true }
--- BiS et quêtes de guilde en jeu (1.7.8) : W liste BiS d'un perso (« slot:bis:porté:obtenu », slot 0-16 dans l'ordre de
--- la feuille du site, rangé ici en 1-17), V provenance d'un objet visé, J quête ouverte, K preneur (persos de son joueur)
-local MAX_BIS_LISTS, MAX_SOURCES, MAX_QUESTS, MAX_TAKERS = 300, 2000, 30, 40
+-- BiS en jeu (1.7.8) : W liste BiS d'un perso (« slot:bis:porté:obtenu », slot 0-16 dans l'ordre de la feuille du site,
+-- rangé ici en 1-17), V provenance d'un objet visé
+local MAX_BIS_LISTS, MAX_SOURCES = 300, 2000
 local SOURCE_KINDS = { drop = true, quest = true, craft = true, vendor = true, reputation = true, pvp = true, world = true, raid = true, other = true }
 local function bisList(f)
   local name = utf8txt(f[2], 40)
@@ -173,12 +175,16 @@ local function source(f)
   local map = tonumber(f[4])
   return id, { kind = f[3], mapId = (map and map > 0) and map or nil, where = txt(f[5], 60), npc = txt(f[6], 60), profession = txt(f[7], 40) }
 end
-local QUEST_TYPES = { collect = true, craft = true, dungeon = true, help = true, other = true }
-local function quest(f)
-  if not f[2] or f[2] == "" or not QUEST_TYPES[f[3] or ""] then return nil end
-  local n = function(i) local v = tonumber(f[i]) return (v and v > 0) and v or nil end
-  return { id = txt(f[2], 40), type = f[3], title = txt(f[4], 80), giver = utf8txt(f[5], 40), reward = txt(f[6], 120), due = n(7),
-    free = tonumber(f[8]) or 0, places = tonumber(f[9]) or 1, itemId = n(10), qty = n(11), objective = txt(f[12], 120), minLevel = n(13), takers = {} }
+-- Suivi des consommables (1.7.9) : U;<prénoms>, seulement quand la guilde l'a activé sur le site (même vide) : les persos des
+-- joueurs qui l'acceptent. Rangés par prénom en minuscules (comme G.First) ; 200 au plus.
+local MAX_SHARERS = 200
+local function sharers(field)
+  local out, n = {}, 0
+  for name in plain(field):gmatch("[^,]+") do
+    local k = (utf8txt(name, 40):match("^[^%-%s]+") or ""):lower()
+    if k ~= "" and n < MAX_SHARERS and not out[k] then out[k], n = true, n + 1 end
+  end
+  return out
 end
 local MAX_REQUESTS = 40
 local function request(f)
@@ -206,7 +212,7 @@ function F.ParseFRG(text)
       if tonumber(f[2]) ~= 1 then return nil, L("Version non gérée (%s) : mets l'addon à jour.", tostring(f[2])) end
       cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = txt(f[5], 60), raids = {}, patterns = {}, bis = {},
         reserves = {}, officers = {}, consumables = {}, bosses = {}, council = {}, roster = {}, counts = nil, outings = {}, signups = {},
-        requests = {}, bankers = {}, bisLists = {}, sources = {}, quests = {} }, nil, 0, { line }
+        requests = {}, bankers = {}, bisLists = {}, sources = {}, sharers = {} }, nil, 0, { line }
     elseif cur and f[1] == "M" and count == nil then
       cur.members = names(f[2], 1000)
     elseif cur and f[1] == "Z" and count == nil then
@@ -278,16 +284,9 @@ function F.ParseFRG(text)
     elseif cur and f[1] == "V" and count == nil then
       local id, v = source(f)
       if id and (cur.nSources or 0) < MAX_SOURCES then cur.sources[id] = v cur.nSources = (cur.nSources or 0) + 1 end
-    elseif cur and f[1] == "J" and count == nil then
-      local q = #cur.quests < MAX_QUESTS and quest(f)
-      if q then cur.quests[#cur.quests + 1] = q end
-    elseif cur and f[1] == "K" and count == nil then
-      for _, q in ipairs(cur.quests) do
-        if q.id == f[2] and #q.takers < MAX_TAKERS and (f[3] or "") ~= "" then
-          q.takers[#q.takers + 1] = { state = txt(f[3], 20), names = people(f[4], 20) }
-          break
-        end
-      end
+    elseif cur and f[1] == "U" and count == nil then
+      -- Suivi des consommables (1.7.9), hors du compte de END : sa présence dit « activé par la guilde »
+      cur.tracking, cur.sharers = true, sharers(f[2])
     elseif cur and f[1] == "H" and count == nil then
       -- Banquiers (1.6.4), hors du compte de END : prénoms
       cur.bankers = people(f[2], 40)

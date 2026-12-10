@@ -197,6 +197,9 @@ function RA.StartTest()
   local m = me()
   local members, roster = { m }, { [m] = { role = "DPS", dps = "melee" } }
   for _, p in ipairs(PLAYERS) do members[#members + 1] = p.name roster[p.name] = { role = p.role, dps = p.dps } end
+  -- Suivi des consommables (1.7.9) : tous les joueurs fictifs le partagent
+  local sharers = {}
+  for _, n in ipairs(members) do sharers[ns.Group.First(n)] = true end
   -- Textes du raid d'essai (d'ordinaire écrits sur le site) : dans la langue de l'interface au lancement
   local counts = { short = L["saison"], label = L["depuis le début de la saison (essai)"], byName = {} }
   for name, n in pairs(COUNTS) do counts.byName[name] = { names = { name }, n = n } end
@@ -218,7 +221,7 @@ function RA.StartTest()
     data = {
       entry = { raid = { id = "essai", name = L["Raid d'essai"] .. " · Molten Core", time = time(), loot = "softres" }, group = { name = L["Groupe d'essai"] } },
       loot = "softres", consumables = CONSUMABLES, bosses = { raggy, domo }, council = { m, "Gorrak", "Nyssaël" }, roster = roster, -- nolocale
-      counts = counts,
+      counts = counts, tracking = true, sharers = sharers,
       reserves = {
         [ITEM.ring.id] = { { name = m, bonus = 0 }, { name = "Gorrak", bonus = 20 }, { name = "Vesper", bonus = 10 } },
         [ITEM.tie.id] = { { name = "Nyssaël", bonus = 10 }, { name = "Ilyra", bonus = 10 } }, -- nolocale

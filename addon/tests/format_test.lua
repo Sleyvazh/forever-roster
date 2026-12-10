@@ -116,7 +116,20 @@ do
   local g = list and list[1]
   check(g and g.bisLists.Bob == nil and g.bisLists[""] == nil, "W abîmée ignorée")
   check(g and g.bisLists.Ana and g.bisLists.Ana.slots[3] and g.bisLists.Ana.slots[3].got == true and g.bisLists.Ana.slots[100] == nil, "W : emplacement hors liste ignoré")
-  check(g and next(g.sources) == nil and #g.quests == 0, "V et J abîmées ignorées, K sans quête ignorée")
+  check(g and next(g.sources) == nil and g.quests == nil, "V abîmée ignorée ; J et K ignorées (quêtes de guilde retirées en 1.7.9)")
+end
+-- 1.7.9 : ligne U (suivi des consommables, allègement du 08/12/2026) : g.tracking et g.sharers (prénoms en minuscules) ;
+-- sans U, le suivi est coupé dans la guilde, mais la liste C reste ; plus de quêtes de guilde (J, K ignorées)
+do
+  local with = F.ParseFRG("FRG;1;g-u;0;Essai\nC;r1;13457;5;all;Potion\nU;Greta,Thalwen Coulé\nM;Greta,Thalwen\nEND;0")
+  local g = with and with[1]
+  check(g and g.tracking == true and g.sharers.greta and g.sharers.thalwen and not g.sharers.brindille, "U : persos qui partagent")
+  local empty = F.ParseFRG("FRG;1;g-u;0;Essai\nU;\nEND;0")
+  check(empty and empty[1].tracking == true and next(empty[1].sharers) == nil, "U vide : suivi activé, personne n'a accepté")
+  local none = F.ParseFRG("FRG;1;g-u;0;Essai\nC;r1;13457;5;all;Potion\nEND;0")
+  check(none and not none[1].tracking and next(none[1].sharers) == nil and #none[1].consumables.r1 == 1, "sans U : suivi coupé, la liste C reste")
+  local q = F.ParseFRG("FRG;1;g-q;0;Essai\nJ;q1;collect;T;Bob;5 po;0;1;1;0;0;;0\nK;q1;taken;Ana\nEND;0")
+  check(q and q[1].quests == nil, "J et K ignorées")
 end
 local verified = 0
 local siteFRG = read("addon/tests/sample.frg")
@@ -140,8 +153,8 @@ if siteFRG then
         and b and b.who == "Vex" and b.itemId == 10940 and b.n == 5 and b.status == "prepared" and b.by == "Kaeldra"
         and #grp.bankers == 1 and grp.bankers[1] == "Gorrak", "sample.frg : demandes de retrait et banquier du site")
     end
-    -- BiS et quêtes en jeu (1.7.8) : W listes BiS, V provenances, J quêtes, K preneurs ; tables vides sans elles
-    check(type(grp.bisLists) == "table" and type(grp.sources) == "table" and type(grp.quests) == "table", "sample.frg : tables W, V, J (" .. grp.id .. ")")
+    -- BiS en jeu (1.7.8) : W listes BiS, V provenances ; tables vides sans elles. Plus de quêtes (1.7.9)
+    check(type(grp.bisLists) == "table" and type(grp.sources) == "table" and grp.quests == nil, "sample.frg : tables W, V (" .. grp.id .. ")")
     if grp.id == "4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b" then
       local t = grp.bisLists.Thalwen
       check(t and t.main == true and t.spec == "Feral Cat", "sample.frg : liste W de Thalwen")
@@ -151,10 +164,10 @@ if siteFRG then
       local v = grp.sources[13340]
       check(v and v.kind == "drop" and v.mapId == 329 and v.where == "Stratholme" and v.npc == "Baron Rivendare", "sample.frg : provenance V de la cape")
       check(grp.sources[8345] and grp.sources[8345].mapId == nil and grp.sources[8345].profession == "Leatherworking", "sample.frg : provenance d'artisanat")
-      -- Plus de quêtes de guilde depuis l'allègement du 08/12/2026 : le site n'envoie plus J ni K
-      check(#grp.quests == 0, "sample.frg : plus de quête J ni de preneur K")
+      -- Suivi des consommables (1.7.9) : ligne U de l'échantillon (Thalwen et Greta Coulé)
+      check(grp.tracking == true and grp.sharers.thalwen and grp.sharers.greta and not grp.sharers.brindille, "sample.frg : ligne U")
     else
-      check(next(grp.bisLists) == nil and next(grp.sources) == nil and #grp.quests == 0, "sample.frg : groupe sans BiS ni quêtes")
+      check(next(grp.bisLists) == nil and next(grp.sources) == nil and not grp.tracking, "sample.frg : groupe sans BiS ni suivi des consommables")
     end
     if grp.text and SNS.Crypto and SNS.Crypto.VerifyRSA then
       local ok, why = SNS.Share.Verify(grp.text, "FRG")
@@ -164,6 +177,20 @@ if siteFRG then
       check(mine ~= grp.text and SNS.Share.Verify(mine, "FRG"), "sample.frg : champs personnels hors de la signature")
       verified = verified + 1
     end
+  end
+end
+
+-- Joueur resté en 1.7.8 (addon/tests/fixtures/Format-1.7.8.lua) : il lit les données du site de l'allègement (ligne U,
+-- plus de J ni K) sans erreur, avec les mêmes groupes, raids, consommables demandés et listes BiS
+if siteFRG then
+  local OF = assert(loadfile("addon/tests/fixtures/Format-1.7.8.lua"))("ForeverRoster", {})
+  local old, oe = OF.ParseFRG(siteFRG)
+  local new = F.ParseFRG(siteFRG)
+  check(old and new and #old == #new, "1.7.8 lit le sample.frg de la 1.7.9 : " .. tostring(oe))
+  for i, og in ipairs(old or {}) do
+    local ng = new and new[i]
+    check(ng and og.id == ng.id and #og.raids == #ng.raids and #og.members == #ng.members and og.text == ng.text, "1.7.8 : même groupe " .. tostring(og.id))
+    check(og.quests and #og.quests == 0 and og.tracking == nil, "1.7.8 : ni quête ni suivi des consommables (U ignorée)")
   end
 end
 

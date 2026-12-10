@@ -1,7 +1,7 @@
--- BiS et quêtes de guilde en jeu (1.7.8) : les moments. Bandeau à l'entrée d'un donjon (jusqu'au premier combat ; pas
--- en raid), « BiS ! » dans la fenêtre de butin, ligne « [objet] est dans ta BiS : x / y » au butin et à l'équipement,
--- cadre doré chez le vendeur, liserés et « BiS x / y » sur la feuille de personnage, ligne de quête de guilde au
--- ramassage (une fois par quête et par session). Les marques sont des textures ajoutées par-dessus les boutons du jeu :
+-- BiS en jeu (1.7.8) : les moments. Bandeau à l'entrée d'un donjon (jusqu'au premier combat ; pas en raid), « BiS ! »
+-- dans la fenêtre de butin, ligne « [objet] est dans ta BiS : x / y » au butin et à l'équipement, cadre doré chez le
+-- vendeur, liserés et « BiS x / y » sur la feuille de personnage (la ligne de quête de guilde au ramassage est partie avec
+-- les quêtes, 1.7.9). Les marques sont des textures ajoutées par-dessus les boutons du jeu :
 -- aucune variable ni fonction de Blizzard n'est modifiée. Option : ForeverRosterDB.noBisBanner (bandeau).
 local _, ns = ...
 local L, N = ns.L, ns.N
@@ -238,29 +238,3 @@ if CharacterFrame and CharacterFrame.HookScript then
   CharacterFrame:HookScript("OnShow", function() ns.safe(N("feuille de perso"), H.PaintPaperDoll) end)
 end
 
---------------------------------------------------------------------------------------------------------------------
--- Objet demandé par une quête de guilde : une ligne au ramassage, une fois par quête et par session
---------------------------------------------------------------------------------------------------------------------
-local told = {}
-local function mineLoot(msg, who, who2)
-  local me = ns.Group.First(UnitName("player"))
-  for _, n in ipairs({ who, who2 }) do
-    if type(n) == "string" and n ~= "" then return ns.Group.First(n) == me end
-  end
-  -- Sans nom de joueur : message « Vous recevez… » du client
-  local self = type(LOOT_ITEM_SELF) == "string" and LOOT_ITEM_SELF:match("^(.-)%%s")
-  return self ~= nil and self ~= "" and msg:sub(1, #self) == self
-end
-ns.on("CHAT_MSG_LOOT", function(msg, who, _, _, who2)
-  if type(msg) ~= "string" or not mineLoot(msg, who, who2) then return end
-  local id = idOf(msg)
-  if not id then return end
-  for _, q in ipairs(B.QuestsFor(id)) do
-    if not told[q.id] then
-      told[q.id] = true
-      local line = L("%s : quête de guilde de %s, qui en cherche %d.", linkOf(id), q.giver, q.qty or 0)
-      if q.reward and q.reward ~= "" then line = line .. " " .. L("Récompense : %s", q.reward) end
-      ns.print(line)
-    end
-  end
-end)

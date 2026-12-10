@@ -1,7 +1,7 @@
--- BiS et quêtes de guilde en jeu (1.7.8) : listes BiS des persos (lignes W du FRG), provenances des objets visés (V),
--- quêtes ouvertes (J, K). Ma liste (prénom du perso connecté), l'équipement lu en direct, ce qui manque par lieu, ce qui
--- tombe dans une instance pour moi et mon groupe, la ligne de la fiche du boss, les quêtes qui demandent un objet, et
--- l'annonce « BiS complète » façon Curator : message d'addon à la guilde (BC), affiché par l'addon de chaque guildé ;
+-- BiS en jeu (1.7.8) : listes BiS des persos (lignes W du FRG), provenances des objets visés (V). Ma liste (prénom du perso
+-- connecté), l'équipement lu en direct, ce qui manque par lieu, ce qui tombe dans une instance pour moi et mon groupe, la
+-- ligne de la fiche du boss, et l'annonce « BiS complète » façon Curator : message d'addon à la guilde (BC), affiché par
+-- l'addon de chaque guildé ;
 -- rien n'est écrit au nom du joueur dans le chat. Option : ForeverRosterDB.noBisAnnounce (envoi et réception).
 local _, ns = ...
 local L, N = ns.L, ns.N
@@ -147,22 +147,6 @@ function B.IsMine(itemId)
   if not mine or not itemId then return nil end
   for i = 1, 17 do if mine.slots[i] and mine.slots[i].bis == itemId then return i end end
   return nil
-end
-
--- Quêtes ouvertes de mes groupes qui demandent cet objet (mine : prise par un de mes persos)
-function B.QuestsFor(itemId)
-  local out, me = {}, first(UnitName("player"))
-  if not itemId then return out end
-  for _, g in pairs(groups()) do
-    for _, q in ipairs(g.quests or {}) do
-      if q.itemId == itemId then
-        local mine = false
-        for _, t in ipairs(q.takers or {}) do for _, n in ipairs(t.names or {}) do if first(n) == me then mine = true end end end
-        out[#out + 1] = { id = q.id, title = q.title, giver = q.giver, reward = q.reward, due = q.due, qty = q.qty, free = q.free, mine = mine, group = g }
-      end
-    end
-  end
-  return out
 end
 
 -- BiS complète : encart chez moi et annonce à la guilde, une fois par perso et par spé

@@ -487,17 +487,23 @@ ns.on("GROUP_ROSTER_UPDATE", function()
 end)
 
 --------------------------------------------------------------------------------------------------------------------
--- Consommables : appel en raid (chaque addon répond avec ses sacs), gardé avec le bilan
+-- Consommables : appel en raid (chaque addon répond avec ses sacs), gardé avec le bilan. 1.7.9 : seulement si la guilde du
+-- raid a activé le suivi (ligne U), et seulement pour les persos qui le partagent ; les autres sont à part, jamais nommés.
 --------------------------------------------------------------------------------------------------------------------
+-- Ce membre du raid partage-t-il ses consommables avec la guilde de ce raid ?
+function RA.Shares(d, name)
+  return d and d.tracking and ns.Group.Shares({ tracking = true, sharers = d.sharers }, name) or false
+end
 function RA.CallConsumables()
   local d = RA.Current()
   local list = d and d.consumables or {}
   if #list == 0 then ns.print(L["aucun consommable demandé pour ce raid : sur le site, page du raid, onglet Préparation."]) return false end
+  if not d.tracking then ns.print(L["Suivi des consommables coupé par la guilde : l'addon ne compte rien et il n'y a pas d'appel."]) return false end
   if not channel() then ns.print(L["l'appel aux consommables se fait en groupe ou en raid."]) return false end
   local ids = {}
   for _, c in ipairs(list) do ids[#ids + 1] = c.itemId end
   RA.call = { at = time(), by = me(), ids = ids, counts = {}, open = true, raidId = d.entry.raid.id }
-  for _, n in ipairs(RA.Members()) do RA.call.counts[n] = false end
+  for _, n in ipairs(RA.Members()) do if RA.Shares(d, n) then RA.call.counts[n] = false end end
   send("CQ;" .. table.concat(ids, ","))
   C_Timer.After(8, function() RA.CloseCall() end)
   ns.print(L["appel aux consommables lancé : réponses dans l'onglet En raid."])
@@ -505,6 +511,8 @@ function RA.CallConsumables()
   return true
 end
 handlers.CQ = function(sender, f, _, _, raw)
+  -- Sans l'accord de son joueur (aucun groupe chargé ne le met dans sa ligne U) : pas de réponse ; raid d'essai : toujours
+  if not RA.test and not ns.Group.SharesConsumables() then return end
   local parts = {}
   for id in ns.text(f[2]):gmatch("%d+") do
     if #parts < 30 then parts[#parts + 1] = id .. ":" .. ns.ItemCount(tonumber(id), true) end
@@ -514,6 +522,8 @@ handlers.CQ = function(sender, f, _, _, raw)
 end
 handlers.CR = function(sender, f)
   if not RA.call then return end
+  -- Réponse d'un perso qui ne partage pas (ancien addon) : écartée, elle ne compte pas et ne part pas au site
+  if not RA.Shares(RA.Current(), sender) then return end
   local c = {}
   for id, n in ns.text(f[2]):gmatch("(%d+):(%d+)") do c[tonumber(id)] = tonumber(n) end
   RA.call.counts[sender] = c
@@ -526,11 +536,13 @@ function RA.CloseCall()
   if not RA.test then ns.Recorder.SetCall({ at = RA.call.at, by = RA.call.by, counts = RA.call.counts }) end
   refresh()
 end
--- Résumé de l'appel : prêts, incomplets (ce qui manque), sans réponse
+-- Résumé de l'appel : prêts, incomplets (ce qui manque), sans réponse ; à part, ceux du raid qui ne partagent pas
 function RA.CallSummary()
   local d, call = RA.Current(), RA.call
   if not call or not d then return nil end
-  local out = { ready = {}, missing = {}, silent = {} }
+  local out = { ready = {}, missing = {}, silent = {}, private = {} }
+  for _, n in ipairs(RA.Members()) do if not RA.Shares(d, n) then out.private[#out.private + 1] = n end end
+  table.sort(out.private)
   local names = {}
   for n in pairs(call.counts) do names[#names + 1] = n end
   table.sort(names)
