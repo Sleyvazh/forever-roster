@@ -8,6 +8,7 @@ import { bus } from "../lib/events";
 import { membership, requireRole } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import { groupNames } from "../lib/prep";
+import { trackingOf } from "../lib/consumables";
 import { currentUser, requireAuth } from "../lib/session";
 
 /**
@@ -50,22 +51,29 @@ export async function prepRoutes(app: FastifyInstance) {
     const role = await membership(db, p.id, u.id);
     const r = await loadRaid(p.id, p.raidId);
 
-    // Inscrits qui viennent (ou hésitent), avec le perso choisi et ses consommables comptés à la synchro
-    const signups = await db.select({
+    // Inscrits qui viennent (ou hésitent), avec le perso choisi et ses consommables comptés à la synchro. Suivi coupé dans la
+    // guilde : personne n'est compté ; allumé : seuls les joueurs qui l'acceptent le sont, les autres et les invités
+    // apparaissent « ne partage pas » (lib/consumables.ts)
+    const tracking = await trackingOf(db, p.id);
+    const sharing = new Set(tracking ? (await db.select({ userId: groupMembers.userId }).from(groupMembers)
+      .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.consumablesConsent, true)))).map(m => m.userId) : []);
+    const signups = !tracking ? [] : await db.select({
       id: raidSignups.id, userId: raidSignups.userId, displayName: raidSignups.displayName, characterId: raidSignups.characterId,
       cls: raidSignups.cls, spec: raidSignups.spec, status: raidSignups.status,
       name: characters.name, counts: characters.consumables, countedAt: characters.consumablesAt, syncedAt: characters.addonSyncedAt,
     }).from(raidSignups).leftJoin(characters, eq(characters.id, raidSignups.characterId))
       .where(and(eq(raidSignups.raidId, r.id), inArray(raidSignups.status, [...COMING])));
     const [log] = await db.select({ call: raidLogs.consumableCall }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
-    const call = log?.call ?? null;
+    const call = tracking ? log?.call ?? null : null;
     const callOf = new Map((call?.counts ?? []).map(c => [c.name.toLowerCase(), c.items]));
     const roster = signups.map(s => {
       const name = s.name ?? s.displayName;
+      const base = { signupId: s.id, characterId: s.characterId, name, cls: s.cls, spec: s.spec, role: specDef(s.cls, s.spec)?.role ?? null, status: s.status };
+      if (!s.userId || !sharing.has(s.userId)) return { ...base, counts: null, source: "noconsent", at: null };
       const fromCall = callOf.get(gameName(name).toLowerCase());
       const callNewer = call && fromCall !== undefined && (!s.countedAt || call.at * 1000 >= s.countedAt.getTime());
       return {
-        signupId: s.id, characterId: s.characterId, name, cls: s.cls, spec: s.spec, role: specDef(s.cls, s.spec)?.role ?? null, status: s.status,
+        ...base,
         counts: callNewer ? fromCall : s.countedAt ? s.counts : null,
         source: callNewer ? (fromCall ? "call" : "noaddon") : s.countedAt ? "sync" : s.syncedAt ? "nocount" : "never",
         at: callNewer ? new Date(call.at * 1000).toISOString() : s.countedAt?.toISOString() ?? null,
@@ -78,7 +86,7 @@ export async function prepRoutes(app: FastifyInstance) {
     const chars = await db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(groupCharacters)
       .innerJoin(characters, eq(characters.id, groupCharacters.characterId)).where(eq(groupCharacters.groupId, p.id)).orderBy(characters.name);
     return {
-      prep: r.prep, canEdit: role !== "member",
+      prep: r.prep, canEdit: role !== "member", tracking,
       known: knownBosses(r.prep.instance), instances: RAID_INSTANCES.map(i => ({ key: i.key, name: i.name })),
       items: Object.fromEntries(items.map(i => [i.id, i])),
       characters: chars, roster,
@@ -94,10 +102,7 @@ export async function prepRoutes(app: FastifyInstance) {
     return members.map(m => ({ userId: m.userId, name: m.name, officer: m.role !== "member" })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /**
-   * Conseil du butin d'un raid, seul (onglet Butin) : sur Roster, l'onglet Préparation n'existe pas encore (lot R3c),
-   * le conseil choisi part dans la ligne L du texte pour l'addon Roster.
-   */
+  /** Conseil du butin d'un raid, seul (onglet Butin). */
   app.get("/:id/raids/:raidId/council", async (req) => {
     const u = currentUser(req);
     const p = parse(rid, req.params);

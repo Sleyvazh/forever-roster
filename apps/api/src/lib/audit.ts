@@ -27,7 +27,9 @@ export type AuditType =
   | "character_level_fixed" | "character_level_released"
   | "character_created_for" | "character_given"
   | "game_contributor_set" | "game_contributor_unset"
-  | "poll_created" | "poll_closed" | "poll_deleted";
+  | "poll_created" | "poll_closed" | "poll_deleted"
+  // Suivi des consommables (08/12/2026) : réglage de la guilde, accord d'un membre
+  | "group_consumables" | "consumables_consent";
 
 export async function audit(
   db: Db, req: FastifyRequest | null, type: AuditType,

@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, lootExclusions, raidLogs, raids, raidSignups, users, type Gear } from "../db/schema";
+import { filterCall } from "../lib/consumables";
 import { bus } from "../lib/events";
 import { membership } from "../lib/groups";
 import { learnLoot } from "../lib/loot";
@@ -17,7 +18,6 @@ import { reqLang } from "../lib/i18n";
 /** Présence comptée sur les derniers raids relevés du groupe. */
 const RECENT_RAIDS = 8;
 
-/** Nom relevé en jeu : prénom (Forever) ou « Prénom-Royaume » (Roster). */
 /** Nom d'un perso dans un bilan (nom complet en jeu). */
 const FULL_NAME_MAX = 64;
 const logName = z.string().trim().min(1).max(FULL_NAME_MAX);
@@ -30,15 +30,15 @@ export const logInput = z.object({
   loot: z.array(z.object({
     itemId: z.int().min(1), name: logName, at: z.int().min(0), boss: z.string().trim().max(60),
     method: z.enum(LOOT_METHODS).optional(), response: z.enum(LOOT_RESPONSES).optional(), detail: z.string().trim().max(60).optional(),
-    /** Roster : nom de l'objet, s'il est donné par l'addon. */
   })).max(200),
-  /** Roster (lignes E du bilan RRB) : fin de chaque rencontre de boss. */
-  /** Roster : difficulté relevée en jeu. */
   /** Bilan v2 : instance réelle (sinon, le nom du raid sert pour le catalogue de butin). */
   instance: z.string().trim().max(60).optional(),
   /** Lot K1 : relevé par le chef de raid (addon 1.3). */
   lead: z.boolean().optional(),
-  /** Lot G : appel aux consommables lancé en raid (quantités par joueur, null : pas de réponse). */
+  /**
+   * Lot G : appel aux consommables lancé en raid (quantités par joueur, null : pas de réponse). Gardé seulement si le suivi
+   * est allumé dans la guilde, et réduit aux joueurs qui l'acceptent (lib/consumables.ts), même venant d'un ancien addon.
+   */
   consumableCall: z.object({
     at: z.int().min(0), by: z.string().trim().max(40),
     counts: z.array(z.object({ name: z.string().trim().min(1).max(40), items: z.record(z.string().regex(/^\d{1,7}$/), z.int().min(0).max(9999)).nullable() })).max(80),
@@ -49,10 +49,7 @@ export type RaidLogInput = z.infer<typeof logInput>;
 
 type GroupChar = { id: string; name: string; realm: string; cls: string; userId: string; owner: string; gear: Gear };
 
-/**
- * Persos joués dans le groupe, par nom en jeu : le prénom sur Forever (le relevé de l'addon ne connaît que lui),
- * « Prénom-Royaume » sur Roster (lib/log-names.ts).
- */
+/** Persos joués dans la guilde, par nom en jeu : le prénom (le relevé de l'addon ne connaît que lui ; lib/log-names.ts). */
 async function groupCharacters(db: Db, groupId: string) {
   const game = await groupGame(db, groupId);
   const rows: GroupChar[] = await db.select({ id: characters.id, name: characters.name, realm: characters.realm, cls: characters.cls, userId: characters.userId, owner: users.displayName, gear: characters.gear })
@@ -110,9 +107,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
       skip: lootSkipReason(l), excluded: excluded.has(exclusionKey(raid.id, l.itemId, l.name, l.at)),
     };
   });
-  return { recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot,
-    // Roster : rencontres de boss (lignes E) et difficulté relevée en jeu
- };
+  return { recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot };
 }
 
 /**
@@ -134,11 +129,12 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   if (opts.auto && before?.lead && !body.lead) {
     return { status: "kept" as const, raid: { id: raid.id, groupId: raid.groupId, name: raid.name }, attendees: body.attendees.length, loot: body.loot.length, bis: 0, unknown: [] as string[] };
   }
+  const call = body.consumableCall && await filterCall(db, raid.groupId, body.consumableCall);
   const values = {
     recordedBy: userId, recorder: body.recorder, startedAt: new Date(body.start * 1000), endedAt: new Date(body.end * 1000),
     attendees: body.attendees, loot: body.loot, lead: !!body.lead, updatedAt: new Date(),
     // Un bilan recollé sans appel garde l'appel déjà enregistré
-    ...(body.consumableCall && { consumableCall: body.consumableCall }),
+    ...(call && { consumableCall: call }),
   };
   // Catalogue de butin (soft reserve, objets de la base de Forever)
   await learnLoot(db, body.instance || raid.name, body.loot, before?.loot ?? []);

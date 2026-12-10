@@ -68,7 +68,10 @@ describe("préparation du raid (lot G)", () => {
     const r3 = await newRaid(gm.c, g, "BWL semaine 1", 3);
     expect((await gm.c.get(`/api/groups/${g.id}/raids/${r3}/prep`)).json().prep).toEqual({ instance: "bwl", consumables: [], bosses: [] });
 
-    // Qui est prêt : compte de la synchro, puis appel en raid plus récent
+    // Qui est prêt : compte de la synchro, puis appel en raid plus récent (suivi allumé par l'officier, accepté par les deux
+    // joueurs : allègement du 08/12/2026, test/consommables.test.ts)
+    await gm.c.put(`/api/groups/${g.id}/consumables`, { tracking: true });
+    for (const x of [gm, p]) await x.c.put(`/api/groups/${g.id}/consumables/consent`, { consent: true });
     await gm.c.put(`/api/groups/${g.id}/raids/${r1}/signup`, { status: "present", characterId: tank.id });
     await p.c.put(`/api/groups/${g.id}/raids/${r1}/signup`, { status: "present", characterId: rogue.id });
     await gm.c.patch(`/api/characters/${tank.id}`, { addonSynced: true, consumables: { 990201: 6, 990202: 0 } });

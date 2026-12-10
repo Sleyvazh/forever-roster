@@ -55,7 +55,10 @@ const BANK: GroupExportBank = {
   bankers: ["Gorrak Fendroc"],
 };
 
-/** BiS et quêtes en jeu (lignes W, V, J, K, addon 1.7.8) de l'échantillon du contrat, mises dans sample.frg pour les tests Lua. */
+/**
+ * BiS en jeu (lignes W et V, addon 1.7.8) et persos qui partagent leurs consommables (ligne U, addon 1.7.9) de l'échantillon
+ * du contrat, mis dans sample.frg pour les tests Lua.
+ */
 const EXTRAS: GroupExportExtras = {
   bisLists: [
     { name: "Thalwen", main: true, spec: "Feral Cat", slots: [
@@ -69,6 +72,7 @@ const EXTRAS: GroupExportExtras = {
     { itemId: 280051, kind: "quest", where: "Blackrock Spire", npc: "Feralheart" },
     { itemId: 13965, kind: "drop", where: "Upper Blackrock Spire", npc: "General Drakkisath", mapId: 229 },
   ],
+  consumableSharers: ["Thalwen", "Greta Coulé"],
 };
 
 describe("ligne M : persos du groupe", () => {
@@ -82,6 +86,22 @@ describe("ligne M : persos du groupe", () => {
 
   it("toujours là, même vide et même sans signature", () => {
     expect(groupAddonExport(G2, 1, [], []).split("\n")).toEqual([`FRG;1;${G2.id};1;Les Retardataires`, "M;", "END;0"]);
+  });
+});
+
+describe("ligne U : persos qui partagent leurs consommables (allègement du 08/12/2026)", () => {
+  it("absente quand le suivi est coupé ; présente même vide quand il est allumé ; prénoms triés, après W et V, avant M", () => {
+    const { consumableSharers: _, ...off } = EXTRAS;
+    expect(frg([["present", "Greta Coulé"], [null, null]], undefined, [], undefined, off)).not.toMatch(/\nU;/);
+    const lines = (sharers: string[]) => frg([["present", "Greta Coulé"], [null, null]], undefined, [], undefined, { ...EXTRAS, consumableSharers: sharers }).split("\n");
+    expect(lines([])).toContain("U;");
+    const l = lines(["Thalwen", "Greta Coulé", "Thalwen"]);
+    expect(l).toContain("U;Greta,Thalwen");
+    const u = l.indexOf("U;Greta,Thalwen");
+    expect(u).toBeGreaterThan(l.findLastIndex(x => x.startsWith("V;")));
+    expect(l[u + 1]).toMatch(/^M;/);
+    // Hors du compte de END : un ancien addon l'ignore
+    expect(l.at(-1)).toBe("END;4");
   });
 });
 

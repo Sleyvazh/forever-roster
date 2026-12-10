@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { characterRecipes, characters, gameRecipes, groupCharacters, groups, users } from "../db/schema";
 import { characterFields, crossCheck } from "../lib/character-schema";
+import { mayStoreCounts } from "../lib/consumables";
 import { levelLockOf, levelLocks, syncFicheLevels } from "../lib/fiche-levels";
 import { badRequest, conflict, notFound, parse } from "../lib/http";
 import { currentUser, requireAuth } from "../lib/session";
@@ -89,7 +90,8 @@ export async function characterRoutes(app: FastifyInstance) {
     const u = currentUser(req);
     const { id } = parse(idParam, req.params);
     // addonSynced : la fiche vient d'être mise à jour depuis l'addon (date de dernière synchro)
-    // consumables (lot G) : consommables demandés par les raids, comptés en jeu à la synchro
+    // consumables (lot G) : consommables demandés par les raids, comptés en jeu à la synchro ; gardés seulement si le
+    // joueur l'accepte dans une guilde au suivi allumé (lib/consumables.ts)
     const { addonSynced, consumables, ...patch } = parse(characterFields.partial().extend({
       addonSynced: z.literal(true).optional(),
       consumables: z.record(z.string().regex(/^\d{1,7}$/), z.int().min(0).max(9999)).refine(r => Object.keys(r).length <= 60, N("Trop de consommables.")).optional(),
@@ -112,7 +114,7 @@ export async function characterRoutes(app: FastifyInstance) {
         originKind: null, originBy: null, originByName: null, originAt: null,
         // Niveau changé à la main : ce n'est plus celui que l'addon a lu en jeu (fiche-levels.ts)
         ...(patch.level !== undefined && patch.level !== existing.level && { levelSyncedAt: null }),
-        ...(consumables && { consumables, consumablesAt: new Date() }),
+        ...(consumables && await mayStoreCounts(tx, id) && { consumables, consumablesAt: new Date() }),
       }).where(eq(characters.id, id));
       // Nom changé : la fiche peut maintenant (ou ne plus) correspondre à un perso de la liste du jeu de sa guilde
       if (existing.game === "forever" && patch.name !== undefined && patch.name !== existing.name) {

@@ -20,8 +20,9 @@ V;13340;drop;329;Stratholme;Baron Rivendare;
 V;8345;craft;0;;;Leatherworking
 V;280051;quest;0;Blackrock Spire;Feralheart;
 V;13965;drop;229;Upper Blackrock Spire;General Drakkisath;
+U;Greta,Thalwen
 M;Brindille,Greta,Thalwen,Tournicoti
-Z;a3de5db8;GphLPiJJbW52/b6K0WJP6Pda4I3oQ3eFJeL04K4l1RexpJ+D1sAY3DR7ID4Qpr2BK5x/BaL16u84iru8wdFSYP1UyMi+OfmGbNpun82e2Xzz8eJHh0uF/+254COh82J/OyFwpquosLYWsriNM6sRs0IrbCcvaEs6W5VWtgLYC6aYXl0Y0lcq73jTYfzY73XoPNVFOIoDF1576vWO3dM0mprrv58thhC1e1ihPQtFmsgi8AVJZrsKNz7uX6vE4AqSXFPHFqNCwp26rfJ3kIjI5b8SD2H8QXlBh7OKYC991B+ephaXH7jumyFH86cGR2R+pXmviF63uziyhDh9ZJYXtA==
+Z;a3de5db8;fROFHqVnZTOm1v2WSvitgJ5g2qfisDa0Hg5x3BBiHJTjmdihmsnigV2K1zwlq8706w7xH38B3G9ZFXuBMliQs8JNFVhsq/oisWRwd1I743lstg5wbc4rVUm9xqDIZgPt+wotJJQ5XU1n7rDIH4mxlEO/H9mTYWL28m4+aw9AeG2hK95JaTwweH7mjBtqsYrvBSjrejItJBoZ5XuEl6+Br8GuyGiLSHsTlRvrf2q5Mepjc0AfwEQlC1rm46ybMUbB2lMQ47R9t/S3UZbVYuotDPCbmihSbnKJf9RdBNzniPwl9Y0FsCl+EbaTIsHT+OfKhLv/sSEdIiA//VQLxWAnAw==
 END;4
 FRG;1;5a2f3e4d-c5b6-47a8-9b8c-7d6e5f4a3b2c;1794000000;Les Retardataires
 R;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;0;Onyxia;;;journal

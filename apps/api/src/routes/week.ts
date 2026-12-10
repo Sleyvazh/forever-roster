@@ -16,7 +16,8 @@ const COMING: SignupStatus[] = ["present", "late"];
 
 /**
  * « Cette semaine » (bandeau en haut de Mes persos) : raids à venir de mes groupes avec mon inscription,
- * choses à faire (raid sans réponse, fiche à resynchroniser, perso sans classe ou spé) et étapes de démarrage.
+ * choses à faire (raid sans réponse, fiche à resynchroniser, perso sans classe ou spé, suivi des consommables à accepter
+ * ou refuser) et étapes de démarrage.
  */
 export async function weekRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
@@ -27,7 +28,7 @@ export async function weekRoutes(app: FastifyInstance) {
     const now = Date.now();
     const game = siteOf(app.ctx.cfg, req).game; // groupes et persos du jeu de cette adresse
 
-    const myGroups = await db.select({ id: groups.id, name: groups.name })
+    const myGroups = await db.select({ id: groups.id, name: groups.name, tracking: groups.consumablesTracking, consent: groupMembers.consumablesConsent })
       .from(groupMembers).innerJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(and(eq(groupMembers.userId, u.id), eq(groups.game, game))).orderBy(asc(groups.name));
     const groupName = new Map(myGroups.map(g => [g.id, g.name]));
@@ -71,7 +72,8 @@ export async function weekRoutes(app: FastifyInstance) {
       | { kind: "signup"; raidId: string; groupId: string; name: string; groupName: string; scheduledAt: Date | null }
       | { kind: "sync"; characterId: string; name: string; days: number }
       | { kind: "incomplete"; characterId: string; name: string; missing: "classe" | "spé" }
-      | { kind: "assign"; groupId: string; groupName: string };
+      | { kind: "assign"; groupId: string; groupName: string }
+      | { kind: "consent"; groupId: string; groupName: string };
     const todo: Todo[] = [];
     for (const r of weekRaids) {
       if (!r.mine && r.scheduledAt && r.scheduledAt.getTime() > now) todo.push({ kind: "signup", raidId: r.id, groupId: r.groupId, name: r.name, groupName: r.groupName, scheduledAt: r.scheduledAt });
@@ -80,6 +82,8 @@ export async function weekRoutes(app: FastifyInstance) {
     if (chars.length) {
       for (const g of myGroups) if (!mineHere.some(x => x.groupId === g.id)) todo.push({ kind: "assign", groupId: g.id, groupName: g.name });
     }
+    // Suivi des consommables allumé dans une guilde, sans réponse de ma part (lib/consumables.ts)
+    for (const g of myGroups) if (g.tracking && g.consent === null) todo.push({ kind: "consent", groupId: g.id, groupName: g.name });
     for (const c of chars) {
       if (!c.cls || !c.spec1) todo.push({ kind: "incomplete", characterId: c.id, name: c.name, missing: c.cls ? "spé" : "classe" });
       // Seulement les fiches déjà synchronisées une fois : sans addon, on ne réclame rien

@@ -116,7 +116,11 @@ export interface GroupExportBisList {
 export interface GroupExportSource {
   itemId: number; kind: BisSource["kind"]; where?: string; npc?: string; profession?: string; mapId?: number | null;
 }
-export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[] }
+/**
+ * `consumableSharers` (addon 1.7.9) : prénoms des persos dont le joueur accepte le suivi des consommables dans la guilde
+ * (ligne U) ; absent quand le suivi y est coupé (pas de ligne U).
+ */
+export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[]; consumableSharers?: string[] }
 
 /** Place que prennent W et V dans le bloc (octets) ; au-delà, les mains d'abord, puis les alts, et on s'arrête. */
 export const MAX_BIS_BYTES = 24_000;
@@ -262,7 +266,8 @@ export function bankLines(bank: GroupExportBank): string[] {
 /**
  * Export d'un groupe pour l'addon : raids à venir (pour s'inscrire en jeu), patrons recherchés ou connus
  * et objets BiS recherchés (infobulles, sacs, alerte au butin) ; sorties donjon (X) ; demandes de retrait à la banque (Q)
- * et banquiers (H) ; partage entre joueurs : liste des inscrits (Y), persos du groupe (M) et signature du site (Z).
+ * et banquiers (H) ; BiS en jeu (W, V) ; suivi des consommables (U) ; partage entre joueurs : liste des inscrits (Y), persos
+ * du groupe (M) et signature du site (Z).
  * Spécification : docs/addon-format.md.
  */
 export function groupAddonExport(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[] = [], council: string[] = [], counts?: GroupExportCounts, share: GroupExportShare = {}, outings: GroupExportOuting[] = [], bank?: GroupExportBank, extras: GroupExportExtras = {}): string {
@@ -301,6 +306,9 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
     // BiS en jeu (addon 1.7.8) : W listes BiS et V provenances (MAX_BIS_BYTES, mains d'abord) ; après les Y, avant M ;
     // signées, hors de END (les lignes J et K des quêtes de guilde ne partent plus depuis l'allègement du 08/12/2026)
     ...bisLines(extras.bisLists ?? [], extras.sources ?? []),
+    // Suivi des consommables (addon 1.7.9) : U, les persos des joueurs qui l'acceptent ; seulement quand il est allumé dans la
+    // guilde, même vide ; après W et V, avant M ; signée, hors de END. L'addon ne compte et ne nomme en raid que ceux-là
+    ...(extras.consumableSharers ? [`U;${list(extras.consumableSharers)}`] : []),
     // Partage entre joueurs : M (persos du groupe, prénoms comme la ligne O) toujours, en dernier ; Z ajoutée par sealGroupBlock
     `M;${list(share.members ?? [])}`,
   ];

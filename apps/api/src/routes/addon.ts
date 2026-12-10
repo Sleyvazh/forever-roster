@@ -7,6 +7,7 @@ import { characterRecipes, characters, gameItems, gameRecipes, groupCharacters, 
 import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
+import { sharingCharacters, trackingOf } from "../lib/consumables";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
 import { membership } from "../lib/groups";
@@ -169,8 +170,9 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     await outingsExport(db, groupId, new Date(now)),
     // Demandes de retrait à la banque (Q) et banquiers (H), addon 1.6.4 : les mêmes pour tous les membres, signées
     await bankExport(db, groupId, new Date(now)),
-    // BiS en jeu (1.7.8) : W et V, les mêmes pour tous les membres, signées
-    { bisLists, sources });
+    // BiS en jeu (1.7.8) : W et V ; suivi des consommables (1.7.9) : U, seulement s'il est allumé dans la guilde ; les mêmes
+    // pour tous les membres, signées
+    { bisLists, sources, ...(await trackingOf(db, groupId) && { consumableSharers: (await sharingCharacters(db, groupId)).map(c => c.name) }) });
   return { text, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };
 }
 
