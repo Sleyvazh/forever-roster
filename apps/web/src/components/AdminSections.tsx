@@ -1,4 +1,4 @@
-import { gameName, SKILL_LINE_NAMES, type SignupStatus } from "@forever/game-data";
+import { gameName, SKILL_LINE_NAMES, type RaidChannelError, type SignupStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -53,6 +53,7 @@ export const EVENT_LABEL: Record<string, string> = {
   poll_created: N("a posé un sondage"), poll_closed: N("a clos un sondage"), poll_deleted: N("a effacé un sondage"), poll_end_changed: N("a changé la fin d'un sondage"),
   // Suivi des consommables (allègement du 08/12/2026) : réglage de la guilde ; la réponse d'un membre n'est que dans son journal
   group_consumables: N("a changé le suivi des consommables"),
+  group_raid_channels: N("a changé où vont les raids sur Discord"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */
 const BOT_LANG: Record<"fr" | "en", string> = { fr: "Français", en: "English" };
@@ -68,6 +69,7 @@ export function eventDetail(e: GroupEvent) {
   if (e.type === "guild_linked") return ` · ${str("guild") ?? "?"}${m.auto === true ? t(" (à son premier relevé)") : ""}${str("replaced") ? t(", à la place de {name}", { name: str("replaced")! }) : ""}`;
   if (e.type === "guild_unlinked") return ` · ${str("guild") ?? "?"}`;
   if (e.type === "group_consumables") return ` · ${m.tracking === true ? t("activé") : t("coupé")}`;
+  if (e.type === "group_raid_channels") return ` · ${m.each === true ? t("un salon pour chaque raid") : t("tous dans le salon des raids")}`;
   if (e.type === "group_lang") { const l = str("lang"); return ` · ${l === "fr" || l === "en" ? BOT_LANG[l] : l ?? "?"}`; }
   if (e.type === "guild_announces") { const a = ANNOUNCE_LABEL[str("announce") ?? ""]; return ` · ${a ? t(a) : str("announce") ?? ""}`; }
   if (e.type === "guild_member_linked") return ` · ${str("character") ?? "?"}${m.note === true ? t(" (note de guilde)") : str("to") === "new" ? t(" (joueur à part)") : ""}`;
@@ -287,8 +289,50 @@ export function DiscordChannel({ groupId, linked, name, hasDiscord, guard }: { g
       </div>
       {code && <LinkCodeBox key={code.code} game={game} code={code} intro={t("Dans le salon Discord voulu, tape cette commande")} label={t("Commande de liaison")}
         footer={<span className="small muted">{t("Une fois le salon lié, recharge cette page.")}</span>} />}
+      {linked && <RaidChannelsSetting groupId={groupId} channelName={name} guard={guard} />}
       <NudgeSettings groupId={groupId} linked={linked} guard={guard} />
     </section>
+  );
+}
+
+interface RaidChannelSettings { each: boolean; error: RaidChannelError | null; retryAt: string | null; open: string[] }
+/** Refus de Discord à la création du salon d'un raid (code rapporté par le bot). */
+const RAID_CHANNEL_ERROR_TEXT: Record<RaidChannelError, string> = {
+  permission: N("Le bot n'a pas le droit de créer le salon du raid : donne-lui « Gérer les salons » sur la catégorie de {channel}. Les raids sont publiés dans {channel} en attendant ; il réessaie toutes les heures."),
+  full: N("La catégorie de {channel} est pleine (50 salons au plus) : fais-y de la place. Les raids sont publiés dans {channel} en attendant ; le bot réessaie toutes les heures."),
+  missing: N("Le bot ne trouve plus {channel} : lie à nouveau le salon des raids avec « Changer de salon »."),
+  other: N("Le salon du raid n'a pas pu être créé. Les raids sont publiés dans {channel} en attendant ; le bot réessaie toutes les heures."),
+};
+
+/**
+ * Un salon Discord par raid (11/12/2026, maquette validée par Flo) : « Où vont les raids », salons ouverts (noms
+ * seulement), refus du bot. Seulement quand le salon des raids est lié : les salons se créent à côté de lui.
+ */
+export function RaidChannelsSetting({ groupId, channelName, guard }: { groupId: string; channelName: string | null; guard: Guard }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["raid-channels", groupId], queryFn: () => get<{ settings: RaidChannelSettings }>(`/groups/${groupId}/raid-channels`) });
+  const s = q.data?.settings;
+  if (!s) return null;
+  const channel = `#${channelName ?? "raids"}`;
+  const save = (each: boolean) => void guard(async () => {
+    await put(`/groups/${groupId}/raid-channels`, { each });
+    await qc.invalidateQueries({ queryKey: ["raid-channels", groupId] });
+  });
+  return (
+    <div className="stack" style={{ gap: 8, borderTop: "1px dashed var(--line-2)", paddingTop: 12 }}>
+      <h4 id="rch-title" className="gm-sec" style={{ margin: 0 }}>{t("Où vont les raids")}</h4>
+      <fieldset className="ann" aria-labelledby="rch-title">
+        <label><input type="radio" name={`rch-${groupId}`} checked={s.each} onChange={() => save(true)} />
+          <b>{t("Un salon pour chaque raid")}</b>
+          <small>{t("Le bot crée le salon du raid à côté de {channel} (même catégorie, mêmes droits), y pose l'annonce et le signale d'une ligne dans {channel}. Il le supprime 24 h après le raid, ou dès que le raid est supprimé.", { channel })}</small></label>
+        <label><input type="radio" name={`rch-${groupId}`} checked={!s.each} onChange={() => save(false)} />
+          <b>{t("Tous dans {channel}", { channel })}</b>
+          <small>{t("Comme avant : une annonce par raid dans ce salon.")}</small></label>
+      </fieldset>
+      {s.open.length > 0 && <p className="ann-prev" style={{ margin: 0 }}>{t("Salons ouverts :")} {s.open.map((n, i) => <span key={n}>{i ? " · " : ""}<b>#{n}</b></span>)}</p>}
+      {s.each && s.error && <div className="alert error" role="alert" style={{ margin: 0 }}>{t(RAID_CHANNEL_ERROR_TEXT[s.error], { channel })}</div>}
+      <p className="hint" style={{ margin: 0 }}>{t("Le bot a besoin de « Gérer les salons » sur la catégorie de {channel}. Plus de salon à part par raid récurrent : chaque raid a le sien.", { channel })}</p>
+    </div>
   );
 }
 
