@@ -62,14 +62,16 @@ test("Où vont les raids : un salon pour chaque raid, salons ouverts, refus du b
   });
 
   await test.step("le bot a créé un salon, puis Discord a refusé le suivant", async () => {
-    await db.query("INSERT INTO raid_channels (raid_id, guild_id, channel_id, name) VALUES ($1, '121111111111111112', '333333333333333335', 'hyjal-jeudi-10-12')", [raid]);
+    // Identifiant propre à ce passage : la suite peut tourner plusieurs fois sur la même base
+    const channelId = String(330000000000000000n + BigInt(stamp % 1e9));
+    await db.query("INSERT INTO raid_channels (raid_id, guild_id, channel_id, name) VALUES ($1, '121111111111111112', $2, 'hyjal-jeudi-10-12')", [raid, channelId]);
     await db.query("UPDATE groups SET raid_channel_error = 'permission', raid_channel_retry_at = now() + interval '1 hour' WHERE id = $1", [group]);
     await open();
     await expect(sec.getByText("Salons ouverts :")).toBeVisible();
     await expect(sec.getByText("#hyjal-jeudi-10-12")).toBeVisible();
     await expect(sec.getByRole("alert")).toContainText("Le bot n'a pas le droit de créer le salon du raid");
     await expect(sec.getByRole("alert")).toContainText("#raids");
-    await expect(sec).not.toContainText("333333333333333335");
+    await expect(sec).not.toContainText(channelId);
     await shot(page, "salons-par-raid-admin.png", "section.admin-sec");
   });
   await db.end();
