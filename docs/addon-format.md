@@ -432,6 +432,28 @@ l'adresse roster.sleyvazh.fr (allègement du site). Leur description et leur cod
 
 Décidé avec Flo le 12/10. Avant : chaque joueur cliquait « Copier pour le jeu » et collait dans l'addon avant chaque raid. Maintenant **un** joueur colle (ou reçoit par Roster Companion) et l'addon partage les données de chaque groupe avec les joueurs de la guilde connectés et ceux du raid (pour ceux hors de la guilde) qui ont l'addon. Le **site signe** chaque bloc (RSA 2048, PKCS#1 v1.5, SHA-256) ; chaque addon vérifie avec la clé publique compilée dans l'addon. Signé, plus récent que le mien et d'un groupe dont je suis membre : appliqué tout seul, d'où qu'il vienne. Le reste est ignoré, jamais appliqué. Un bloc non signé (ancien site, pas de clé sur le serveur) n'est jamais partagé. Les deux addons (Forever Roster et Roster), mêmes règles.
 
+## Plan des soins (lignes G et A, FRG, addon 1.8.0)
+
+Hors du compte de END (un addon plus ancien les ignore), après les lignes du lot G (C, F, T, L, I), avant M et Z ;
+signées avec le reste du bloc (aucun champ personnel).
+
+```
+G;<raidId>;<n>;<boss>;<encounterId>;<npcIds>;<version>
+A;<raidId>;<n>;<prénom>;<tanks>;<groupes>;<dissipations>;<d>;<consigne>
+```
+
+- `n` : 0 = plan de base (boss vide), 1 et plus = plan propre au boss nommé ; `encounterId` et `npcIds` (« , ») comme
+  la ligne F, vides si inconnus. `version` : heure (secondes Unix) de la dernière modification de CE plan sur le site ;
+  l'addon la compare aux retouches faites en jeu (`GetServerTime()`) : la plus récente l'emporte, plan par plan.
+- `A` : une ligne par joueur du plan. Prénom en jeu (perso du groupe, ou nom d'inscription d'un invité Discord) ;
+  tanks en prénoms séparés par « , » ; groupes « 1,3 » ; dissipations en lettres dans l'ordre `m` (magie), `c`
+  (malédiction), `p` (poison), `d` (maladie) ; `d` dans le champ suivant = « dissipations seulement » ; consigne ≤ 120
+  caractères, sans « ; » ni « | ».
+- Seulement pour les raids dont l'heure est dans [maintenant − 12 h, maintenant + 24 h], au plus 12 000 octets de
+  lignes G et A par bloc (`MAX_HEAL_BYTES`) : les raids les plus proches d'abord, base puis plans propres ; le premier
+  plan qui ne tient plus arrête la liste.
+- Bornes : 31 plans par raid (base + 30), 24 lignes par plan, 6 tanks par ligne.
+
 ## Lignes M et Z (FRG)
 
 ```

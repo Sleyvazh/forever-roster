@@ -3,6 +3,7 @@ import {
   absentKeys, canDispel, coverage, DISPELS, fillFromCompo, groupsForSize, lineKey, planFor, sanitizeHeals, stampVersions,
   type HealLine, type HealPerson, type RaidHeals,
 } from "./heals";
+import { healLines, MAX_HEAL_BYTES, type GroupExportHeals } from "./addon";
 
 /** Ligne de plan pour le perso `key` (prêtre par défaut). */
 const L = (key: string, over: Partial<HealLine> = {}): HealLine =>
@@ -99,5 +100,40 @@ describe("plan des soins (modèle)", () => {
     const forged = structuredClone(prev);
     forged.base.version = 1000;
     expect(stampVersions(prev, forged, 99).base.version).toBe(5);
+  });
+});
+
+const bytes = (l: string) => new TextEncoder().encode(l).length + 1; // octets UTF-8, saut de ligne compris
+
+describe("plan des soins : lignes G et A du bloc FRG", () => {
+  it("lignes G et A", () => {
+    const lines = healLines([{ id: "R1", at: 10, heals: { plans: [{ n: 0, boss: "", encounterId: null, npcIds: [], version: 7, lines: [
+      { name: "Nyssaël", tanks: ["Brakka Poutre"], groups: [1, 3], dispels: ["disease", "magic"], dispelOnly: false, note: "Bouclier; avant | le pull" },
+      { name: "a;b|c", tanks: [], groups: [], dispels: ["curse"], dispelOnly: true, note: "" }] }] } }]);
+    expect(lines).toEqual(["G;R1;0;;;;7", "A;R1;0;Nyssaël;Brakka;1,3;md;;Bouclier  avant   le pull", "A;R1;0;a;;;c;d;"]);
+  });
+
+  it("plan propre : boss, rencontre et PNJ ; tanks sans doublon dans l'ordre donné", () => {
+    const lines = healLines([{ id: "R1", at: 10, heals: { plans: [{ n: 1, boss: "Ragnaros", encounterId: 672, npcIds: [11502, 12], version: 9, lines: [
+      { name: "Lysia", tanks: ["Odran", "Brakka", "Odran"], groups: [], dispels: [], dispelOnly: false, note: "" }] }] } }]);
+    expect(lines).toEqual(["G;R1;1;Ragnaros;672;11502,12;9", "A;R1;1;Lysia;Odran,Brakka;;;;"]);
+  });
+
+  it("sans plan : rien", () => {
+    expect(healLines([{ id: "R1", at: 10 }, { id: "R2", at: 20, heals: { plans: [] } }])).toEqual([]);
+  });
+
+  it("budget : les raids les plus lointains perdent leur plan d'abord", () => {
+    const big = (id: string, at: number): { id: string; at: number; heals: GroupExportHeals } => ({ id, at, heals: { plans: Array.from({ length: 14 }, (_, n) => ({ n, boss: n ? `Boss ${n}` : "", encounterId: null, npcIds: [], version: 1,
+      lines: Array.from({ length: 24 }, (_, i) => ({ name: `Soigneur${i}`, tanks: ["Tank1", "Tank2"], groups: [1, 2], dispels: DISPELS.slice(), dispelOnly: false, note: "é".repeat(120) })) })) } });
+    const small = (id: string, at: number) => ({ id, at, heals: { plans: [{ n: 0, boss: "", encounterId: null, npcIds: [], version: 1, lines: [] }] } });
+    expect(MAX_HEAL_BYTES).toBe(12_000);
+    const out = healLines([big("LOIN", 200), small("PETIT", 50), big("PROCHE", 100)]);
+    expect(out.reduce((n, l) => n + bytes(l), 0)).toBeLessThanOrEqual(12_000);
+    expect(out[0]).toBe("G;PETIT;0;;;;1");
+    expect(out.some(l => l.startsWith("G;LOIN;"))).toBe(false);
+    // Le raid le plus proche qui ne tient pas entier garde sa base et ses premiers plans propres
+    expect(out).toContain("G;PROCHE;0;;;;1");
+    expect(out.some(l => l.startsWith("G;PROCHE;13;"))).toBe(false);
   });
 });

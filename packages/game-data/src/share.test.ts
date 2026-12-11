@@ -182,6 +182,23 @@ describe("ligne Y : liste des inscrits", () => {
   });
 });
 
+describe("plan des soins (lignes G et A, addon 1.8.0)", () => {
+  it("hors du compte de END, avant M ; le bloc signé se vérifie", async () => {
+    const { sign } = await testSigner();
+    const heals = { plans: [{ n: 0, boss: "", encounterId: null, npcIds: [], version: AT, lines: [
+      { name: "Thalwen", tanks: ["Greta Coulé"], groups: [2], dispels: ["curse" as const], dispelOnly: false, note: "Décurse le groupe 2" }] }] };
+    const text = groupAddonExport(G1, AT, [{ id: R1, name: "Hyjal Summit", at: AT + 3600, status: null, character: null, heals }], [], [], [], undefined, { members: ["Greta"], sign });
+    const lines = text.split("\n");
+    expect(lines).toContain(`G;${R1};0;;;;${AT}`);
+    expect(lines).toContain(`A;${R1};0;Thalwen;Greta;2;c;;Décurse le groupe 2`);
+    expect(lines.indexOf(`G;${R1};0;;;;${AT}`)).toBeLessThan(lines.findIndex(l => l.startsWith("M;")));
+    expect(lines.at(-1)).toBe("END;1");
+    const sig = groupBlockSignature(text);
+    expect(await verifyWithTestKey(canonicalGroupBlock(text, "FRG"), sig!.signature)).toBe(true);
+    expect(canonicalGroupBlock(text, "FRG")).toContain(`\nA;${R1};0;Thalwen;`);
+  });
+});
+
 describe("forme canonique (ce que le site signe)", () => {
   it("FRG : champs 5 et 6 des lignes R vidés (séparateurs gardés), sans Z ni END", async () => {
     const { sign } = await testSigner();

@@ -3,6 +3,7 @@ import type { BisSource, GearSlot } from "./bis";
 import { placesText, type OutingPlaces } from "./outings";
 import type { BossSheet, ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
+import { DISPEL_LETTER, DISPELS, type Dispel } from "./heals";
 
 /**
  * Export d'un raid pour un addon WoW (format « FRR », version 1) et macros d'invitation.
@@ -91,6 +92,8 @@ export interface GroupExportRaid {
    * absent, pas de ligne Y (comportement d'avant : « inscription inconnue »).
    */
   signups?: GroupExportSignup[];
+  /** Plan des soins (lignes G et A, addon 1.8.0) : seulement pour les raids de la fenêtre d'export (API). */
+  heals?: GroupExportHeals;
 }
 export interface GroupExportPattern {
   /** Objet « Patron / Plans / Recette » tel qu'il apparaît dans les sacs. */
@@ -151,6 +154,45 @@ export function bisLines(lists: GroupExportBisList[], sources: GroupExportSource
     v.push(...add);
   }
   return [...w, ...v];
+}
+
+/**
+ * Plan des soins (addon 1.8.0) d'un raid pour l'addon : plan de base (n = 0, boss vide) et plans propres (n ≥ 1), avec
+ * les prénoms en jeu (persos du groupe, ou nom d'inscription d'un invité Discord).
+ */
+export interface GroupExportHeals {
+  plans: {
+    n: number; boss: string; encounterId: number | null; npcIds: number[]; version: number;
+    lines: { name: string; tanks: string[]; groups: number[]; dispels: Dispel[]; dispelOnly: boolean; note: string }[];
+  }[];
+}
+/** Place des lignes G et A dans le bloc (octets UTF-8) : le texte partagé reste sous la limite de l'addon. */
+export const MAX_HEAL_BYTES = 12_000;
+
+const healPlanLines = (raidId: string, p: GroupExportHeals["plans"][number]) => [
+  ["G", raidId, p.n, clean(p.boss), p.encounterId ?? "", p.npcIds.join(","), p.version].join(";"),
+  ...p.lines.map(l => ["A", raidId, p.n, gameName(l.name),
+    [...new Set(l.tanks.map(gameName).filter(Boolean))].join(","), l.groups.join(","),
+    DISPELS.filter(d => l.dispels.includes(d)).map(d => DISPEL_LETTER[d]).join(""), l.dispelOnly ? "d" : "", clean(l.note)].join(";")),
+];
+
+/**
+ * Lignes G puis A des plans des soins, hors du compte de END : les raids les plus proches d'abord, plan de base puis
+ * plans propres ; le premier plan qui ne tient plus dans `budget` arrête tout (les raids plus lointains n'ont pas de plan).
+ */
+export function healLines(raids: { id: string; at: number; heals?: GroupExportHeals }[], budget = MAX_HEAL_BYTES): string[] {
+  const out: string[] = [];
+  let used = 0;
+  for (const r of raids.filter(x => x.heals?.plans.length).sort((a, b) => a.at - b.at)) {
+    for (const p of [...r.heals!.plans].sort((a, b) => a.n - b.n)) {
+      const lines = healPlanLines(r.id, p);
+      const cost = lines.reduce((n, l) => n + new TextEncoder().encode(l).length + 1, 0);
+      if (used + cost > budget) return out;
+      used += cost;
+      out.push(...lines);
+    }
+  }
+  return out;
 }
 
 /**
@@ -293,6 +335,8 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
       ...(r.council?.length ? [["L", r.id, list(r.council)].join(";")] : []),
       ...((r.consumables ?? []).length ? (r.roster ?? []).map(m => ["I", r.id, gameName(m.name), m.role ?? "", m.dps ?? ""].join(";")) : []),
     ]),
+    // Plan des soins (addon 1.8.0) : G et A, après les lignes du lot G, hors du compte de END ; MAX_HEAL_BYTES au plus
+    ...healLines(raids),
     // Lot I : N objets reçus sur la période (« Nom+Alt:3,Autre:0 » : les persos d'un même joueur partagent le compte)
     ...(counts?.entries.length ? [["N", clean(counts.short), clean(counts.label),
       counts.entries.map(e => [...new Set(e.names.map(gameName).filter(Boolean))].join("+") + ":" + Math.round(e.n)).filter(x => !x.startsWith(":")).join(",")].join(";")] : []),
