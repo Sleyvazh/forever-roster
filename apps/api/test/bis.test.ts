@@ -135,6 +135,36 @@ describe("butin des nouveaux raids", () => {
   });
 });
 
+describe("catalogue des bilans : partagé par tout le site, jamais de texte libre", () => {
+  it("raid inconnu écarté ; boss inconnu : le raid seul ; égalité : le plus récent", async () => {
+    const db = env.app.ctx.db;
+    const t1 = { quality: 4, itemLevel: 65, reqLevel: 60, kind: "", origin: "forever" as const, details: {}, classId: 4, subclassId: 2 };
+    await db.insert(gameItems).values([
+      { ...t1, id: 279911, name: "Planted Hood", inventoryType: 1 },
+      { ...t1, id: 279912, name: "Farm Gloves", inventoryType: 10 },
+      { ...t1, id: 279913, name: "Tied Boots", inventoryType: 8 },
+    ]);
+    const old = new Date(Date.now() - 86400e3);
+    await db.insert(lootCatalog).values([
+      // Bilan forgé : un texte libre à la place du boss
+      { instance: "hyjal summit", boss: "Ask Bob on Discord", itemId: 279911, seen: 50 },
+      // Raid qui n'est pas une instance connue (bilan sans instance, nom du raid)
+      { instance: "ma ferme du dimanche", boss: "Ragnaros", itemId: 279912, seen: 4 },
+      // Deux boss connus, vus autant : le plus récent l'emporte, toujours
+      { instance: "hyjal jeudi", boss: "Bandalar", itemId: 279913, seen: 2, lastSeenAt: old },
+      { instance: "hyjal summit", boss: "Elder Minderel", itemId: 279913, seen: 2 },
+    ]);
+    const { c } = await signedIn(env, "Catalogue");
+    for (let i = 0; i < 3; i++) {
+      const items = (await c.get("/api/bis/druid-feral-cat/items")).json().items as any[];
+      const by = (id: number) => items.find(x => x.id === id);
+      expect(by(279911).source).toEqual({ kind: "raid", where: "Hyjal Summit", from: "catalog" });
+      expect(by(279912).source?.from).not.toBe("catalog");
+      expect(by(279913).source).toEqual({ kind: "raid", where: "Hyjal Summit", npc: "Elder Minderel", from: "catalog" });
+    }
+  });
+});
+
 describe("stats externes à confirmer", () => {
   const p = BIS_PROFILES.find(x => x.key === "druid-feral-cat")!;
   const helm = { id: 990001, name: "Test Helm", quality: 4, itemLevel: 70, reqLevel: 60, classId: 4, subclassId: 2, inventoryType: 1, details: {}, site: "CoachCarry", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" };

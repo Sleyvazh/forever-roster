@@ -1,4 +1,4 @@
-import { gameName, instanceKey, lootSettings, srPlusBonus, type LootSettings } from "@forever/game-data";
+import { gameName, instanceKey, instanceKeys, lootSettings, srPlusBonus, type LootSettings } from "@forever/game-data";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { characters, gameItems, groupCharacters, groups, lootCatalog, raidLogs, raids, softReserves, users, type RaidLogLoot } from "../db/schema";
@@ -73,7 +73,7 @@ export async function softReserveView(db: Db, raid: typeof raids.$inferSelect, v
   const items = ids.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, ids)) : [];
   const itemOf = new Map(items.map(i => [i.id, i]));
   const bossOf = new Map((ids.length ? await db.select({ itemId: lootCatalog.itemId, boss: lootCatalog.boss }).from(lootCatalog)
-    .where(and(eq(lootCatalog.instance, instanceKey(raid.name)), inArray(lootCatalog.itemId, ids))) : []).map(b => [b.itemId, b.boss]));
+    .where(and(inArray(lootCatalog.instance, instanceKeys(raid.name)), inArray(lootCatalog.itemId, ids))) : []).map(b => [b.itemId, b.boss]));
   const byItem = new Map<number, typeof visible>();
   for (const r of visible) byItem.set(r.itemId, [...(byItem.get(r.itemId) ?? []), r]);
   return {

@@ -1,4 +1,4 @@
-import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, itemFaction, RAID_ITEMS_WEB, raidInstanceName, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, catalogPlace, itemFaction, RAID_ITEMS_WEB, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
 import { inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { lootCatalog } from "../db/schema";
@@ -24,23 +24,27 @@ export function hasNumberedSource(id: number, inventoryType: number): boolean {
 }
 
 /**
- * Provenance apprise par les bilans de nos raids (`loot_catalog`) : par objet, le boss nommé le plus vu, sinon le
- * trash (boss vide). Lieu : nom de l'instance connue (« hyjal summit » → « Hyjal Summit »).
+ * Provenance apprise par les bilans des raids (`loot_catalog`, tous les groupes du site, texte venu de l'addon) : seulement
+ * un raid connu, et le boss seulement s'il est l'un des siens (`catalogPlace` : un bilan forgé n'affiche jamais de texte
+ * libre). Par objet : un boss nommé avant le trash, puis le plus vu, puis le plus récent, puis le nom (résultat stable).
  */
 export async function catalogSources(db: Db, itemIds: number[]): Promise<Map<number, BisSource>> {
   const out = new Map<number, BisSource>();
   if (!itemIds.length) return out;
-  const rows = await db.select({ instance: lootCatalog.instance, boss: lootCatalog.boss, itemId: lootCatalog.itemId, seen: lootCatalog.seen })
+  const rows = await db.select({ instance: lootCatalog.instance, boss: lootCatalog.boss, itemId: lootCatalog.itemId, seen: lootCatalog.seen, lastSeenAt: lootCatalog.lastSeenAt })
     .from(lootCatalog).where(inArray(lootCatalog.itemId, itemIds));
-  const best = new Map<number, (typeof rows)[number]>();
-  const rank = (r: (typeof rows)[number]) => [r.boss ? 1 : 0, r.seen] as const;
+  type Cand = { itemId: number; where: string; npc?: string; seen: number; at: number };
+  const better = (a: Cand, b: Cand) =>
+    (a.npc ? 1 : 0) - (b.npc ? 1 : 0) || a.seen - b.seen || a.at - b.at || (b.npc ?? "").localeCompare(a.npc ?? "") || b.where.localeCompare(a.where);
+  const best = new Map<number, Cand>();
   for (const r of rows) {
+    const place = catalogPlace(r.instance, r.boss);
+    if (!place) continue;
+    const cand: Cand = { itemId: r.itemId, ...place, seen: r.seen, at: r.lastSeenAt.getTime() };
     const cur = best.get(r.itemId);
-    if (!cur) { best.set(r.itemId, r); continue; }
-    const [a, b] = [rank(r), rank(cur)];
-    if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) best.set(r.itemId, r);
+    if (!cur || better(cand, cur) > 0) best.set(r.itemId, cand);
   }
-  for (const [id, r] of best) out.set(id, { kind: "raid", where: raidInstanceName(r.instance), ...(r.boss ? { npc: r.boss } : {}), from: "catalog" });
+  for (const [id, c] of best) out.set(id, { kind: "raid", where: c.where, ...(c.npc ? { npc: c.npc } : {}), from: "catalog" });
   return out;
 }
 

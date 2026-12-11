@@ -116,8 +116,36 @@ export const RAID_INSTANCES: RaidInstance[] = [
  */
 export function raidInstanceName(key: string): string {
   const k = instanceKey(key);
-  const inst = RAID_INSTANCES.find(i => instanceKey(i.name) === k || i.aliases.includes(k));
-  return inst?.name ?? k.replace(/(^|\s)\S/g, c => c.toUpperCase());
+  return knownInstance(k)?.name ?? k.replace(/(^|\s)\S/g, c => c.toUpperCase());
+}
+
+/** Instance connue pour une clé du catalogue : nom ou alias exact, sinon reconnue dans le nom du raid (« hyjal jeudi »). */
+function knownInstance(key: string): RaidInstance | undefined {
+  const k = instanceKey(key);
+  const exact = RAID_INSTANCES.find(i => instanceKey(i.name) === k || i.aliases.includes(k));
+  if (exact) return exact;
+  const found = instanceOf(k);
+  return found ? RAID_INSTANCES.find(i => i.key === found) : undefined;
+}
+
+/**
+ * Lieu d'une ligne du catalogue appris par les bilans (tous les groupes du site, texte venu de l'addon) : seulement un raid
+ * connu, et le boss seulement s'il est l'un des siens (son nom officiel) ; null sinon. Un texte libre n'est jamais affiché.
+ */
+export function catalogPlace(instance: string, boss: string): { where: string; npc?: string } | null {
+  const inst = knownInstance(instance);
+  if (!inst) return null;
+  const k = bossKey(boss);
+  const npc = k ? inst.bosses.find(x => bossKey(x.name) === k)?.name : undefined;
+  return npc ? { where: inst.name, npc } : { where: inst.name };
+}
+
+/** Clés du catalogue pour un nom de raid : le nom tapé, plus l'instance reconnue (nom et alias) : « Hyjal jeudi » → hyjal summit… */
+export function instanceKeys(raidName: string): string[] {
+  const own = instanceKey(raidName);
+  const found = instanceOf(raidName);
+  const inst = found ? RAID_INSTANCES.find(i => i.key === found) : undefined;
+  return [...new Set([own, ...(inst ? [instanceKey(inst.name), ...inst.aliases] : [])].filter(Boolean))];
 }
 
 /** Instance connue reconnue dans le nom d'un raid (« MC semaine 3 », « Cœur du Magma » → mc). */

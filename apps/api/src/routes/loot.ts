@@ -1,8 +1,8 @@
 import {
-  gameName, instanceKey, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory,
+  gameName, instanceKeys, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory,
   type LootCategory,
 } from "@forever/game-data";
-import { and, asc, count, desc, eq, gte, ilike } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { characters, gameItems, groupCharacters, groups, lootCatalog, lootCorrections, lootExclusions, raidLogs, raids, softReserves, users } from "../db/schema";
@@ -276,8 +276,10 @@ export async function lootRoutes(app: FastifyInstance) {
     const r = await loadRaid(p.id, p.raidId);
     const catalog = await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality, boss: lootCatalog.boss, seen: lootCatalog.seen })
       .from(lootCatalog).innerJoin(gameItems, eq(gameItems.id, lootCatalog.itemId))
-      .where(and(eq(lootCatalog.instance, instanceKey(r.name)), ...(q ? [ilike(gameItems.name, likeContains(q))] : [])))
-      .orderBy(asc(lootCatalog.boss), desc(lootCatalog.seen), asc(gameItems.name)).limit(200);
+      // Le nom tapé et l'instance reconnue (« Hyjal jeudi » : bilans de Hyjal Summit) ; un même objet sous un même boss, une fois
+      .where(and(inArray(lootCatalog.instance, instanceKeys(r.name)), ...(q ? [ilike(gameItems.name, likeContains(q))] : [])))
+      .orderBy(asc(lootCatalog.boss), desc(lootCatalog.seen), asc(gameItems.name)).limit(200)
+      .then(rows => rows.filter((x, i) => rows.findIndex(y => y.id === x.id && y.boss === x.boss) === i));
     const search = q && q.length >= 2 ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems)
       .where(and(ilike(gameItems.name, likeContains(q)), gte(gameItems.quality, 3))).orderBy(desc(gameItems.quality), asc(gameItems.name)).limit(20) : [];
     const inCatalog = new Set(catalog.map(c => c.id));

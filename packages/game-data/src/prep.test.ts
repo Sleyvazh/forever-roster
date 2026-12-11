@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupAddonExport } from "./addon";
 import { parseCharacterExport } from "./charexport";
-import { concerns, dpsType, instanceOf, knownBosses, raidInstanceName } from "./prep";
+import { catalogPlace, concerns, dpsType, instanceKeys, instanceOf, knownBosses, raidInstanceName } from "./prep";
 import { parseRaidLogs } from "./raidlog";
 import { sealText } from "./seal";
 
@@ -78,5 +78,18 @@ describe("nouveaux raids de Forever (butin des raids)", () => {
     expect(raidInstanceName("barrow deeps")).toBe("Barrow Deeps");
     expect(raidInstanceName("onyxia s lair")).toBe("Onyxia's Lair");
     expect(raidInstanceName("some new raid")).toBe("Some New Raid");
+    // Bilan sans instance : le catalogue garde le nom du raid
+    expect(raidInstanceName("hyjal jeudi")).toBe("Hyjal Summit");
+  });
+  it("lieu d'une ligne du catalogue : raid connu seulement, boss connu seulement (texte libre jamais affiché)", () => {
+    expect(catalogPlace("hyjal summit", "Ancient of Decay")).toEqual({ where: "Hyjal Summit", npc: "Ancient of Decay" });
+    expect(catalogPlace("hyjal jeudi", "ancient of decay")).toEqual({ where: "Hyjal Summit", npc: "Ancient of Decay" });
+    expect(catalogPlace("hyjal summit", "Ask Bob on Discord")).toEqual({ where: "Hyjal Summit" });
+    expect(catalogPlace("hyjal summit", "")).toEqual({ where: "Hyjal Summit" });
+    expect(catalogPlace("ma ferme du dimanche", "Ragnaros")).toBeNull();
+  });
+  it("clés du catalogue pour un nom de raid : le nom tapé, et l'instance reconnue avec ses alias", () => {
+    expect(instanceKeys("Hyjal jeudi")).toEqual(expect.arrayContaining(["hyjal jeudi", "hyjal summit", "mount hyjal", "hyjal"]));
+    expect(instanceKeys("Ma ferme")).toEqual(["ma ferme"]);
   });
 });

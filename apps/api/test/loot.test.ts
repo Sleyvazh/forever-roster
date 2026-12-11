@@ -13,6 +13,20 @@ afterAll(async () => { await env.close(); });
 
 const inDays = (d: number) => new Date(Date.now() + d * 86400e3).toISOString();
 
+describe("soft reserve d'un raid nommé librement", () => {
+  it("« Hyjal jeudi » : catalogue de Hyjal Summit proposé, boss affiché sous la réservation", async () => {
+    const gm = await signedIn(env, "Hyjaleuse");
+    const g = (await gm.c.post("/api/groups", { name: "Hyjal du jeudi" })).json().group;
+    const greta = (await gm.c.post("/api/characters", { name: "Hyjalia", race: "Undead", cls: "Mage", spec1: "Frost" })).json().character;
+    await env.app.ctx.db.insert(lootCatalog).values({ instance: "hyjal summit", boss: "Bandalar", itemId: 91003, seen: 2 });
+    const raid = (await gm.c.post(`/api/groups/${g.id}/raids`, { name: "Hyjal jeudi", scheduledAt: inDays(3), lootMode: "softres" })).json().raid;
+    const opts = (await gm.c.get(`/api/groups/${g.id}/raids/${raid.id}/loot-options`)).json();
+    expect(opts.catalog).toEqual([expect.objectContaining({ id: 91003, boss: "Bandalar" })]);
+    const mine = (await gm.c.put(`/api/groups/${g.id}/raids/${raid.id}/soft-reserves`, { characterId: greta.id, itemId: 91003 })).json();
+    expect(mine.items[0]).toMatchObject({ item: { id: 91003 }, boss: "Bandalar" });
+  });
+});
+
 describe("butin : mode du raid et soft reserve (lot C2)", () => {
   it("mode choisi à la création, réservations limitées, cachées au choix, SR+ et catalogue appris", async () => {
     const gm = await signedIn(env, "Organisatrice"), p1 = await signedIn(env, "Mage"), p2 = await signedIn(env, "Demoniste");
