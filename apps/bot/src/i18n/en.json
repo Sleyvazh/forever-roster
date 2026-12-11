@@ -410,5 +410,7 @@
  "{n} morts": "{n} deaths",
  "Voir le résumé": "See the summary",
  "Rapport Warcraft Logs": "Warcraft Logs report",
- "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier).": "Choose the guild from the suggested list (this server's guilds, linked with /forever-lier)."
+ "Choisis la guilde dans la liste proposée (les guildes de ce serveur, liées par /forever-lier).": "Choose the guild from the suggested list (this server's guilds, linked with /forever-lier).",
+ "📅 Nouveau raid : {channel} · {name}, {when}": "📅 New raid: {channel} · {name}, {when}",
+ "📅 Nouveau raid : {channel} · {name}": "📅 New raid: {channel} · {name}"
 }

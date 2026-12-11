@@ -1,4 +1,4 @@
-import type { Game, RaidLogSummary, Role, SignupStatus } from "@forever/game-data";
+import type { Game, RaidChannelError, RaidLogSummary, Role, SignupStatus } from "@forever/game-data";
 import { tr, type Lang } from "./i18n";
 
 /** Client de l'API interne du site (réseau Docker uniquement, secret partagé). */
@@ -144,6 +144,12 @@ export type Choices =
   | { mode: "guest"; linked: boolean; current: Current | null; game?: Game; lang?: Lang };
 export interface SignupBody { status: SignupStatus; characterId?: string | null; cls?: string; spec?: string }
 export interface Deletion { id: number; channelId: string; messageId: string }
+/** Un salon par raid : salons à créer, à renommer, à supprimer (même forme que l'API, lib/raid-channels.ts). */
+export interface RaidChannelWork {
+  create: { raidId: string; groupId: string; guildId: string; modelChannelId: string; name: string; raidName: string; scheduledAt: string | null; lang: Lang }[];
+  rename: { id: number; channelId: string; name: string; raidName: string; scheduledAt: string | null; lang: Lang; notice: { channelId: string; messageId: string } | null }[];
+  remove: { id: number; channelId: string; notice: { channelId: string; messageId: string } | null }[];
+}
 /** Salon lié (celui du groupe, des commandes, des sorties ou des sondages) et le nom que le site en connaît (null : inconnu). */
 export interface LinkedChannel { kind: "group" | "orders" | "outings" | "polls"; id: string; guildId: string | null; channelId: string; name: string | null }
 /** Liaison d'un salon : raids du groupe, commandes d'artisanat, sorties donjon ou sondages. */
@@ -195,6 +201,16 @@ export class InternalApi {
   bind(b: { code: string; guildId: string; channelId: string; discordUserId: string; channelName?: string }) {
     return this.req<BindResult>("POST", "/internal/discord/bind", b);
   }
+  /** Un salon par raid : le travail du bot. */
+  raidChannels() { return this.req<RaidChannelWork>("GET", "/internal/discord/raid-channels"); }
+  /** Salon d'un raid créé (et sa ligne dans #raids) ; kept = false : le raid n'en veut plus, le salon sera supprimé. */
+  raidChannelCreated(b: { raidId: string; guildId: string; channelId: string; name: string; noticeChannelId: string | null; noticeMessageId: string | null }) {
+    return this.req<{ kept: boolean }>("POST", "/internal/discord/raid-channels", b);
+  }
+  raidChannelRenamed(id: number, name: string) { return this.req<{ ok: boolean }>("POST", `/internal/discord/raid-channels/${id}/renamed`, { name }); }
+  raidChannelRemoved(id: number) { return this.req<{ ok: boolean }>("DELETE", `/internal/discord/raid-channels/${id}`); }
+  /** Discord a refusé la création pour cette guilde (affiché sur le site, nouvel essai dans une heure). */
+  raidChannelFailed(groupId: string, error: RaidChannelError) { return this.req<{ ok: boolean }>("POST", `/internal/discord/groups/${groupId}/raid-channel-error`, { error }); }
   /** Tous les salons liés, avec le nom que le site en connaît. */
   linkedChannels() { return this.req<LinkedChannel[]>("GET", "/internal/discord/linked-channels"); }
   /** Nom actuel d'un salon lié (affiché sur le site, Administration → Discord). */

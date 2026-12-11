@@ -1,9 +1,10 @@
 import {
-  Client, DiscordAPIError, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits,
+  ChannelType, Client, DiscordAPIError, Events, GatewayIntentBits, MessageFlags, OverwriteType, Partials, PermissionFlagsBits,
   type AutocompleteInteraction, type ButtonInteraction, type ChatInputCommandInteraction, type Interaction, type StringSelectMenuInteraction,
 } from "discord.js";
 import { ApiError, InternalApi, type OutingRole, type OutingView, type RaidView } from "./api";
 import { createLinkedNames } from "./channels";
+import { createRaidChannels, MissingModel } from "./raid-channels";
 import { COMMANDS } from "./commands";
 import { loadConfig } from "./config";
 import { outingTimeChoices, parseOutingTime, parseRaidDate } from "./dates";
@@ -153,6 +154,52 @@ async function start() {
     if (!ch || ch.isDMBased() || !("name" in ch)) return null;
     return { name: ch.name, guildId: ch.guildId };
   }, log);
+  // Un salon par raid : créé dans la catégorie de #raids avec les droits de #raids (plus, pour le bot lui-même, de quoi
+  // y poster, puis le renommer et le supprimer), renommé, supprimé 24 h après le raid. Seulement ceux que le site désigne.
+  const RAID_CHANNEL_RIGHTS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks,
+    PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels].reduce((a, b) => a | b, 0n);
+  const textChannel = async (id: string) => {
+    const ch = await client.channels.fetch(id);
+    if (!ch || !ch.isSendable() || ch.isDMBased()) throw new Error(`Salon ${id} inaccessible`);
+    return ch;
+  };
+  const gone = (e: unknown, ...codes: number[]) => e instanceof DiscordAPIError && codes.includes(Number(e.code));
+  const raidChannels = createRaidChannels(api, {
+    async create({ guildId, modelChannelId, name }) {
+      let model;
+      try { model = await client.channels.fetch(modelChannelId); } catch (e) { if (gone(e, UNKNOWN_CHANNEL)) throw new MissingModel(); throw e; }
+      if (!model || model.type !== ChannelType.GuildText || model.guildId !== guildId) throw new MissingModel();
+      const me = client.user!.id;
+      const copied = [...model.permissionOverwrites.cache.values()];
+      const own = copied.find(o => o.id === me);
+      const overwrites = copied.filter(o => o.id !== me).map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield }));
+      overwrites.push({ id: me, type: OverwriteType.Member, allow: (own?.allow.bitfield ?? 0n) | RAID_CHANNEL_RIGHTS, deny: (own?.deny.bitfield ?? 0n) & ~RAID_CHANNEL_RIGHTS });
+      const ch = await model.guild.channels.create({
+        name, type: ChannelType.GuildText, parent: model.parentId ?? undefined, permissionOverwrites: overwrites, reason: "Roster : salon du raid",
+      });
+      return ch.id;
+    },
+    async send(channelId, text) {
+      const m = await (await textChannel(channelId)).send({ content: text, allowedMentions: { parse: [] } });
+      return m.id;
+    },
+    async edit(channelId, messageId, text) {
+      await (await textChannel(channelId)).messages.edit(messageId, { content: text, allowedMentions: { parse: [] } });
+    },
+    async rename(channelId, name) {
+      const ch = await client.channels.fetch(channelId);
+      if (!ch || ch.isDMBased() || !("setName" in ch)) throw new Error(`Salon ${channelId} inaccessible`);
+      await ch.setName(name, "Roster : nom du raid");
+    },
+    async removeChannel(channelId) {
+      try { const ch = await client.channels.fetch(channelId); if (ch && !ch.isDMBased()) await ch.delete("Roster : raid passé ou supprimé"); }
+      catch (e) { if (!gone(e, UNKNOWN_CHANNEL)) throw e; }
+    },
+    async removeMessage(channelId, messageId) {
+      try { const ch = await client.channels.fetch(channelId); if (ch?.isTextBased()) await ch.messages.delete(messageId); }
+      catch (e) { if (!gone(e, UNKNOWN_CHANNEL, UNKNOWN_MESSAGE)) throw e; }
+    },
+  }, log);
   const publishSoon = (view: RaidView) => { sync.publish(view).catch(e => log.warn("Mise à jour de l'annonce impossible", e?.message)); };
 
   /** Envoie les icônes du serveur comme émojis d'application, remplace celles qui ont changé (au démarrage, puis toutes les 6 h). */
@@ -244,6 +291,7 @@ async function start() {
     await refreshEmojis().catch(e => log.warn("Émojis non synchronisés", e?.message));
     setInterval(() => { refreshEmojis().catch(e => log.warn("Émojis non synchronisés", e?.message)); }, 6 * 3600e3);
     setInterval(() => { sync.tick().catch(e => log.warn("Relève impossible", e?.message)); }, cfg.pollMs);
+    setInterval(() => { raidChannels.tick().catch(e => log.warn("Relève des salons des raids impossible", e?.message)); }, cfg.pollMs);
     setInterval(() => { orders.tick().catch(e => log.warn("Relève des commandes impossible", e?.message)); }, cfg.pollMs);
     setInterval(() => { outings.tick().catch(e => log.warn("Relève des sorties impossible", e?.message)); }, cfg.pollMs);
     setInterval(() => { polls.tick().catch(e => log.warn("Relève des sondages impossible", e?.message)); }, cfg.pollMs);
