@@ -9,7 +9,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { blpToJpeg, fetchBlp as fetchFrom } from "./blp";
+import { BlpRefused, blpToJpeg, fetchBlp as fetchFrom } from "./blp";
 
 const BRANCHES = (process.env.WAGO_BRANCHES ?? "wowf,wow_classic_beta,wow_classic,wow_classic_era").split(",");
 const out = process.argv[2];
@@ -22,17 +22,27 @@ for await (const c of process.stdin) input.push(c as Buffer);
 const jobs = Buffer.concat(input).toString("utf8").split("\n").map(l => l.trim().split(/\s+/))
   .filter(([fid, name]) => /^\d{1,9}$/.test(fid ?? "") && /^[a-z0-9_-]{1,100}$/.test(name ?? ""));
 
-let ok = 0; const failed: string[] = [];
+let ok = 0; const absent: string[] = [], refused: string[] = [], broken: string[] = [];
 const queue = [...jobs];
-await Promise.all(Array.from({ length: 4 }, async () => {
+// Deux téléchargements à la fois : wago.tools refuse (429) quand on en demande trop (10/12/2026)
+await Promise.all(Array.from({ length: 2 }, async () => {
   for (let job = queue.shift(); job; job = queue.shift()) {
     const [fid, name] = job as [string, string];
     try {
       const blp = await fetchBlp(Number(fid));
-      if (!blp) { failed.push(name); continue; }
+      if (!blp) { absent.push(name); continue; }
       await writeFile(path.join(out, `${name}.jpg`), await blpToJpeg(blp));
       ok++;
-    } catch (err) { failed.push(`${name} (${(err as Error).message})`); }
+    } catch (err) {
+      if (err instanceof BlpRefused) refused.push(name);
+      else broken.push(`${name} (${(err as Error).message})`);
+    }
   }
 }));
-console.log(`Fichiers du jeu : ${ok} icônes converties${failed.length ? `, ${failed.length} introuvables (ex. ${failed.slice(0, 3).join(", ")})` : ""}.`);
+const ex = (list: string[]) => `ex. ${list.slice(0, 3).join(", ")}`;
+console.log([
+  `Fichiers du jeu : ${ok} icônes converties`,
+  absent.length ? `${absent.length} absentes de wago.tools (${ex(absent)})` : null,
+  refused.length ? `${refused.length} refusées par wago.tools : relancer \`bash scripts/fetch-item-icons.sh\` plus tard (${ex(refused)})` : null,
+  broken.length ? `${broken.length} illisibles (${ex(broken)})` : null,
+].filter(Boolean).join(", ") + ".");

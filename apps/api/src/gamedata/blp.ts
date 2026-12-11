@@ -91,17 +91,45 @@ function dxt5Alpha(b: Buffer, px: Buffer) {
   for (let i = 0; i < 16; i++) px[i * 4 + 3] = a[Number((bits >> BigInt(3 * i)) & 7n)]!;
 }
 
+/** wago.tools a refusé le fichier (trop de requêtes, erreur du serveur, réseau) sur une branche, et aucune autre ne l'a. */
+export class BlpRefused extends Error {
+  constructor(fid: number, why: string) { super(`refusé par wago.tools (${why}) : ${fid}`); this.name = "BlpRefused"; }
+}
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+/** Essais par branche quand wago.tools refuse (429, 5xx, réseau) ; pauses de 2 s puis 4 s, ou Retry-After (30 s au plus). */
+const TRIES = 3, PAUSES = [2000, 4000], MAX_RETRY_AFTER_MS = 30_000;
+
 /**
  * Fichier BLP du jeu par son identifiant, depuis wago.tools (branches essayées dans l'ordre : ce sont les produits,
- * « wowf » pour Forever, « wow_classic_beta », « wow »…), ou null s'il n'y est pas. `fetchImpl` : remplacé par les tests.
+ * « wowf » pour Forever, « wow_classic_beta », « wow »…). null : absent de toutes les branches (404 ou autre 4xx).
+ * Un refus (429, 5xx, erreur réseau ou délai dépassé) est réessayé ; refusé 3 fois sur une branche et absent des
+ * autres : `BlpRefused` (à relancer plus tard). `fetchImpl` et `wait` : remplacés par les tests.
  */
-export async function fetchBlp(fid: number, branches: string[], fetchImpl: typeof fetch = fetch) {
+export async function fetchBlp(fid: number, branches: string[], fetchImpl: typeof fetch = fetch, wait: (ms: number) => Promise<void> = sleep): Promise<Buffer | null> {
+  let refused: string | null = null;
   for (const branch of branches) {
-    const res = await fetchImpl(`https://wago.tools/api/casc/${fid}?download&branch=${encodeURIComponent(branch)}`, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) continue;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.toString("latin1", 0, 4) === "BLP2") return buf;
+    for (let attempt = 1; attempt <= TRIES; attempt++) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`https://wago.tools/api/casc/${fid}?download&branch=${encodeURIComponent(branch)}`, { signal: AbortSignal.timeout(20_000) });
+      } catch (err) {
+        if (attempt === TRIES) { refused = (err as Error).message || "réseau"; break; }
+        await wait(PAUSES[attempt - 1]!);
+        continue;
+      }
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.toString("latin1", 0, 4) === "BLP2") return buf;
+        break;
+      }
+      if (res.status !== 429 && res.status < 500) break; // absent de cette branche
+      if (attempt === TRIES) { refused = `HTTP ${res.status}`; break; }
+      const after = Number(res.headers.get("retry-after"));
+      await wait(Number.isFinite(after) && after > 0 ? Math.min(after * 1000, MAX_RETRY_AFTER_MS) : PAUSES[attempt - 1]!);
+    }
   }
+  if (refused) throw new BlpRefused(fid, refused);
   return null;
 }
 

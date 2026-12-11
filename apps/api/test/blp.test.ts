@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { blpToJpeg, decodeBlp } from "../src/gamedata/blp";
+import { BlpRefused, blpToJpeg, decodeBlp, fetchBlp } from "../src/gamedata/blp";
 import { cropBox, findRoleAtlases } from "../src/gamedata/roles";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,5 +77,60 @@ describe("icônes de rôle du jeu", () => {
     expect(cropBox(tank, 256, 256)).toEqual({ left: 0, top: 64, width: 64, height: 64 });
     expect(cropBox(tank, 128, 128)).toEqual({ left: 0, top: 32, width: 32, height: 32 });
     expect(cropBox({ ...tank, right: 300 }, 256, 256).width).toBe(256);
+  });
+});
+
+describe("téléchargement des fichiers BLP (wago.tools)", () => {
+  const BLP = Buffer.concat([Buffer.from("BLP2"), Buffer.alloc(200)]);
+  const BR = ["wowf", "wow_classic_beta", "wow_classic", "wow_classic_era"];
+  /** Réponses par branche, dans l'ordre des appels ; le reste : 404. */
+  const fake = (plan: Record<string, (number | [number, Record<string, string>])[]>) => {
+    const calls: string[] = [];
+    const impl = (async (url: string) => {
+      const branch = new URL(url).searchParams.get("branch")!;
+      calls.push(branch);
+      const next = plan[branch]?.shift() ?? 404;
+      if (next === -1) throw new TypeError("fetch failed");
+      const [status, headers] = Array.isArray(next) ? next : [next, {}];
+      return new Response(status === 200 ? BLP : "non", { status, headers });
+    }) as unknown as typeof fetch;
+    return { impl, calls };
+  };
+  const waits = () => { const list: number[] = []; return { list, wait: async (ms: number) => { list.push(ms); } }; };
+
+  it("réessaie après un refus (429) avec une pause de 2 s", async () => {
+    const f = fake({ wowf: [429, 200] }), w = waits();
+    expect((await fetchBlp(1, BR, f.impl, w.wait))?.toString("latin1", 0, 4)).toBe("BLP2");
+    expect(w.list).toEqual([2000]);
+  });
+  it("suit Retry-After (au plus 30 s)", async () => {
+    const f = fake({ wowf: [[429, { "Retry-After": "7" }], 200] }), w = waits();
+    expect(await fetchBlp(1, BR, f.impl, w.wait)).not.toBeNull();
+    expect(w.list).toEqual([7000]);
+    const g = fake({ wowf: [[503, { "Retry-After": "120" }], 200] }), v = waits();
+    await fetchBlp(1, BR, g.impl, v.wait);
+    expect(v.list).toEqual([30000]);
+  });
+  it("absent partout (404) : null, sans pause", async () => {
+    const f = fake({}), w = waits();
+    expect(await fetchBlp(1, BR, f.impl, w.wait)).toBeNull();
+    expect(w.list).toEqual([]);
+    expect(f.calls).toEqual(BR);
+  });
+  it("refusé trois fois et absent ailleurs : BlpRefused", async () => {
+    const f = fake({ wowf: [503, 503, 503] }), w = waits();
+    await expect(fetchBlp(1, BR, f.impl, w.wait)).rejects.toBeInstanceOf(BlpRefused);
+    expect(w.list).toEqual([2000, 4000]);
+    const n = fake({ wowf: [-1, -1, -1] });
+    await expect(fetchBlp(1, BR, n.impl, waits().wait)).rejects.toBeInstanceOf(BlpRefused);
+  });
+  it("absent d'une branche, présent dans une autre", async () => {
+    const f = fake({ wow_classic: [200] }), w = waits();
+    expect(await fetchBlp(1, BR, f.impl, w.wait)).not.toBeNull();
+    expect(f.calls).toEqual(["wowf", "wow_classic_beta", "wow_classic"]);
+  });
+  it("refusé sur une branche mais présent dans une autre : le fichier", async () => {
+    const f = fake({ wowf: [500, 500, 500], wow_classic_beta: [200] });
+    expect(await fetchBlp(1, BR, f.impl, waits().wait)).not.toBeNull();
   });
 });
