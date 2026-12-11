@@ -5,6 +5,7 @@
  *
  * Mise à jour : Claude repasse de temps en temps sur les bases web (Wowhead Forever, metaforge…) pour compléter
  * cette table (décision de Flo, 24/11). Ne mettre ici que ce qu'une page publique affirme, avec sa référence.
+ * Butin des nouveaux raids de Forever (Barrow Deeps, Hyjal Summit, nouvel Onyxia) et pièces du Tier 1 : `raid-loot.ts`.
  */
 import type { BisSource } from "./bis";
 

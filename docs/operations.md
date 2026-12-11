@@ -371,6 +371,24 @@ caractéristiques ; le toucher ne compte que jusqu'au cap (8 % contre un boss de
   (déclenchement, « Utiliser ») rendent l'objet « à effet » : il n'entre pas dans « Proposer la BiS » et s'affiche dans la
   section « Objets à effet », avec le score de l'objet sans son effet.
 
+### Butin des nouveaux raids (11/12/2026, Nouveauté n°90)
+
+- **Raids connus** : Barrow Deeps (`bd`) et Hyjal Summit (`hyjal`, alias « Mount Hyjal ») dans `RAID_INSTANCES`
+  (`packages/game-data/src/prep.ts`), boss dans l'ordre des hauts faits, sans identifiant de rencontre ni de PNJ (aucune
+  source ne les donne au 11/12 : l'addon compare le nom et apprend le PNJ au premier combat). Leurs bilans remplissent
+  le catalogue du butin (`loot_catalog`), la Préparation propose leurs boss, la soft reserve a son catalogue.
+- **Tables relevées** : `packages/game-data/src/raid-loot.ts` : `RAID_LOOT` (butin des boss par raid, avec la page de
+  référence), `RAID_TOKENS` (jetons du Tier 1 et leur boss quand on le connaît), `TIER1_SETS` (18 sets 2098 à 2115).
+  Une pièce de set prend la provenance de son jeton (« Onyxia's Lair · Onyxia · jeton Corrupted Helm of the Warden »).
+- **Ordre des provenances** (`apps/api/src/lib/bis-sources.ts`, module BiS et ligne V du FRG) : correction d'admin >
+  tables par numéro (`BIS_SOURCE_SEED`, `RAID_LOOT`, Tier 1) > table par nom (un objet qui a sa provenance par numéro ne
+  concourt pas : « Grovekeeper Kilt » de raid et d'artisan gardent chacun la leur) > catalogue de nos raids (boss nommé
+  le plus vu, sinon le trash ; `from: "catalog"`) > données du jeu (`auto`).
+- **Export pour le recoupement** (serveur, `~/forever-roster`, lecture seule) : `bash scripts/export-endgame-items.sh`
+  écrit `~/butin-raids-export.csv` (objets de niveau d'objet 60 et plus ou numéros ≥ 270000, avec « vu ») et
+  `~/butin-raids-catalogue.csv` (catalogue hors raids de Classic). À envoyer à Claude pour la tâche du lundi.
+- **Rapport** : projet, `claude/butin-raids-rapport.md`, refait à chaque relevé.
+
 ## Icônes du jeu
 
 Les icônes de classes et de spécialisations sont l'œuvre de **Pahpool** (crédité en pied de page du site et dans les Nouveautés) ; les autres (métiers, rôles, objets) sont des fichiers de Blizzard. Toutes restent sur le serveur, dans `~/forever-roster/icons/` (ignoré par Git), et Caddy les sert sous `/icons/` pour les deux adresses : Roster reprend celles des classes communes aux deux jeux (Holy du paladin → Holy Heal, Discipline → Discipline Heal, Feral → Feral Cat, Guardian → Feral Bear, Enhancement → Enhancement DPS, Outlaw → Combat ; `iconSpec` dans `packages/game-data`) et prend les icônes officielles de Blizzard pour les quatre classes qu'il est seul à avoir (voir « Icônes des classes propres à Retail »). Les visiteurs ne contactent aucun site tiers. Si une icône manque, le site affiche l'initiale de la classe à la place.
@@ -413,6 +431,11 @@ SKIP_ICONS=1 bash scripts/import-gamedata.sh     # import sans téléchargement 
 ```
 
 Beaucoup d'objets (surtout ceux de Forever) n'ont pas d'icône propre dans la table Item : l'import prend alors celle de leur apparence (ItemModifiedAppearance → ItemAppearance), comme le jeu. Les icônes que le serveur d'images de Blizzard ne sert pas (récentes, propres à Forever) et celles dont le nom est inconnu (fichier nommé `f<identifiant>`) sont ensuite récupérées dans les fichiers du jeu par leur identifiant, sur wago.tools (format BLP), puis converties en JPEG 56×56 par `dist/blp-icons.js` dans un conteneur `api` temporaire. Branches essayées : `WAGO_BRANCHES` (par défaut `wowf,wow_classic_beta,wow_classic,wow_classic_era` ; `wowf` = Forever depuis la sortie).
+
+wago.tools refuse parfois quand on lui demande trop (429) : chaque fichier refusé est redemandé (pause de 2 s puis 4 s, ou
+celle que donne `Retry-After`, 30 s au plus), deux téléchargements à la fois. Le bilan sépare les icônes **absentes** de
+wago.tools (rien à faire) de celles **refusées** : pour celles-là, relancer `bash scripts/fetch-item-icons.sh` plus tard
+(serveur, `~/forever-roster`).
 
 Si une icône reste introuvable, le site affiche le pictogramme de son emplacement.
 
