@@ -384,6 +384,10 @@ caractéristiques ; le toucher ne compte que jusqu'au cap (8 % contre un boss de
   tables par numéro (`BIS_SOURCE_SEED`, `RAID_LOOT`, Tier 1) > table par nom (un objet qui a sa provenance par numéro ne
   concourt pas : « Grovekeeper Kilt » de raid et d'artisan gardent chacun la leur) > catalogue de nos raids (boss nommé
   le plus vu, sinon le trash ; `from: "catalog"`) > données du jeu (`auto`).
+- **Stats externes « à confirmer »** : `packages/game-data/src/raid-items-web.ts` (`RAID_ITEMS_WEB`, vide au 11/12) donne
+  les stats d'un objet relevé qu'aucun cache du jeu n'a encore, avec le site et la page. Le module BiS le montre avec la
+  pastille « ⚠ à confirmer » (« Stats et provenance lues sur <site>, pas encore vues en jeu. ») ; dès que `game_items`
+  a l'objet, les données du jeu l'emportent et la pastille disparaît. La tâche du lundi remplit la table.
 - **Export pour le recoupement** (serveur, `~/forever-roster`, lecture seule) : `bash scripts/export-endgame-items.sh`
   écrit `~/butin-raids-export.csv` (objets de niveau d'objet 60 et plus ou numéros ≥ 270000, avec « vu ») et
   `~/butin-raids-catalogue.csv` (catalogue hors raids de Classic). À envoyer à Claude pour la tâche du lundi.
