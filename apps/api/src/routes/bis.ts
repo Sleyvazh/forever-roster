@@ -1,5 +1,5 @@
 import {
-  BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, SKILL_LINE_NAMES, WEIGHT_KEYS,
+  BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, RAID_ITEMS_WEB, SKILL_LINE_NAMES, WEIGHT_KEYS,
   type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type ItemDetails, type Weights,
 } from "@forever/game-data";
 import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { z } from "zod";
 import { bisWeights, gameHotfixes, gameItems, gameRecipes, itemOverrides, users } from "../db/schema";
 import { TABLE_HASH } from "../gamedata/dbcache";
 import { audit } from "../lib/audit";
-import { catalogSources, hasNumberedSource, staticSource } from "../lib/bis-sources";
+import { catalogSources, hasNumberedSource, staticSource, webItemsFor } from "../lib/bis-sources";
 import { membership, requireRole } from "../lib/groups";
 import { forbidden, notFound, parse } from "../lib/http";
 import { N } from "../lib/i18n";
@@ -107,6 +107,11 @@ export async function bisRoutes(app: FastifyInstance) {
         inventoryType: r.inventoryType, details: d, faction, pvpRank: d.pvpRank ?? 0, seen: r.seen, source, unobtainable: !!r.unobtainable,
       };
     });
+    // Stats « à confirmer » (site externe) : seulement pour un objet qu'aucune base n'a (la base l'emporte)
+    if (RAID_ITEMS_WEB.length) {
+      const inBase = await db.select({ id: gameItems.id }).from(gameItems).where(inArray(gameItems.id, RAID_ITEMS_WEB.map(i => i.id)));
+      items.push(...webItemsFor(p, new Set(inBase.map(r => r.id))));
+    }
     reply.header("Cache-Control", "private, max-age=300");
     return { profile: p.key, items };
   });

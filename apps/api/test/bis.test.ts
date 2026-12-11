@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
+import { BIS_PROFILES, RAID_ITEMS_WEB } from "@forever/game-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { webItemsFor } from "../src/lib/bis-sources";
 import { gameHotfixes, gameItems, gameRecipes, groupMembers, itemOverrides, lootCatalog, users } from "../src/db/schema";
 import { TABLE_HASH } from "../src/gamedata/dbcache";
 import { setup, signedIn, type TestEnv } from "./helpers";
@@ -130,6 +132,25 @@ describe("butin des nouveaux raids", () => {
     expect((await admin.c.put("/api/bis/items/279901", { source: { kind: "raid", where: "Hyjal Summit", npc: "Elder Minderel", token: "Corrupted Gloves of the Warden" } })).statusCode).toBe(200);
     const again = (await c.get("/api/bis/druid-feral-cat/items")).json().items as any[];
     expect(again.find(i => i.id === 279901).source).toMatchObject({ token: "Corrupted Gloves of the Warden", from: "admin" });
+  });
+});
+
+describe("stats externes à confirmer", () => {
+  const p = BIS_PROFILES.find(x => x.key === "druid-feral-cat")!;
+  const helm = { id: 990001, name: "Test Helm", quality: 4, itemLevel: 70, reqLevel: 60, classId: 4, subclassId: 2, inventoryType: 1, details: {}, site: "CoachCarry", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" };
+  it("un objet qu'aucune base n'a, marqué à confirmer ; la base l'emporte ; le profil filtre", () => {
+    expect(webItemsFor(p, new Set(), [helm])).toMatchObject([{ id: 990001, seen: false, web: { site: "CoachCarry", ref: helm.ref } }]);
+    expect(webItemsFor(p, new Set([990001]), [helm])).toEqual([]);
+    expect(webItemsFor(p, new Set(), [{ ...helm, subclassId: 4 }])).toEqual([]);
+    expect(webItemsFor(p, new Set(), [{ ...helm, quality: 1 }])).toEqual([]);
+    expect(webItemsFor(p, new Set(), [{ ...helm, id: 278202, classId: 2, subclassId: 6, inventoryType: 17 }])[0]?.source)
+      .toMatchObject({ kind: "raid", where: "Hyjal Summit", npc: "Bandalar", from: "seed" });
+    expect(RAID_ITEMS_WEB.every(i => i.site && i.ref.startsWith("https://"))).toBe(true);
+  });
+  it("table vide : la route ne renvoie aucun objet à confirmer", async () => {
+    const { c } = await signedIn(env, "Confirmeur");
+    const items = (await c.get("/api/bis/druid-feral-cat/items")).json().items as { web?: unknown }[];
+    expect(items.some(i => i.web)).toBe(false);
   });
 });
 

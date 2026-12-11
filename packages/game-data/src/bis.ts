@@ -279,6 +279,8 @@ export interface BisItem {
   source?: BisSource | null;
   /** Marqué « non obtenable » par un admin. */
   unobtainable?: boolean;
+  /** Stats et provenance lues sur un site externe, pas encore vues en jeu (raid-items-web.ts) : « à confirmer ». */
+  web?: { site: string; ref: string };
 }
 
 export const isPvp = (it: BisItem) => (it.pvpRank ?? 0) > 0 || it.source?.kind === "pvp";
