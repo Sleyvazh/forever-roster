@@ -7,6 +7,7 @@ Hyjal Summit et du nouvel Onyxia : « raid · boss » pour chaque objet relevé,
 Tier 1, ce que les bilans de nos raids ont appris pour le reste, et en secours les stats lues sur un site externe
 (« à confirmer ») ; les icônes manquantes se téléchargent de façon fiable. (2) Le bot crée un salon Discord pour chaque
 raid (réglage de la guilde), le renomme, le supprime 24 h après ; le salon à part des raids récurrents est retiré.
+(3) L'annonce du raid sur Discord prend la piste B « façon Raid-Helper » (colonnes par classe, 5 boutons).
 
 **Architecture :** butin : les données relevées vivent dans game-data (`raid-loot.ts`, `raid-items-web.ts`, écrites à la
 main depuis le relevé, avec la référence de chaque page). L'API résout la provenance d'un objet à un seul endroit
@@ -17,7 +18,8 @@ annonces, agit sur Discord et rapporte ; le salon effectif d'un raid devient « 
 
 **Tech Stack :** TypeScript (game-data, Fastify + Drizzle, React, discord.js), Vitest, Playwright, bash (serveur).
 
-**Spec :** `docs/superpowers/specs/2026-12-10-butin-raids-design.md` (copie de `claude/butin-raids-design.md`) et
+**Spec :** `docs/superpowers/specs/2026-12-10-butin-raids-design.md` (copie de `claude/butin-raids-design.md`),
+`docs/superpowers/specs/2026-12-11-annonce-raid-design.md` (Task 12) et
 `docs/superpowers/specs/2026-12-11-salons-par-raid-design.md` (copie de `claude/salons-par-raid-design.md`), maquette
 validée `maquette-salons-par-raid.png` (source : `/tmp/claude-0/s/405414735112/scratchpad/maq2/salons.html`).
 Données du relevé : `claude/butin-raids-rapport.md` et `.superpowers/butin-raids-recoupement-2026-12-10.csv`
@@ -565,7 +567,72 @@ Données (depuis le CSV de recoupement et le rapport) :
 - [ ] **Step 6 :** e2e `salons` vert ; `node scripts/i18n-check.mjs` vert.
 - [ ] **Step 7 :** commit « Discord : réglage « Où vont les raids », Nouveauté n°91 ».
 
-### Task 12 : vérification et livraison
+### Task 12 : nouvelle annonce du raid sur Discord (piste B)
+
+**Spec :** `docs/superpowers/specs/2026-12-11-annonce-raid-design.md` (validée par Flo le 11/12), maquette
+`maquette-annonce-raid-B.png` (source : `/tmp/claude-0/s/405414735112/scratchpad/maq3/annonce-b.html`).
+
+**Files :**
+- Modify : `apps/bot/src/render.ts`, `apps/bot/src/ids.ts`, `apps/bot/src/main.ts`, `apps/bot/src/api.ts`,
+  `apps/bot/src/i18n/en.json`, `apps/api/src/internal.ts` (vue du raid), `apps/web/src/news.ts` et
+  `apps/web/src/i18n/en.json` (Nouveauté n°91).
+- Test : `apps/bot/test/bot.test.ts` (partie « annonce »), `apps/bot/test/anglais.test.ts`, `apps/bot/test/reach.test.ts`,
+  `apps/api/test/phase3.test.ts` (vue du raid).
+
+**Interfaces :**
+- Consumes : `EmojiLookup` (`emoji(cls)` : icône de classe ; `emoji(cls, spec)` : icône de spé), `lootModeLabel`,
+  `classesOf`, `SIGNUP_LABEL`.
+- Produces :
+  - vue du raid (API et `RaidView.raid` du bot) : `leader: string | null` (nom affiché du créateur du raid) et
+    `lootMode: LootMode` ; les inscrits restent dans l'ordre d'arrivée (`listSignups`) ;
+  - `renderEmbed(v, emoji)` : `title` = nom du raid (`url` du raid) ; `description` = « {guilde} · {mode de butin} »,
+    puis « 👑 **{leader}**  📅 **<t:X:D>**  🕘 **<t:X:t>**  ⏳ <t:X:R> » (sans date : seulement 👑), puis
+    « 👥 **{viennent} / {taille}**  {🛡️} **n**  {✚} **n**  {⚔️} **n** » (icônes de rôle du bot si elles existent) ;
+    champs : une colonne `inline` par classe ayant des inscrits qui viennent, dans l'ordre de `classesOf`, nom
+    « {icône de classe} {Pluriel} ({n}) », lignes « `{rang}` {icône de spé} **{nom}** » (+ « ⏰ » en retard ; sans icône :
+    « · {spé} » après le nom ; `rang` = position dans `v.signups`, à partir de 1), coupées par `fitLines` ; inscrits sans
+    classe : colonne « Sans classe » ; compo validée : les colonnes sont celles d'aujourd'hui (groupes, puis
+    « Inscrits non placés ») sous le même en-tête ; `footer.text` = « 🤔 Peut-être (n) noms · 🔁 Reroll (n) noms ·
+    🪑 Banc (n) noms · ❌ Absents (n) » (parties vides omises ; rien : pas de pied) ; plus de `timestamp` ;
+  - `renderButtons(v)` : une rangée : « ✅ Je viens » (`st`/`present`, vert), « 🤔 Peut-être » (`st`/`tentative`),
+    « Absent » (`st`/`absent`, rouge), « Autre… » (`more`), « Voir le raid » (lien) ;
+  - `ids.ts` : action `{ a: "more"; raidId: string }` (`fr|more|<id>`) ; `renderMore(v): MessagePayload` : réponse
+    visible du seul cliqueur, boutons « ⏰ En retard », « 🔁 Reroll », « 🪑 Banc » (`st`) et « Me désinscrire » (`off`) ;
+  - libellés pluriels des classes FR/EN dans `render.ts` (`Guerriers`/`Warriors`, `Paladins`, `Chasseurs`/`Hunters`,
+    `Voleurs`/`Rogues`, `Prêtres`/`Priests`, `Chamans`/`Shamans`, `Mages`, `Démonistes`/`Warlocks`, `Druides`/`Druids`).
+
+- [ ] **Step 1 : tests (échouent)**, `bot.test.ts` partie « annonce » réécrite (vue de test avec `leader: "Tournicoti"`,
+  `lootMode: "softres"`, `size: 20`, date `2026-12-10T20:00:00.000Z`) :
+  ```ts
+  const e = renderAnnouncement(view()).embeds[0]!;
+  expect(e.description).toContain("· Soft reserve");
+  expect(e.description).toContain("👑 **Tournicoti**  📅 **<t:1796932800:D>**  🕘 **<t:1796932800:t>**  ⏳ <t:1796932800:R>");
+  expect(e.description).toMatch(/👥 \*\*\d+ \/ 20\*\*/);
+  expect(e.fields!.every(f => f.inline)).toBe(true);           // une colonne par classe
+  expect(e.fields![0]!.name).toBe("Guerriers (3)");             // sans émojis : le pluriel et le nombre
+  expect(e.fields![0]!.value.split("\n")[0]).toBe("`1` **Brakka** · Protection");
+  expect(e.footer!.text).toBe("🤔 Peut-être (2) Kaelith, Vorn · 🪑 Banc (1) Sarn · ❌ Absents (3)");
+  expect(e.timestamp).toBeUndefined();
+  const row = renderAnnouncement(view()).components;
+  expect(row).toHaveLength(1);
+  expect(row[0]!.components.map(c => ("label" in c ? c.label : ""))).toEqual(["✅ Je viens", "🤔 Peut-être", "Absent", "Autre…", "Voir le raid"]);
+  expect(decodeId(encodeId({ a: "more", raidId: RAID }))).toEqual({ a: "more", raidId: RAID });
+  expect(renderMore(view()).components[0]!.components.map(c => ("label" in c ? c.label : ""))).toEqual(["⏰ En retard", "🔁 Reroll", "🪑 Banc", "Me désinscrire"]);
+  ```
+  plus : avec émojis, l'en-tête de colonne commence par l'icône de classe et la ligne par l'icône de spé ; un retardataire
+  finit par « ⏰ » ; 40 DPS d'une classe : la colonne finit par « … et N autres » ; compo publiée : colonnes « Groupe n »
+  sous le même en-tête (`reach.test.ts` adapté) ; `anglais.test.ts` : « Warriors (3) », « ✅ I'm in », « Maybe »,
+  « Other… », « View raid », pied « 🤔 Maybe (2) … » (libellés anglais existants des statuts) ; rappel de la veille : même
+  rangée de boutons. API (`phase3.test.ts`) : la vue du raid donne `leader` (nom du créateur) et `lootMode`.
+- [ ] **Step 2 :** échec constaté.
+- [ ] **Step 3 :** implémenter (API : `leader`, `lootMode` dans `layout`/`view` ; bot : `render.ts`, `ids.ts`, gestion de
+  `more` dans `main.ts` : `reply` éphémère avec `renderMore`) ; textes anglais du bot ; anciens textes inutilisés retirés.
+- [ ] **Step 4 :** bot et API verts, typecheck vert, `node scripts/i18n-check.mjs` vert.
+- [ ] **Step 5 :** Nouveauté n°91 : une phrase sur la nouvelle annonce (colonnes par classe, numéros d'arrivée, 5 boutons
+  dont « Autre… ») ; anglais ; i18n-check vert.
+- [ ] **Step 6 :** commit « Discord : nouvelle annonce du raid ».
+
+### Task 13 : vérification et livraison
 
 - [ ] **Step 1 :** `npm run typecheck`, `npm test`, tests Lua, `npm run build`, build du Companion, e2e complets
   (`forever_e2e` recréée) ; chiffres notés.
