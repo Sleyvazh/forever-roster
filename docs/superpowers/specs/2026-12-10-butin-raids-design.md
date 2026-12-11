@@ -96,7 +96,7 @@ n'en rater aucun.
 - **Rapport** : page du projet `claude/butin-raids-rapport.md`, copie dans Claude outputs, refaite à chaque relevé.
 - **Marque « à confirmer »** dans le module BiS : petite étiquette avec infobulle (« Stats et provenance lues sur
   <site>, pas encore vues en jeu »), FR/EN ; **maquette avant de toucher à l'interface**.
-- Numéros réservés au moment du patch (après l'allègement : Nouveauté n°90 si une nouveauté est écrite ; pas de
+- Numéros réservés au moment du patch (après l'allègement et le patch Discord : Nouveauté n°91 ; pas de
   migration prévue).
 
 ## Laissé au constructeur

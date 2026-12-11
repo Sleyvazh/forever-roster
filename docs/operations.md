@@ -371,7 +371,7 @@ caractéristiques ; le toucher ne compte que jusqu'au cap (8 % contre un boss de
   (déclenchement, « Utiliser ») rendent l'objet « à effet » : il n'entre pas dans « Proposer la BiS » et s'affiche dans la
   section « Objets à effet », avec le score de l'objet sans son effet.
 
-### Butin des nouveaux raids (11/12/2026, Nouveauté n°90)
+### Butin des nouveaux raids (11/12/2026, Nouveauté n°91)
 
 - **Raids connus** : Barrow Deeps (`bd`) et Hyjal Summit (`hyjal`, alias « Mount Hyjal ») dans `RAID_INSTANCES`
   (`packages/game-data/src/prep.ts`), boss dans l'ordre des hauts faits, sans identifiant de rencontre ni de PNJ (aucune
