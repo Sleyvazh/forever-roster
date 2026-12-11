@@ -113,6 +113,8 @@ describe("inscrits sans compte dans la compo", () => {
 
     await off.c.post(`/api/groups/${g.id}/raids/${raidId}/roster`);
     const v = (await bot("GET", `/internal/discord/raids/${raidId}/view`)).json();
+    // Annonce (piste B) : l'organisateur (créateur du raid) et le mode de butin
+    expect(v.raid).toMatchObject({ leader: expect.stringMatching(/Off$/), lootMode: "journal" });
     expect(v.roster.groups[0].members).toEqual([
       { name: "Chamy", cls: "Shaman", spec: "Enhancement DPS", role: "DPS" },
       { name: "Tournicoti", cls: "Druid", spec: "Feral Cat", role: "DPS" },

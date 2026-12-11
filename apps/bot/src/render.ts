@@ -1,4 +1,4 @@
-import { classesOf, classLabel, SIGNUP_LABEL, SIGNUP_STATUSES, specLabel, type Game, type SignupStatus } from "@forever/game-data";
+import { classesOf, classLabel, SIGNUP_LABEL, specLabel, type Game, type LootMode, type SignupStatus } from "@forever/game-data";
 import { ButtonStyle, ComponentType, type APIActionRowComponent, type APIComponentInMessageActionRow, type APIEmbed, type APIEmbedField } from "discord.js";
 import type { RaidView, Recipient, RosterMember, ViewSignup } from "./api";
 import { noEmoji, type EmojiLookup } from "./emojis";
@@ -18,6 +18,10 @@ const ROLES = [
 ] as const;
 const COMING: SignupStatus[] = ["present", "late"];
 const OTHERS: SignupStatus[] = ["tentative", "alt", "bench", "absent"];
+/** Mode de butin dans l'en-tête de l'annonce. */
+const LOOT_LABEL: Record<LootMode, string> = { journal: N("Journal"), council: N("Loot council"), softres: N("Soft reserve") };
+/** Pied de l'annonce : réponses autres que « je viens », en petit. */
+const OTHER_ICON: Partial<Record<SignupStatus, string>> = { tentative: "🤔", alt: "🔁", bench: "🪑", absent: "❌" };
 const STYLE: Record<SignupStatus, ButtonStyle> = {
   present: ButtonStyle.Success, late: ButtonStyle.Primary, tentative: ButtonStyle.Secondary,
   alt: ButtonStyle.Secondary, bench: ButtonStyle.Secondary, absent: ButtonStyle.Danger,
@@ -70,51 +74,46 @@ function line(s: ViewSignup, emoji: EmojiLookup, g: Game) {
   return out;
 }
 
-/** Ordre de lecture d'une colonne : par classe (les icônes identiques se suivent), puis par spé, puis par nom. */
-function byClass(g: Game) {
-  const keys = (s: ViewSignup) => [s.cls ? clsName(g, s.cls) : "\uffff", s.spec ? specName(g, s.cls, s.spec) : "", who(s)];
-  return (a: ViewSignup, b: ViewSignup) => {
-    const ka = keys(a), kb = keys(b);
-    for (let i = 0; i < ka.length; i++) { const c = ka[i]!.localeCompare(kb[i]!, "fr"); if (c) return c; }
-    return 0;
-  };
-}
-
-/** Nom des rôles dans les en-têtes de l'annonce. */
-const ROLE_TITLE: Record<string, string> = { Tank: N("Tanks"), Heal: N("Heals"), DPS: N("DPS") };
-
-/** Ligne vide sur toute la largeur : coupe la rangée de colonnes et donne de l'air entre deux blocs. */
-const SPACER: APIEmbedField = { name: "\u200b", value: "\u200b", inline: false };
-
-/** Nombre de colonnes pour une liste : une jusqu'à 3 noms, deux jusqu'à 6, trois au-delà (Discord en met 3 par rangée). */
-const columnsFor = (n: number) => (n <= 3 ? 1 : n <= 6 ? 2 : 3);
-
-/** Découpe une liste en `n` colonnes de hauteurs proches (les premières prennent le surplus). */
-function split<T>(list: T[], n: number): T[][] {
-  const per = Math.ceil(list.length / n);
-  return Array.from({ length: n }, (_, i) => list.slice(i * per, (i + 1) * per)).filter(c => c.length);
-}
+/** Nom des classes au pluriel, en tête de colonne de l'annonce. */
+const CLASS_PLURAL: Record<string, string> = {
+  Warrior: N("Guerriers"), Paladin: N("Paladins"), Hunter: N("Chasseurs"), Rogue: N("Voleurs"), Priest: N("Prêtres"),
+  Shaman: N("Chamans"), Mage: N("Mages"), Warlock: N("Démonistes"), Druid: N("Druides"),
+};
 
 /**
- * Inscrits qui viennent, un rôle par bloc : Tanks et Heals côte à côte, puis les DPS sur une à trois colonnes en
- * dessous ; une ligne vide entre les blocs. Chaque en-tête dit le rôle en toutes lettres (« Tanks · 2 »).
+ * Inscrits qui viennent, une colonne par classe (3 par rangée, ordre fixe des classes ; piste B « façon Raid-Helper »,
+ * 11/12/2026) : « icône Guerriers (3) », puis une ligne par joueur avec son numéro d'arrivée (`rank`, tous statuts
+ * confondus), l'icône de sa spé (sinon le nom de la spé après le nom) et ⏰ s'il est en retard.
  */
-function roleFields(coming: ViewSignup[], emoji: EmojiLookup, g: Game, lang: Lang): APIEmbedField[] {
-  const sort = byClass(g);
-  const block = (role: string, icon: string) => {
-    const list = coming.filter(s => s.role === role).sort(sort);
-    const e = emoji.role?.(role);
-    return { head: `${e || icon} ${ROLE_TITLE[role] ? tr(lang, ROLE_TITLE[role]) : role} · ${list.length}`, lines: list.map(s => line(s, emoji, g)) };
+function classFields(v: RaidView, emoji: EmojiLookup, g: Game, lang: Lang): APIEmbedField[] {
+  const rank = new Map(v.signups.map((s, i) => [s, i + 1]));
+  const coming = v.signups.filter(s => COMING.includes(s.status));
+  const lineOf = (s: ViewSignup) => {
+    const icon = s.cls ? emoji(s.cls, s.spec) : "";
+    let out = `\`${rank.get(s)}\` ${icon ? `${icon} ` : ""}**${who(s)}**`;
+    if (!icon && s.spec) out += ` · ${specName(g, s.cls, s.spec)}`;
+    if (s.status === "late") out += " ⏰";
+    return out;
   };
-  const [tank, heal, dps] = ROLES.map(r => block(r.role, r.icon)) as [ReturnType<typeof block>, ReturnType<typeof block>, ReturnType<typeof block>];
-  const fields: APIEmbedField[] = [
-    { name: tank.head, value: fitLines(tank.lines, 1024, "\n", lang), inline: true },
-    { name: heal.head, value: fitLines(heal.lines, 1024, "\n", lang), inline: true },
-    SPACER,
-  ];
-  const cols = dps.lines.length ? split(dps.lines, columnsFor(dps.lines.length)) : [[]];
-  cols.forEach((c, i) => fields.push({ name: i === 0 ? dps.head : "\u200b", value: fitLines(c, 1024, "\n", lang), inline: true }));
+  const fields: APIEmbedField[] = [];
+  for (const cls of [...classesOf(g), ""]) {
+    const list = coming.filter(s => (cls ? s.cls === cls : !classesOf(g).includes(s.cls)));
+    if (!list.length) continue;
+    const icon = cls ? emoji(cls) : "";
+    const title = cls ? tr(lang, CLASS_PLURAL[cls] ?? cls) : tr(lang, "Sans classe");
+    fields.push({ name: `${icon ? `${icon} ` : ""}${title} (${list.length})`, value: fitLines(list.map(lineOf), 1024, "\n", lang), inline: true });
+  }
   return fields;
+}
+
+/** Pied en petit : 🤔 Peut-être (n) noms · 🔁 Reroll (n) noms · 🪑 Banc (n) noms · ❌ Absents (n). */
+function otherAnswers(v: RaidView, lang: Lang): string {
+  const name = (s: ViewSignup) => s.characterName ?? s.displayName;
+  return OTHERS.flatMap(st => {
+    const list = v.signups.filter(s => s.status === st);
+    if (!list.length) return [];
+    return [st === "absent" ? `${OTHER_ICON[st]} ${tr(lang, "Absents")} (${list.length})` : `${OTHER_ICON[st]} ${statusLabel(lang, st)} (${list.length}) ${list.map(name).join(", ")}`];
+  }).join(" · ").slice(0, 2048);
 }
 
 const unix = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -144,63 +143,68 @@ function rosterFields(v: RaidView, coming: ViewSignup[], emoji: EmojiLookup, lan
   return fields;
 }
 
+/**
+ * Annonce du raid (piste B « façon Raid-Helper », choisie par Flo le 11/12/2026) : en-tête (nom du raid, guilde · mode de
+ * butin), bandeau (organisateur, date, heure, compte à rebours ; inscrits qui viennent / taille, nombre par rôle), une
+ * colonne par classe, et les autres réponses en petit dans le pied. Compo validée : ses groupes à la place des classes.
+ */
 export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed {
   const g = gameOf(v);
   const lang = langOf(v.group);
   nameLang = lang;
   const coming = v.signups.filter(s => COMING.includes(s.status));
-  const fields: APIEmbedField[] = v.roster ? rosterFields(v, coming, emoji, lang) : roleFields(coming, emoji, g, lang);
-  const noRole = coming.filter(s => !s.role);
-  const rest: APIEmbedField[] = [];
-  if (!v.roster && noRole.length) rest.push({ name: tr(lang, "Sans spé — {n}", { n: noRole.length }), value: fitLines(noRole.map(s => line(s, emoji, g)), 1024, "\n", lang), inline: true });
-  for (const st of OTHERS) {
-    const list = v.signups.filter(s => s.status === st);
-    if (!list.length) continue;
-    const text = st === "absent" ? list.map(who) : list.sort(byClass(g)).map(s => line(s, emoji, g));
-    rest.push({ name: `${statusLabel(lang, st)} — ${list.length}`, value: fitLines(text, 1024, st === "absent" ? ", " : "\n", lang), inline: true });
-  }
-  // Peut-être, Reroll, Banc, Absent : côte à côte (3 par rangée), séparés des inscrits par une ligne vide
-  if (rest.length) fields.push(SPACER, ...rest);
+  const count = (r: string) => coming.filter(s => s.role === r).length;
+  const fields = v.roster ? rosterFields(v, coming, emoji, lang) : classFields(v, emoji, g, lang);
 
-  const desc: string[] = [];
-  if (v.raid.scheduledAt) { const t = unix(v.raid.scheduledAt); desc.push(`📅 <t:${t}:F> · <t:${t}:R>`); }
+  const head: string[] = [[v.group.name, v.raid.lootMode ? tr(lang, LOOT_LABEL[v.raid.lootMode]) : null].filter(Boolean).join(" · ")];
+  const t = v.raid.scheduledAt ? unix(v.raid.scheduledAt) : null;
+  const when = [v.raid.leader ? `👑 **${escapeMd(v.raid.leader)}**` : null, t ? `📅 **<t:${t}:D>**  🕘 **<t:${t}:t>**  ⏳ <t:${t}:R>` : null].filter(Boolean).join("  ");
+  if (when) head.push(when);
+  head.push([`👥 **${coming.length} / ${v.raid.size ?? 40}**`, ...ROLES.map(({ role, icon }) => `${emoji.role?.(role) || icon} **${count(role)}**`)].join("  "));
+  const desc = [head.join("\n")];
   if (v.raid.description) desc.push(v.raid.description.slice(0, 1500));
-  const guests = coming.filter(s => s.guest).length;
-  const classes = new Set(coming.map(s => s.cls).filter(Boolean));
+  const footer = otherAnswers(v, lang);
 
   return {
     title: v.raid.name.slice(0, 256),
     url: v.raid.url,
-    description: desc.join("\n\n") || undefined,
+    description: desc.join("\n\n"),
     color: GOLD,
     fields,
-    footer: {
-      text: [
-        v.group.name,
-        trn(lang, coming.length, "{n} inscrit", "{n} inscrits"),
-        classes.size ? tr(lang, "{n}/{total} classes", { n: classes.size, total: classesOf(g).length }) : null,
-        guests ? tr(lang, "{n} sans compte", { n: guests }) : null,
-      ].filter(Boolean).join(" · ").slice(0, 2048),
-    },
-    ...(v.raid.scheduledAt ? { timestamp: new Date(v.raid.scheduledAt).toISOString() } : {}),
+    ...(footer ? { footer: { text: footer } } : {}),
   };
 }
 
+/** Une rangée : Je viens, Peut-être, Absent, Autre… (le reste, visible du seul cliqueur), Voir le raid. */
 export function renderButtons(v: RaidView): Row[] {
   const lang = langOf(v.group);
-  const btn = (st: SignupStatus) => ({ type: ComponentType.Button as const, style: STYLE[st], label: statusLabel(lang, st), custom_id: encodeId({ a: "st", raidId: v.raid.id, status: st }) });
-  const statuses = SIGNUP_STATUSES.filter(s => s !== "absent");
-  return [
-    { type: ComponentType.ActionRow, components: statuses.map(btn) },
-    {
+  const st = (status: SignupStatus, label: string, style: ButtonStyle) => ({ type: ComponentType.Button as const, style, label, custom_id: encodeId({ a: "st", raidId: v.raid.id, status }) });
+  return [{
+    type: ComponentType.ActionRow,
+    components: [
+      st("present", tr(lang, "✅ Je viens"), ButtonStyle.Success),
+      st("tentative", `🤔 ${statusLabel(lang, "tentative")}`, ButtonStyle.Secondary),
+      st("absent", statusLabel(lang, "absent"), ButtonStyle.Danger),
+      { type: ComponentType.Button, style: ButtonStyle.Secondary, label: tr(lang, "Autre…"), custom_id: encodeId({ a: "more", raidId: v.raid.id }) },
+      { type: ComponentType.Button, style: ButtonStyle.Link, label: tr(lang, "Voir le raid"), url: v.raid.url },
+    ],
+  }] as Row[];
+}
+
+/** Réponse à « Autre… », visible du seul cliqueur : En retard, Reroll, Banc, Me désinscrire. */
+export function renderMore(v: RaidView): MessagePayload {
+  const lang = langOf(v.group);
+  const st = (status: SignupStatus, icon: string) => ({ type: ComponentType.Button as const, style: STYLE[status], label: `${icon} ${statusLabel(lang, status)}`, custom_id: encodeId({ a: "st", raidId: v.raid.id, status }) });
+  return {
+    content: tr(lang, "Autre réponse pour **{name}** :", { name: escapeMd(v.raid.name) }),
+    embeds: [],
+    components: [{
       type: ComponentType.ActionRow,
-      components: [
-        btn("absent"),
-        { type: ComponentType.Button, style: ButtonStyle.Secondary, label: tr(lang, "Me désinscrire"), custom_id: encodeId({ a: "off", raidId: v.raid.id }) },
-        { type: ComponentType.Button, style: ButtonStyle.Link, label: tr(lang, "Voir sur le site"), url: v.raid.url },
-      ],
-    },
-  ] as Row[];
+      components: [st("late", "⏰"), st("alt", "🔁"), st("bench", "🪑"),
+        { type: ComponentType.Button, style: ButtonStyle.Secondary, label: tr(lang, "Me désinscrire"), custom_id: encodeId({ a: "off", raidId: v.raid.id }) }],
+    }] as Row[],
+    allowedMentions: { parse: [] },
+  };
 }
 
 export function renderAnnouncement(v: RaidView, emoji: EmojiLookup = noEmoji): MessagePayload {

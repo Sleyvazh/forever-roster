@@ -1,4 +1,4 @@
-import type { Game, RaidChannelError, RaidLogSummary, Role, SignupStatus } from "@forever/game-data";
+import type { Game, LootMode, RaidChannelError, RaidLogSummary, Role, SignupStatus } from "@forever/game-data";
 import { tr, type Lang } from "./i18n";
 
 /** Client de l'API interne du site (réseau Docker uniquement, secret partagé). */
@@ -11,7 +11,11 @@ export interface ViewSignup {
 }
 export interface RosterMember { name: string; cls: string; spec: string; role: Role | null }
 export interface RaidView {
-  raid: { id: string; name: string; description: string; scheduledAt: string | null; url: string; changedAt: string; size?: number };
+  raid: {
+    id: string; name: string; description: string; scheduledAt: string | null; url: string; changedAt: string; size?: number;
+    /** Organisateur (créateur du raid) et mode de butin, affichés dans l'en-tête de l'annonce (absents : API d'avant). */
+    leader?: string | null; lootMode?: LootMode;
+  };
   /** Jeu du groupe (absent : Forever). Langue du bot pour la guilde (absente : français). */
   group: { id: string; name: string; game?: Game; lang?: Lang };
   channelId: string;

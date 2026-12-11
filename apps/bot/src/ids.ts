@@ -9,6 +9,7 @@ export type Action =
   | { a: "st"; raidId: string; status: SignupStatus }   // bouton de statut de l'annonce
   | { a: "chg"; raidId: string; status: SignupStatus }  // « changer de perso / spé »
   | { a: "off"; raidId: string }                        // se désinscrire
+  | { a: "more"; raidId: string }                       // « Autre… » de l'annonce : En retard, Reroll, Banc, Me désinscrire
   | { a: "char"; raidId: string; status: SignupStatus } // menu : choix du perso
   | { a: "pick"; raidId: string; status: SignupStatus } // menu : perso + spé (valeur « persoId:spé »)
   | { a: "cls"; raidId: string; status: SignupStatus }  // menu (sans compte) : classe
@@ -22,13 +23,13 @@ const WITH_STATUS = new Set(["st", "chg", "char", "pick", "cls", "gspec"]);
 export function encodeId(x: Action): string {
   if (x.a === "ask") return `fr|${x.yes ? "ay" : "an"}|${x.askId}`;
   if (x.a === "otake") return `fr|ot|${x.orderId}`;
-  return x.a === "off" ? `fr|off|${x.raidId}` : `fr|${x.a}|${x.raidId}|${x.status}`;
+  return x.a === "off" || x.a === "more" ? `fr|${x.a}|${x.raidId}` : `fr|${x.a}|${x.raidId}|${x.status}`;
 }
 
 export function decodeId(id: string): Action | null {
   const [p, a, raidId, status, ...rest] = id.split("|");
   if (p !== "fr" || !a || !raidId || !UUID.test(raidId) || rest.length) return null;
-  if (a === "off") return status === undefined ? { a, raidId } : null;
+  if (a === "off" || a === "more") return status === undefined ? { a, raidId } : null;
   if (a === "ay" || a === "an") return status === undefined ? { a: "ask", askId: raidId, yes: a === "ay" } : null;
   if (a === "ot") return status === undefined ? { a: "otake", orderId: raidId } : null;
   if (!WITH_STATUS.has(a) || !(SIGNUP_STATUSES as readonly string[]).includes(status ?? "")) return null;

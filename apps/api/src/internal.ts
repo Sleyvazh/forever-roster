@@ -133,10 +133,13 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
           .map(({ m }) => ({ name: m.name, cls: m.cls, spec: m.spec, role: m.spec ? roleOf(m.spec) : null })),
       })).filter(g => g.members.length),
     } : null;
+    // Organisateur affiché dans l'annonce (piste B) : celui qui a créé le raid
+    const [leader] = raid.createdBy ? await db.select({ name: users.displayName }).from(users).where(eq(users.id, raid.createdBy)) : [];
     const view = {
       raid: {
         id: raid.id, name: raid.name, description: raid.description, scheduledAt: raid.scheduledAt,
         url: `${siteForGame(cfg, group.game).origin}/groups/${group.id}/raids/${raid.id}`, changedAt: raid.discordChangedAt, size: raid.size,
+        leader: leader?.name ?? null, lootMode: raid.lootMode,
       },
       group: { id: group.id, name: group.name, game: group.game, lang: group.lang },
       channelId,

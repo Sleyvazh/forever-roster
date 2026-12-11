@@ -20,7 +20,7 @@ import { createOutingSync, onOutingClass, onOutingRole, outingConfirmation, rend
 import { langOf, localeLang, recall, remember, tr, trn, type Lang } from "./i18n";
 import { createLevelAnnouncer } from "./levels";
 import { renderAsk, renderAskAnswered, renderNudge, renderNudgeReport } from "./reach";
-import { renderAnnouncement, renderReminder } from "./render";
+import { renderAnnouncement, renderMore, renderReminder } from "./render";
 import { CAPTURE_NAME, createReportSync, renderReport } from "./reports";
 import { createBankNotices } from "./bank";
 import { createSiteAlertSync, renderSiteAlert } from "./site-alerts";
@@ -519,6 +519,12 @@ async function start() {
       const c = await api.withLang(replyLang(i, id.raidId)).choices(id.raidId, i.user.id);
       remember(c.lang, id.raidId);
       return apply(i, id.raidId, onStatus(id.raidId, id.status, c, id.a === "chg", gameLangOf(i)));
+    }
+    if (id.a === "more") {
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const view = await api.withLang(replyLang(i, id.raidId)).view(id.raidId);
+      remember(view.group.lang, id.raidId);
+      return i.editReply(renderMore(view));
     }
     if (id.a === "off") {
       await i.deferReply({ flags: MessageFlags.Ephemeral });

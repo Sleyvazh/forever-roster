@@ -5,7 +5,7 @@ import { zonedTime } from "@forever/game-data";
 import { parseRaidDate } from "../src/dates";
 import { confirmation, guestLabel, onCharPicked, onClassPicked, onStatus } from "../src/flow";
 import { decodeId, encodeId, splitValue } from "../src/ids";
-import { escapeMd, fitLines, renderAnnouncement, renderReminder } from "../src/render";
+import { escapeMd, fitLines, renderAnnouncement, renderMore, renderReminder } from "../src/render";
 import { emojiName, iconFiles, makeLookup, snowflakeTime, specEmojiName, syncEmojis } from "../src/emojis";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -72,56 +72,67 @@ describe("dates de /raid", () => {
   });
 });
 
-describe("annonce", () => {
-  it("rôles, statuts, date Discord et boutons", () => {
-    const p = renderAnnouncement(view());
-    const e = p.embeds[0]!;
-    expect(e.title).toBe("Molten Core");
-    expect(e.description).toContain("<t:1794513600:F>");
-    expect(e.fields?.[0]).toMatchObject({ name: "🛡️ Tanks · 1", value: "**Tournicoti** · Feral Bear", inline: true });
-    expect(e.fields?.[1]).toMatchObject({ name: "✚ Heals · 1", value: "**Bob** · Holy Heal ⏰", inline: true });
-    expect(e.fields?.[2]).toEqual({ name: "\u200b", value: "\u200b", inline: false });
-    expect(e.fields?.[3]).toMatchObject({ name: "⚔️ DPS · 0", value: "—", inline: true });
-    expect(e.fields?.find(f => f.name.startsWith("Absent"))?.value).toBe("Zed\\_\\*");
-    expect(e.fields?.find(f => f.name.startsWith("Peut-être"))?.value).toContain("Annie");
-    expect(e.footer?.text).toBe("Les Testeurs · 2 inscrits · 2/9 classes · 1 sans compte");
-    expect(p.allowedMentions).toEqual({ parse: [] });
+describe("annonce (piste B, façon Raid-Helper)", () => {
+  type S = RaidView["signups"][number];
+  const su = (characterName: string, cls: string, spec: string, role: S["role"], status: S["status"] = "present"): S =>
+    ({ displayName: characterName, characterName, cls, spec, role, status, note: "", guest: false, group: null });
+  /** Inscrits dans l'ordre d'arrivée (comme l'API) : le rang de chacun est sa position. */
+  const viewB = (over: Partial<RaidView> = {}): RaidView => view({
+    raid: { ...view().raid, name: "Hyjal Summit", description: "", scheduledAt: "2026-12-10T20:00:00.000Z", size: 20, leader: "Tournicoti", lootMode: "softres" },
+    signups: [
+      su("Brakka", "Warrior", "Protection", "Tank"), su("Odran", "Druid", "Feral Bear", "Tank"), su("Kaelis", "Mage", "Frost", "DPS"),
+      su("Tournicoti", "Druid", "Restoration", "Heal"), su("Lysia", "Priest", "Holy Heal", "Heal"), su("Durgan", "Warrior", "Fury", "DPS"),
+      su("Kaelith", "Mage", "Fire", "DPS", "tentative"), su("Vorn", "Rogue", "Combat", "DPS", "tentative"), su("Sarn", "Hunter", "Marksmanship", "DPS", "bench"),
+      su("A1", "Mage", "Frost", "DPS", "absent"), su("A2", "Mage", "Frost", "DPS", "absent"), su("A3", "Mage", "Frost", "DPS", "absent"),
+      su("Thrak", "Warrior", "Arms", "DPS", "late"),
+    ],
+    ...over,
+  });
+  const labels = (p: { components: { components: unknown[] }[] }) => p.components.flatMap(r => r.components).map(c => ("label" in (c as object) ? (c as { label: string }).label : ""));
+
+  it("en-tête, bandeau, compte par rôle, une colonne par classe numérotée, pied en petit", () => {
+    const e = renderAnnouncement(viewB()).embeds[0]!;
+    expect(e.title).toBe("Hyjal Summit");
+    expect(e.url).toBe("https://x.test/groups/g/raids/r");
+    expect(e.description).toContain("Les Testeurs · Soft reserve");
+    expect(e.description).toContain("👑 **Tournicoti**  📅 **<t:1796932800:D>**  🕘 **<t:1796932800:t>**  ⏳ <t:1796932800:R>");
+    expect(e.description).toContain("👥 **7 / 20**  🛡️ **2**  ✚ **2**  ⚔️ **3**");
+    expect(e.fields!.every(f => f.inline)).toBe(true);
+    expect(e.fields!.map(f => f.name)).toEqual(["Guerriers (3)", "Prêtres (1)", "Mages (1)", "Druides (2)"]);
+    expect(e.fields![0]!.value).toBe("`1` **Brakka** · Protection\n`6` **Durgan** · Fury\n`13` **Thrak** · Arms ⏰");
+    expect(e.footer!.text).toBe("🤔 Peut-être (2) Kaelith, Vorn · 🪑 Banc (1) Sarn · ❌ Absents (3)");
+    expect(e.timestamp).toBeUndefined();
+  });
+
+  it("avec les émojis : icône de classe en tête de colonne, icône de spé devant le nom", () => {
+    const emoji = makeLookup(new Map([["fr_warrior", "7"], ["fr_druid_feral_bear", "1"], ["fr_druid", "2"]]));
+    const f = renderAnnouncement(viewB(), emoji).embeds[0]!.fields!;
+    expect(f[0]!.name).toBe("<:fr_warrior:7> Guerriers (3)");
+    expect(f.find(x => x.name.includes("Druides"))!.value.split("\n")[0]).toBe("`2` <:fr_druid_feral_bear:1> **Odran**");
+  });
+
+  it("sans date : seulement l'organisateur ; sans réponse : pas de pied ; colonne trop longue : « … et N autres »", () => {
+    const e = renderAnnouncement(viewB({ raid: { ...viewB().raid, scheduledAt: null, leader: null }, signups: [] })).embeds[0]!;
+    expect(e.description).not.toContain("📅");
+    expect(e.description).not.toContain("👑");
+    expect(e.footer).toBeUndefined();
+    const many = Array.from({ length: 60 }, (_, i) => su(`Mage numéro ${i} au nom très long pour remplir`, "Mage", "Frost", "DPS"));
+    const col = renderAnnouncement(viewB({ signups: many })).embeds[0]!.fields![0]!;
+    expect(col.value.length).toBeLessThanOrEqual(1024);
+    expect(col.value).toMatch(/… et \d+ autres$/);
+  });
+
+  it("5 boutons sur une rangée, « Autre… » ouvre le reste (visible du seul cliqueur)", () => {
+    const p = renderAnnouncement(viewB());
+    expect(p.components).toHaveLength(1);
+    expect(labels(p)).toEqual(["✅ Je viens", "🤔 Peut-être", "Absent", "Autre…", "Voir le raid"]);
     const ids = p.components.flatMap(r => r.components).map(c => ("custom_id" in c ? c.custom_id : "url" in c ? c.url : ""));
-    expect(ids).toContain(`fr|st|${RAID}|present`);
-    expect(ids).toContain(`fr|off|${RAID}`);
-    expect(ids).toContain("https://x.test/groups/g/raids/r");
-    expect(p.components.every(r => r.components.length <= 5)).toBe(true);
+    expect(ids).toEqual([`fr|st|${RAID}|present`, `fr|st|${RAID}|tentative`, `fr|st|${RAID}|absent`, `fr|more|${RAID}`, "https://x.test/groups/g/raids/r"]);
+    expect(decodeId(encodeId({ a: "more", raidId: RAID }))).toEqual({ a: "more", raidId: RAID });
+    expect(labels(renderMore(viewB()))).toEqual(["⏰ En retard", "🔁 Reroll", "🪑 Banc", "Me désinscrire"]);
+    expect(p.allowedMentions).toEqual({ parse: [] });
   });
-  it("avec les émojis : icône et nom seulement, tri par classe ; sans icône : la spé en toutes lettres", () => {
-    const emoji = makeLookup(new Map([["fr_druid_feral_bear", "1"], ["fr_priest", "2"]]));
-    const e = renderAnnouncement(view({
-      signups: [
-        { displayName: "Ann", characterName: "Annie", cls: "Mage", spec: "Frost", role: "DPS", status: "present", note: "", guest: false, group: null },
-        { displayName: "Bob", characterName: null, cls: "Priest", spec: "Holy Heal", role: "DPS", status: "present", note: "", guest: true, group: null },
-        { displayName: "Aldric", characterName: "Tournicoti", cls: "Druid", spec: "Feral Bear", role: "DPS", status: "present", note: "", guest: false, group: null },
-      ],
-    }), emoji).embeds[0]!;
-    // Druide (icône de spé) < Mage (pas d'icône : spé écrite) < Prêtre (icône de classe)
-    expect(e.fields?.[3]?.value).toBe("<:fr_druid_feral_bear:1> **Tournicoti**\n**Annie** · Frost\n<:fr_priest:2> **Bob**");
-    expect(e.footer?.text).toContain("1 sans compte");
-  });
-  it("un rôle par bloc : Tanks et Heals côte à côte, DPS sur une à trois colonnes, puis Banc et Absent côte à côte", () => {
-    const dps = (n: number) => Array.from({ length: n }, (_, i) => ({ displayName: `D${i}`, characterName: `Dps${i}`, cls: "Mage", spec: "Frost", role: "DPS" as const, status: "present" as const, note: "", guest: false, group: null }));
-    const bench = { displayName: "Y", characterName: "Yazoo", cls: "Hunter", spec: "Beast Mastery", role: "DPS" as const, status: "bench" as const, note: "", guest: false, group: null };
-    const f = renderAnnouncement(view({ signups: [...view().signups, ...dps(8), bench] })).embeds[0]!.fields!;
-    expect(f.map(x => [x.name, x.inline])).toEqual([
-      ["🛡️ Tanks · 1", true], ["✚ Heals · 1", true], ["\u200b", false],
-      ["⚔️ DPS · 8", true], ["\u200b", true], ["\u200b", true], ["\u200b", false],
-      ["Peut-être — 1", true], ["Banc — 1", true], ["Absent — 1", true],
-    ]);
-    expect(f.slice(3, 6).map(x => x.value.split("\n").length)).toEqual([3, 3, 2]);
-    // Moins de DPS : moins de colonnes
-    const cols = (n: number) => renderAnnouncement(view({ signups: dps(n) })).embeds[0]!.fields!.filter(x => x.inline && (x.name.startsWith("⚔️") || x.name === "\u200b")).length;
-    expect([cols(2), cols(5), cols(7), cols(26)]).toEqual([1, 2, 3, 3]);
-    // Raid de 40 : 26 DPS sur trois colonnes de 9, 9 et 8
-    const big = renderAnnouncement(view({ signups: dps(26) })).embeds[0]!.fields!.slice(3, 6);
-    expect(big.map(x => x.value.split("\n").length)).toEqual([9, 9, 8]);
-  });
+
   it("neutralise mentions et mise en forme, et tronque les longues listes", () => {
     expect(escapeMd("@everyone")).toBe("@​everyone");
     const lines = Array.from({ length: 200 }, (_, i) => `**Joueur numéro ${i}** · Frost`);
@@ -274,7 +285,7 @@ describe("compo publiée, rappels et émojis", () => {
     expect(r.embeds[0]!.title).toBe("Rappel : Molten Core");
     expect(d).toContain("Tu es inscrit : **Présent** avec <:fr_druid_2:22> **Tournicoti** (Feral Bear).");
     expect(d).toContain("groupe 3");
-    expect(r.components.flatMap(c => c.components)).toHaveLength(8);
+    expect(r.components.flatMap(c => c.components)).toHaveLength(5);
     const g = renderReminder(view(), { discordUserId: "2", status: "late", name: "Bob", cls: "Priest", spec: "Shadow", guest: true, group: null });
     expect(g.embeds[0]!.footer!.text).toContain("Me désinscrire");
   });
@@ -283,8 +294,7 @@ describe("compo publiée, rappels et émojis", () => {
     const withRoles = makeLookup(new Map([["fr_druid_2", "22"], ["fr_role_tank", "61"], ["fr_role_heal", "62"], ["fr_role_dps", "63"]]));
     expect(withRoles.role?.("Tank")).toBe("<:fr_role_tank:61>");
     expect(emoji.role?.("Tank")).toBe("");
-    const f = renderAnnouncement(view(), withRoles).embeds[0]!.fields!;
-    expect([f[0], f[1], f[3]].map(x => x!.name)).toEqual(["<:fr_role_tank:61> Tanks · 1", "<:fr_role_heal:62> Heals · 1", "<:fr_role_dps:63> DPS · 0"]);
+    expect(renderAnnouncement(view(), withRoles).embeds[0]!.description).toContain("<:fr_role_tank:61> **1**  <:fr_role_heal:62> **1**  <:fr_role_dps:63> **0**");
     const v = view({ roster: { groups: [{ group: 1, members: [{ name: "Tournicoti", cls: "Druid", spec: "Feral Bear", role: "Tank" }] }] } });
     expect(renderAnnouncement(v, withRoles).embeds[0]!.fields![0]!.value).toBe("<:fr_role_tank:61> 1 · <:fr_role_heal:62> 0 · <:fr_role_dps:63> 0");
     const dir = await mkdtemp(path.join(tmpdir(), "roles-"));

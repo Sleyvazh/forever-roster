@@ -7,7 +7,7 @@ import { panelMessage, writeModal } from "../src/feedback-core";
 import { confirmation } from "../src/flow";
 import { langOf, localeLang, recall, remember, trn } from "../src/i18n";
 import { outingConfirmation, renderNotice, renderOuting, waitChooser } from "../src/outings";
-import { renderAnnouncement, renderReminder } from "../src/render";
+import { renderAnnouncement, renderMore, renderReminder } from "../src/render";
 
 /**
  * Version anglaise, lot E6 : le bot parle la langue de la guilde (réglage du site) dans ses annonces, ses MP et ses
@@ -51,8 +51,8 @@ describe("langue du bot", () => {
     expect(recall("inconnu")).toBeNull();
     remember("xx", "raid-2");
     expect(recall("raid-2")).toBeNull();
-    expect(trn("en", 1, "{n} inscrit", "{n} inscrits")).toBe("1 signed up");
-    expect(trn("fr", 0, "{n} inscrit", "{n} inscrits")).toBe("0 inscrit");
+    expect(trn("en", 1, "{n} essai", "{n} essais")).toBe("1 wipe");
+    expect(trn("fr", 0, "{n} essai", "{n} essais")).toBe("0 essai");
     expect(trn("en", 0, "… et {n} autre", "… et {n} autres")).toBe("… and 0 more");
   });
 });
@@ -61,9 +61,12 @@ describe("annonces et MP en anglais", () => {
   it("annonce d'un raid : statuts, boutons", () => {
     const p = renderAnnouncement(raid());
     const all = JSON.stringify(p);
-    expect(all).toContain("Present");
-    expect(p.components.flatMap(r => r.components as Btn[]).map(b => b.label)).toEqual(expect.arrayContaining(["Present", "Late", "Maybe", "Bench", "Absent"]));
-    expect(all).not.toMatch(/Présent|Peut-être|inscrits?\b|Banc\b/);
+    expect(p.components.flatMap(r => r.components as Btn[]).map(b => b.label)).toEqual(["✅ I'm in", "🤔 Maybe", "Absent", "Other…", "See the raid"]);
+    expect(p.embeds[0]!.fields!.map(f => f.name)).toEqual(expect.arrayContaining([expect.stringMatching(/^(Druids|Priests|Mages) \(\d+\)$/)]));
+    expect(all).not.toMatch(/Présent|Peut-être|inscrits?\b|Banc\b|Je viens|Autre/);
+    const maybe = { displayName: "Ann", characterName: "Annie", cls: "Mage", spec: "Frost", role: "DPS" as const, status: "tentative" as const, note: "", guest: false, group: null };
+    expect(renderAnnouncement(raid({ signups: [...raid().signups, maybe] })).embeds[0]!.footer!.text).toBe("🤔 Maybe (1) Annie");
+    expect(JSON.stringify(renderMore(raid()))).toContain("⏰ Late");
   });
 
   it("rappel par MP", () => {
