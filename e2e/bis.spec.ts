@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -32,7 +32,8 @@ const shot = async (page: Page, name: string, el?: string) => {
   await (el ? page.locator(el).first() : page).screenshot({ path: path.join(process.env.SHOTS_DIR, name), ...(el ? {} : { fullPage: true }) });
 };
 
-test("BiS du Félin : toucher, proposition, classement et poids", async ({ page, context }) => {
+/** Compte, session, objets réels et Druide Feral Félin Tauren (Nature's Reach 2/2) ; renvoie l'identifiant du perso. */
+async function feralCat(context: BrowserContext): Promise<string> {
   // Compte et session créés en base : la suite entière ne dépasse pas la limite de 20 connexions par quart d'heure
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
@@ -59,6 +60,11 @@ test("BiS du Félin : toucher, proposition, classement et poids", async ({ page,
     JSON.stringify([{ id: 990001, rank: 2, max: 2, x: 0, y: 0, spell: 16819, sub: 0, tree: 0 }])])).rows[0].id as string;
   await db.end();
 
+  return char;
+}
+
+test("BiS du Félin : toucher, proposition, classement et poids", async ({ page, context }) => {
+  const char = await feralCat(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/persos/${char}/equipement`);
   await page.getByRole("button", { name: "Objectif BiS" }).click();
@@ -135,6 +141,45 @@ test("BiS du Félin : toucher, proposition, classement et poids", async ({ page,
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shot(page, "bis-mobile.png");
+});
+
+test("objet à confirmer : étiquette et infobulle", async ({ page, context }) => {
+  const char = await feralCat(context);
+  // Un casque que seul un site externe connaît (raid-items-web.ts) : ajouté à la réponse réelle du site
+  const NOTE = "Stats et provenance lues sur CoachCarry, pas encore vues en jeu.";
+  await page.route("**/api/bis/druid-feral-cat/items", async route => {
+    const res = await route.fetch();
+    const body = await res.json() as { items: { name: string; details: object }[] };
+    const cap = body.items.find(i => i.name === "Feralheart Cap")!;
+    const helm = {
+      ...cap, id: 990101, name: "Crown of the Crescent Hunt", seen: false, details: { ...cap.details, set: undefined, stats: [[3, 60], [4, 40], [7, 30]] },
+      source: { kind: "raid", where: "Hyjal Summit", npc: "Bandalar", from: "seed" }, web: { site: "CoachCarry", ref: "https://example.test/crown" },
+    };
+    await route.fulfill({ response: res, json: { ...body, items: [...body.items, helm] } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/persos/${char}/equipement`);
+  await page.getByRole("button", { name: "Objectif BiS" }).click();
+  await page.getByRole("button", { name: "Proposer la BiS" }).click();
+  const dlg = page.getByRole("dialog", { name: "Proposer la BiS" });
+  await expect(dlg).toContainText("Crown of the Crescent Hunt");
+  await dlg.getByRole("button", { name: /^Appliquer \d+ changements$/ }).click();
+
+  // Emplacement Tête : provenance, puis « à confirmer » avec l'explication au survol
+  const head = page.locator(".gslot[data-slot='Head']");
+  await expect(head).toContainText("Hyjal Summit · Bandalar");
+  const tag = head.locator(".bis-ch.web");
+  await expect(tag).toHaveText("⚠ à confirmer");
+  await expect(tag).toHaveAttribute("title", NOTE);
+  await shot(page, "bis-a-confirmer.png", ".gslot[data-slot='Head']");
+
+  // Fenêtre de choix : étiquette sur la ligne, et l'infobulle de l'objet commence par la même phrase
+  await head.click();
+  const row = page.getByRole("dialog").locator(".ic-row.bis", { hasText: "Crown of the Crescent Hunt" });
+  await expect(row.locator(".tag.warn")).toHaveText("⚠ À confirmer");
+  await row.hover();
+  await expect(page.getByRole("tooltip")).toContainText(NOTE);
+  await shot(page, "bis-a-confirmer-choix.png", "dialog");
 });
 
 // Les autres tests partagent la base : on retire les objets ajoutés ici (ils changeraient la liste des objets de la Tête)

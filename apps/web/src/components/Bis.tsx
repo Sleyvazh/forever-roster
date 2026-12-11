@@ -56,6 +56,11 @@ export function sourceOf(it: BisItem | undefined): { text: string; tone: "ok" | 
   return { text: t("pas encore vu en jeu"), tone: "warn" };
 }
 
+/** Objet que seul un site externe connaît (raid-items-web.ts) : l'explication de « à confirmer ». */
+export function webNote(it: BisItem | undefined): string | null {
+  return it?.web ? t("Stats et provenance lues sur {site}, pas encore vues en jeu.", { site: it.web.site }) : null;
+}
+
 const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString(getLang() === "en" ? "en-US" : "fr-FR");
 
 /** Tout ce dont la vue « Objectif BiS » a besoin, pour un perso dont la spé a un profil BiS (null sinon). */
@@ -215,6 +220,7 @@ export function BisSlotText({ bis, slot, g, name, quality, level, slotName, empt
   const known = src && !(src.tone === "warn" && !it?.source);
   const pr = it?.details.set ? bis.objSets.progress.find(x => x.id === it.details.set!.id) : undefined;
   const e = !empty ? bis.enchants[slot] : undefined;
+  const note = webNote(it);
   return (
     <span className="gtxt">
       <span className="bis-l1">
@@ -229,10 +235,11 @@ export function BisSlotText({ bis, slot, g, name, quality, level, slotName, empt
           : it && !known ? <span className="t-warn">{src?.text === t("pas encore vu en jeu") ? src.text : t("provenance inconnue")}</span> : null}
         {it && !isObtainable(it) && it.unobtainable && <span className="t-bad">{t("marqué non obtenable")}</span>}
       </span>
-      {!empty && (known || pr || e || gain > 0 || got) && (
+      {!empty && (known || note || pr || e || gain > 0 || got) && (
         <span className="bis-chips">
           {known && src && it && <span className={`bis-ch src t-${src.tone === "bad" ? "bad" : "ink"}`} title={src.text}>
             <span aria-hidden="true">{isPvp(it) ? KIND_GLYPH.pvp : KIND_GLYPH[it.source?.kind ?? "other"]} </span>{src.text}</span>}
+          {note && <span className="bis-ch web" title={note}><span aria-hidden="true">⚠ </span>{t("à confirmer")}</span>}
           {pr && <span className="bis-ch set">◆ {t("{set} {have}/{total}", { set: pr.name.replace(/ (Raiment|Armor|Garb|Battlegear|Regalia|Vestments)$/, ""), have: pr.have, total: pr.total })}</span>}
           {e && <span className="bis-ch ench" title={en ? e.best.en : e.best.fr}>✦ {en ? e.best.en : e.best.fr}</span>}
           {gain > 0 && <span className="bis-ch up">▲ {t("+{n} sur ton objet", { n: gain })}</span>}

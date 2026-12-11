@@ -2837,6 +2837,10 @@ p.rp-meta { margin: 0; color: var(--ink); }
 .bis-ch.ench { color: var(--q2); border-color: color-mix(in srgb, var(--q2) 45%, transparent); }
 .bis-ch.up { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .bis-ch.t-bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+/* « à confirmer » : stats et provenance lues sur un site externe, pas encore vues en jeu (pointillés) */
+.bis-ch.web { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); border-style: dashed; cursor: help; }
+.tag.warn.web { border-color: color-mix(in srgb, var(--warn) 55%, transparent); border-style: dashed; }
+.itip .t-lead { color: #f0b43c; font-size: 12.5px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid rgba(184,148,73,.35); }
 .gslot.nogoal { border-style: dashed; border-color: var(--warn); background: transparent; }
 .gslot.nogoal .gicon { opacity: .5; }
 .gslot.nogoal .gname { color: var(--ink); font-weight: 500; }

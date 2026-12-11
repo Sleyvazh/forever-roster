@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { get, type Character, type GameItem, type GearEntry } from "../api";
 import type { BisItem, RankedItem } from "@forever/game-data";
-import { sourceOf, toggleUnobtainable, useSiteAdmin, type BisState } from "./Bis";
+import { sourceOf, toggleUnobtainable, useSiteAdmin, webNote, type BisState } from "./Bis";
 import { DialogHead, Modal } from "./Dialog";
 import { ItemPicker, useGameStatus, useGameVersion } from "./GameData";
 import { FloatingTip, ItemIcon, ItemTooltipBody } from "./ItemTooltip";
@@ -137,7 +137,7 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
   }, [ranked, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Infobulle de la ligne survolée (ou atteinte au clavier), comparée à l'objet équipé
-  const [tip, setTip] = useState<{ item: SlotItem; rect: DOMRect } | null>(null);
+  const [tip, setTip] = useState<{ item: SlotItem; rect: DOMRect; note?: string | null } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const rows = () => [...(listRef.current?.querySelectorAll<HTMLButtonElement>(".ic-row") ?? [])];
   const rowKey = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -221,20 +221,22 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
               {[...bisRows.scored.map((r, i) => ({ r, i: i + 1 })), ...bisRows.effects.map(r => ({ r, i: 0 }))].map(({ r, i }, k, arr) => {
                 const it = asRow(r.item);
                 const src = sourceOf(r.item);
+                const note = webNote(r.item);
                 const isCur = !!g.curId && g.curId === it.id, isBis = !!g.bisId && g.bisId === it.id;
                 const stats = itemRowStats(it.details, lang).join(" · ");
                 const firstFx = i === 0 && (k === 0 || arr[k - 1]!.i !== 0);
-                const atPointer = (e: MouseEvent) => setTip({ item: it, rect: new DOMRect(e.clientX + 6, e.clientY + 10, 0, 0) });
+                const atPointer = (e: MouseEvent) => setTip({ item: it, rect: new DOMRect(e.clientX + 6, e.clientY + 10, 0, 0), note });
                 return (
                   <li key={it.id} className="ic-bisli">
                     {firstFx && <p className="ic-sep">{t("À effet · non chiffré")}</p>}
                     <button type="button" className={`ic-row bis${mine === it.id ? " on" : ""}`}
-                      aria-label={[i ? `${i}.` : "", it.name, r.score.effect ? t("effet non chiffré") : t("score {n}", { n: r.score.total }), src?.text ?? ""].filter(Boolean).join(", ")}
+                      aria-label={[i ? `${i}.` : "", it.name, r.score.effect ? t("effet non chiffré") : t("score {n}", { n: r.score.total }), src?.text ?? "", note ? t("à confirmer") : ""].filter(Boolean).join(", ")}
                       onClick={() => choose(it)} onKeyDown={rowKey} onMouseEnter={atPointer} onMouseMove={atPointer} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)}>
                       <ItemIcon item={it} size={36} />
                       <span className="ic-name">
                         <span className={`q${it.quality}`}>{i ? `${i}. ` : ""}{it.name}</span>
-                        {(isCur || isBis) && <span className="ic-tags">{isCur && <span className="tag gold">{t("Équipé")}</span>}{isBis && <span className="tag ok">{t("Objectif BiS")}</span>}</span>}
+                        {(isCur || isBis || note) && <span className="ic-tags">{isCur && <span className="tag gold">{t("Équipé")}</span>}{isBis && <span className="tag ok">{t("Objectif BiS")}</span>}
+                          {note && <span className="tag warn web" title={note}><span aria-hidden="true">⚠ </span>{t("À confirmer")}</span>}</span>}
                         <small>{[typeOf(it, slot), t("niv. {n}", { n: it.itemLevel }), stats].filter(Boolean).join(" · ")}</small>
                         {r.score.set && <small className="bis-set">{t("{set} {have}/{total}", { set: r.score.set.name, have: r.score.set.have, total: r.score.set.total })}
                           {r.score.set.unlocked.filter(b => b.n === r.score.set!.have).map(b => ` · (${b.n}) ${b.text}`).join("")}
@@ -325,7 +327,8 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
         {!noBase && <button type="button" className="link" aria-expanded={manual} onClick={() => setManual(m => !m)}>{manual ? t("Masquer la saisie à la main") : t("Introuvable ? Le saisir à la main")}</button>}
       </div>
       {tip && <FloatingTip rect={tip.rect}>
-        <ItemTooltipBody item={tip.item} compare={current && current.id !== tip.item.id ? current : null} compareLabel={bis ? t("Gain par rapport à") : t("Par rapport à")} />
+        <ItemTooltipBody item={tip.item} compare={current && current.id !== tip.item.id ? current : null} compareLabel={bis ? t("Gain par rapport à") : t("Par rapport à")}
+          lead={tip.note ? <div className="t-lead">{tip.note}</div> : undefined} />
       </FloatingTip>}
     </Modal>
   );

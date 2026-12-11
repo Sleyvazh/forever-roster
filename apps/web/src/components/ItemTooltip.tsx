@@ -73,8 +73,10 @@ function ItemSourcesBlock({ id }: { id: number }) {
  * Infobulle d'objet comme en jeu : qualité, lien, emplacement, armure ou dégâts, caractéristiques,
  * niveaux, effets, set, prix. `compare` ajoute les écarts avec un autre objet (équipé ou objectif BiS).
  */
-export function ItemTooltipBody({ item, compare, compareLabel, owned, note }: {
+export function ItemTooltipBody({ item, compare, compareLabel, owned, note, lead }: {
   item: GameItem; compare?: GameItem | null; compareLabel?: string; owned?: Set<string>; note?: ReactNode;
+  /** En tête de l'infobulle (objet « à confirmer » du module BiS). */
+  lead?: ReactNode;
 }) {
   const d = item.details ?? {};
   const lang = getLang();
@@ -87,6 +89,7 @@ export function ItemTooltipBody({ item, compare, compareLabel, owned, note }: {
   const setOwned = d.set ? d.set.items.filter(n => owned?.has(n)).length : 0;
   return (
     <>
+      {lead}
       <div className="t-head">
         <ItemIcon item={item} size={38} />
         <div>
