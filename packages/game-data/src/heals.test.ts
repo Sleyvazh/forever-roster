@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  absentKeys, canDispel, coverage, DISPELS, fillFromCompo, groupsForSize, lineKey, planFor, sanitizeHeals, stampVersions,
+  absentKeys, canDispel, coverage, DISPELS, fillFromCompo, lineKey, planFor, sanitizeHeals, stampVersions,
   type HealLine, type HealPerson, type RaidHeals,
 } from "./heals";
 import { healLines, MAX_HEAL_BYTES, type GroupExportHeals } from "./addon";
@@ -26,12 +26,6 @@ describe("plan des soins (modèle)", () => {
   it("clé d'une ligne : le perso, sinon l'invité", () => {
     expect(lineKey({ characterId: "c1", guest: null })).toBe("c1");
     expect(lineKey({ characterId: null, guest: "Bob" })).toBe("guest:Bob");
-  });
-
-  it("nombre de groupes selon le format", () => {
-    expect(groupsForSize(10)).toBe(2);
-    expect(groupsForSize(20)).toBe(4);
-    expect(groupsForSize(40)).toBe(8);
   });
 
   it("plan d'un boss : le sien, sinon la base", () => {
@@ -96,6 +90,10 @@ describe("plan des soins (modèle)", () => {
     expect(out.base.version).toBe(5);
     expect(out.bosses[0]!.plan.version).toBe(99);
     expect(out.bosses[1]!.plan.version).toBe(99);
+    // Même contenu, clés dans un autre ordre (Postgres range les clés d'un jsonb à sa façon) : inchangé
+    const reordered = structuredClone(prev);
+    reordered.base.lines = reordered.base.lines.map(l => Object.fromEntries(Object.entries(l).reverse()) as HealLine);
+    expect(stampVersions(prev, reordered, 99).base.version).toBe(5);
     // Version envoyée par le client ignorée : un plan inchangé garde celle du serveur
     const forged = structuredClone(prev);
     forged.base.version = 1000;

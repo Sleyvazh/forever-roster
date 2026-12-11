@@ -16,6 +16,7 @@ export type AuditType =
   // Quêtes de guilde (retirées le 08/12/2026) : gardés pour les lignes déjà au journal
   | "quest_created" | "quest_updated" | "quest_cancelled" | "quest_closed" | "quest_taker_removed" | "group_quests_linked" | "group_quests_unlinked"
   | "raid_summary_posted" | "raid_summary_removed"
+  | "heal_template_saved" | "heal_template_deleted"
   | "device_linked" | "device_pair_denied" | "device_unlinked"
   | "battlenet_import_list" | "battlenet_import"
   | "reports_channel_linked"

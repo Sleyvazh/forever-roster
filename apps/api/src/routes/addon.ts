@@ -8,6 +8,7 @@ import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
+import { exportHeals } from "../lib/heals";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
 import { catalogSources, staticSource } from "../lib/bis-sources";
@@ -69,7 +70,7 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
   if (!g) throw notFound("Guilde introuvable.");
 
   const now = Date.now();
-  const raidRows = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, lootMode: raids.lootMode, srHidden: raids.srHidden, prep: raids.prep, council: raids.council }).from(raids)
+  const raidRows = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, lootMode: raids.lootMode, srHidden: raids.srHidden, prep: raids.prep, council: raids.council, heals: raids.heals }).from(raids)
     .where(and(eq(raids.groupId, groupId), or(gte(raids.scheduledAt, new Date(now - RECENT_MS)), isNull(raids.scheduledAt))))
     .orderBy(asc(raids.scheduledAt), asc(raids.name)).limit(MAX_RAIDS);
   const mine = raidRows.length ? await db.select({ raidId: raidSignups.raidId, status: raidSignups.status, character: characters.name })
@@ -152,6 +153,8 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     ? [...byPlayer.values()].map(rs => ({ names: rs.sort((a, b) => Number(b.isMain) - Number(a.isMain)).map(r => r.name), n: rs[0]!.player }))
     : counts.rows.map(r => ({ names: [r.name], n: r.own }));
   const listed = await raidSignupsExport(db, raidRows.map(r => r.id), played);
+  // Plan des soins (addon 1.8.0) : lignes G et A pour les raids de la soirée seulement
+  const heals = await exportHeals(db, groupId, raidRows, new Date(now));
   const text = groupAddonExport(g, Math.floor(now / 1000),
     raidRows.map(r => {
       const m = myByRaid.get(r.id);
@@ -161,7 +164,8 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
         consumables: r.prep.consumables,
         bosses: r.prep.bosses.map(b => ({ ...b, rows: b.rows.map(row => ({ label: row.label, text: row.text, names: row.characterIds.flatMap(id => byId.get(id) ?? []) })) })),
         council: r.lootMode === "council" && r.council ? r.council.flatMap(u => byUser.get(u) ?? []) : null,
-        roster: coming.filter(c => c.raidId === r.id).map(c => ({ name: c.name, role: specDef(c.cls, c.spec)?.role ?? null, dps: dpsType(c.cls, c.spec) })) };
+        roster: coming.filter(c => c.raidId === r.id).map(c => ({ name: c.name, role: specDef(c.cls, c.spec)?.role ?? null, dps: dpsType(c.cls, c.spec) })),
+        heals: heals.get(r.id) };
     }),
     [...byItem.values()].sort((a, b) => a.recipe.localeCompare(b.recipe)),
     [...bis.values()].sort((a, b) => a.itemId - b.itemId),

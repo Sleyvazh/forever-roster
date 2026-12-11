@@ -4,7 +4,7 @@ import type { Db } from "../db/client";
 import { characters, groupCharacters, raids } from "../db/schema";
 
 /**
- * Préparation d'un raid (lot G) : à la création, consommables, fiches de boss et conseil du butin sont repris du
+ * Préparation d'un raid (lot G) : à la création, consommables, fiches de boss, conseil du butin et plan des soins sont repris du
  * dernier raid du groupe qui porte le même nom (« Molten Core » → « Molten Core »). Sinon l'instance est devinée
  * d'après le nom, pour proposer ses boss.
  */
@@ -17,13 +17,15 @@ export async function inheritPrep(db: Tx, raidIds: string[]) {
   for (const r of created) {
     const key = instanceKey(r.name);
     // Le plus récent avant celui-ci (date prévue, sinon création), parmi les raids du même nom qui ont une préparation
-    const candidates = await db.select({ id: raids.id, name: raids.name, prep: raids.prep, council: raids.council }).from(raids)
+    // Plan des soins (addon 1.8.0) : un raid qui n'a qu'un plan des soins compte aussi comme source
+    const candidates = await db.select({ id: raids.id, name: raids.name, prep: raids.prep, council: raids.council, heals: raids.heals }).from(raids)
       .where(and(eq(raids.groupId, r.groupId), ne(raids.id, r.id),
-        sql`(jsonb_array_length(${raids.prep}->'consumables') > 0 or jsonb_array_length(${raids.prep}->'bosses') > 0 or ${raids.council} is not null)`))
+        sql`(jsonb_array_length(${raids.prep}->'consumables') > 0 or jsonb_array_length(${raids.prep}->'bosses') > 0 or ${raids.council} is not null
+          or jsonb_array_length(${raids.heals}->'base'->'lines') > 0 or jsonb_array_length(${raids.heals}->'bosses') > 0)`))
       .orderBy(desc(sql`coalesce(${raids.scheduledAt}, ${raids.createdAt})`)).limit(200);
     const from = candidates.find(c => instanceKey(c.name) === key);
     const prep: RaidPrep = from ? from.prep : { ...EMPTY_PREP, instance: instanceOf(r.name) };
-    await db.update(raids).set({ prep, council: from?.council ?? null }).where(eq(raids.id, r.id));
+    await db.update(raids).set({ prep, council: from?.council ?? null, ...(from && { heals: from.heals }) }).where(eq(raids.id, r.id));
   }
 }
 

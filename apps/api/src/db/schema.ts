@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -350,6 +350,8 @@ export const raids = pgTable("raids", {
   council: jsonb("council").$type<string[] | null>(),
   /** Lot G : préparation (consommables demandés, fiches de boss), reprise du dernier raid du même nom. */
   prep: jsonb("prep").$type<RaidPrep>().notNull().default({ instance: null, consumables: [], bosses: [] }),
+  /** Plan des soins (addon 1.8.0) : plan de base et plans propres aux boss, repris avec la préparation. */
+  heals: jsonb("heals").$type<RaidHeals>().notNull().default({ base: { lines: [], version: 0 }, bosses: [], updatedAt: null }),
   /** Format (10, 20 ou 40 joueurs) et rôles visés pour la compo (null : ceux du format). */
   size: smallint("size").notNull().default(40),
   targets: jsonb("targets").$type<RoleTargets | null>(),
@@ -390,6 +392,16 @@ export const raidChannels = pgTable("raid_channels", {
  * `leadDays` jours à l'avance. `generatedUntil` = dernière occurrence déjà créée : un raid
  * supprimé à la main n'est donc jamais recréé.
  */
+/** Modèles du plan des soins (addon 1.8.0) : un plan nommé, gardé d'une soirée à l'autre ; 20 au plus par groupe. */
+export const healTemplates = pgTable("heal_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  heals: jsonb("heals").$type<RaidHeals>().notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, t => [uniqueIndex("heal_templates_group_name_uq").on(t.groupId, t.name)]);
+
 export const raidTemplates = pgTable("raid_templates", {
   id: uuid("id").primaryKey().defaultRandom(),
   groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),

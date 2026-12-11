@@ -63,7 +63,6 @@ export interface Cover { n: number; absent: boolean }
 
 export const lineKey = (l: Pick<HealLine, "characterId" | "guest">) => l.characterId ?? `guest:${l.guest ?? ""}`;
 export const canDispel = (cls: string, d: Dispel) => (DISPELS_BY_CLASS[cls] ?? []).includes(d);
-export const groupsForSize = (size: number) => (size <= 10 ? 2 : size <= 20 ? 4 : 8);
 
 /** Plan d'un boss : son plan propre, sinon le plan de base. */
 export function planFor(h: RaidHeals, boss: string | null): { plan: HealPlan; own: boolean } {
@@ -159,7 +158,9 @@ export function sanitizeHeals(h: RaidHeals): RaidHeals {
   return { base: cleanPlan(h.base), bosses, updatedAt: h.updatedAt };
 }
 
-const sameLines = (a: HealPlan | undefined, b: HealPlan) => !!a && JSON.stringify(a.lines) === JSON.stringify(b.lines);
+/** Contenu d'un plan, indépendant de l'ordre des clés (Postgres range celles d'un jsonb à sa façon). */
+const content = (p: HealPlan) => JSON.stringify(p.lines.map(l => [l.characterId, l.guest, l.cls, l.tanks, l.groups, l.dispels, l.note, l.dispelOnly]));
+const sameLines = (a: HealPlan | undefined, b: HealPlan) => !!a && content(a) === content(b);
 
 /** Versions posées par le serveur : un plan inchangé garde la sienne, un plan changé ou nouveau prend `now`. */
 export function stampVersions(prev: RaidHeals, next: RaidHeals, now: number): RaidHeals {
