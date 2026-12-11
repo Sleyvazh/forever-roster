@@ -1,8 +1,10 @@
 -- Un salon Discord par raid (11/12/2026) ; le salon à part des raids récurrents est retiré : ses annonces sont
 -- effacées (file discord_deletions) puis republiées par la relève ; les salons eux-mêmes restent sur Discord (Flo les
--- supprime à la main).
+-- supprime à la main). Les annonces à venir sont réécrites au nouveau format.
 INSERT INTO "discord_deletions" ("channel_id", "message_id") SELECT r."discord_channel_id", r."discord_message_id" FROM "raids" r JOIN "raid_templates" t ON t."id" = r."template_id" WHERE r."discord_message_id" IS NOT NULL AND r."discord_channel_id" = t."discord_channel_id";--> statement-breakpoint
 UPDATE "raids" r SET "discord_channel_id" = NULL, "discord_message_id" = NULL, "discord_synced_at" = NULL FROM "raid_templates" t WHERE t."id" = r."template_id" AND r."discord_channel_id" = t."discord_channel_id";--> statement-breakpoint
+-- Nouvelle annonce : les raids à venir déjà publiés sont réécrits au nouveau format par la relève
+UPDATE "raids" SET "discord_changed_at" = now() WHERE "discord_message_id" IS NOT NULL AND ("scheduled_at" IS NULL OR "scheduled_at" > now() - interval '12 hours');--> statement-breakpoint
 CREATE TABLE "raid_channels" (
 	"id" bigserial PRIMARY KEY NOT NULL,
 	"raid_id" uuid,

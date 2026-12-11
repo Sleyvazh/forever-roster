@@ -452,5 +452,6 @@
  "Plusieurs guildes du site sont liées à ce serveur Discord : tape /logs dans un salon lié à ta guilde.": "Several website guilds are linked to this Discord server: type /logs in a channel linked to your guild.",
  "La guilde du jeu et l'accueil sont pour WoW Forever.": "The in-game guild and the home page are for WoW Forever.",
  "Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.": "This channel isn't linked to any guild. An officer can link it with /forever-lier.",
- "Cette guilde n'est pas liée à ce serveur Discord : un officier la lie d'abord avec /forever-lier (salon des raids ou des commandes).": "This guild isn't linked to this Discord server: an officer links it first with /forever-lier (raids or orders channel)."
+ "Cette guilde n'est pas liée à ce serveur Discord : un officier la lie d'abord avec /forever-lier (salon des raids ou des commandes).": "This guild isn't linked to this Discord server: an officer links it first with /forever-lier (raids or orders channel).",
+ "Ce salon est le salon d'un raid : il sera supprimé avec le raid. Choisis un autre salon.": "This channel is a raid's channel: it will be deleted along with the raid. Pick another channel."
 }

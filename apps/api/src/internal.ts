@@ -175,15 +175,19 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     }), req.body);
     const hash = sha256(body.code.toUpperCase());
     const now = new Date();
+    // Un salon créé par le bot pour un raid disparaît avec le raid : il ne peut servir à rien d'autre
+    const [raidChannel] = await db.select({ id: raidChannels.id }).from(raidChannels).where(eq(raidChannels.channelId, body.channelId)).limit(1);
+    if (raidChannel) throw badRequest("Ce salon est le salon d'un raid : il sera supprimé avec le raid. Choisis un autre salon.");
     const [g] = await db.select().from(groups).where(and(eq(groups.discordLinkCodeHash, hash), gt(groups.discordLinkCodeExpiresAt, now)));
     if (g) {
       const user = await officer(body.discordUserId, g.id);
+      const moved = g.discordGuildId !== body.guildId || g.discordChannelId !== body.channelId;
       await db.update(groups).set({
         discordGuildId: body.guildId, discordChannelId: body.channelId, discordChannelName: body.channelName ?? null, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null,
       }).where(eq(groups.id, g.id));
-      // Les salons des raids (créés à côté de l'ancien #raids) sont supprimés ; les annonces restées dans l'ancien salon
-      // sont effacées, et celles des sorties si elles n'ont pas leur salon
-      await releaseRaidChannels(db, { groupId: g.id });
+      // Autre #raids : les salons des raids (créés à côté de l'ancien) sont supprimés ; les annonces restées dans l'ancien
+      // salon sont effacées, et celles des sorties si elles n'ont pas leur salon. Le même #raids relié : rien ne bouge.
+      if (moved) await releaseRaidChannels(db, { groupId: g.id });
       await retireAnnouncements(db, g.id);
       await retireOutingMessages(db, g.id);
       // Les raids à venir seront (re)publiés dans ce salon

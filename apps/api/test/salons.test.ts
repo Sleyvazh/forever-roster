@@ -297,6 +297,32 @@ describe("un salon par raid", () => {
     expect((await work()).remove.map(x => x.channelId)).toContain(ch2);
   });
 
+  it("relier de nouveau le même #raids : les salons des raids restent", async () => {
+    const s = await salons("Reliés");
+    await s.setEach(true);
+    const ch = nextId();
+    await s.created(s.raid.id, ch);
+    const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/code`)).json();
+    expect((await bot("POST", "/internal/discord/bind", { code, guildId: s.ids.guild, channelId: s.ids.group, discordUserId: s.ids.gm })).statusCode).toBe(200);
+    expect((await work()).remove.map(x => x.channelId)).not.toContain(ch);
+    expect((await work()).create.filter(c => c.raidId === s.raid.id)).toEqual([]);
+    expect(await inOutbox(s.raid.id)).toMatchObject({ channelId: ch });
+  });
+
+  it("le salon d'un raid ne peut servir ni de #raids, ni aux commandes, aux sorties ou aux sondages", async () => {
+    const s = await salons("Refusés");
+    await s.setEach(true);
+    const ch = nextId();
+    await s.created(s.raid.id, ch);
+    for (const kind of ["code", "orders-code", "outings-code", "polls-code"]) {
+      const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/${kind}`)).json();
+      const res = await bot("POST", "/internal/discord/bind", { code, guildId: s.ids.guild, channelId: ch, discordUserId: s.ids.gm });
+      expect(res.statusCode, kind).toBe(400);
+      expect(res.json().error, kind).toMatch(/salon d'un raid/);
+    }
+    expect((await work()).remove.map(x => x.channelId)).not.toContain(ch);
+  });
+
   it("seul un officier change le réglage ; noté au journal de la guilde", async () => {
     const s = await salons("Journal");
     expect((await s.setEach(true, s.p1.c)).statusCode).toBe(403);
