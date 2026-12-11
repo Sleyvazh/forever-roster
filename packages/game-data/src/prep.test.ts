@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupAddonExport } from "./addon";
 import { parseCharacterExport } from "./charexport";
-import { concerns, dpsType, instanceOf, knownBosses } from "./prep";
+import { concerns, dpsType, instanceOf, knownBosses, raidInstanceName } from "./prep";
 import { parseRaidLogs } from "./raidlog";
 import { sealText } from "./seal";
 
@@ -54,5 +54,29 @@ describe("préparation du raid (lot G)", () => {
     const log = parseRaidLogs(sealText(`FRB;2;${RAID};1000;2000;Thalwen;Molten Core;Molten Core\nA;Thalwen;1000;2000;10\nQ;1500;Thalwen\nK;Thalwen;13457:5\nK;Tavish;-\nEND;1`));
     expect(log.errors).toEqual([]);
     expect(log.data[0]!.consumableCall).toEqual({ at: 1500, by: "Thalwen", counts: [{ name: "Thalwen", items: { 13457: 5 } }, { name: "Tavish", items: null }] });
+  });
+});
+
+describe("nouveaux raids de Forever (butin des raids)", () => {
+  it("reconnaît Hyjal Summit et Barrow Deeps dans le nom du raid", () => {
+    expect(instanceOf("Hyjal jeudi")).toBe("hyjal");
+    expect(instanceOf("HS 20")).toBe("hyjal");
+    expect(instanceOf("Mount Hyjal")).toBe("hyjal");
+    expect(instanceOf("Barrow 10")).toBe("bd");
+  });
+  it("propose leurs boss dans l'ordre des hauts faits, sans rencontre inventée", () => {
+    expect(knownBosses("bd").map(b => b.name)).toEqual(["Chillhowl", "Elder Tangleclaw", "Khalith the Dreadspinner", "Well of Sorrow", "Amethrax", "Del'lynar Songwood", "Ravus and Darlissa", "Sonya Darkhallow"]);
+    expect(knownBosses("hyjal")).toHaveLength(13);
+    expect(knownBosses("hyjal")[0]!.name).toBe("Bandalar");
+    expect(knownBosses("hyjal").at(-1)!.name).toBe("The Wild King");
+    // Identifiants inconnus : vides (la Préparation refuse 0), l'addon compare le nom et apprend le PNJ
+    expect(knownBosses("bd")[0]).toMatchObject({ encounterId: null, npcIds: [] });
+  });
+  it("donne le nom du raid à partir d'une clé de catalogue ou d'un alias", () => {
+    expect(raidInstanceName("mount hyjal")).toBe("Hyjal Summit");
+    expect(raidInstanceName("hyjal summit")).toBe("Hyjal Summit");
+    expect(raidInstanceName("barrow deeps")).toBe("Barrow Deeps");
+    expect(raidInstanceName("onyxia s lair")).toBe("Onyxia's Lair");
+    expect(raidInstanceName("some new raid")).toBe("Some New Raid");
   });
 });

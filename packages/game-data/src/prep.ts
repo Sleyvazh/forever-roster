@@ -69,13 +69,15 @@ export const EMPTY_PREP: RaidPrep = { instance: null, consumables: [], bosses: [
 
 export const PREP_LIMITS = { consumables: 30, bosses: 30, rows: 12, label: 40, text: 120, characters: 10 } as const;
 
-interface BossDef { name: string; encounterId: number; npcIds: number[] }
+interface BossDef { name: string; encounterId: number | null; npcIds: number[] }
 export interface RaidInstance { key: string; name: string; aliases: string[]; bosses: BossDef[] }
-const b = (name: string, encounterId: number, ...npcIds: number[]): BossDef => ({ name, encounterId, npcIds });
+const b = (name: string, encounterId: number | null, ...npcIds: number[]): BossDef => ({ name, encounterId, npcIds });
 
 /**
- * Raids connus (Classic) : boss dans l'ordre habituel, rencontre du jeu et PNJ. Les nouveaux raids de Forever se
- * saisissent à la main ; l'addon apprend leurs PNJ au premier combat (et corrige ces identifiants s'ils diffèrent).
+ * Raids connus : boss dans l'ordre habituel, rencontre du jeu et PNJ. Ceux de Classic avec leurs identifiants ; les
+ * nouveaux raids de Forever (Barrow Deeps, Hyjal Summit, 09/12/2026) dans l'ordre des hauts faits « Conqueror of the
+ * Deeps / of the Wilds », sans identifiant connu : l'addon compare le nom et apprend leurs PNJ au premier combat (il
+ * corrige aussi ces identifiants s'ils diffèrent).
  */
 export const RAID_INSTANCES: RaidInstance[] = [
   { key: "mc", name: "Molten Core", aliases: ["mc", "molten core", "coeur du magma"], bosses: [
@@ -99,7 +101,24 @@ export const RAID_INSTANCES: RaidInstance[] = [
     b("Heigan the Unclean", 1112, 15936), b("Loatheb", 1115, 16011), b("Instructor Razuvious", 1113, 16061), b("Gothik the Harvester", 1109, 16060),
     b("The Four Horsemen", 1121, 16064, 16062, 16063, 16065), b("Patchwerk", 1118, 16028), b("Grobbulus", 1111, 15931), b("Gluth", 1108, 15932),
     b("Thaddius", 1120, 15928, 15929, 15930), b("Sapphiron", 1119, 15989), b("Kel'Thuzad", 1114, 15990)] },
+  { key: "bd", name: "Barrow Deeps", aliases: ["bd", "barrow", "barrow deeps"], bosses: [
+    b("Chillhowl", null), b("Elder Tangleclaw", null), b("Khalith the Dreadspinner", null), b("Well of Sorrow", null), b("Amethrax", null),
+    b("Del'lynar Songwood", null), b("Ravus and Darlissa", null), b("Sonya Darkhallow", null)] },
+  { key: "hyjal", name: "Hyjal Summit", aliases: ["hyjal", "hs", "hyjal summit", "mount hyjal", "mont hyjal", "sommet d hyjal"], bosses: [
+    b("Bandalar", null), b("Ancient of Decay", null), b("Time-Lost Battalion", null), b("Sylvestris Dusksong", null), b("Old Gloomlurker", null),
+    b("Gharalis the Abyssal", null), b("Kathris the Haunted", null), b("Anara Chillwind", null), b("Elder Minderel", null), b("Tracker Stillwind", null),
+    b("Council of Thorns", null), b("Nythus the Dreambound", null), b("The Wild King", null)] },
 ];
+
+/**
+ * Nom d'un raid à partir d'une clé de catalogue (`instanceKey`) ou d'un alias : le nom de l'instance connue
+ * (« mount hyjal » → « Hyjal Summit »), sinon le texte avec des majuscules initiales.
+ */
+export function raidInstanceName(key: string): string {
+  const k = instanceKey(key);
+  const inst = RAID_INSTANCES.find(i => instanceKey(i.name) === k || i.aliases.includes(k));
+  return inst?.name ?? k.replace(/(^|\s)\S/g, c => c.toUpperCase());
+}
 
 /** Instance connue reconnue dans le nom d'un raid (« MC semaine 3 », « Cœur du Magma » → mc). */
 export function instanceOf(raidName: string): string | null {
