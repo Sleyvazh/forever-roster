@@ -14,6 +14,7 @@ import { LootModePicker, SoftReservePanel } from "../components/Loot";
 import { DEFAULT_TARGETS, groupsFor, lootModeHint, lootModeLabel, RAID_SIZES, type LootMode, type RaidSize, type RoleTargets } from "@forever/game-data";
 import { RaidAssist, type BenchHistory } from "../components/RaidAssist";
 import { CouncilPicker, RaidPrepPanel } from "../components/RaidPrep";
+import { RaidHealsPanel } from "../components/RaidHeals";
 import { RaidReach, type Reach } from "../components/RaidReach";
 import { SIGNUP_AVAILABLE, SIGNUP_LABEL } from "@forever/game-data";
 import { ClassIcon } from "../components/Icons";
@@ -60,7 +61,7 @@ interface ServerState { version: string; slots: RaidSlot[]; name: string; schedu
 const KIND_LABEL: Record<EffectKind, string> = { buff: N("Buffs de raid"), aura: N("Auras et totems (par groupe)"), debuff: N("Debuffs sur la cible"), utility: N("Utilitaires") };
 const EXCL_LABEL: Record<string, string> = { blessing: N("Bénédictions / paladins"), curse: N("Malédictions / démonistes"), judgement: N("Jugements / paladins"), "air-totem": N("Totems d'air / chamans"), "pally-aura": N("Auras / paladins") };
 
-type RaidTab = "compo" | "inscriptions" | "preparation" | "butin" | "bilan" | "reglages";
+type RaidTab = "compo" | "inscriptions" | "soins" | "preparation" | "butin" | "bilan" | "reglages";
 type Pick = { kind: "bench"; key: string } | { kind: "slot"; group: number; pos: number } | null;
 
 /** Ce qu'on peut placer : un perso du site, ou un inscrit sans compte (classe et spé choisies sur Discord). */
@@ -273,7 +274,8 @@ export function RaidPage() {
   const ins: [RaidTab, string] = ["inscriptions", t("Inscriptions · {n}", { n: answered })];
   const tabs: [RaidTab, string][] = [
     ...(after ? [["bilan", t("Bilan")], ins, ["compo", t("Compo")]] as [RaidTab, string][] : [ins, ["compo", t("Compo")]] as [RaidTab, string][]),
-    ...(!after && forever ? [["preparation", t("Préparation")]] as [RaidTab, string][] : []),
+    // Plan des soins (addon 1.8.0) : juste après la compo, comme la Préparation (Forever, avant le raid)
+    ...(!after && forever ? [["soins", t("Soins")], ["preparation", t("Préparation")]] as [RaidTab, string][] : []),
     ...(lootTab ? [["butin", t("Butin")]] as [RaidTab, string][] : []),
     ...(canEdit ? [["reglages", t("Réglages")]] as [RaidTab, string][] : []),
   ];
@@ -469,6 +471,7 @@ export function RaidPage() {
             {r.lootMode === "council" && <CouncilPicker groupId={groupId} raidId={raidId} />}
           </>}
 
+          {tab === "soins" && <RaidHealsPanel groupId={groupId} raidId={raidId} />}
           {tab === "preparation" && <RaidPrepPanel groupId={groupId} raidId={raidId} />}
 
           {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} /><RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} /></>}

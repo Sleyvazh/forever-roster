@@ -133,6 +133,22 @@ describe("plan des soins", () => {
     expect(d.heals.base.lines.map((l: HealLine) => l.characterId)).toEqual([druid.id]);
   });
 
+  it("joueurs du plan absents de la compo : nom et classe à part ; officier ou pas", async () => {
+    const { gm, p, g, priest, druid, tank } = await group("Absents");
+    const r = await newRaid(gm.c, g, "Hyjal Summit", 2);
+    await gm.c.put(`/api/groups/${g.id}/raids/${r}`, { name: "Hyjal Summit", scheduledAt: inHours(2), slots: [{ group: 1, pos: 1, characterId: priest.id }] });
+    await gm.c.put(url(g, r), { heals: { ...EMPTY_HEALS, base: { version: 0, lines: [line(priest.id, "Priest", { tanks: [tank.id] }), line(druid.id, "Druid", { groups: [1] })] } }, base: null });
+    const d = (await gm.c.get(url(g, r))).json();
+    expect(d.people.map((x: { key: string }) => x.key)).toEqual([priest.id]);
+    expect(d.others).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: druid.id, name: druid.name, cls: "Druid" }),
+      expect.objectContaining({ key: tank.id, name: tank.name, cls: "Warrior" }),
+    ]));
+    expect(d.others).toHaveLength(2);
+    expect(d.officer).toBe(true);
+    expect((await p.c.get(url(g, r))).json().officer).toBe(false);
+  });
+
   it("raid sans compo : les inscrits qui viennent, groupes du format", async () => {
     const { gm, p, g, priest } = await group("SansCompo");
     const r = await newRaid(gm.c, g, "Hyjal Summit", 2);

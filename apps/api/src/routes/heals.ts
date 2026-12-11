@@ -1,8 +1,8 @@
-import { bossKey, DISPELS, groupsFor, HEAL_LIMITS, knownBosses, RAID_INSTANCES, sanitizeHeals, stampVersions, type RaidHeals } from "@forever/game-data";
-import { and, asc, count, eq } from "drizzle-orm";
+import { bossKey, DISPELS, groupsFor, HEAL_LIMITS, knownBosses, lineKey, RAID_INSTANCES, sanitizeHeals, specDef, stampVersions, type HealPerson, type RaidHeals } from "@forever/game-data";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { groupCharacters, healTemplates, raids, raidSignups } from "../db/schema";
+import { characters, groupCharacters, healTemplates, raids, raidSignups } from "../db/schema";
 import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
 import { membership, requireRole } from "../lib/groups";
@@ -51,6 +51,21 @@ export async function healRoutes(app: FastifyInstance) {
   }
   const groupChars = async (groupId: string) => new Set((await db.select({ id: groupCharacters.characterId }).from(groupCharacters).where(eq(groupCharacters.groupId, groupId))).map(c => c.id));
 
+  async function planOthers(h: RaidHeals, present: Set<string>): Promise<HealPerson[]> {
+    const lines = [h.base, ...h.bosses.map(b => b.plan)].flatMap(x => x.lines);
+    const keys = [...new Set(lines.flatMap(l => [lineKey(l), ...l.tanks]))].filter(k => !present.has(k));
+    const ids = keys.filter(k => !k.startsWith("guest:"));
+    const chars = ids.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1 }).from(characters).where(inArray(characters.id, ids)) : [];
+    return keys.flatMap((k): HealPerson[] => {
+      if (k.startsWith("guest:")) {
+        const cls = lines.find(l => lineKey(l) === k)?.cls ?? "";
+        return [{ key: k, characterId: null, guest: k.slice(6), name: k.slice(6), cls, spec: "", role: null, group: null }];
+      }
+      const c = chars.find(x => x.id === k);
+      return c ? [{ key: k, characterId: c.id, guest: null, name: c.name, cls: c.cls, spec: c.spec1, role: specDef(c.cls, c.spec1)?.role ?? null, group: null }] : [];
+    });
+  }
+
   app.get("/:id/raids/:raidId/heals", async (req) => {
     const u = currentUser(req);
     const p = parse(rid, req.params);
@@ -62,11 +77,14 @@ export async function healRoutes(app: FastifyInstance) {
     for (const n of [...knownBosses(r.prep.instance).map(b => b.name), ...r.prep.bosses.map(b => b.name), ...r.heals.bosses.map(b => b.name)]) {
       if (!names.some(x => bossKey(x) === bossKey(n))) names.push(n);
     }
+    // Joueurs du plan qui ne sont pas (ou plus) dans la compo : leur nom et leur classe, pour les lignes « ne vient pas ce soir »
+    const heals = withoutStrangers(r.heals, await groupChars(p.id));
+    const others = await planOthers(heals, new Set(people.map(x => x.key)));
     const templates = await db.select({ id: healTemplates.id, name: healTemplates.name, updatedAt: healTemplates.updatedAt }).from(healTemplates)
       .where(eq(healTemplates.groupId, p.id)).orderBy(asc(healTemplates.name));
     return {
-      heals: withoutStrangers(r.heals, await groupChars(p.id)), canEdit: canEditHeals(role, r, u.id),
-      people, tanks, groups: groupsFor(r.size),
+      heals, canEdit: canEditHeals(role, r, u.id), officer: role !== "member",
+      people, others, tanks, groups: groupsFor(r.size),
       instance: RAID_INSTANCES.find(i => i.key === r.prep.instance)?.name ?? null, bosses: names,
       templates: templates.map(t => ({ id: t.id, name: t.name, updatedAt: t.updatedAt.toISOString() })),
     };
