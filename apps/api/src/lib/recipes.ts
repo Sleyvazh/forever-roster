@@ -1,5 +1,5 @@
 import { PROFESSION_SKILL_LINES } from "@forever/game-data";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { characterRecipes, characters, gameRecipes } from "../db/schema";
@@ -16,25 +16,35 @@ export const recipeImportInput = z.object({
 
 /**
  * Patrons connus envoyés par l'addon : identifiants de sort de fabrication, ou d'objet fabriqué (le jeu ne donne
- * parfois que lui). Ajoutés comme « connus » sans rien retirer ; un patron « recherché » devient « connu ».
+ * parfois que lui). Seulement ceux des métiers du perso (un relevé d'un autre métier vient de la fenêtre d'un autre).
+ * Le relevé d'un métier remplace l'ancien : un patron « connu » de ce métier absent du relevé est retiré (relevé à tort
+ * par un ancien addon) ; un patron « recherché » devient « connu » ; les recherchés et les autres métiers ne bougent pas.
  */
 export async function importKnownRecipes(db: Db, ch: Pick<typeof characters.$inferSelect, "id" | "professions">, body: z.infer<typeof recipeImportInput>) {
-  const bySpell = body.spellIds.length
-    ? await db.select({ spellId: gameRecipes.spellId }).from(gameRecipes).where(inArray(gameRecipes.spellId, body.spellIds)) : [];
-  const byItem = body.itemIds.length
-    ? await db.select({ spellId: gameRecipes.spellId, skillLine: gameRecipes.skillLine, itemId: gameRecipes.createdItemId })
-      .from(gameRecipes).where(inArray(gameRecipes.createdItemId, body.itemIds)) : [];
   // Un objet peut être fabriqué par plusieurs recettes : on garde celles des métiers du perso
   const lines = currentLines(ch.professions);
   for (const p of body.professions) lines.add(PROFESSION_SKILL_LINES[p]!);
-  const spells = [...new Set([...bySpell.map(r => r.spellId), ...byItem.filter(r => lines.has(r.skillLine)).map(r => r.spellId)])].slice(0, MAX_RECIPES);
+  const bySpell = body.spellIds.length
+    ? await db.select({ spellId: gameRecipes.spellId, skillLine: gameRecipes.skillLine }).from(gameRecipes).where(inArray(gameRecipes.spellId, body.spellIds)) : [];
+  const byItem = body.itemIds.length
+    ? await db.select({ spellId: gameRecipes.spellId, skillLine: gameRecipes.skillLine, itemId: gameRecipes.createdItemId })
+      .from(gameRecipes).where(inArray(gameRecipes.createdItemId, body.itemIds)) : [];
+  const kept = [...bySpell, ...byItem].filter(r => lines.has(r.skillLine));
+  const spells = [...new Set(kept.map(r => r.spellId))].slice(0, MAX_RECIPES);
   if (spells.length) {
     await db.insert(characterRecipes).values(spells.map(spellId => ({ characterId: ch.id, spellId, status: "known" as const })))
       .onConflictDoUpdate({ target: [characterRecipes.characterId, characterRecipes.spellId], set: { status: "known", updatedAt: new Date() } });
+    // Métiers relevés : leurs patrons « connus » absents du relevé sont retirés
+    const covered = [...new Set(kept.map(r => r.skillLine))];
+    await db.delete(characterRecipes).where(and(
+      eq(characterRecipes.characterId, ch.id), eq(characterRecipes.status, "known"), notInArray(characterRecipes.spellId, spells),
+      inArray(characterRecipes.spellId, db.select({ s: gameRecipes.spellId }).from(gameRecipes).where(inArray(gameRecipes.skillLine, covered))),
+    ));
   }
-  // Inconnus : identifiants qui ne correspondent à aucune recette de la base (ou d'un autre métier)
+  // Inconnus : identifiants qui ne correspondent à aucune recette de la base, ou d'un métier que le perso n'a pas
+  const foundSpells = new Set(bySpell.filter(r => lines.has(r.skillLine)).map(r => r.spellId));
   const foundItems = new Set(byItem.filter(r => lines.has(r.skillLine)).map(r => r.itemId));
-  const unknown = body.spellIds.length - bySpell.length + body.itemIds.filter(i => !foundItems.has(i)).length;
+  const unknown = body.spellIds.filter(s => !foundSpells.has(s)).length + body.itemIds.filter(i => !foundItems.has(i)).length;
   return { known: spells.length, unknown };
 }
 

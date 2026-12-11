@@ -5316,12 +5316,53 @@ if failures > 0 then os.exit(1) end
 local export = ns.Export.Build()
 assert(export:find("\nP;Leatherworking;150;225\n"), "compétence lue dans la fenêtre de métier")
 -- API moderne des métiers : GetProfessions (indices avec des trous) + GetProfessionInfo
-function GetProfessions() return nil, nil, nil, 4, 5, nil end
-function GetProfessionInfo(i) if i == 4 then return "Pêche", 0, 75, 150 elseif i == 5 then return "Cooking", 0, 120, 150 end end
+function GetProfessions() return 1, nil, nil, 4, 5, nil end
+function GetProfessionInfo(i)
+  if i == 1 then return "Leatherworking", 0, 150, 225, 0, 0, 165 elseif i == 4 then return "Pêche", 0, 75, 150 elseif i == 5 then return "Cooking", 0, 120, 150 end
+end
 export = ns.Export.Build()
 assert(export:find("\nP;Pêche;75;150\n") and export:find("\nP;Cooking;120;150\n"), "métiers par GetProfessions")
 assert(export:match("^FRC;2;Tournicoti;") and export:find("\nG;1:16866\n"), "export de base")
 assert(export:find("\nR;Leatherworking;s2152\n"), "patron dans l'export")
+-- Patrons (1.7.10, patrons « connus » à tort) : seulement la fenêtre ouverte d'un métier du perso, pas celle d'un autre
+-- joueur ni d'un métier qu'il n'a pas ; chaque relevé remplace la liste du métier ; l'export n'a que ses métiers
+do
+  local me = ForeverRosterDB.chars["Tournicoti-Forever EU"]
+  local realT = C_TradeSkillUI
+  local base = { professionName = "Leatherworking", professionID = 165, skillLevel = 150, maxSkillLevel = 225 }
+  local learned = { [2152] = true, [2160] = true }
+  C_TradeSkillUI = {
+    GetAllRecipeIDs = function() return { 2152, 2153, 2160 } end,
+    GetRecipeInfo = function(id) return { learned = learned[id] == true } end,
+    GetBaseProfessionInfo = function() return base end,
+  }
+  me.recipes.Leatherworking.s9999 = true -- relevé faux d'avant
+  fire("TRADE_SKILL_SHOW")
+  local lw = me.recipes.Leatherworking
+  assert(lw.s2152 and lw.s2160 and not lw.s2153 and not lw.s9999, "le relevé remplace la liste du métier")
+  fire("TRADE_SKILL_CLOSE")
+  -- Fenêtre fermée (chargement, changement de perso) : une mise à jour de la liste n'est pas relevée
+  learned = { [2153] = true }
+  fire("TRADE_SKILL_LIST_UPDATE")
+  assert(me.recipes.Leatherworking.s2152 and not me.recipes.Leatherworking.s2153, "fenêtre fermée : rien relevé")
+  -- Métier que le perso n'a pas (Enchantement) : rien
+  base = { professionName = "Enchanting", professionID = 333, skillLevel = 300, maxSkillLevel = 300 }
+  fire("TRADE_SKILL_SHOW")
+  assert(not me.recipes.Enchanting, "métier que le perso n'a pas : rien relevé")
+  fire("TRADE_SKILL_CLOSE")
+  -- Son métier, mais la liste d'un autre joueur (lien de métier) : rien
+  base = { professionName = "Leatherworking", professionID = 165, skillLevel = 300, maxSkillLevel = 300 }
+  C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+  fire("TRADE_SKILL_SHOW")
+  assert(me.recipes.Leatherworking.s2152 and not me.recipes.Leatherworking.s2153, "liste d'un autre joueur : rien relevé")
+  fire("TRADE_SKILL_CLOSE")
+  -- Export : seulement ses métiers ; un ancien relevé d'un autre métier est retiré de la sauvegarde
+  me.recipes.Enchanting = { s7777 = true }
+  local out = ns.Export.Build()
+  assert(out:find("\nR;Leatherworking;s2152,s2160\n") and not out:find("R;Enchanting"), "export : ses métiers seulement")
+  assert(not me.recipes.Enchanting, "ancien relevé d'un autre métier retiré")
+  C_TradeSkillUI = realT
+end
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",

@@ -164,7 +164,7 @@ export async function characterRoutes(app: FastifyInstance) {
 
   /**
    * Patrons connus envoyés par l'addon : identifiants de sort de fabrication, ou d'objet fabriqué (le jeu ne donne
-   * parfois que lui). Ajoutés comme « connus » sans rien retirer ; un patron « recherché » devient « connu ».
+   * parfois que lui). Le relevé d'un métier du perso remplace l'ancien (`importKnownRecipes`).
    */
   app.post("/:id/recipes/import", async (req) => {
     const u = currentUser(req);

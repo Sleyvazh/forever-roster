@@ -2,6 +2,14 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.7.10
+
+- **Known patterns, fixed**: the website sometimes said a player knew a pattern they didn't have. The addon now only reads the window of your own professions, never another player's list, and each reading replaces the previous one for that profession. Open each of your professions once in game, then sync: patterns recorded by mistake disappear from the website.
+
+Français :
+
+- **Patrons connus, corrigé** : le site disait parfois qu'un joueur connaissait un patron qu'il n'avait pas. L'addon ne relève plus que la fenêtre de tes propres métiers, jamais la liste d'un autre joueur, et chaque relevé remplace le précédent pour ce métier. Ouvre une fois chacun de tes métiers en jeu, puis synchronise : les patrons relevés à tort disparaissent du site.
+
 ## 1.7.9
 
 - **Consumables only with each player's consent**: your guild now chooses on the website whether the addon counts consumables (Administration › Addon), and each player accepts or declines for themselves (website Home, then Account). Without consent, your addon counts nothing, sends nothing and doesn't answer the "Consumables call"; the Sync tab tells you so, guild by guild.

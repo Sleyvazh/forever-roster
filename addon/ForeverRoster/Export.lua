@@ -8,7 +8,44 @@ ns.Export = E
 -- Emplacements d'équipement du jeu (sans chemise ni tabard)
 local SLOTS = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
 
--- Patrons connus : relevés à chaque ouverture d'une fenêtre de métier (le jeu ne les donne pas autrement)
+-- Patrons connus : relevés à chaque ouverture d'une fenêtre de métier (le jeu ne les donne pas autrement).
+-- 1.7.10 (patrons « connus » à tort, 11/12/2026) : seulement la fenêtre ouverte d'un métier du perso, jamais la liste
+-- d'un autre joueur ; chaque relevé remplace la liste du métier ; l'export n'envoie que les métiers du perso.
+
+-- Métiers du perso (GetProfessions) : noms et lignes de compétence ; nil si le jeu ne les donne pas
+local function ownProfessions()
+  if not (GetProfessions and GetProfessionInfo) then return nil end
+  local own, idx, any = { names = {}, ids = {} }, { GetProfessions() }, false
+  for i = 1, 6 do
+    if idx[i] then
+      local name, _, _, _, _, _, line = GetProfessionInfo(idx[i])
+      if name and name ~= "" then own.names[name] = true any = true end
+      if tonumber(line) then own.ids[tonumber(line)] = true end
+    end
+  end
+  return any and own or nil
+end
+local function isOwn(own, ...)
+  if not own then return true end
+  for i = 1, select("#", ...) do
+    local v = select(i, ...)
+    if v and (own.names[v] or own.ids[tonumber(v) or -1]) then return true end
+  end
+  return false
+end
+-- Liste d'un autre joueur (lien de métier, guilde, commande) : le jeu le dit quand il sait
+local function othersList(T)
+  for _, f in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting" }) do
+    if T and T[f] then
+      local ok, yes = pcall(T[f])
+      if ok and yes then return true end
+    end
+  end
+  return false
+end
+-- Fenêtre de métier ouverte (entre TRADE_SKILL_SHOW et TRADE_SKILL_CLOSE)
+local tradeOpen = false
+
 local function idFrom(link, kind)
   return link and tonumber(link:match(kind .. ":(%d+)"))
 end
@@ -16,6 +53,7 @@ local function scan(numFn, infoFn, recipeLinkFn, itemLinkFn, nameFn)
   if not numFn then return end
   local prof = nameFn and nameFn()
   if not prof or prof == "" or prof == "UNKNOWN" then return end
+  if not isOwn(ownProfessions(), prof) then return end
   local db = ns.charDB()
   db.recipes[prof] = db.recipes[prof] or {}
   local list, n = db.recipes[prof], 0
@@ -56,14 +94,20 @@ local function scanModern()
   local line = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo() or (T.GetTradeSkillLine and { professionName = (T.GetTradeSkillLine()) })
   local prof = type(line) == "table" and (line.professionName or line.parentProfessionName) or nil
   if not prof or prof == "" then return end
+  if not tradeOpen or othersList(T) then return end
+  if not isOwn(ownProfessions(), prof, line.parentProfessionName, line.professionID, line.parentProfessionID) then return end
   remember(prof, line.skillLevel, line.maxSkillLevel)
   local db = ns.charDB()
-  db.recipes[prof] = db.recipes[prof] or {}
-  local n = 0
+  local old, found, n, any = db.recipes[prof] or {}, {}, 0, false
   for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
     local info = T.GetRecipeInfo and T.GetRecipeInfo(id)
-    if (not info or info.learned) and not db.recipes[prof]["s" .. id] then db.recipes[prof]["s" .. id] = true n = n + 1 end
+    if info and info.learned then
+      found["s" .. id] = true any = true
+      if not old["s" .. id] then n = n + 1 end
+    end
   end
+  -- La liste du jeu est complète (apprises ou non) : ce relevé remplace l'ancien (un patron relevé à tort disparaît)
+  if any then db.recipes[prof] = found end
   if n > 0 then ns.print(L("%d patron(s) de %s ajouté(s) à l'export.", n, prof)) end
 end
 local function onTradeSkill()
@@ -74,7 +118,8 @@ local function onTradeSkill()
     end)
   end)
 end
-ns.on("TRADE_SKILL_SHOW", onTradeSkill)
+ns.on("TRADE_SKILL_SHOW", function() tradeOpen = true onTradeSkill() end)
+ns.on("TRADE_SKILL_CLOSE", function() tradeOpen = false end)
 ns.on("TRADE_SKILL_UPDATE", onTradeSkill)
 ns.on("TRADE_SKILL_LIST_UPDATE", onTradeSkill)
 if GetNumCrafts then
@@ -123,8 +168,13 @@ local function captureLines(quiet)
   local db = ns.charDB()
   for prof, v in pairs(db.skills or {}) do add(prof, v[1], v[2]) end
   if profs == 0 and not quiet then ns.print(L["aucun métier lu : ouvre une fois chaque fenêtre de métier, puis actualise l'export."]) end
+  local own = ownProfessions()
   for prof, list in pairs(db.recipes or {}) do
-    for key in pairs(list) do lines[#lines + 1] = { "R", prof, key } end
+    if isOwn(own, prof) then
+      for key in pairs(list) do lines[#lines + 1] = { "R", prof, key } end
+    else
+      db.recipes[prof] = nil -- relevé d'un métier que le perso n'a pas (ou plus)
+    end
   end
   -- Chaque partie est protégée : une erreur (API du jeu différente) n'empêche pas d'exporter le reste
   local okT, talents, why = pcall(ns.Talents.Capture)

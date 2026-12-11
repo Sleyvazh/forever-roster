@@ -279,6 +279,24 @@ describe("patrons des persos et « qui crafte quoi »", () => {
     expect((await c.patch(`/api/characters/${ch.id}`, { addonSynced: false })).statusCode).toBe(400);
   });
 
+  it("patrons de l'addon : un métier que le perso n'a pas est ignoré ; un nouveau relevé du métier remplace l'ancien", async () => {
+    const { c } = await signedIn(env);
+    const ch = (await c.post("/api/characters", {
+      name: "Remplacée", professions: { prof1: { name: "Leatherworking", skill: 300 }, prof2: { name: "", skill: 0 }, cooking: 0, fishing: 0, firstAid: 0 },
+    })).json().character;
+    const mine = async () => (await c.get(`/api/characters/${ch.id}/recipes`)).json().recipes.map((x: { spellId: number; status: string }) => `${x.spellId}:${x.status}`).sort();
+    // 7418 : Enchantement (relevé dans la fenêtre d'un autre) ; le perso est seulement travailleur du cuir
+    expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [2152, 19100, 7418], professions: ["Leatherworking"] })).json()).toEqual({ known: 2, unknown: 1 });
+    expect(await mine()).toEqual(["19100:known", "2152:known"]);
+    // Recherché en jeu, puis nouveau relevé du Travail du cuir : 19100 n'y est plus (relevé à tort), le recherché reste
+    await c.post(`/api/characters/${ch.id}/recipes/wanted`, { add: [15090] });
+    expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [2152], professions: ["Leatherworking"] })).json()).toEqual({ known: 1, unknown: 0 });
+    expect(await mine()).toEqual(["19080:wanted", "2152:known"]);
+    // Sans patron d'un métier dans le relevé, ce métier ne bouge pas
+    expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [], professions: ["Leatherworking"] })).json()).toEqual({ known: 0, unknown: 0 });
+    expect(await mine()).toEqual(["19080:wanted", "2152:known"]);
+  });
+
   it("enregistre l'objet choisi dans la base pour l'équipement", async () => {
     const { c } = await signedIn(env);
     const ch = (await c.post("/api/characters", { name: "Stuff" })).json().character;

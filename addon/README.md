@@ -54,6 +54,8 @@ Consommables au choix de la guilde (1.7.9) : seulement si la guilde a activé le
 
 Raid d'essai (1.1) : `/fr test`, hors groupe. Un panneau propose chaque étape avec 9 joueurs fictifs qui répondent comme de vrais addons : versions (une ancienne, un joueur sans addon), appel aux consommables (tes vraies potions comptent), fiche de Ragnaros en ciblant n'importe quel PNJ (fermée en attaquant), corps en soft reserve (bonus SR+, égalité à relancer, personne en MS puis jets OS, jet libre ; ton propre `/roll` compte) et corps au conseil (réponses, dont deux chuchotées, votes de deux membres du conseil, ta réponse et ton vote). « Donner » simule le butin de maître, « Garder, à remettre » puis « Échanger » simulent l'échange. Rien ne part au site, au chat du raid ni aux autres joueurs ; le vrai butin de maître et l'échange restent à vérifier dans un vrai raid.
 
+Patrons connus (1.7.10) : relevés à l'ouverture de la fenêtre d'un de tes métiers (jamais la liste d'un autre joueur ni un métier que tu n'as pas) ; chaque relevé remplace la liste du métier, et le site fait de même à la synchro.
+
 Infobulles : « Recherché par », « Connu par », « BiS de » sur les objets suivis, et « SR (raid) : … » sur les objets réservés. Butin : alerte avec **Annoncer au groupe** quand tu ramasses un patron suivi ou un BiS recherché.
 
 ## Partage des données du site entre joueurs
