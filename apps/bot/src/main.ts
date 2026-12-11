@@ -4,7 +4,7 @@ import {
 } from "discord.js";
 import { ApiError, InternalApi, type OutingRole, type OutingView, type RaidView } from "./api";
 import { createLinkedNames } from "./channels";
-import { createRaidChannels, MissingModel } from "./raid-channels";
+import { createRaidChannels, MissingModel, raidChannelOverwrites } from "./raid-channels";
 import { COMMANDS } from "./commands";
 import { loadConfig } from "./config";
 import { outingTimeChoices, parseOutingTime, parseRaidDate } from "./dates";
@@ -169,13 +169,21 @@ async function start() {
       let model;
       try { model = await client.channels.fetch(modelChannelId); } catch (e) { if (gone(e, UNKNOWN_CHANNEL)) throw new MissingModel(); throw e; }
       if (!model || model.type !== ChannelType.GuildText || model.guildId !== guildId) throw new MissingModel();
-      const me = client.user!.id;
-      const copied = [...model.permissionOverwrites.cache.values()];
-      const own = copied.find(o => o.id === me);
-      const overwrites = copied.filter(o => o.id !== me).map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield }));
-      overwrites.push({ id: me, type: OverwriteType.Member, allow: (own?.allow.bitfield ?? 0n) | RAID_CHANNEL_RIGHTS, deny: (own?.deny.bitfield ?? 0n) & ~RAID_CHANNEL_RIGHTS });
+      const bot = await model.guild.members.fetchMe();
+      // Discord refuse d'accorder ou d'interdire un droit que le bot n'a pas sur le serveur, et « Gérer les rôles » hors administrateur.
+      let held = bot.permissions.bitfield;
+      if (!bot.permissions.has(PermissionFlagsBits.Administrator)) held &= ~PermissionFlagsBits.ManageRoles;
+      const overwrites = raidChannelOverwrites({
+        locked: model.permissionsLocked === true,
+        me: bot.id,
+        overwrites: [...model.permissionOverwrites.cache.values()].map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield })),
+        botInModel: model.permissionsFor(bot).bitfield & held,
+        botInParent: (model.parent ? model.parent.permissionsFor(bot).bitfield : bot.permissions.bitfield) & held,
+        rights: RAID_CHANNEL_RIGHTS,
+      });
       const ch = await model.guild.channels.create({
-        name, type: ChannelType.GuildText, parent: model.parentId ?? undefined, permissionOverwrites: overwrites, reason: "Roster : salon du raid",
+        name, type: ChannelType.GuildText, parent: model.parentId ?? undefined, reason: "Roster : salon du raid",
+        ...(overwrites ? { permissionOverwrites: overwrites.map(o => ({ ...o, type: o.type === 1 ? OverwriteType.Member : OverwriteType.Role })) } : {}),
       });
       return ch.id;
     },

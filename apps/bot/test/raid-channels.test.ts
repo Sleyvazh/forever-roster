@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RaidChannelWork } from "../src/api";
-import { createRaidChannels, MissingModel, noticeText, raidChannelError, type RaidChannelDiscord } from "../src/raid-channels";
+import { createRaidChannels, MissingModel, noticeText, raidChannelError, raidChannelOverwrites, type RaidChannelDiscord } from "../src/raid-channels";
 
 /** Un salon par raid, côté bot : création, ligne dans #raids, renommage, suppression, refus (faux Discord, fausse API). */
 
@@ -54,13 +54,45 @@ describe("salon du raid", () => {
   });
 
   it("rapport au site perdu : au tour suivant, le même salon est rapporté, jamais un second créé", async () => {
-    const s = setup([{ ...empty(), create: [create()] }, { ...empty(), create: [create()] }]);
+    // Le site ne répond pas deux fois : le raid attend toujours son salon, le bot ne le recrée pas
+    const s = setup([{ ...empty(), create: [create()] }, { ...empty(), create: [create()] }, empty()]);
+    s.api.raidChannelCreated.mockRejectedValueOnce(new Error("site indisponible")).mockRejectedValueOnce(new Error("site indisponible"));
+    await s.rc.tick();
+    await s.rc.tick();
+    await s.rc.tick();
+    expect(s.d.create).toHaveBeenCalledTimes(1);
+    expect(s.api.raidChannelCreated).toHaveBeenCalledTimes(3);
+    expect(s.api.raidChannelCreated.mock.calls[2]![0].channelId).toBe(await s.d.create.mock.results[0]!.value);
+  });
+
+  it("rapport perdu, puis le raid quitte la liste : le salon est quand même rapporté au tour suivant", async () => {
+    const s = setup([{ ...empty(), create: [create()] }, empty()]);
     s.api.raidChannelCreated.mockRejectedValueOnce(new Error("site indisponible"));
     await s.rc.tick();
     await s.rc.tick();
     expect(s.d.create).toHaveBeenCalledTimes(1);
     expect(s.api.raidChannelCreated).toHaveBeenCalledTimes(2);
-    expect(s.api.raidChannelCreated.mock.calls[1]![0].channelId).toBe(await s.d.create.mock.results[0]!.value);
+    await s.rc.tick();
+    expect(s.api.raidChannelCreated).toHaveBeenCalledTimes(2);
+  });
+
+  it("renommages rapprochés : au plus un toutes les 5 minutes par salon (Discord : 2 par 10 minutes)", async () => {
+    const r = (name: string) => ({ id: 8, channelId: "600000000000000008", name, raidName: "Hyjal", scheduledAt: null, lang: "fr" as const, notice: null });
+    const s = setup([{ ...empty(), rename: [r("a")] }, { ...empty(), rename: [r("b")] }, { ...empty(), rename: [r("b")] }]);
+    await s.rc.tick();
+    await s.rc.tick();
+    expect(s.d.rename.mock.calls.map(([, n]) => n)).toEqual(["a"]);
+    s.advance(5 * 60e3 + 1);
+    await s.rc.tick();
+    expect(s.d.rename.mock.calls.map(([, n]) => n)).toEqual(["a", "b"]);
+  });
+
+  it("droits du salon : ceux de la catégorie si #raids les suit, sinon ceux de #raids limités à ce que le bot a, plus les siens", () => {
+    const ALL = 0xffffn, ME = "900";
+    expect(raidChannelOverwrites({ locked: true, me: ME, botInModel: ALL, botInParent: ALL, overwrites: [{ id: "1", type: 0, allow: 1n, deny: 2n }] })).toBeUndefined();
+    const out = raidChannelOverwrites({ locked: false, me: ME, botInModel: 0b0111n, botInParent: 0b0011n, rights: 0b1011n,
+      overwrites: [{ id: "1", type: 0, allow: 0b1100n, deny: 0b0011n }, { id: ME, type: 1, allow: 0b0100n, deny: 0b1000n }] })!;
+    expect(out).toEqual([{ id: "1", type: 0, allow: 0b0100n, deny: 0b0011n }, { id: ME, type: 1, allow: 0b0111n, deny: 0n }]);
   });
 
   it("refus de Discord : une erreur pour la guilde, les autres raids de la guilde attendent", async () => {
@@ -89,6 +121,7 @@ describe("salon du raid", () => {
     expect(s.d.edit).toHaveBeenCalledWith(MODEL, "700000000000000009", noticeText({ channelId: r.channelId, raidName: "Hyjal Summit", scheduledAt: r.scheduledAt, lang: "fr" }));
     expect(s.api.raidChannelRenamed).toHaveBeenCalledWith(7, r.name);
     s.d.rename.mockRejectedValueOnce(discordError(50013));
+    s.advance(5 * 60e3 + 1);
     await s.rc.tick();
     await s.rc.tick();
     expect(s.d.rename).toHaveBeenCalledTimes(2);

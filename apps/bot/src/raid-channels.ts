@@ -28,8 +28,34 @@ export class MissingModel extends Error {
 
 /** Codes d'erreur de l'API de Discord. */
 const UNKNOWN_CHANNEL = 10003, MISSING_ACCESS = 50001, MISSING_PERMISSIONS = 50013, MAX_GUILD_CHANNELS = 30013, INVALID_FORM = 50035;
-/** Après une erreur sur un salon (renommage, suppression), pas de nouvel essai avant une heure (Discord : 2 renommages par 10 minutes). */
+/** Après une erreur sur un salon (renommage, suppression), pas de nouvel essai avant une heure. */
 export const RETRY_AFTER_ERROR_MS = 3600e3;
+/**
+ * Discord permet 2 renommages par 10 minutes et par salon ; au-delà, discord.js attend (sans erreur) et bloquerait toute
+ * la relève. Un salon n'est donc renommé qu'une fois toutes les 5 minutes : le dernier nom voulu l'emporte.
+ */
+export const RENAME_EVERY_MS = 5 * 60e3;
+
+/** Droit d'une permission de salon (recopiée de #raids). */
+export interface Overwrite { id: string; type: number; allow: bigint; deny: bigint }
+
+/**
+ * Droits du salon d'un raid. #raids suit sa catégorie : rien à recopier, le salon suit la catégorie lui aussi (et le bot y
+ * garde « Gérer les salons » s'il l'a sur la catégorie). Sinon : les permissions de #raids, limitées à ce que le bot a
+ * dans #raids (Discord refuse d'accorder ou d'interdire un droit qu'il n'a pas), plus, pour le bot lui-même, `rights`
+ * limités à ce qu'il a dans la catégorie.
+ */
+export function raidChannelOverwrites(o: { locked: boolean; me: string; overwrites: Overwrite[]; botInModel: bigint; botInParent: bigint; rights?: bigint }): Overwrite[] | undefined {
+  if (o.locked) return undefined;
+  const rights = o.rights ?? 0n;
+  const own = o.overwrites.find(x => x.id === o.me);
+  const copied = o.overwrites.filter(x => x.id !== o.me).map(x => ({ id: x.id, type: x.type, allow: x.allow & o.botInModel, deny: x.deny & o.botInModel }));
+  return [...copied, {
+    id: o.me, type: 1,
+    allow: ((own?.allow ?? 0n) & o.botInModel) | (rights & o.botInParent),
+    deny: (own?.deny ?? 0n) & ~rights & o.botInModel,
+  }];
+}
 
 /** Refus de Discord à la création, en code pour le site (Administration › Discord l'explique). */
 export function raidChannelError(e: unknown): RaidChannelError {
@@ -59,6 +85,8 @@ export function createRaidChannels(api: Api, discord: RaidChannelDiscord, log: L
   const unreported = new Map<string, Created>();
   /** Salons en erreur (renommage, suppression) : pas de nouvel essai avant cette heure. */
   const blocked = new Map<number, number>();
+  /** Dernier renommage réussi de chaque salon. */
+  const renamed = new Map<number, number>();
   let running = false;
 
   async function report(c: Created) {
@@ -69,9 +97,7 @@ export function createRaidChannels(api: Api, discord: RaidChannelDiscord, log: L
   async function createAll(list: RaidChannelWork["create"]) {
     const refused = new Set<string>();
     for (const c of list) {
-      if (refused.has(c.groupId)) continue;
-      const pending = unreported.get(c.raidId);
-      if (pending) { await report(pending); continue; }
+      if (refused.has(c.groupId) || unreported.has(c.raidId)) continue;
       let channelId: string;
       try {
         channelId = await discord.create({ guildId: c.guildId, modelChannelId: c.modelChannelId, name: c.name });
@@ -104,15 +130,21 @@ export function createRaidChannels(api: Api, discord: RaidChannelDiscord, log: L
     if (running) return;
     running = true;
     try {
+      // Salons créés dont le rapport au site a échoué : rapportés d'abord, que leur raid attende encore ou non
+      for (const c of [...unreported.values()]) {
+        try { await report(c); } catch (e) { log.warn(`Salon ${c.channelId} toujours pas rapporté au site`, e instanceof Error ? e.message : e); }
+      }
       const work = await api.raidChannels();
       try { await createAll(work.create); } catch (e) { log.warn("Salons des raids non créés", e instanceof Error ? e.message : e); }
       for (const r of work.rename) {
+        if (now() - (renamed.get(r.id) ?? -Infinity) < RENAME_EVERY_MS) continue;
         await guarded(r.id, "renommage", async () => {
           await discord.rename(r.channelId, r.name);
           if (r.notice) {
             try { await discord.edit(r.notice.channelId, r.notice.messageId, noticeText({ channelId: r.channelId, raidName: r.raidName, scheduledAt: r.scheduledAt, lang: r.lang })); }
             catch (e) { log.warn(`Ligne du salon ${r.channelId} non mise à jour`, e instanceof Error ? e.message : e); }
           }
+          renamed.set(r.id, now());
           await api.raidChannelRenamed(r.id, r.name);
         });
       }
