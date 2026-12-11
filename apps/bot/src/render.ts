@@ -34,7 +34,7 @@ export function escapeMd(s: string) {
 
 /**
  * Annonce aérée (choix de Flo, 11/12/2026, maquette A) : un cadratin entre les infos d'une ligne du bandeau, et une ligne
- * vide (espace insécable de largeur nulle : Discord retire les retours à la ligne en fin de champ) sous chaque colonne.
+ * vide (espace sans chasse : Discord retire les retours à la ligne en fin de champ) sous chaque colonne.
  */
 const GAP = "\u2003";
 const AIR = "\n\u200b";

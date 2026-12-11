@@ -32,19 +32,20 @@ export async function importKnownRecipes(db: Db, ch: Pick<typeof characters.$inf
   const kept = [...bySpell, ...byItem].filter(r => lines.has(r.skillLine));
   const spells = [...new Set(kept.map(r => r.spellId))].slice(0, MAX_RECIPES);
   if (spells.length) {
-    await db.insert(characterRecipes).values(spells.map(spellId => ({ characterId: ch.id, spellId, status: "known" as const })))
-      .onConflictDoUpdate({ target: [characterRecipes.characterId, characterRecipes.spellId], set: { status: "known", updatedAt: new Date() } });
-    // Métiers relevés : leurs patrons « connus » absents du relevé sont retirés
-    const covered = [...new Set(kept.map(r => r.skillLine))];
-    await db.delete(characterRecipes).where(and(
-      eq(characterRecipes.characterId, ch.id), eq(characterRecipes.status, "known"), notInArray(characterRecipes.spellId, spells),
-      inArray(characterRecipes.spellId, db.select({ s: gameRecipes.spellId }).from(gameRecipes).where(inArray(gameRecipes.skillLine, covered))),
-    ));
+    await db.transaction(async tx => {
+      await tx.insert(characterRecipes).values(spells.map(spellId => ({ characterId: ch.id, spellId, status: "known" as const })))
+        .onConflictDoUpdate({ target: [characterRecipes.characterId, characterRecipes.spellId], set: { status: "known", updatedAt: new Date() } });
+      // Métiers relevés : leurs patrons « connus » absents du relevé sont retirés
+      const covered = [...new Set(kept.map(r => r.skillLine))];
+      await tx.delete(characterRecipes).where(and(
+        eq(characterRecipes.characterId, ch.id), eq(characterRecipes.status, "known"), notInArray(characterRecipes.spellId, spells),
+        inArray(characterRecipes.spellId, tx.select({ s: gameRecipes.spellId }).from(gameRecipes).where(inArray(gameRecipes.skillLine, covered))),
+      ));
+    });
   }
-  // Inconnus : identifiants qui ne correspondent à aucune recette de la base, ou d'un métier que le perso n'a pas
-  const foundSpells = new Set(bySpell.filter(r => lines.has(r.skillLine)).map(r => r.spellId));
+  // Inconnus : identifiants absents de la base (un patron d'un métier que le perso n'a pas est ignoré sans être compté)
   const foundItems = new Set(byItem.filter(r => lines.has(r.skillLine)).map(r => r.itemId));
-  const unknown = body.spellIds.filter(s => !foundSpells.has(s)).length + body.itemIds.filter(i => !foundItems.has(i)).length;
+  const unknown = body.spellIds.length - bySpell.length + body.itemIds.filter(i => !foundItems.has(i)).length;
   return { known: spells.length, unknown };
 }
 

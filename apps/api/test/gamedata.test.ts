@@ -285,8 +285,8 @@ describe("patrons des persos et « qui crafte quoi »", () => {
       name: "Remplacée", professions: { prof1: { name: "Leatherworking", skill: 300 }, prof2: { name: "", skill: 0 }, cooking: 0, fishing: 0, firstAid: 0 },
     })).json().character;
     const mine = async () => (await c.get(`/api/characters/${ch.id}/recipes`)).json().recipes.map((x: { spellId: number; status: string }) => `${x.spellId}:${x.status}`).sort();
-    // 7418 : Enchantement (relevé dans la fenêtre d'un autre) ; le perso est seulement travailleur du cuir
-    expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [2152, 19100, 7418], professions: ["Leatherworking"] })).json()).toEqual({ known: 2, unknown: 1 });
+    // 7418 : Enchantement (relevé dans la fenêtre d'un autre) ; le perso est seulement travailleur du cuir : ignoré, pas « inconnu »
+    expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [2152, 19100, 7418], professions: ["Leatherworking"] })).json()).toEqual({ known: 2, unknown: 0 });
     expect(await mine()).toEqual(["19100:known", "2152:known"]);
     // Recherché en jeu, puis nouveau relevé du Travail du cuir : 19100 n'y est plus (relevé à tort), le recherché reste
     await c.post(`/api/characters/${ch.id}/recipes/wanted`, { add: [15090] });
@@ -295,6 +295,13 @@ describe("patrons des persos et « qui crafte quoi »", () => {
     // Sans patron d'un métier dans le relevé, ce métier ne bouge pas
     expect((await c.post(`/api/characters/${ch.id}/recipes/import`, { spellIds: [], professions: ["Leatherworking"] })).json()).toEqual({ known: 0, unknown: 0 });
     expect(await mine()).toEqual(["19080:wanted", "2152:known"]);
+    // Deux métiers : le relevé du Travail du cuir ne touche pas à l'Enchantement
+    const both = (await c.post("/api/characters", {
+      name: "Deuxmetiers", professions: { prof1: { name: "Leatherworking", skill: 300 }, prof2: { name: "Enchanting", skill: 300 }, cooking: 0, fishing: 0, firstAid: 0 },
+    })).json().character;
+    await c.post(`/api/characters/${both.id}/recipes/import`, { spellIds: [2152, 19100, 7418], professions: ["Leatherworking", "Enchanting"] });
+    await c.post(`/api/characters/${both.id}/recipes/import`, { spellIds: [2152], professions: ["Leatherworking", "Enchanting"] });
+    expect((await c.get(`/api/characters/${both.id}/recipes`)).json().recipes.map((x: { spellId: number }) => x.spellId).sort()).toEqual([2152, 7418]);
   });
 
   it("enregistre l'objet choisi dans la base pour l'équipement", async () => {

@@ -5356,11 +5356,36 @@ do
   fire("TRADE_SKILL_SHOW")
   assert(me.recipes.Leatherworking.s2152 and not me.recipes.Leatherworking.s2153, "liste d'un autre joueur : rien relevé")
   fire("TRADE_SKILL_CLOSE")
-  -- Export : seulement ses métiers ; un ancien relevé d'un autre métier est retiré de la sauvegarde
+  C_TradeSkillUI.IsTradeSkillLinked = nil
+  -- Liste pas encore prête (chargement, changement de métier) : rien ; prête, fenêtre ouverte : relevée
+  base = { professionName = "Leatherworking", professionID = 165, skillLevel = 150, maxSkillLevel = 225 }
+  local ready = false
+  C_TradeSkillUI.IsTradeSkillReady = function() return ready end
+  fire("TRADE_SKILL_SHOW")
+  assert(me.recipes.Leatherworking.s2152 and not me.recipes.Leatherworking.s2153, "liste pas prête : rien relevé")
+  ready = true
+  fire("TRADE_SKILL_LIST_UPDATE")
+  assert(me.recipes.Leatherworking.s2153 and not me.recipes.Leatherworking.s2152, "liste prête, fenêtre ouverte : relevée")
+  fire("TRADE_SKILL_CLOSE")
+  -- Reconnu par sa ligne de compétence quand le nom diffère : rangé sous le nom du métier du perso
+  base = { professionName = "Leatherworking (Forever)", professionID = 165, skillLevel = 150, maxSkillLevel = 225 }
+  learned = { [2152] = true }
+  fire("TRADE_SKILL_SHOW")
+  assert(me.recipes.Leatherworking.s2152 and not me.recipes["Leatherworking (Forever)"], "reconnu par la ligne : nom du métier du perso")
+  fire("TRADE_SKILL_CLOSE")
+  -- Métier secondaire absent de GetProfessions (Secourisme) : relevé quand même
+  base = { professionName = "First Aid", professionID = 129, skillLevel = 225, maxSkillLevel = 300 }
+  learned = { [3275] = true }
+  C_TradeSkillUI.GetAllRecipeIDs = function() return { 3275, 3276 } end
+  fire("TRADE_SKILL_SHOW")
+  assert(me.recipes["First Aid"] and me.recipes["First Aid"].s3275, "métier secondaire relevé")
+  fire("TRADE_SKILL_CLOSE")
+  -- Export : seulement ses métiers (patrons et niveaux ; un ancien relevé d'un autre métier n'est pas envoyé)
   me.recipes.Enchanting = { s7777 = true }
+  me.skills.Enchanting = { 300, 300 }
   local out = ns.Export.Build()
-  assert(out:find("\nR;Leatherworking;s2152,s2160\n") and not out:find("R;Enchanting"), "export : ses métiers seulement")
-  assert(not me.recipes.Enchanting, "ancien relevé d'un autre métier retiré")
+  assert(out:find("\nR;Leatherworking;s2152\n") and out:find("\nR;First Aid;s3275\n"), "export : ses métiers")
+  assert(not out:find("Enchanting"), "export : ni patrons ni niveau d'un métier qu'il n'a pas")
   C_TradeSkillUI = realT
 end
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,

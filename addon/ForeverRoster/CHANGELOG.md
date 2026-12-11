@@ -4,11 +4,11 @@ Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la sectio
 
 ## 1.7.10
 
-- **Known patterns, fixed**: the website sometimes said a player knew a pattern they didn't have. The addon now only reads the window of your own professions, never another player's list, and each reading replaces the previous one for that profession. Open each of your professions once in game, then sync: patterns recorded by mistake disappear from the website.
+- **Known patterns, fixed**: the website sometimes said a player knew a pattern they didn't have. The addon now only reads your own profession windows, never another player's list, and each reading replaces the previous one for that profession, including patterns ticked “I know it” by hand on the website. Open each of your professions once in game, then sync: patterns recorded by mistake disappear from the website.
 
 Français :
 
-- **Patrons connus, corrigé** : le site disait parfois qu'un joueur connaissait un patron qu'il n'avait pas. L'addon ne relève plus que la fenêtre de tes propres métiers, jamais la liste d'un autre joueur, et chaque relevé remplace le précédent pour ce métier. Ouvre une fois chacun de tes métiers en jeu, puis synchronise : les patrons relevés à tort disparaissent du site.
+- **Patrons connus, corrigé** : le site disait parfois qu'un joueur connaissait un patron qu'il n'avait pas. L'addon ne lit plus que la fenêtre de tes propres métiers, jamais la liste d'un autre joueur, et chaque relevé remplace le précédent pour ce métier, y compris les patrons cochés « Je le connais » à la main sur le site. Ouvre une fois chacun de tes métiers en jeu, puis synchronise : les patrons relevés à tort disparaissent du site.
 
 ## 1.7.9
 

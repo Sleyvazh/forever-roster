@@ -19,19 +19,29 @@ local function ownProfessions()
   for i = 1, 6 do
     if idx[i] then
       local name, _, _, _, _, _, line = GetProfessionInfo(idx[i])
-      if name and name ~= "" then own.names[name] = true any = true end
-      if tonumber(line) then own.ids[tonumber(line)] = true end
+      if name and name ~= "" then
+        own.names[name] = true any = true
+        if tonumber(line) then own.ids[tonumber(line)] = name end
+      end
     end
   end
   return any and own or nil
 end
-local function isOwn(own, ...)
-  if not own then return true end
-  for i = 1, select("#", ...) do
-    local v = select(i, ...)
-    if v and (own.names[v] or own.ids[tonumber(v) or -1]) then return true end
+-- Métiers secondaires (Secourisme, Cuisine, Pêche) : toujours au perso, même si GetProfessions ne les donne pas
+local SECONDARY_IDS = { [129] = true, [185] = true, [356] = true }
+local SECONDARY_NAMES = { ["First Aid"] = true, Secourisme = true, Cooking = true, Cuisine = true, Fishing = true, ["Pêche"] = true } -- nolocale
+-- Nom sous lequel ranger un métier du perso (le sien, s'il est reconnu par sa ligne de compétence), nil sinon.
+-- Sans liste des métiers (API absente) : accepté tel quel.
+local function ownName(own, name, parentName, id, parentId)
+  if not own then return name end
+  for _, v in ipairs({ name, parentName }) do
+    if v and own.names[v] then return v end
   end
-  return false
+  for _, v in ipairs({ tonumber(id), tonumber(parentId) }) do
+    if own.ids[v] then return own.ids[v] end
+  end
+  if SECONDARY_NAMES[name] or SECONDARY_IDS[tonumber(id) or -1] then return name end
+  return nil
 end
 -- Liste d'un autre joueur (lien de métier, guilde, commande) : le jeu le dit quand il sait
 local function othersList(T)
@@ -40,6 +50,17 @@ local function othersList(T)
       local ok, yes = pcall(T[f])
       if ok and yes then return true end
     end
+  end
+  return false
+end
+-- Liste pas encore chargée, ou en train de changer de métier : relevé reporté à la mise à jour suivante
+local function notReady(T)
+  local okR, ready = true, true
+  if T.IsTradeSkillReady then okR, ready = pcall(T.IsTradeSkillReady) end
+  if okR and ready == false then return true end
+  if T.IsDataSourceChanging then
+    local ok, changing = pcall(T.IsDataSourceChanging)
+    if ok and changing then return true end
   end
   return false
 end
@@ -53,7 +74,8 @@ local function scan(numFn, infoFn, recipeLinkFn, itemLinkFn, nameFn)
   if not numFn then return end
   local prof = nameFn and nameFn()
   if not prof or prof == "" or prof == "UNKNOWN" then return end
-  if not isOwn(ownProfessions(), prof) then return end
+  prof = ownName(ownProfessions(), prof)
+  if not prof then return end
   local db = ns.charDB()
   db.recipes[prof] = db.recipes[prof] or {}
   local list, n = db.recipes[prof], 0
@@ -79,7 +101,11 @@ local function remember(prof, rank, maxRank)
 end
 
 local function scanTradeSkill()
-  if GetTradeSkillLine then remember(GetTradeSkillLine()) end
+  if GetTradeSkillLine then
+    local prof, rank, maxRank = GetTradeSkillLine()
+    prof = prof and ownName(ownProfessions(), prof)
+    if prof then remember(prof, rank, maxRank) end
+  end
   scan(GetNumTradeSkills, function(i) local name, kind = GetTradeSkillInfo(i) return name, kind end,
     GetTradeSkillRecipeLink, GetTradeSkillItemLink, function() return (GetTradeSkillLine()) end)
 end
@@ -94,8 +120,9 @@ local function scanModern()
   local line = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo() or (T.GetTradeSkillLine and { professionName = (T.GetTradeSkillLine()) })
   local prof = type(line) == "table" and (line.professionName or line.parentProfessionName) or nil
   if not prof or prof == "" then return end
-  if not tradeOpen or othersList(T) then return end
-  if not isOwn(ownProfessions(), prof, line.parentProfessionName, line.professionID, line.parentProfessionID) then return end
+  if not tradeOpen or othersList(T) or notReady(T) then return end
+  prof = ownName(ownProfessions(), prof, line.parentProfessionName, line.professionID, line.parentProfessionID)
+  if not prof then return end
   remember(prof, line.skillLevel, line.maxSkillLevel)
   local db = ns.charDB()
   local old, found, n, any = db.recipes[prof] or {}, {}, 0, false
@@ -166,14 +193,16 @@ local function captureLines(quiet)
     end
   end)
   local db = ns.charDB()
-  for prof, v in pairs(db.skills or {}) do add(prof, v[1], v[2]) end
-  if profs == 0 and not quiet then ns.print(L["aucun métier lu : ouvre une fois chaque fenêtre de métier, puis actualise l'export."]) end
+  -- Seulement ses métiers (un niveau vu dans la fenêtre d'un autre avant la 1.7.10 n'est pas envoyé)
   local own = ownProfessions()
+  for prof, v in pairs(db.skills or {}) do
+    if ownName(own, prof) == prof then add(prof, v[1], v[2]) end
+  end
+  if profs == 0 and not quiet then ns.print(L["aucun métier lu : ouvre une fois chaque fenêtre de métier, puis actualise l'export."]) end
   for prof, list in pairs(db.recipes or {}) do
-    if isOwn(own, prof) then
+    -- Relevé d'un métier que le perso n'a pas (ou plus) : gardé, pas envoyé
+    if ownName(own, prof) == prof then
       for key in pairs(list) do lines[#lines + 1] = { "R", prof, key } end
-    else
-      db.recipes[prof] = nil -- relevé d'un métier que le perso n'a pas (ou plus)
     end
   end
   -- Chaque partie est protégée : une erreur (API du jeu différente) n'empêche pas d'exporter le reste
