@@ -9,7 +9,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { decodeBlp, fetchBlp } from "./blp";
+import { BlpRefused, decodeBlp, fetchBlp } from "./blp";
 import { cropBox, findRoleAtlases, ROLE_ATLAS, type RoleKey } from "./roles";
 import { downloadDb2, latestBuild } from "./source";
 
@@ -25,7 +25,13 @@ for (const role of Object.keys(ROLE_ATLAS) as RoleKey[]) {
   const c = crops[role];
   if (!c) { failed.push(`${role} (atlas ${ROLE_ATLAS[role]} introuvable)`); continue; }
   if (!textures.has(c.fileDataId)) {
-    const blp = await fetchBlp(c.fileDataId, BRANCHES);
+    let blp: Buffer | null;
+    try { blp = await fetchBlp(c.fileDataId, BRANCHES); } catch (err) {
+      // wago.tools refuse pour l'instant (trop de demandes, panne) : rôle suivant, à relancer plus tard
+      if (!(err instanceof BlpRefused)) throw err;
+      failed.push(`${role} (texture ${c.fileDataId} refusée par wago.tools : relancer plus tard)`);
+      continue;
+    }
     textures.set(c.fileDataId, blp ? decodeBlp(blp, 4096) : null);
   }
   const img = textures.get(c.fileDataId);

@@ -91,6 +91,8 @@ describe("téléchargement des fichiers BLP (wago.tools)", () => {
       calls.push(branch);
       const next = plan[branch]?.shift() ?? 404;
       if (next === -1) throw new TypeError("fetch failed");
+      // -2 : réponse 200 dont le corps n'arrive pas (délai dépassé pendant le téléchargement)
+      if (next === -2) return { ok: true, status: 200, headers: new Headers(), arrayBuffer: () => Promise.reject(new DOMException("The operation timed out.", "TimeoutError")) };
       const [status, headers] = Array.isArray(next) ? next : [next, {}];
       return new Response(status === 200 ? BLP : "non", { status, headers });
     }) as unknown as typeof fetch;
@@ -123,6 +125,13 @@ describe("téléchargement des fichiers BLP (wago.tools)", () => {
     expect(w.list).toEqual([2000, 4000]);
     const n = fake({ wowf: [-1, -1, -1] });
     await expect(fetchBlp(1, BR, n.impl, waits().wait)).rejects.toBeInstanceOf(BlpRefused);
+  });
+  it("corps coupé en cours de téléchargement : nouvel essai, puis BlpRefused (pas « illisible »)", async () => {
+    const f = fake({ wowf: [-2, 200] }), w = waits();
+    expect(await fetchBlp(1, BR, f.impl, w.wait)).not.toBeNull();
+    expect(w.list).toEqual([2000]);
+    const g = fake({ wowf: [-2, -2, -2] });
+    await expect(fetchBlp(1, BR, g.impl, waits().wait)).rejects.toBeInstanceOf(BlpRefused);
   });
   it("absent d'une branche, présent dans une autre", async () => {
     const f = fake({ wow_classic: [200] }), w = waits();

@@ -111,15 +111,17 @@ export async function fetchBlp(fid: number, branches: string[], fetchImpl: typeo
   for (const branch of branches) {
     for (let attempt = 1; attempt <= TRIES; attempt++) {
       let res: Response;
+      let buf: Buffer | null = null;
       try {
         res = await fetchImpl(`https://wago.tools/api/casc/${fid}?download&branch=${encodeURIComponent(branch)}`, { signal: AbortSignal.timeout(20_000) });
+        // Le corps aussi : un délai dépassé pendant le téléchargement est un refus (nouvel essai), pas un fichier illisible
+        if (res.ok) buf = Buffer.from(await res.arrayBuffer());
       } catch (err) {
         if (attempt === TRIES) { refused = (err as Error).message || "réseau"; break; }
         await wait(PAUSES[attempt - 1]!);
         continue;
       }
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
+      if (buf) {
         if (buf.toString("latin1", 0, 4) === "BLP2") return buf;
         break;
       }
