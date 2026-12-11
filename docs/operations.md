@@ -376,14 +376,19 @@ caractéristiques ; le toucher ne compte que jusqu'au cap (8 % contre un boss de
 - **Raids connus** : Barrow Deeps (`bd`) et Hyjal Summit (`hyjal`, alias « Mount Hyjal ») dans `RAID_INSTANCES`
   (`packages/game-data/src/prep.ts`), boss dans l'ordre des hauts faits, sans identifiant de rencontre ni de PNJ (aucune
   source ne les donne au 11/12 : l'addon compare le nom et apprend le PNJ au premier combat). Leurs bilans remplissent
-  le catalogue du butin (`loot_catalog`), la Préparation propose leurs boss, la soft reserve a son catalogue.
+  le catalogue du butin (`loot_catalog`), la Préparation propose leurs boss, la soft reserve a son catalogue. La soft
+  reserve et la liste du butin d'un raid lisent le catalogue sous le nom tapé et sous l'instance reconnue (« Hyjal
+  jeudi » : les bilans de Hyjal Summit), pour tous les raids connus.
 - **Tables relevées** : `packages/game-data/src/raid-loot.ts` : `RAID_LOOT` (butin des boss par raid, avec la page de
   référence), `RAID_TOKENS` (jetons du Tier 1 et leur boss quand on le connaît), `TIER1_SETS` (18 sets 2098 à 2115).
   Une pièce de set prend la provenance de son jeton (« Onyxia's Lair · Onyxia · jeton Corrupted Helm of the Warden »).
 - **Ordre des provenances** (`apps/api/src/lib/bis-sources.ts`, module BiS et ligne V du FRG) : correction d'admin >
   tables par numéro (`BIS_SOURCE_SEED`, `RAID_LOOT`, Tier 1) > table par nom (un objet qui a sa provenance par numéro ne
-  concourt pas : « Grovekeeper Kilt » de raid et d'artisan gardent chacun la leur) > catalogue de nos raids (boss nommé
-  le plus vu, sinon le trash ; `from: "catalog"`) > données du jeu (`auto`).
+  concourt pas : « Grovekeeper Kilt » de raid et d'artisan gardent chacun la leur) > catalogue des bilans (`from:
+  "catalog"`) > données du jeu (`auto`). Le catalogue est partagé par tous les groupes du site et vient de l'addon : il ne
+  compte que pour un raid connu de `RAID_INSTANCES` (nom, alias, ou reconnu dans le nom du raid : « Hyjal jeudi »), et
+  le boss n'est affiché que s'il est l'un des siens (sinon le raid seul) ; un boss nommé avant le trash, puis le plus vu,
+  puis le plus récent.
 - **Stats externes « à confirmer »** : `packages/game-data/src/raid-items-web.ts` (`RAID_ITEMS_WEB`, vide au 11/12) donne
   les stats d'un objet relevé qu'aucun cache du jeu n'a encore, avec le site et la page. Le module BiS le montre avec la
   pastille « ⚠ à confirmer » (« Stats et provenance lues sur <site>, pas encore vues en jeu. ») ; dès que `game_items`

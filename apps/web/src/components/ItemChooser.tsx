@@ -246,7 +246,8 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
                       <span className={`ic-n num${r.score.hit > 0 ? " t-ok" : ""}`}>{r.score.hit > 0 ? `${String(r.score.hit).replace(".", lang === "en" ? "." : ",")} %` : "—"}</span>
                       <span className={`ic-st t-${src?.tone ?? "warn"}`}>{src?.text ?? ""}</span>
                     </button>
-                    {admin && <button type="button" className="link ic-admin" onClick={() => void toggleUnobtainable(bisData!.profile!.key, r.item, qc)}>{t("Marquer non obtenable")}</button>}
+                    {/* Objet « à confirmer » : dans aucune base, rien à corriger (il disparaît quand le jeu l'apporte) */}
+                    {admin && !note && <button type="button" className="link ic-admin" onClick={() => void toggleUnobtainable(bisData!.profile!.key, r.item, qc)}>{t("Marquer non obtenable")}</button>}
                   </li>
                 );
               })}

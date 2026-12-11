@@ -33,12 +33,13 @@ const shot = async (page: Page, name: string, el?: string) => {
 };
 
 /** Compte, session, objets réels et Druide Feral Félin Tauren (Nature's Reach 2/2) ; renvoie l'identifiant du perso. */
-async function feralCat(context: BrowserContext): Promise<string> {
+async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean } = {}): Promise<string> {
   // Compte et session créés en base : la suite entière ne dépasse pas la limite de 20 connexions par quart d'heure
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
   const email = `tournicoti-${Date.now()}@example.test`;
   const me = (await db.query("INSERT INTO users (email, email_verified_at, password_hash, display_name) VALUES ($1, now(), '$argon2id$v=19$m=19456,t=2,p=1$aW5jb25udQ$aW5jb25udWluY29ubnVpbmNvbm51', 'Tournicoti') RETURNING id", [email])).rows[0].id as string;
+  if (opts.siteAdmin) await db.query("UPDATE users SET site_admin = true WHERE id = $1", [me]);
   const token = randomBytes(32).toString("base64url");
   await db.query("INSERT INTO sessions (user_id, token_hash, csrf_token, expires_at) VALUES ($1, $2, $3, now() + interval '1 day')",
     [me, createHash("sha256").update(token).digest("hex"), randomBytes(32).toString("base64url")]);
@@ -144,7 +145,8 @@ test("BiS du Félin : toucher, proposition, classement et poids", async ({ page,
 });
 
 test("objet à confirmer : étiquette et infobulle", async ({ page, context }) => {
-  const char = await feralCat(context);
+  // Admin du site : « Marquer non obtenable » n'est pas proposé pour cet objet (il n'est dans aucune base)
+  const char = await feralCat(context, { siteAdmin: true });
   // Un casque que seul un site externe connaît (raid-items-web.ts) : ajouté à la réponse réelle du site
   const NOTE = "Stats et provenance lues sur CoachCarry, pas encore vues en jeu.";
   await page.route("**/api/bis/druid-feral-cat/items", async route => {
@@ -177,6 +179,10 @@ test("objet à confirmer : étiquette et infobulle", async ({ page, context }) =
   await head.click();
   const row = page.getByRole("dialog").locator(".ic-row.bis", { hasText: "Crown of the Crescent Hunt" });
   await expect(row.locator(".tag.warn")).toHaveText("⚠ À confirmer");
+  const li = page.locator(".ic-bisli", { hasText: "Crown of the Crescent Hunt" });
+  await expect(li).toHaveCount(1);
+  await expect(li.getByRole("button", { name: "Marquer non obtenable" })).toHaveCount(0);
+  await expect(page.locator(".ic-bisli", { hasText: "Feralheart Cap" }).getByRole("button", { name: "Marquer non obtenable" })).toHaveCount(1);
   await row.hover();
   await expect(page.getByRole("tooltip")).toContainText(NOTE);
   await shot(page, "bis-a-confirmer-choix.png", "dialog");
