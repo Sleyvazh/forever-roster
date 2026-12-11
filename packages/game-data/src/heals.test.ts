@@ -72,13 +72,13 @@ describe("plan des soins (modèle)", () => {
 
   it("bornes et nettoyage", () => {
     const s = sanitizeHeals({ base: { version: 0, lines: [L("m", { cls: "Mage", dispels: ["magic", "curse", "curse"], groups: [0, 3, 9, 3], note: "x".repeat(200) })] }, bosses: [], updatedAt: null });
-    expect(s.base.lines[0]).toMatchObject({ dispels: ["curse"], groups: [3] });
-    expect(s.base.lines[0].note).toHaveLength(120);
+    expect(s.base.lines[0]!).toMatchObject({ dispels: ["curse"], groups: [3] });
+    expect(s.base.lines[0]!.note).toHaveLength(120);
     const many = sanitizeHeals({ base: { version: 0, lines: Array.from({ length: 30 }, (_, i) => L(`p${i}`)) },
       bosses: Array.from({ length: 35 }, (_, i) => ({ name: `Boss ${i}`, plan: { version: 0, lines: [L("a", { tanks: ["1", "2", "3", "4", "5", "6", "7"] })] } })), updatedAt: null });
     expect(many.base.lines).toHaveLength(24);
     expect(many.bosses).toHaveLength(30);
-    expect(many.bosses[0].plan.lines[0].tanks).toHaveLength(6);
+    expect(many.bosses[0]!.plan.lines[0]!.tanks).toHaveLength(6);
     // Deux lignes du même joueur dans un plan : la première reste ; deux plans du même boss : le premier reste
     const dup = sanitizeHeals({ base: { version: 0, lines: [L("a", { groups: [1] }), L("a", { groups: [2] })] },
       bosses: [{ name: "Bandalar", plan: { version: 0, lines: [] } }, { name: "bandalar", plan: { version: 0, lines: [] } }], updatedAt: null });
@@ -89,12 +89,12 @@ describe("plan des soins (modèle)", () => {
   it("versions : seuls les plans changés prennent l'heure", () => {
     const prev: RaidHeals = { base: { lines: [L("a")], version: 5 }, bosses: [{ name: "Bandalar", plan: { lines: [L("b")], version: 6 } }], updatedAt: null };
     const next = structuredClone(prev);
-    next.bosses[0].plan.lines[0].groups = [1];
+    next.bosses[0]!.plan.lines[0]!.groups = [1];
     next.bosses.push({ name: "Ancient of Decay", plan: { lines: [L("c")], version: 0 } });
     const out = stampVersions(prev, next, 99);
     expect(out.base.version).toBe(5);
-    expect(out.bosses[0].plan.version).toBe(99);
-    expect(out.bosses[1].plan.version).toBe(99);
+    expect(out.bosses[0]!.plan.version).toBe(99);
+    expect(out.bosses[1]!.plan.version).toBe(99);
     // Version envoyée par le client ignorée : un plan inchangé garde celle du serveur
     const forged = structuredClone(prev);
     forged.base.version = 1000;

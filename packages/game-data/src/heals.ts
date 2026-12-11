@@ -104,11 +104,11 @@ export function fillFromCompo(people: HealPerson[], tanks: string[], groups: num
   const onTanks = healers.filter(p => p.cls === "Priest" || p.cls === "Paladin");
   const onGroups = healers.filter(p => !(p.cls === "Priest" || p.cls === "Paladin"));
   onTanks.forEach((p, i) => {
-    if (tanks.length && i < tanks.length * 2) lines.get(p.key)!.tanks.push(tanks[i % tanks.length]);
+    if (tanks.length && i < tanks.length * 2) lines.get(p.key)!.tanks.push(tanks[i % tanks.length]!);
     else onGroups.push(p);
   });
   if (onGroups.length) {
-    for (let g = 1; g <= groups; g++) lines.get(onGroups[(g - 1) % onGroups.length].key)!.groups.push(g);
+    for (let g = 1; g <= groups; g++) lines.get(onGroups[(g - 1) % onGroups.length]!.key)!.groups.push(g);
   }
   const all = [...lines.values()];
   for (const d of DISPELS) {
