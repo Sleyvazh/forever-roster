@@ -1,5 +1,5 @@
 import {
-  BIS_PROFILES, BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, itemFaction, SKILL_LINE_NAMES, WEIGHT_KEYS,
+  BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, SKILL_LINE_NAMES, WEIGHT_KEYS,
   type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type ItemDetails, type Weights,
 } from "@forever/game-data";
 import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
@@ -8,6 +8,7 @@ import { z } from "zod";
 import { bisWeights, gameHotfixes, gameItems, gameRecipes, itemOverrides, users } from "../db/schema";
 import { TABLE_HASH } from "../gamedata/dbcache";
 import { audit } from "../lib/audit";
+import { catalogSources, hasNumberedSource, staticSource } from "../lib/bis-sources";
 import { membership, requireRole } from "../lib/groups";
 import { forbidden, notFound, parse } from "../lib/http";
 import { N } from "../lib/i18n";
@@ -27,7 +28,7 @@ const sourceSchema = z.object({
   kind: z.enum(["drop", "quest", "craft", "vendor", "reputation", "pvp", "world", "raid", "other"]),
   where: text.optional(), npc: text.optional(), profession: text.optional(), skill: z.int().min(1).max(450).optional(),
   cost: text.optional(), faction: text.optional(), standing: z.enum(["neutral", "friendly", "honored", "revered", "exalted"]).optional(),
-  ref: z.url({ protocol: /^https$/ }).max(300).optional(),
+  ref: z.url({ protocol: /^https$/ }).max(300).optional(), token: text.optional(),
 }).strict();
 const overrideBody = z.object({
   unobtainable: z.boolean().optional(),
@@ -84,19 +85,23 @@ export async function bisRoutes(app: FastifyInstance) {
         or(and(gte(gameItems.reqLevel, 40), lte(gameItems.reqLevel, 60)), and(eq(gameItems.reqLevel, 0), gte(gameItems.itemLevel, 50)))));
 
     // Provenance par nom (bis-sources-web) : un seul objet par nom la reçoit, celui vu en jeu (le plus récent s'il y en
-    // a plusieurs), sinon le plus récent. Les autres homonymes (anciennes versions Classic) restent sans provenance.
+    // a plusieurs), sinon le plus récent. Les autres homonymes (anciennes versions Classic) restent sans provenance ; un
+    // objet qui a sa provenance par numéro (graine, butin des raids, Tier 1) ne concourt pas.
     const byName = new Map<string, { id: number; seen: boolean }>();
     for (const r of rows) {
-      if (!BIS_SOURCE_BY_NAME[r.name]) continue;
+      if (!BIS_SOURCE_BY_NAME[r.name] || hasNumberedSource(r.id, r.inventoryType)) continue;
       const cur = byName.get(r.name);
       if (!cur || (r.seen && !cur.seen) || (r.seen === cur.seen && r.id > cur.id)) byName.set(r.name, { id: r.id, seen: !!r.seen });
     }
+    const statics = new Map(rows.map(r => [r.id, staticSource(r, byName.get(r.name)?.id === r.id)]));
+    // Catalogue de nos raids : seulement pour les objets sans correction ni table relevée
+    const learned = await catalogSources(db, rows.filter(r => !r.sourceOverride && !statics.get(r.id)).map(r => r.id));
     const items: BisItem[] = rows.map(r => {
       const d = r.details ?? {};
       const faction = r.factionOverride === "both" ? null : r.factionOverride ?? itemFaction(r.name, d.races);
-      const seed = BIS_SOURCE_SEED[r.id] ?? (byName.get(r.name)?.id === r.id ? BIS_SOURCE_BY_NAME[r.name] : undefined);
+      const seed = statics.get(r.id);
       const source = r.sourceOverride ? { ...r.sourceOverride, from: "admin" as const }
-        : seed ? { ...seed, from: "seed" as const } : autoSource(d, r.recipe);
+        : seed ? { ...seed, from: "seed" as const } : learned.get(r.id) ?? autoSource(d, r.recipe);
       return {
         id: r.id, name: r.name, quality: r.quality, itemLevel: r.itemLevel, reqLevel: r.reqLevel, kind: r.kind, classId: r.classId, subclassId: r.subclassId,
         inventoryType: r.inventoryType, details: d, faction, pvpRank: d.pvpRank ?? 0, seen: r.seen, source, unobtainable: !!r.unobtainable,

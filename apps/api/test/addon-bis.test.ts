@@ -23,6 +23,7 @@ beforeAll(async () => {
     { id: 8345, name: "Wolfshead Helm", quality: 3, itemLevel: 45, reqLevel: 40, classId: 4, subclassId: 2, inventoryType: 1 },
     { id: 15138, name: "Onyxia Scale Cloak", quality: 4, itemLevel: 60, reqLevel: 0, classId: 4, subclassId: 1, inventoryType: 16 },
     { id: 4304, name: "Thick Leather", quality: 1, itemLevel: 40, reqLevel: 0, classId: 7, subclassId: 6, inventoryType: 0 },
+    { id: 278202, name: "Dreampiercer", quality: 4, itemLevel: 65, reqLevel: 60, classId: 2, subclassId: 6, inventoryType: 17 },
   ]).onConflictDoNothing();
 });
 afterAll(async () => { await env.close(); });
@@ -64,6 +65,13 @@ describe("FRG : listes BiS et provenances", () => {
     expect(v).toContain("V;13340;drop;329;Stratholme;Baron Rivendare;");
     // Wolfshead Helm : provenance par nom (table web) si elle existe, sinon aucune ligne
     expect(v.every(l => /^V;(13340|8345);/.test(l))).toBe(true);
+  });
+
+  it("un objet des nouveaux raids : raid · boss relevé, sans carte connue", async () => {
+    const w = await world("Sylves");
+    await db().update(characters).set({ gear: { "Main Hand": { bisId: 278202, bis: "Dreampiercer", curId: 0 } } }).where(eq(characters.id, w.thal));
+    const text = (await groupExport(db(), w.g.id, w.chef.user.id, null)).text;
+    expect(lines(text, "V")).toContain("V;278202;raid;0;Hyjal Summit;Bandalar;");
   });
 
   it("une provenance corrigée par un admin l'emporte sur la table de départ", async () => {

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gameHotfixes, gameItems, gameRecipes, groupMembers, users } from "../src/db/schema";
+import { gameHotfixes, gameItems, gameRecipes, groupMembers, itemOverrides, lootCatalog, users } from "../src/db/schema";
 import { TABLE_HASH } from "../src/gamedata/dbcache";
 import { setup, signedIn, type TestEnv } from "./helpers";
 
@@ -87,6 +87,49 @@ describe("objets candidats", () => {
 
   it("connexion requise", async () => {
     expect((await env.app.inject({ method: "GET", url: "/api/bis/druid-feral-cat/items" })).statusCode).toBe(401);
+  });
+});
+
+describe("butin des nouveaux raids", () => {
+  it("raid · boss, jeton du Tier 1, homonyme d'artisan, catalogue de nos raids, ordre des provenances", async () => {
+    const db = env.app.ctx.db;
+    const t1 = { quality: 4, itemLevel: 65, reqLevel: 60, kind: "", origin: "forever" as const, details: {} };
+    await db.insert(gameItems).values([
+      { ...t1, id: 278202, name: "Dreampiercer", classId: 2, subclassId: 6, inventoryType: 17 },
+      { ...t1, id: 280992, name: "Grovekeeper Antlers", classId: 4, subclassId: 2, inventoryType: 1 },
+      // Homonymes : pièce du set 2115 (raid) et pièce de Travail du cuir 300 (table par nom)
+      { ...t1, id: 280995, name: "Grovekeeper Kilt", classId: 4, subclassId: 2, inventoryType: 7 },
+      { ...t1, id: 273910, name: "Grovekeeper Kilt", itemLevel: 61, classId: 4, subclassId: 2, inventoryType: 7 },
+      // Absent des tables, appris par les bilans
+      { ...t1, id: 279901, name: "Test Bark Helm", classId: 4, subclassId: 2, inventoryType: 1 },
+      // De la table relevée (Elder Tangleclaw), aussi vu sous un autre boss par les bilans ; un autre corrigé par l'admin
+      { ...t1, id: 278958, name: "Greatbear Legguards", classId: 4, subclassId: 2, inventoryType: 7 },
+      { ...t1, id: 278210, name: "Moonwake Bands", classId: 4, subclassId: 2, inventoryType: 9 },
+    ]);
+    await db.insert(gameHotfixes).values([280995, 273910].map(rowId => ({ tableHash: TABLE_HASH.ItemSparse, rowId, push: 1, data: Buffer.from([1]), build: 71037 })));
+    await db.insert(lootCatalog).values([
+      { instance: "hyjal summit", boss: "Ancient of Decay", itemId: 279901, seen: 3 },
+      { instance: "hyjal summit", boss: "", itemId: 279901, seen: 5 },
+      { instance: "barrow deeps", boss: "Chillhowl", itemId: 278958, seen: 9 },
+    ]);
+    await db.insert(itemOverrides).values({ itemId: 278210, source: { kind: "drop", where: "Somewhere", npc: "Someone" } });
+
+    const { c } = await signedIn(env, "Sylvebois");
+    const items = (await c.get("/api/bis/druid-feral-cat/items")).json().items as any[];
+    const by = (id: number) => items.find(i => i.id === id);
+    expect(by(278202).source).toEqual({ kind: "raid", where: "Hyjal Summit", npc: "Bandalar", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", from: "seed" });
+    expect(by(280992).source).toMatchObject({ kind: "raid", where: "Onyxia's Lair", npc: "Onyxia", token: "Corrupted Helm of the Warden", from: "seed" });
+    expect(by(280995).source).toMatchObject({ kind: "raid", token: "Corrupted Leggings of the Warden", from: "seed" });
+    expect(by(273910).source).toMatchObject({ kind: "craft", profession: "Leatherworking", skill: 300, from: "seed" });
+    expect(by(279901).source).toEqual({ kind: "raid", where: "Hyjal Summit", npc: "Ancient of Decay", from: "catalog" });
+    expect(by(278958).source).toMatchObject({ where: "Barrow Deeps", npc: "Elder Tangleclaw", from: "seed" });
+    expect(by(278210).source).toEqual({ kind: "drop", where: "Somewhere", npc: "Someone", from: "admin" });
+    // Correction d'admin avec un jeton
+    const admin = await signedIn(env, "AdminButin");
+    await makeAdmin(admin.user.id);
+    expect((await admin.c.put("/api/bis/items/279901", { source: { kind: "raid", where: "Hyjal Summit", npc: "Elder Minderel", token: "Corrupted Gloves of the Warden" } })).statusCode).toBe(200);
+    const again = (await c.get("/api/bis/druid-feral-cat/items")).json().items as any[];
+    expect(again.find(i => i.id === 279901).source).toMatchObject({ token: "Corrupted Gloves of the Warden", from: "admin" });
   });
 });
 

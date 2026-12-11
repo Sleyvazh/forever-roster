@@ -1,4 +1,4 @@
-import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
+import { dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
+import { catalogSources, staticSource } from "../lib/bis-sources";
 import { membership } from "../lib/groups";
 import { notFound, parse } from "../lib/http";
 import { currentLines } from "../lib/professions";
@@ -40,15 +41,17 @@ const playedInGroup = (db: Db, groupId: string) => db.select({ userId: groupChar
   .where(eq(groupCharacters.groupId, groupId));
 
 /**
- * Provenance des objets visés pour le FRG (ligne V, 1.7.8) : correction d'un admin d'abord, puis table de départ par
- * objet, puis par nom (table web). Lieu d'instance traduit en identifiant de carte quand on le connaît.
+ * Provenance des objets visés pour le FRG (ligne V, 1.7.8) : correction d'un admin d'abord, puis tables relevées par
+ * numéro (graines, butin des raids, Tier 1), puis par nom (table web), puis catalogue de nos raids (lib/bis-sources.ts).
+ * Lieu d'instance traduit en identifiant de carte quand on le connaît.
  */
 export async function bisSourcesFor(db: Db, itemIds: number[]): Promise<GroupExportSource[]> {
   if (!itemIds.length) return [];
-  const rows = await db.select({ id: gameItems.id, name: gameItems.name, override: itemOverrides.source }).from(gameItems)
+  const rows = await db.select({ id: gameItems.id, name: gameItems.name, inventoryType: gameItems.inventoryType, override: itemOverrides.source }).from(gameItems)
     .leftJoin(itemOverrides, eq(itemOverrides.itemId, gameItems.id)).where(inArray(gameItems.id, itemIds));
+  const learned = await catalogSources(db, rows.filter(r => !r.override && !staticSource(r, true)).map(r => r.id));
   return rows.flatMap(r => {
-    const src = r.override ?? BIS_SOURCE_SEED[r.id] ?? BIS_SOURCE_BY_NAME[r.name];
+    const src = r.override ?? staticSource(r, true) ?? learned.get(r.id);
     if (!src) return [];
     return [{ itemId: r.id, kind: src.kind, where: src.where, npc: src.npc, profession: src.profession, mapId: src.where ? instanceMapId(src.where) : null }];
   }).sort((a, b) => itemIds.indexOf(a.itemId) - itemIds.indexOf(b.itemId));

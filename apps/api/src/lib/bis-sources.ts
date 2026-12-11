@@ -1,0 +1,45 @@
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, raidInstanceName, raidSource, tierSource, type BisSource } from "@forever/game-data";
+import { inArray } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { lootCatalog } from "../db/schema";
+
+/**
+ * Provenance d'un objet, à un seul endroit (module BiS et ligne V du FRG) : correction d'admin, puis tables relevées par
+ * numéro (graines, butin des nouveaux raids, pièces du Tier 1), puis table par nom, puis catalogue appris par les bilans
+ * de nos raids, puis données du jeu (`autoSource`, dans la route du module BiS).
+ */
+
+/** Tables relevées : graine par numéro, butin des raids, jeton du Tier 1, puis par nom (si l'objet gagne son nom). */
+export function staticSource(item: { id: number; name: string; inventoryType: number }, nameWinner: boolean): BisSource | undefined {
+  return BIS_SOURCE_SEED[item.id] ?? raidSource(item.id) ?? tierSource(item.id, item.inventoryType)
+    ?? (nameWinner ? BIS_SOURCE_BY_NAME[item.name] : undefined);
+}
+
+/**
+ * Objet qui a sa provenance par numéro : il ne concourt pas pour la provenance par nom (« Grovekeeper Kilt » du Tier 1
+ * de raid ne prend pas celle de la pièce de Travail du cuir du même nom).
+ */
+export function hasNumberedSource(id: number, inventoryType: number): boolean {
+  return !!(BIS_SOURCE_SEED[id] ?? raidSource(id) ?? tierSource(id, inventoryType));
+}
+
+/**
+ * Provenance apprise par les bilans de nos raids (`loot_catalog`) : par objet, le boss nommé le plus vu, sinon le
+ * trash (boss vide). Lieu : nom de l'instance connue (« hyjal summit » → « Hyjal Summit »).
+ */
+export async function catalogSources(db: Db, itemIds: number[]): Promise<Map<number, BisSource>> {
+  const out = new Map<number, BisSource>();
+  if (!itemIds.length) return out;
+  const rows = await db.select({ instance: lootCatalog.instance, boss: lootCatalog.boss, itemId: lootCatalog.itemId, seen: lootCatalog.seen })
+    .from(lootCatalog).where(inArray(lootCatalog.itemId, itemIds));
+  const best = new Map<number, (typeof rows)[number]>();
+  const rank = (r: (typeof rows)[number]) => [r.boss ? 1 : 0, r.seen] as const;
+  for (const r of rows) {
+    const cur = best.get(r.itemId);
+    if (!cur) { best.set(r.itemId, r); continue; }
+    const [a, b] = [rank(r), rank(cur)];
+    if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) best.set(r.itemId, r);
+  }
+  for (const [id, r] of best) out.set(id, { kind: "raid", where: raidInstanceName(r.instance), ...(r.boss ? { npc: r.boss } : {}), from: "catalog" });
+  return out;
+}
