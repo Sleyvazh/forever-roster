@@ -8,7 +8,7 @@ import { LootModePicker, LootModeTag } from "./Loot";
 import { AnswerState, QuickAnswerButtons, useQuickAnswer } from "./QuickAnswer";
 import { NumberField } from "./NumberField";
 import { RoleTag } from "./RoleIcon";
-import { TemplateChannel, useRaidTemplates, type RaidTemplate } from "./TemplateChannel";
+import { useRaidTemplates, type RaidTemplate } from "./raidTemplates";
 import { useSite } from "../site";
 import { useGameText } from "../gameText";
 import { t, tn } from "../i18n";
@@ -32,8 +32,8 @@ type Guard = (fn: () => Promise<unknown>) => Promise<void>;
 /** Un raid est « passé » 6 h après son heure. */
 const PAST_AFTER_MS = 6 * 3600e3;
 
-export function GroupRaids({ groupId, canEdit, canCreate = canEdit, guard, discordLinked = true, when: whenProp, creating, onCloseForm }: {
-  groupId: string; canEdit: boolean; /** Créer un raid : selon le réglage du groupe (officiers, ou tous les membres) */ canCreate?: boolean; guard: Guard; /** Salon Discord du groupe lié */ discordLinked?: boolean;
+export function GroupRaids({ groupId, canEdit, canCreate = canEdit, guard, when: whenProp, creating, onCloseForm }: {
+  groupId: string; canEdit: boolean; /** Créer un raid : selon le réglage du groupe (officiers, ou tous les membres) */ canCreate?: boolean; guard: Guard;
   /** Forever : À venir / Passés choisis par les onglets de la page Raids, et « + Raid » dans son en-tête. */
   when?: "next" | "past"; creating?: boolean; onCloseForm?: () => void;
 }) {
@@ -76,7 +76,7 @@ export function GroupRaids({ groupId, canEdit, canCreate = canEdit, guard, disco
         {!controlled && canCreate && !form && <button type="button" className="btn primary" onClick={() => setForm(true)}>{t("+ Nouveau raid")}</button>}
       </div>}
       {form && <NewRaid groupId={groupId} raids={raids} guard={guard} weeklyAllowed={canEdit} onClose={() => setForm(false)} />}
-      {showRec && <RecurringList groupId={groupId} templates={templates} canEdit={canEdit} guard={guard} groupLinked={discordLinked} />}
+      {showRec && <RecurringList groupId={groupId} templates={templates} canEdit={canEdit} guard={guard} />}
       {list.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>{when === "next" ? (canCreate && !controlled ? t("Aucun raid prévu. Crée le premier avec « + Nouveau raid ».") : t("Aucun raid prévu.")) : t("Aucun raid passé.")}</p>
       ) : (
@@ -209,7 +209,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
 }
 
 /** Raids récurrents : une ligne chacun, avec pause, modification et suppression. */
-function RecurringList({ groupId, templates, canEdit, guard, groupLinked }: { groupId: string; templates: RaidTemplate[]; canEdit: boolean; guard: Guard; groupLinked: boolean }) {
+function RecurringList({ groupId, templates, canEdit, guard }: { groupId: string; templates: RaidTemplate[]; canEdit: boolean; guard: Guard }) {
   const qc = useQueryClient();
   const gt = useGameText();
   const [edit, setEdit] = useState<string | null>(null);
@@ -233,7 +233,6 @@ function RecurringList({ groupId, templates, canEdit, guard, groupLinked }: { gr
             <button type="button" className="btn ghost sm" onClick={() => void guard(async () => { const r = await patch<{ created: number }>(`/groups/${groupId}/raid-templates/${tpl.id}`, { active: !tpl.active }); await refresh(); if (!tpl.active) created(r.created); else setMsg(null); })}>{tpl.active ? t("Pause") : t("Reprendre")}</button>
             <button type="button" className="btn ghost sm" aria-label={t("Supprimer le raid récurrent {name}", { name: tpl.name })} onClick={() => void guard(async () => { await del(`/groups/${groupId}/raid-templates/${tpl.id}`); await refresh(); setMsg(t("Raid récurrent supprimé (les raids déjà créés restent).")); })}>{t("Supprimer")}</button>
           </span>}
-          <TemplateChannel groupId={groupId} t={tpl} canEdit={canEdit} guard={guard} refresh={refresh} groupLinked={groupLinked} />
         </div>
       ))}
       {msg && <div className="alert ok" role="status">{msg}</div>}

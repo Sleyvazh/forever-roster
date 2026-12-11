@@ -4,14 +4,14 @@ import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, s
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "./app";
-import { characters, craftOrders, discordDeletions, groupCharacters, groupMembers, groups, raidAsks, raidSignups, raids, raidTemplates, reports, users } from "./db/schema";
+import { characters, craftOrders, discordDeletions, groupCharacters, groupMembers, groups, raidAsks, raidSignups, raids, reports, users } from "./db/schema";
 import { feedbackRoutes } from "./internal-feedback";
 import { audit } from "./lib/audit";
 import { safeEqual, sha256 } from "./lib/crypto";
 import { HttpError, badRequest, forbidden, notFound, parse } from "./lib/http";
 import { errorText, reqLang, tr } from "./lib/i18n";
 import { MAX_RAIDS_PER_GROUP } from "./lib/recurring";
-import { channelNames, EFFECTIVE_CHANNEL, KEEP_AFTER_MS, LINKED_KINDS, retirePastTemplateAnnouncements, TEMPLATE_OF_RAID, type LinkedKind } from "./lib/channels";
+import { EFFECTIVE_CHANNEL, KEEP_AFTER_MS, LINKED_KINDS, type LinkedKind } from "./lib/channels";
 import { bus } from "./lib/events";
 import { canDm, NUDGE_GRACE_MS, pendingMembers } from "./lib/reach";
 import { applyAbsencesToRaid } from "./lib/absences";
@@ -70,41 +70,23 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     return { user: u, role: m?.role ?? null };
   }
 
-  /** Groupe lié à ce salon : son salon des raids, des sorties ou des sondages, ou le salon à part de l'un de ses raids récurrents. */
+  /** Groupe lié à ce salon : son salon des raids, des sorties ou des sondages. */
   async function groupForChannel(guildId: string, channelId: string) {
     const [g] = await db.select().from(groups).where(or(
       and(eq(groups.discordGuildId, guildId), eq(groups.discordChannelId, channelId)),
       and(eq(groups.outingsGuildId, guildId), eq(groups.outingsChannelId, channelId)),
       and(eq(groups.pollsGuildId, guildId), eq(groups.pollsChannelId, channelId)),
     )).limit(1);
-    if (g) return g;
-    const [t] = await db.select({ group: groups }).from(raidTemplates).innerJoin(groups, eq(groups.id, raidTemplates.groupId))
-      .where(and(eq(raidTemplates.discordGuildId, guildId), eq(raidTemplates.discordChannelId, channelId)));
-    if (!t) throw notFound("Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.");
-    return t.group;
+    if (!g) throw notFound("Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.");
+    return g;
   }
 
-  /** Raid, son groupe et son salon effectif (celui de son raid récurrent, sinon celui du groupe). */
+  /** Raid, son groupe et son salon effectif. */
   async function loadRaid(raidId: string) {
     const [r] = await db.select({ raid: raids, group: groups, channelId: EFFECTIVE_CHANNEL }).from(raids)
-      .innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID).where(eq(raids.id, raidId));
+      .innerJoin(groups, eq(groups.id, raids.groupId)).where(eq(raids.id, raidId));
     if (!r || !r.channelId) throw notFound("Raid introuvable.");
     return { raid: r.raid, group: r.group, channelId: r.channelId };
-  }
-
-  /** Raid récurrent (de n'importe quel groupe) qui a déjà ce salon. */
-  async function templateOnChannel(channelId: string) {
-    const [t] = await db.select({ id: raidTemplates.id, name: raidTemplates.name, groupId: raidTemplates.groupId }).from(raidTemplates)
-      .where(eq(raidTemplates.discordChannelId, channelId));
-    return t ?? null;
-  }
-  /** Refus de lier au groupe (raids, commandes ou sorties) un salon déjà pris par un raid récurrent. */
-  async function refuseTemplateChannel(channelId: string, groupId: string, what: string) {
-    const t = await templateOnChannel(channelId);
-    if (t) {
-      if (t.groupId === groupId) throw badRequest("Ce salon est déjà celui du raid récurrent « {name} » : choisis un autre salon pour {what}.", { name: t.name, what });
-      throw badRequest("Ce salon est déjà celui d'un raid récurrent d'une autre guilde : choisis un autre salon pour {what}.", { what });
-    }
   }
 
   /** Persos placés dans la compo (dont le joueur est toujours membre du groupe). */
@@ -181,7 +163,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   app.post("/internal/discord/bind", async (req: FastifyRequest) => {
     const body = parse(z.object({
       code: z.string().trim().min(6).max(32), guildId: snowflake, channelId: snowflake, discordUserId: snowflake,
-      // Nom actuel du salon (affiché sur le site : salon du groupe, des commandes ou d'un raid récurrent)
+      // Nom actuel du salon (affiché sur le site : salon du groupe, des commandes, des sorties ou des sondages)
       channelName: z.string().trim().min(1).max(100).optional(),
     }), req.body);
     const hash = sha256(body.code.toUpperCase());
@@ -189,12 +171,10 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [g] = await db.select().from(groups).where(and(eq(groups.discordLinkCodeHash, hash), gt(groups.discordLinkCodeExpiresAt, now)));
     if (g) {
       const user = await officer(body.discordUserId, g.id);
-      await refuseTemplateChannel(body.channelId, g.id, "la guilde");
       await db.update(groups).set({
         discordGuildId: body.guildId, discordChannelId: body.channelId, discordChannelName: body.channelName ?? null, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null,
       }).where(eq(groups.id, g.id));
-      // Les annonces restées dans l'ancien salon sont effacées (celles des raids récurrents qui ont leur salon restent),
-      // et celles des sorties si elles n'ont pas leur salon
+      // Les annonces restées dans l'ancien salon sont effacées, et celles des sorties si elles n'ont pas leur salon
       await retireAnnouncements(db, g.id);
       await retireOutingMessages(db, g.id);
       // Les raids à venir seront (re)publiés dans ce salon
@@ -207,7 +187,6 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [o] = await db.select().from(groups).where(and(eq(groups.ordersLinkCodeHash, hash), gt(groups.ordersLinkCodeExpiresAt, now)));
     if (o) {
       const user = await officer(body.discordUserId, o.id);
-      await refuseTemplateChannel(body.channelId, o.id, "les commandes");
       if (o.pollsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sondages : choisis un autre salon pour les commandes.");
       await db.update(groups).set({
         ordersGuildId: body.guildId, ordersChannelId: body.channelId, ordersChannelName: body.channelName ?? null, ordersLinkCodeHash: null, ordersLinkCodeExpiresAt: null,
@@ -223,7 +202,6 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [so] = await db.select().from(groups).where(and(eq(groups.outingsLinkCodeHash, hash), gt(groups.outingsLinkCodeExpiresAt, now)));
     if (so) {
       const user = await officer(body.discordUserId, so.id);
-      await refuseTemplateChannel(body.channelId, so.id, "les sorties");
       if (so.discordChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des raids de la guilde : sans salon à part, les sorties y vont déjà. Choisis un autre salon pour les sorties.");
       if (so.ordersChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des commandes d'artisanat : choisis un autre salon pour les sorties.");
       if (so.pollsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sondages : choisis un autre salon pour les sorties.");
@@ -240,7 +218,6 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [sp] = await db.select().from(groups).where(and(eq(groups.pollsLinkCodeHash, hash), gt(groups.pollsLinkCodeExpiresAt, now)));
     if (sp) {
       const user = await officer(body.discordUserId, sp.id);
-      await refuseTemplateChannel(body.channelId, sp.id, "les sondages");
       if (sp.discordChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des raids de la guilde : choisis un autre salon pour les sondages (sans salon à part, ceux posés sur le site y vont déjà).");
       if (sp.ordersChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des commandes d'artisanat : choisis un autre salon pour les sondages.");
       if (sp.outingsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sorties : choisis un autre salon pour les sondages.");
@@ -259,77 +236,11 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       bus.group({ t: "polls", g: sp.id });
       return { group: { id: sp.id, name: sp.name, lang: sp.lang }, kind: "polls" as const };
     }
-    // Code du salon à part d'un raid récurrent
-    const [t] = await db.select({ template: raidTemplates, group: groups }).from(raidTemplates).innerJoin(groups, eq(groups.id, raidTemplates.groupId))
-      .where(and(eq(raidTemplates.discordLinkCodeHash, hash), gt(raidTemplates.discordLinkCodeExpiresAt, now)));
-    if (!t) throw badRequest("Code invalide ou expiré. Génère un nouveau code sur la page de la guilde.");
-    const { template, group } = t;
-    const user = await officer(body.discordUserId, group.id);
-    const what = "pour ce raid récurrent";
-    if (group.discordChannelId === body.channelId) throw badRequest("Ce salon est déjà celui de la guilde : choisis un autre salon {what}.", { what });
-    if (group.ordersChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des commandes d'artisanat : choisis un autre salon {what}.", { what });
-    if (group.outingsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sorties : choisis un autre salon {what}.", { what });
-    if (group.pollsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sondages : choisis un autre salon {what}.", { what });
-    const other = await templateOnChannel(body.channelId);
-    if (other && other.id !== template.id) {
-      if (other.groupId === group.id) throw badRequest("Ce salon est déjà celui du raid récurrent « {name} » : choisis un autre salon {what}.", { name: other.name, what });
-      throw badRequest("Ce salon est déjà celui d'un raid récurrent d'une autre guilde : choisis un autre salon {what}.", { what });
-    }
-    const [taken] = await db.select({ id: groups.id }).from(groups)
-      .where(and(ne(groups.id, group.id), or(eq(groups.discordChannelId, body.channelId), eq(groups.ordersChannelId, body.channelId), eq(groups.outingsChannelId, body.channelId),
-        eq(groups.pollsChannelId, body.channelId)))).limit(1);
-    if (taken) throw badRequest("Ce salon sert déjà à une autre guilde : choisis un autre salon {what}.", { what });
-    try {
-      await db.update(raidTemplates).set({
-        discordGuildId: body.guildId, discordChannelId: body.channelId, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null,
-        discordChannelName: body.channelName ?? null, discordRenameError: null,
-      }).where(eq(raidTemplates.id, template.id));
-    } catch (e) {
-      // Deux liaisons simultanées du même salon : l'index unique tranche
-      if ((e as { cause?: { code?: string }; code?: string }).cause?.code === "23505" || (e as { code?: string }).code === "23505") {
-        throw badRequest("Ce salon est déjà celui d'un autre raid récurrent : choisis un autre salon {what}.", { what });
-      }
-      throw e;
-    }
-    // Les annonces de ce raid récurrent restées dans un autre salon sont effacées, ses raids à venir (re)publiés ici
-    await retireAnnouncements(db, group.id);
-    await db.update(raids).set({ discordChangedAt: new Date() }).where(and(eq(raids.templateId, template.id),
-      or(isNull(raids.scheduledAt), gt(raids.scheduledAt, new Date(Date.now() - KEEP_AFTER_MS)))));
-    await audit(db, req, "template_discord_linked", { userId: user.id, groupId: group.id, meta: { templateId: template.id, name: template.name } });
-    bus.group({ t: "raids", g: group.id });
-    const [next] = template.discordRename ? await channelNames(db, { templateId: template.id }) : [];
-    return {
-      group: { id: group.id, name: group.name, lang: group.lang }, kind: "template" as const,
-      template: { id: template.id, name: template.name, rename: template.discordRename, next: next?.name ?? null },
-    };
-  });
-
-  /* ----- Nom des salons des raids récurrents ----- */
-
-  /** Salons à renommer avec la date du raid courant (raid récurrent actif, renommage activé). */
-  app.get("/internal/discord/channel-names", async () => channelNames(db));
-
-  /** Le bot rapporte le nom actuel du salon et l'éventuelle erreur de renommage (affichés sur le site). */
-  app.post("/internal/discord/templates/:id/channel", async (req: FastifyRequest) => {
-    const { id } = parse(z.object({ id: z.uuid() }), req.params);
-    const body = parse(z.object({
-      channelId: snowflake.optional(), name: z.string().trim().min(1).max(100).nullable(), error: z.string().trim().min(1).max(300).nullable(),
-    }), req.body);
-    // Seulement pour le salon encore lié (un rapport tardif sur l'ancien salon est ignoré)
-    const [cur] = await db.select({ groupId: raidTemplates.groupId, name: raidTemplates.discordChannelName, error: raidTemplates.discordRenameError }).from(raidTemplates)
-      .where(and(eq(raidTemplates.id, id), isNotNull(raidTemplates.discordChannelId), body.channelId ? eq(raidTemplates.discordChannelId, body.channelId) : undefined));
-    if (!cur) return { ok: false };
-    // Nom inconnu (salon introuvable) : on garde le dernier nom connu
-    const name = body.name ?? cur.name;
-    if (name !== cur.name || body.error !== cur.error) {
-      await db.update(raidTemplates).set({ discordChannelName: name, discordRenameError: body.error }).where(eq(raidTemplates.id, id));
-      bus.group({ t: "raids", g: cur.groupId });
-    }
-    return { ok: true };
+    throw badRequest("Code invalide ou expiré. Génère un nouveau code sur la page de la guilde.");
   });
 
   /**
-   * Tous les salons liés (salon du groupe, des commandes, de chaque raid récurrent, des sorties, des sondages) avec le nom connu : le bot compare
+   * Tous les salons liés (salon du groupe, des commandes, des sorties, des sondages) avec le nom connu : le bot compare
    * au nom réel et rapporte ceux qui ont changé (renommés à la main sur Discord, ou liés avant que le site garde le nom).
    */
   app.get("/internal/discord/linked-channels", async () => {
@@ -337,15 +248,13 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       .from(groups).where(isNotNull(groups.discordChannelId));
     const o = await db.select({ id: groups.id, guildId: groups.ordersGuildId, channelId: groups.ordersChannelId, name: groups.ordersChannelName })
       .from(groups).where(isNotNull(groups.ordersChannelId));
-    const t = await db.select({ id: raidTemplates.id, guildId: raidTemplates.discordGuildId, channelId: raidTemplates.discordChannelId, name: raidTemplates.discordChannelName })
-      .from(raidTemplates).where(isNotNull(raidTemplates.discordChannelId));
     const so = await db.select({ id: groups.id, guildId: groups.outingsGuildId, channelId: groups.outingsChannelId, name: groups.outingsChannelName })
       .from(groups).where(isNotNull(groups.outingsChannelId));
     const sp = await db.select({ id: groups.id, guildId: groups.pollsGuildId, channelId: groups.pollsChannelId, name: groups.pollsChannelName })
       .from(groups).where(isNotNull(groups.pollsChannelId));
     const of = (kind: LinkedKind) => (r: { id: string; guildId: string | null; channelId: string | null; name: string | null }) =>
       ({ kind, id: r.id, guildId: r.guildId, channelId: r.channelId!, name: r.name });
-    return [...g.map(of("group")), ...o.map(of("orders")), ...t.map(of("template")), ...so.map(of("outings")), ...sp.map(of("polls"))];
+    return [...g.map(of("group")), ...o.map(of("orders")), ...so.map(of("outings")), ...sp.map(of("polls"))];
   });
 
   /** Le bot rapporte le nom actuel d'un salon lié (seulement s'il est toujours lié : un rapport tardif est ignoré). */
@@ -364,15 +273,10 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
         : body.kind === "outings"
         ? db.update(groups).set({ outingsChannelName: body.name })
           .where(and(eq(groups.id, body.id), eq(groups.outingsChannelId, body.channelId), differs(groups.outingsChannelName))).returning({ groupId: groups.id })
-        : body.kind === "polls"
-        ? db.update(groups).set({ pollsChannelName: body.name })
-          .where(and(eq(groups.id, body.id), eq(groups.pollsChannelId, body.channelId), differs(groups.pollsChannelName))).returning({ groupId: groups.id })
-        // Raid récurrent : seulement le nom (l'erreur de renommage reste celle rapportée par le renommage)
-        : db.update(raidTemplates).set({ discordChannelName: body.name })
-          .where(and(eq(raidTemplates.id, body.id), eq(raidTemplates.discordChannelId, body.channelId), differs(raidTemplates.discordChannelName)))
-          .returning({ groupId: raidTemplates.groupId }));
+        : db.update(groups).set({ pollsChannelName: body.name })
+          .where(and(eq(groups.id, body.id), eq(groups.pollsChannelId, body.channelId), differs(groups.pollsChannelName))).returning({ groupId: groups.id }));
     const groupId = row?.groupId;
-    if (groupId) bus.group({ t: body.kind === "template" ? "raids" : "group", g: groupId });
+    if (groupId) bus.group({ t: "group", g: groupId });
     return { ok: true, changed: !!groupId };
   });
 
@@ -408,10 +312,8 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   /* ----- Annonces à publier / supprimer ----- */
 
   app.get("/internal/discord/outbox", async () => {
-    // Même seuil pour les deux : une annonce effacée de son salon de raid récurrent n'est jamais republiée
     const cutoff = new Date(Date.now() - KEEP_AFTER_MS);
-    await retirePastTemplateAnnouncements(db, cutoff);
-    const rows = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID)
+    const rows = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
       .where(and(
         isNotNull(EFFECTIVE_CHANNEL),
         // Comparaison à la milliseconde : la date confirmée par le bot passe par JavaScript (ms), la base garde les µs
@@ -446,7 +348,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
    */
   app.post("/internal/discord/reminders/claim", async () => {
     const now = Date.now();
-    const due = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID)
+    const due = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
       .where(and(
         isNotNull(EFFECTIVE_CHANNEL), isNull(raids.reminderSentAt),
         gt(raids.scheduledAt, new Date(now + 3600e3)), lte(raids.scheduledAt, new Date(now + 24 * 3600e3)),
@@ -488,10 +390,10 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   app.post("/internal/discord/nudges/claim", async () => {
     const now = Date.now();
     const linked = and(isNotNull(EFFECTIVE_CHANNEL), gt(raids.scheduledAt, new Date(now + 3600e3)));
-    const autoDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID)
+    const autoDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
       .where(and(linked, isNotNull(groups.nudgeHours), isNull(raids.nudgeAutoAt), lt(raids.createdAt, new Date(now - NUDGE_GRACE_MS)),
         sql`${raids.scheduledAt} <= now() + make_interval(hours => ${groups.nudgeHours}::int)`)).limit(10);
-    const manualDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID)
+    const manualDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
       .where(and(linked, isNotNull(raids.nudgeRequestedAt))).limit(10);
     const auto = autoDue.length ? await db.update(raids).set({ nudgeAutoAt: new Date() })
       .where(and(inArray(raids.id, autoDue.map(d => d.id)), isNull(raids.nudgeAutoAt))).returning({ id: raids.id }) : [];
@@ -524,7 +426,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   /** Réserve les demandes à envoyer (raid à venir, salon lié) : chacune n'est envoyée qu'une fois. */
   app.post("/internal/discord/asks/claim", async () => {
     const due = await db.select({ id: raidAsks.id }).from(raidAsks)
-      .innerJoin(raids, eq(raids.id, raidAsks.raidId)).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidTemplates, TEMPLATE_OF_RAID)
+      .innerJoin(raids, eq(raids.id, raidAsks.raidId)).innerJoin(groups, eq(groups.id, raids.groupId))
       .where(and(isNull(raidAsks.sentAt), isNotNull(EFFECTIVE_CHANNEL), gt(raids.scheduledAt, new Date()))).limit(20);
     if (!due.length) return { asks: [] };
     const claimed = await db.update(raidAsks).set({ sentAt: new Date() })

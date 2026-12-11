@@ -10,9 +10,7 @@ import { NumberField } from "./NumberField";
 import { CraftOrders, type OrderPrefill } from "./CraftOrders";
 import { useSite } from "../site";
 import { LinkCodeBox, linkCommand } from "./DiscordLink";
-import { TemplateChannel, useRaidTemplates } from "./TemplateChannel";
 import { signupLabel } from "../i18n/game";
-import { dayLong } from "../i18n/dates";
 
 /**
  * Sections de l'administration d'une guilde et onglet Artisans, communs à Roster (pages/GroupPage.tsx) et à Forever Roster
@@ -276,7 +274,7 @@ export function DiscordChannel({ groupId, linked, name, hasDiscord, guard }: { g
       </div>
       <p className="hint" style={{ margin: 0 }}>
         {t("Le bot publie chaque raid à venir dans ce salon, avec des boutons d'inscription. Les inscriptions faites sur Discord et sur le site sont les mêmes. Les joueurs sans compte peuvent aussi s'inscrire (classe et spé), marqués ✱.")}</p>
-      <p className="hint" style={{ margin: 0 }}>{t("Un raid récurrent peut aussi avoir son propre salon, renommé chaque semaine avec la date du raid : voir ci-dessous.")}{game === "forever" && t(" Les sorties donjon y sont aussi annoncées tant que leur salon n'est pas lié.")}</p>
+      {game === "forever" && <p className="hint" style={{ margin: 0 }}>{t("Les sorties donjon y sont aussi annoncées tant que leur salon n'est pas lié.")}</p>}
       {!hasDiscord && (!linked || wantCode) && <div className="alert info">{tx("Pour lier un salon, lie d'abord ton propre Discord dans {el} : le bot vérifie que c'est bien un officier qui tape la commande.", { el: <Link to="/account">{t("Compte & sécurité")}</Link> })}</div>}
       <div className="row">
         <button className="btn primary sm" type="button" onClick={() => { setWantCode(true); if (hasDiscord) void guard(async () => {
@@ -289,33 +287,7 @@ export function DiscordChannel({ groupId, linked, name, hasDiscord, guard }: { g
       </div>
       {code && <LinkCodeBox key={code.code} game={game} code={code} intro={t("Dans le salon Discord voulu, tape cette commande")} label={t("Commande de liaison")}
         footer={<span className="small muted">{t("Une fois le salon lié, recharge cette page.")}</span>} />}
-      <TemplateChannels groupId={groupId} groupLinked={linked} guard={guard} />
       <NudgeSettings groupId={groupId} linked={linked} guard={guard} />
-    </section>
-  );
-}
-
-/**
- * Salon de chaque raid récurrent (le même réglage que dans l'onglet Raids, « ↻ Récurrents ») : tous les salons Discord
- * du groupe au même endroit.
- */
-export function TemplateChannels({ groupId, groupLinked, guard }: { groupId: string; groupLinked: boolean; guard: Guard }) {
-  const qc = useQueryClient();
-  const { data } = useRaidTemplates(groupId);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["raid-templates", groupId] }), qc.invalidateQueries({ queryKey: ["raids", groupId] })]);
-  if (!data) return null;
-  return (
-    <section className="stack" aria-labelledby="rc-title" style={{ gap: 8, borderTop: "1px dashed var(--line-2)", paddingTop: 12 }}>
-      <h4 id="rc-title" style={{ margin: 0 }}>{t("Salons des raids récurrents")}</h4>
-      {data.templates.length === 0
-        ? <p className="hint" style={{ margin: 0 }}>{tx("Aucun raid récurrent. Pour en créer un, coche « Chaque semaine » en créant un raid ({el}).", { el: <Link to={`/groups/${groupId}/raids`}>{t("onglet Raids")}</Link> })}</p>
-        : data.templates.map(tpl => (
-          <div key={tpl.id} className={`gr-recrow${tpl.active ? "" : " off"}`}>
-            <span><b>{tpl.name}</b> <span className="muted">{t("chaque {day} {time}", { day: dayLong(tpl.weekday), time: tpl.time })}</span>
-              {!tpl.active && <span className="tag" style={{ marginLeft: 6 }}>{t("En pause")}</span>}</span>
-            <TemplateChannel groupId={groupId} t={tpl} canEdit guard={guard} refresh={refresh} groupLinked={groupLinked} />
-          </div>
-        ))}
     </section>
   );
 }

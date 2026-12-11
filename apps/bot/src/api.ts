@@ -144,14 +144,10 @@ export type Choices =
   | { mode: "guest"; linked: boolean; current: Current | null; game?: Game; lang?: Lang };
 export interface SignupBody { status: SignupStatus; characterId?: string | null; cls?: string; spec?: string }
 export interface Deletion { id: number; channelId: string; messageId: string }
-/** Salon à part d'un raid récurrent, et le nom qu'il doit porter (date du raid courant, ex. jeudi-15-10). */
-export interface ChannelName { templateId: string; guildId: string; channelId: string; name: string }
-/** Salon lié (celui du groupe, des commandes, d'un raid récurrent, des sorties ou des sondages) et le nom que le site en connaît (null : inconnu). */
-export interface LinkedChannel { kind: "group" | "orders" | "template" | "outings" | "polls"; id: string; guildId: string | null; channelId: string; name: string | null }
-/** Liaison d'un salon : raids du groupe, commandes d'artisanat, sorties donjon, sondages, ou salon à part d'un raid récurrent. */
-export type BindResult =
-  | { group: { id: string; name: string; lang?: Lang }; kind: "raids" | "orders" | "outings" | "polls" }
-  | { group: { id: string; name: string; lang?: Lang }; kind: "template"; template: { id: string; name: string; rename?: boolean; next?: string | null } };
+/** Salon lié (celui du groupe, des commandes, des sorties ou des sondages) et le nom que le site en connaît (null : inconnu). */
+export interface LinkedChannel { kind: "group" | "orders" | "outings" | "polls"; id: string; guildId: string | null; channelId: string; name: string | null }
+/** Liaison d'un salon : raids du groupe, commandes d'artisanat, sorties donjon ou sondages. */
+export interface BindResult { group: { id: string; name: string; lang?: Lang }; kind: "raids" | "orders" | "outings" | "polls" }
 /** Groupe du site qui suit les avis d'un serveur (Administration → Avis). */
 export interface FeedbackTrack { groupId: string; groupName: string; game: Game; site: string; url: string; lang?: Lang }
 export interface FeedbackConfig {
@@ -198,12 +194,6 @@ export class InternalApi {
 
   bind(b: { code: string; guildId: string; channelId: string; discordUserId: string; channelName?: string }) {
     return this.req<BindResult>("POST", "/internal/discord/bind", b);
-  }
-  /** Salons des raids récurrents à renommer, avec le nom attendu. */
-  channelNames() { return this.req<ChannelName[]>("GET", "/internal/discord/channel-names"); }
-  /** Nom actuel du salon d'un raid récurrent et erreur du dernier renommage (affichés sur le site). */
-  channelReport(templateId: string, b: { channelId: string; name: string | null; error: string | null }) {
-    return this.req<{ ok: boolean }>("POST", `/internal/discord/templates/${templateId}/channel`, b);
   }
   /** Tous les salons liés, avec le nom que le site en connaît. */
   linkedChannels() { return this.req<LinkedChannel[]>("GET", "/internal/discord/linked-channels"); }

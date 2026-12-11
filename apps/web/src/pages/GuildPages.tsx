@@ -121,7 +121,7 @@ function RaidsPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
         </div>
         <div className="pane">
           {view === "presence" ? <AttendanceTab groupId={groupId} />
-            : <GroupRaids groupId={groupId} canEdit={officer} canCreate={d.group.creators.canCreateRaid} guard={guard} discordLinked={d.group.discordLinked}
+            : <GroupRaids groupId={groupId} canEdit={officer} canCreate={d.group.creators.canCreateRaid} guard={guard}
                 when={view} creating={creating} onCloseForm={() => setCreating(false)} />}
         </div>
       </div>

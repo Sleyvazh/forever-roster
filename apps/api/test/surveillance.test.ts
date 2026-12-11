@@ -31,7 +31,7 @@ const clock = (d: Date) => { env.app.ctx.now = () => d; };
 const bot = (method: string, url: string, payload: object = {}, secret = SECRET) =>
   internal.inject({ method: method as "GET", url, headers: { authorization: `Bearer ${secret}` }, ...(method === "GET" ? {} : { payload }) });
 /** Un appel du bot à l'API interne, à cette heure. */
-const botCall = (d: Date) => { clock(d); return bot("GET", "/internal/discord/channel-names"); };
+const botCall = (d: Date) => { clock(d); return bot("GET", "/internal/discord/linked-channels"); };
 const check = (d: Date, ctx: Parameters<typeof checkSiteStatus>[0] = env.app.ctx) => checkSiteStatus(ctx, d);
 /** Vérification d'un moment où le bot répond (pour ne regarder que la sauvegarde). */
 const healthy = (d: Date) => { noteBotSeen(d); return check(d); };
@@ -140,7 +140,7 @@ describe("surveillance du bot Discord", () => {
   it("un appel sans le secret interne n'est pas un signe de vie", async () => {
     await check(min(11));
     clock(min(12));
-    expect((await bot("GET", "/internal/discord/channel-names", {}, "mauvais-secret")).statusCode).toBe(401);
+    expect((await bot("GET", "/internal/discord/linked-channels", {}, "mauvais-secret")).statusCode).toBe(401);
     await check(min(12));
     expect(await kinds()).toEqual(["bot_down"]);
   });

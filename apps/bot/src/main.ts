@@ -3,7 +3,7 @@ import {
   type AutocompleteInteraction, type ButtonInteraction, type ChatInputCommandInteraction, type Interaction, type StringSelectMenuInteraction,
 } from "discord.js";
 import { ApiError, InternalApi, type OutingRole, type OutingView, type RaidView } from "./api";
-import { createChannelNamer, templateLinkedReply } from "./channels";
+import { createLinkedNames } from "./channels";
 import { COMMANDS } from "./commands";
 import { loadConfig } from "./config";
 import { outingTimeChoices, parseOutingTime, parseRaidDate } from "./dates";
@@ -147,12 +147,11 @@ async function start() {
       await ch.send(renderSiteAlert(a, cfg.timeZone));
     },
   }, log);
-  // Salons des raids récurrents : renommés avec la date du raid courant (seulement ceux que l'API désigne) ;
-  // puis nom réel de tous les salons liés, rapporté au site s'il a changé
-  const channels = createChannelNamer(api, async id => {
+  // Nom réel des salons liés, rapporté au site s'il a changé
+  const channels = createLinkedNames(api, async id => {
     const ch = await client.channels.fetch(id);
-    if (!ch || ch.isDMBased() || !("setName" in ch)) return null;
-    return { name: ch.name, guildId: ch.guildId, setName: (name: string, reason: string) => ch.setName(name, reason) };
+    if (!ch || ch.isDMBased() || !("name" in ch)) return null;
+    return { name: ch.name, guildId: ch.guildId };
   }, log);
   const publishSoon = (view: RaidView) => { sync.publish(view).catch(e => log.warn("Mise à jour de l'annonce impossible", e?.message)); };
 
@@ -256,7 +255,7 @@ async function start() {
     // Alertes de surveillance : dès le retour du bot (la coupure qu'il n'a pas pu poster), puis chaque minute
     void siteAlerts.tick().catch(e => log.warn("Relève des alertes du site impossible", e?.message));
     setInterval(() => { siteAlerts.tick().catch(e => log.warn("Relève des alertes du site impossible", e?.message)); }, 60e3);
-    // Noms des salons (renommage des salons des raids récurrents, nom des salons liés) : toutes les 5 minutes (Discord : 2 renommages par 10 minutes et par salon)
+    // Nom des salons liés : toutes les 5 minutes
     void channels.tick().catch(e => log.warn("Noms des salons non relevés", e?.message));
     setInterval(() => { channels.tick().catch(e => log.warn("Noms des salons non relevés", e?.message)); }, 5 * 60e3);
     setInterval(() => { sendReminders().catch(e => log.warn("Rappels impossibles", e?.message)); }, 60e3);
@@ -318,12 +317,6 @@ async function start() {
       const g = langOf(group, lang);
       remember(group.lang, i.channelId);
       const name = `**${group.name}**`;
-      if (bound.kind === "template") {
-        await i.editReply(templateLinkedReply(bound.template, i.appPermissions.has(PermissionFlagsBits.ManageChannels), g));
-        void sync.tick().catch(() => {});
-        void channels.tick().catch(() => {});
-        return;
-      }
       if (kind === "outings") {
         await i.editReply(tr(g, "✅ Salon lié aux sorties donjon de {name}. Chaque sortie y sera annoncée avec des boutons pour s'inscrire ; son message est effacé 2 h après l'heure.", { name }));
         void outings.tick().catch(() => {});
