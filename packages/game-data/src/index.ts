@@ -25,5 +25,6 @@ export * from "./bis";
 export * from "./wcl";
 export * from "./bis-sources";
 export * from "./bis-sources-web";
+export * from "./raid-loot";
 export * from "./polls";
 export * from "./instances";

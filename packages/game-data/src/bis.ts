@@ -211,9 +211,11 @@ export interface BisSource {
    * rang JcJ). Une provenance « auto » s'affiche mais ne rend pas l'objet obtenable à elle seule : une recette ou une
    * réputation peut exister dans les fichiers sans être en jeu.
    */
-  from?: "seed" | "addon" | "admin" | "auto";
+  from?: "seed" | "addon" | "admin" | "auto" | "catalog";
   /** Page web qui l'a donnée (graine). */
   ref?: string;
+  /** Pièce de set échangée contre un jeton (« Corrupted Helm of the Warden ») : le jeton, que donne le boss. */
+  token?: string;
 }
 
 const KIND_FR: Record<BisSource["kind"], string> = {
@@ -237,6 +239,7 @@ export function sourceLabel(src: BisSource, lang: "fr" | "en" = "fr"): string {
   if (src.npc) parts.push(src.npc);
   if (src.faction) parts.push(src.standing ? `${src.faction} (${(en ? STANDING_EN : STANDING_FR)[src.standing]})` : src.faction);
   if (src.cost) parts.push(src.cost);
+  if (src.token) parts.push(`${en ? "token" : "jeton"} ${src.token}`);
   return parts.length ? parts.join(" · ") : (en ? KIND_EN : KIND_FR)[src.kind];
 }
 export const sourceKindLabel = (kind: BisSource["kind"], lang: "fr" | "en" = "fr") => (lang === "en" ? KIND_EN : KIND_FR)[kind];
