@@ -18,6 +18,7 @@ import { currentUser, requireAuth } from "../lib/session";
 import { toApi } from "./characters";
 import { itemsById, likeContains, type ItemSummary } from "./gamedata";
 import { dropSignupsInGroup, retireAnnouncements } from "../lib/signups";
+import { releaseRaidChannels } from "../lib/raid-channels";
 import { retireOrderMessages } from "../lib/orders";
 import { dropOutingSignups, mayCreate, retireOutingMessages } from "../lib/outings";
 import { movePolls, pollCounts, retirePollMessages } from "../lib/polls";
@@ -476,6 +477,8 @@ export async function groupRoutes(app: FastifyInstance) {
     const { id } = parse(gid, req.params);
     await requireRole(db, id, u.id, "officer");
     await db.update(groups).set({ discordGuildId: null, discordChannelId: null, discordChannelName: null, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null }).where(eq(groups.id, id));
+    // Sans #raids, plus de salon par raid : ils sont supprimés
+    await releaseRaidChannels(db, { groupId: id });
     await retireAnnouncements(db, id);
     await retireOutingMessages(db, id);
     await audit(db, req, "group_discord_unlinked", { userId: u.id, groupId: id });

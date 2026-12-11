@@ -1,5 +1,5 @@
 {
-  "id": "5e2b5f9d-5e39-422e-baba-d55aeb1213a1",
+  "id": "f466f093-a39d-4c40-8290-7e71d8376f76",
   "prevId": "f043acae-a58f-4093-8916-4bc83930698e",
   "version": "7",
   "dialect": "postgresql",
@@ -3374,6 +3374,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "one_channel_per_raid": {
+          "name": "one_channel_per_raid",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "raid_channel_error": {
+          "name": "raid_channel_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "raid_channel_retry_at": {
+          "name": "raid_channel_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "loot_settings": {
           "name": "loot_settings",
           "type": "jsonb",
@@ -3629,6 +3648,10 @@
         "groups_poll_creators_chk": {
           "name": "groups_poll_creators_chk",
           "value": "\"groups\".\"poll_creators\" in ('officers', 'members')"
+        },
+        "groups_raid_channel_error_chk": {
+          "name": "groups_raid_channel_error_chk",
+          "value": "\"groups\".\"raid_channel_error\" is null or \"groups\".\"raid_channel_error\" in ('permission', 'full', 'missing', 'other')"
         }
       },
       "isRLSEnabled": false
@@ -6321,6 +6344,114 @@
           "value": "\"raid_asks\".\"answer\" is null or \"raid_asks\".\"answer\" in ('yes', 'no')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.raid_channels": {
+      "name": "raid_channels",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "raid_id": {
+          "name": "raid_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guild_id": {
+          "name": "guild_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notice_channel_id": {
+          "name": "notice_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice_message_id": {
+          "name": "notice_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "raid_channels_raid_uq": {
+          "name": "raid_channels_raid_uq",
+          "columns": [
+            {
+              "expression": "raid_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"raid_channels\".\"raid_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "raid_channels_channel_uq": {
+          "name": "raid_channels_channel_uq",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "raid_channels_raid_id_raids_id_fk": {
+          "name": "raid_channels_raid_id_raids_id_fk",
+          "tableFrom": "raid_channels",
+          "tableTo": "raids",
+          "columnsFrom": [
+            "raid_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.raid_logs": {

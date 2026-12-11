@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -200,6 +200,13 @@ export const groups = pgTable("groups", {
   /** Code de liaison (haché) et son expiration. */
   discordLinkCodeHash: text("discord_link_code_hash"),
   discordLinkCodeExpiresAt: ts("discord_link_code_expires_at"),
+  /**
+   * Un salon Discord par raid (11/12/2026, coupé d'office) : le bot crée le salon de chaque raid à côté de #raids
+   * (raid_channels). Refus de Discord à la création : son code, et l'heure du prochain essai (une heure après).
+   */
+  oneChannelPerRaid: boolean("one_channel_per_raid").notNull().default(false),
+  raidChannelError: text("raid_channel_error").$type<RaidChannelError>(),
+  raidChannelRetryAt: ts("raid_channel_retry_at"),
   /** Réglages du butin (soft reserve, conseil) ; le mode se choisit raid par raid. */
   lootSettings: jsonb("loot_settings").$type<Partial<LootSettings>>().notNull().default({}),
   /**
@@ -250,6 +257,7 @@ export const groups = pgTable("groups", {
   check("groups_raid_creators_chk", sql`${t.raidCreators} in ('officers', 'members')`),
   check("groups_outing_creators_chk", sql`${t.outingCreators} in ('officers', 'members')`),
   check("groups_poll_creators_chk", sql`${t.pollCreators} in ('officers', 'members')`),
+  check("groups_raid_channel_error_chk", sql`${t.raidChannelError} is null or ${t.raidChannelError} in ('permission', 'full', 'missing', 'other')`),
   // Groupes liés à un serveur Discord (avis : seuls ceux-là sont proposés), quel que soit le nombre de groupes
   index("groups_discord_guild_idx").on(t.discordGuildId),
   index("groups_orders_guild_idx").on(t.ordersGuildId),
@@ -354,6 +362,27 @@ export const raids = pgTable("raids", {
   index("raids_group_idx").on(t.groupId),
   check("raids_size_chk", sql`${t.size} between 5 and 40`),
   uniqueIndex("raids_template_occurrence_uq").on(t.templateId, t.scheduledAt),
+]);
+
+/**
+ * Salon Discord d'un raid, créé par le bot (un salon par raid, 11/12/2026). La ligne n'existe que pour un salon dont le
+ * bot a rapporté la création : il ne supprime que ceux-là. Sans raid (`raid_id` nul : raid supprimé, passé depuis 24 h,
+ * réglage coupé, #raids délié ou changé) : salon à supprimer, avec sa ligne dans #raids (`notice_*`).
+ */
+export const raidChannels = pgTable("raid_channels", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  raidId: uuid("raid_id").references((): AnyPgColumn => raids.id, { onDelete: "set null" }),
+  guildId: text("guild_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  /** Nom donné par le bot (à la création, puis à chaque renommage). */
+  name: text("name").notNull(),
+  /** Ligne « 📅 Nouveau raid : #… » postée dans #raids. */
+  noticeChannelId: text("notice_channel_id"),
+  noticeMessageId: text("notice_message_id"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  uniqueIndex("raid_channels_raid_uq").on(t.raidId).where(sql`${t.raidId} is not null`),
+  uniqueIndex("raid_channels_channel_uq").on(t.channelId),
 ]);
 
 /**

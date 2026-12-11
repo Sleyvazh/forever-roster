@@ -1,18 +1,19 @@
 import { logsRoutes } from "./internal-logs";
-import { RAID_GROUPS, roleOf, SIGNUP_STATUSES, specLabel, specsOf } from "@forever/game-data";
+import { RAID_CHANNEL_ERRORS, RAID_GROUPS, roleOf, SIGNUP_STATUSES, specLabel, specsOf } from "@forever/game-data";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type AnyColumn } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "./app";
-import { characters, craftOrders, discordDeletions, groupCharacters, groupMembers, groups, raidAsks, raidSignups, raids, reports, users } from "./db/schema";
+import { characters, craftOrders, discordDeletions, groupCharacters, groupMembers, groups, raidAsks, raidChannels, raidSignups, raids, reports, users } from "./db/schema";
 import { feedbackRoutes } from "./internal-feedback";
 import { audit } from "./lib/audit";
 import { safeEqual, sha256 } from "./lib/crypto";
 import { HttpError, badRequest, forbidden, notFound, parse } from "./lib/http";
 import { errorText, reqLang, tr } from "./lib/i18n";
 import { MAX_RAIDS_PER_GROUP } from "./lib/recurring";
-import { EFFECTIVE_CHANNEL, KEEP_AFTER_MS, LINKED_KINDS, type LinkedKind } from "./lib/channels";
+import { CHANNEL_OF_RAID, EFFECTIVE_CHANNEL, KEEP_AFTER_MS, LINKED_KINDS, type LinkedKind } from "./lib/channels";
 import { bus } from "./lib/events";
+import { awaitingChannel, groupOfRaidChannel, RAID_CHANNEL_RETRY_MS, raidChannelWork, recordRaidChannel, releaseRaidChannels } from "./lib/raid-channels";
 import { canDm, NUDGE_GRACE_MS, pendingMembers } from "./lib/reach";
 import { applyAbsencesToRaid } from "./lib/absences";
 import { inheritPrep } from "./lib/prep";
@@ -70,21 +71,24 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     return { user: u, role: m?.role ?? null };
   }
 
-  /** Groupe lié à ce salon : son salon des raids, des sorties ou des sondages. */
+  /** Groupe lié à ce salon : son salon des raids, des sorties ou des sondages, ou le salon de l'un de ses raids. */
   async function groupForChannel(guildId: string, channelId: string) {
     const [g] = await db.select().from(groups).where(or(
       and(eq(groups.discordGuildId, guildId), eq(groups.discordChannelId, channelId)),
       and(eq(groups.outingsGuildId, guildId), eq(groups.outingsChannelId, channelId)),
       and(eq(groups.pollsGuildId, guildId), eq(groups.pollsChannelId, channelId)),
     )).limit(1);
-    if (!g) throw notFound("Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.");
-    return g;
+    if (g) return g;
+    // Salon d'un raid (créé par le bot) : la guilde de ce raid
+    const own = await groupOfRaidChannel(db, guildId, channelId);
+    if (!own) throw notFound("Ce salon n'est lié à aucune guilde. Un officier peut le lier avec /forever-lier.");
+    return own;
   }
 
   /** Raid, son groupe et son salon effectif. */
   async function loadRaid(raidId: string) {
     const [r] = await db.select({ raid: raids, group: groups, channelId: EFFECTIVE_CHANNEL }).from(raids)
-      .innerJoin(groups, eq(groups.id, raids.groupId)).where(eq(raids.id, raidId));
+      .innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID).where(eq(raids.id, raidId));
     if (!r || !r.channelId) throw notFound("Raid introuvable.");
     return { raid: r.raid, group: r.group, channelId: r.channelId };
   }
@@ -174,7 +178,9 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       await db.update(groups).set({
         discordGuildId: body.guildId, discordChannelId: body.channelId, discordChannelName: body.channelName ?? null, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null,
       }).where(eq(groups.id, g.id));
-      // Les annonces restées dans l'ancien salon sont effacées, et celles des sorties si elles n'ont pas leur salon
+      // Les salons des raids (créés à côté de l'ancien #raids) sont supprimés ; les annonces restées dans l'ancien salon
+      // sont effacées, et celles des sorties si elles n'ont pas leur salon
+      await releaseRaidChannels(db, { groupId: g.id });
       await retireAnnouncements(db, g.id);
       await retireOutingMessages(db, g.id);
       // Les raids à venir seront (re)publiés dans ce salon
@@ -312,10 +318,13 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   /* ----- Annonces à publier / supprimer ----- */
 
   app.get("/internal/discord/outbox", async () => {
-    const cutoff = new Date(Date.now() - KEEP_AFTER_MS);
-    const rows = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - KEEP_AFTER_MS);
+    const rows = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
       .where(and(
         isNotNull(EFFECTIVE_CHANNEL),
+        // Un raid qui attend son salon (un salon par raid) n'est pas annoncé dans #raids en attendant
+        sql`not (${awaitingChannel(now)})`,
         // Comparaison à la milliseconde : la date confirmée par le bot passe par JavaScript (ms), la base garde les µs
         or(isNull(raids.discordSyncedAt), sql`${raids.discordSyncedAt} < date_trunc('milliseconds', ${raids.discordChangedAt})`, sql`${raids.discordChannelId} IS DISTINCT FROM ${EFFECTIVE_CHANNEL}`),
         or(isNull(raids.scheduledAt), gt(raids.scheduledAt, cutoff)),
@@ -323,6 +332,44 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       .orderBy(asc(raids.discordChangedAt)).limit(20);
     const deletions = await db.select().from(discordDeletions).orderBy(asc(discordDeletions.id)).limit(20);
     return { raids: await Promise.all(rows.map(r => view(r.id))), deletions };
+  });
+
+  /* ----- Un salon par raid ----- */
+
+  /** Salons à créer, à renommer, à supprimer (lib/raid-channels.ts). */
+  app.get("/internal/discord/raid-channels", async () => raidChannelWork(db, new Date()));
+
+  /** Le bot a créé le salon d'un raid (et posé sa ligne dans #raids). */
+  app.post("/internal/discord/raid-channels", async (req: FastifyRequest) => {
+    const body = parse(z.object({
+      raidId: z.uuid(), guildId: snowflake, channelId: snowflake, name: z.string().trim().min(1).max(100),
+      noticeChannelId: snowflake.nullable(), noticeMessageId: snowflake.nullable(),
+    }), req.body);
+    return recordRaidChannel(db, body);
+  });
+
+  /** Le bot a renommé le salon d'un raid. */
+  app.post("/internal/discord/raid-channels/:id/renamed", async (req: FastifyRequest) => {
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
+    await db.update(raidChannels).set({ name }).where(eq(raidChannels.id, id));
+    return { ok: true };
+  });
+
+  /** Le bot a supprimé le salon (et sa ligne dans #raids) : la ligne disparaît. */
+  app.delete("/internal/discord/raid-channels/:id", async (req: FastifyRequest) => {
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    await db.delete(raidChannels).where(and(eq(raidChannels.id, id), isNull(raidChannels.raidId)));
+    return { ok: true };
+  });
+
+  /** Discord a refusé la création : erreur affichée dans Administration › Discord, nouvel essai dans une heure. */
+  app.post("/internal/discord/groups/:groupId/raid-channel-error", async (req: FastifyRequest) => {
+    const { groupId } = parse(z.object({ groupId: z.uuid() }), req.params);
+    const { error } = parse(z.object({ error: z.enum(RAID_CHANNEL_ERRORS) }), req.body);
+    await db.update(groups).set({ raidChannelError: error, raidChannelRetryAt: new Date(Date.now() + RAID_CHANNEL_RETRY_MS) }).where(eq(groups.id, groupId));
+    bus.group({ t: "group", g: groupId });
+    return { ok: true };
   });
 
   /** Le bot confirme avoir publié la version « changedAt » : si un changement est arrivé entre-temps, le raid reste à republier. */
@@ -348,7 +395,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
    */
   app.post("/internal/discord/reminders/claim", async () => {
     const now = Date.now();
-    const due = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
+    const due = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
       .where(and(
         isNotNull(EFFECTIVE_CHANNEL), isNull(raids.reminderSentAt),
         gt(raids.scheduledAt, new Date(now + 3600e3)), lte(raids.scheduledAt, new Date(now + 24 * 3600e3)),
@@ -390,10 +437,10 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   app.post("/internal/discord/nudges/claim", async () => {
     const now = Date.now();
     const linked = and(isNotNull(EFFECTIVE_CHANNEL), gt(raids.scheduledAt, new Date(now + 3600e3)));
-    const autoDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
+    const autoDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
       .where(and(linked, isNotNull(groups.nudgeHours), isNull(raids.nudgeAutoAt), lt(raids.createdAt, new Date(now - NUDGE_GRACE_MS)),
         sql`${raids.scheduledAt} <= now() + make_interval(hours => ${groups.nudgeHours}::int)`)).limit(10);
-    const manualDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId))
+    const manualDue = await db.select({ id: raids.id }).from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
       .where(and(linked, isNotNull(raids.nudgeRequestedAt))).limit(10);
     const auto = autoDue.length ? await db.update(raids).set({ nudgeAutoAt: new Date() })
       .where(and(inArray(raids.id, autoDue.map(d => d.id)), isNull(raids.nudgeAutoAt))).returning({ id: raids.id }) : [];
@@ -426,7 +473,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   /** Réserve les demandes à envoyer (raid à venir, salon lié) : chacune n'est envoyée qu'une fois. */
   app.post("/internal/discord/asks/claim", async () => {
     const due = await db.select({ id: raidAsks.id }).from(raidAsks)
-      .innerJoin(raids, eq(raids.id, raidAsks.raidId)).innerJoin(groups, eq(groups.id, raids.groupId))
+      .innerJoin(raids, eq(raids.id, raidAsks.raidId)).innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
       .where(and(isNull(raidAsks.sentAt), isNotNull(EFFECTIVE_CHANNEL), gt(raids.scheduledAt, new Date()))).limit(20);
     if (!due.length) return { asks: [] };
     const claimed = await db.update(raidAsks).set({ sentAt: new Date() })

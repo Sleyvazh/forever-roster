@@ -12,6 +12,7 @@ import {
   setDates, voteChoice,
   type Voter,
 } from "./lib/polls";
+import { groupOfRaidChannel } from "./lib/raid-channels";
 import { siteForGame } from "./lib/site";
 
 /**
@@ -71,8 +72,10 @@ export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
     }), req.body);
     const g = await h.groupForChannel(body.guildId, body.channelId);
     const { user, role } = await memberOf(g.id, body.discordUserId);
-    // Dans le salon des sondages de la guilde s'il y en a un, sinon dans ce salon
-    const id = await createPoll(db, req, g, role, user, { ...body, channelId: pollsChannelOf(g, body.channelId) }, "discord");
+    // Dans le salon des sondages de la guilde s'il y en a un, sinon dans ce salon ; tapé dans le salon d'un raid (supprimé
+    // 24 h après le raid) : dans #raids
+    const here = await groupOfRaidChannel(db, body.guildId, body.channelId) ? g.discordChannelId : body.channelId;
+    const id = await createPoll(db, req, g, role, user, { ...body, channelId: pollsChannelOf(g, here) }, "discord");
     return { view: await view(id) };
   });
 

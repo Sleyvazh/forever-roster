@@ -2,8 +2,8 @@ import { classesOf, isValidSpecFor, roleOf, SIGNUP_STATUSES, type SignupStatus }
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characters, groupCharacters, groups, raids, raidSignups } from "../db/schema";
-import { EFFECTIVE_CHANNEL, queueDeletions } from "./channels";
+import { characters, groupCharacters, groups, raidChannels, raids, raidSignups } from "../db/schema";
+import { CHANNEL_OF_RAID, EFFECTIVE_CHANNEL, queueDeletions } from "./channels";
 import { ensureInGroup } from "./group-characters";
 import { badRequest } from "./http";
 import { bus } from "./events";
@@ -137,7 +137,7 @@ export async function dropSignupsInGroup(db: Db, groupId: string, userId: string
  */
 export async function retireAnnouncements(db: Db, groupId: string, opts: { all?: boolean } = {}) {
   const rows = await db.select({ id: raids.id, channelId: raids.discordChannelId, messageId: raids.discordMessageId }).from(raids)
-    .innerJoin(groups, eq(groups.id, raids.groupId))
+    .innerJoin(groups, eq(groups.id, raids.groupId)).leftJoin(raidChannels, CHANNEL_OF_RAID)
     .where(and(eq(raids.groupId, groupId), isNotNull(raids.discordMessageId), isNotNull(raids.discordChannelId),
       opts.all ? undefined : sql`${raids.discordChannelId} IS DISTINCT FROM ${EFFECTIVE_CHANNEL}`));
   await queueDeletions(db, rows);

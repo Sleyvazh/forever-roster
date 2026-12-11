@@ -9,6 +9,7 @@ export * from "./raidlog";
 export * from "./loot";
 export * from "./assist";
 export * from "./prep";
+export * from "./raid-channels";
 export * from "./site";
 export * from "./sync";
 export * from "./games";

@@ -10,7 +10,7 @@ export type AuditType =
   | "group_created" | "group_renamed" | "group_joined" | "group_left" | "group_role_changed" | "group_member_removed"
   | "invite_created" | "invite_revoked" | "raid_created" | "raid_deleted" | "group_discord_linked" | "group_discord_unlinked"
   | "raid_template_created" | "raid_template_updated" | "raid_template_deleted" | "raid_roster_published" | "raid_roster_unpublished"
-  | "template_discord_linked" | "template_discord_unlinked"
+  | "template_discord_linked" | "template_discord_unlinked" | "group_raid_channels"
   | "group_character_changed" | "group_loot_settings" | "group_nudge_settings" | "raid_nudged" | "raid_ask_sent" | "group_orders_linked" | "group_orders_unlinked" | "group_outings_linked" | "group_outings_unlinked" | "group_polls_linked" | "group_polls_unlinked" | "poll_end_changed" | "group_creators" | "group_lang" | "raid_council"
   | "loot_count_corrected" | "loot_history_imported"
   // Quêtes de guilde (retirées le 08/12/2026) : gardés pour les lignes déjà au journal
