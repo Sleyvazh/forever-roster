@@ -94,12 +94,16 @@ describe("annonce (piste B, façon Raid-Helper)", () => {
     const e = renderAnnouncement(viewB()).embeds[0]!;
     expect(e.title).toBe("Hyjal Summit");
     expect(e.url).toBe("https://x.test/groups/g/raids/r");
-    expect(e.description).toContain("Les Testeurs · Soft reserve");
-    expect(e.description).toContain("👑 **Tournicoti**  📅 **<t:1796932800:D>**  🕘 **<t:1796932800:t>**  ⏳ <t:1796932800:R>");
-    expect(e.description).toContain("👥 **7 / 20**  🛡️ **2**  ✚ **2**  ⚔️ **3**");
+    // Version aérée (choix de Flo, 11/12) : une ligne vide entre les trois blocs, un cadratin entre les infos
+    expect(e.description).toBe([
+      "Les Testeurs · Soft reserve",
+      "👑 **Tournicoti**\u2003📅 **<t:1796932800:D>**\u2003🕘 **<t:1796932800:t>**\u2003⏳ <t:1796932800:R>",
+      "👥 **7 / 20**\u2003🛡️ **2**\u2003✚ **2**\u2003⚔️ **3**",
+    ].join("\n\n"));
     expect(e.fields!.every(f => f.inline)).toBe(true);
     expect(e.fields!.map(f => f.name)).toEqual(["Guerriers (3)", "Prêtres (1)", "Mages (1)", "Druides (2)"]);
-    expect(e.fields![0]!.value).toBe("`1` **Brakka** · Protection\n`6` **Durgan** · Fury\n`13` **Thrak** · Arms ⏰");
+    // Une ligne vide sous chaque colonne : de l'air entre les rangées de classes
+    expect(e.fields![0]!.value).toBe("`1` **Brakka** · Protection\n`6` **Durgan** · Fury\n`13` **Thrak** · Arms ⏰\n\u200b");
     expect(e.footer!.text).toBe("🤔 Peut-être (2) Kaelith, Vorn · 🪑 Banc (1) Sarn · ❌ Absents (3)");
     expect(e.timestamp).toBeUndefined();
   });
@@ -119,7 +123,7 @@ describe("annonce (piste B, façon Raid-Helper)", () => {
     const many = Array.from({ length: 60 }, (_, i) => su(`Mage numéro ${i} au nom très long pour remplir`, "Mage", "Frost", "DPS"));
     const col = renderAnnouncement(viewB({ signups: many })).embeds[0]!.fields![0]!;
     expect(col.value.length).toBeLessThanOrEqual(1024);
-    expect(col.value).toMatch(/… et \d+ autres$/);
+    expect(col.value).toMatch(/… et \d+ autres\n\u200b$/);
   });
 
   it("5 boutons sur une rangée, « Autre… » ouvre le reste (visible du seul cliqueur)", () => {
@@ -274,7 +278,7 @@ describe("compo publiée, rappels et émojis", () => {
     });
     const f = renderAnnouncement(v, emoji).embeds[0]!.fields!;
     expect(f[0]).toMatchObject({ name: "✅ Compo validée — 1/40", value: "🛡️ 1 Tank · ✚ 0 Heal · ⚔️ 0 DPS" });
-    expect(f[1]).toEqual({ name: "Groupe 2", value: "<:fr_druid_2:22> **Tournicoti**", inline: true });
+    expect(f[1]).toEqual({ name: "Groupe 2", value: "<:fr_druid_2:22> **Tournicoti**\n\u200b", inline: true });
     expect(f[2]).toMatchObject({ name: "Inscrits non placés — 1", value: "**Bob** · Holy Heal ⏰" });
     expect(f.some(x => x.name.startsWith("🛡️ Tank"))).toBe(false);
   });
@@ -294,7 +298,7 @@ describe("compo publiée, rappels et émojis", () => {
     const withRoles = makeLookup(new Map([["fr_druid_2", "22"], ["fr_role_tank", "61"], ["fr_role_heal", "62"], ["fr_role_dps", "63"]]));
     expect(withRoles.role?.("Tank")).toBe("<:fr_role_tank:61>");
     expect(emoji.role?.("Tank")).toBe("");
-    expect(renderAnnouncement(view(), withRoles).embeds[0]!.description).toContain("<:fr_role_tank:61> **1**  <:fr_role_heal:62> **1**  <:fr_role_dps:63> **0**");
+    expect(renderAnnouncement(view(), withRoles).embeds[0]!.description).toContain("<:fr_role_tank:61> **1**\u2003<:fr_role_heal:62> **1**\u2003<:fr_role_dps:63> **0**");
     const v = view({ roster: { groups: [{ group: 1, members: [{ name: "Tournicoti", cls: "Druid", spec: "Feral Bear", role: "Tank" }] }] } });
     expect(renderAnnouncement(v, withRoles).embeds[0]!.fields![0]!.value).toBe("<:fr_role_tank:61> 1 · <:fr_role_heal:62> 0 · <:fr_role_dps:63> 0");
     const dir = await mkdtemp(path.join(tmpdir(), "roles-"));

@@ -32,6 +32,14 @@ export function escapeMd(s: string) {
   return s.replace(/([\\*_~`|>#[\]()-])/g, "\\$1").replace(/@/g, "@\u200b");
 }
 
+/**
+ * Annonce aérée (choix de Flo, 11/12/2026, maquette A) : un cadratin entre les infos d'une ligne du bandeau, et une ligne
+ * vide (espace insécable de largeur nulle : Discord retire les retours à la ligne en fin de champ) sous chaque colonne.
+ */
+const GAP = "\u2003";
+const AIR = "\n\u200b";
+const column = (lines: string[], lang: Lang) => fitLines(lines, 1024 - AIR.length, "\n", lang) + AIR;
+
 /** Liste de lignes tronquée à `max` caractères, avec « … et N autres ». */
 export function fitLines(lines: string[], max = 1024, sep = "\n", lang: Lang = "fr") {
   const out: string[] = [];
@@ -101,7 +109,7 @@ function classFields(v: RaidView, emoji: EmojiLookup, g: Game, lang: Lang): APIE
     if (!list.length) continue;
     const icon = cls ? emoji(cls) : "";
     const title = cls ? tr(lang, CLASS_PLURAL[cls] ?? cls) : tr(lang, "Sans classe");
-    fields.push({ name: `${icon ? `${icon} ` : ""}${title} (${list.length})`, value: fitLines(list.map(lineOf), 1024, "\n", lang), inline: true });
+    fields.push({ name: `${icon ? `${icon} ` : ""}${title} (${list.length})`, value: column(list.map(lineOf), lang), inline: true });
   }
   return fields;
 }
@@ -137,7 +145,7 @@ function rosterFields(v: RaidView, coming: ViewSignup[], emoji: EmojiLookup, lan
     }).join(" · "),
     inline: false,
   }];
-  for (const g of groups) fields.push({ name: tr(lang, "Groupe {n}", { n: g.group }), value: fitLines(g.members.map(m => rosterLine(m, emoji, g0)), 1024, "\n", lang), inline: true });
+  for (const g of groups) fields.push({ name: tr(lang, "Groupe {n}", { n: g.group }), value: column(g.members.map(m => rosterLine(m, emoji, g0)), lang), inline: true });
   const out = coming.filter(s => !s.group);
   if (out.length) fields.push({ name: tr(lang, "Inscrits non placés — {n}", { n: out.length }), value: fitLines(out.map(s => line(s, emoji, g0)), 1024, "\n", lang), inline: false });
   return fields;
@@ -158,10 +166,11 @@ export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed
 
   const head: string[] = [[v.group.name, v.raid.lootMode ? tr(lang, LOOT_LABEL[v.raid.lootMode]) : null].filter(Boolean).join(" · ")];
   const t = v.raid.scheduledAt ? unix(v.raid.scheduledAt) : null;
-  const when = [v.raid.leader ? `👑 **${escapeMd(v.raid.leader)}**` : null, t ? `📅 **<t:${t}:D>**  🕘 **<t:${t}:t>**  ⏳ <t:${t}:R>` : null].filter(Boolean).join("  ");
+  const when = [v.raid.leader ? `👑 **${escapeMd(v.raid.leader)}**` : null, ...(t ? [`📅 **<t:${t}:D>**`, `🕘 **<t:${t}:t>**`, `⏳ <t:${t}:R>`] : [])].filter(Boolean).join(GAP);
   if (when) head.push(when);
-  head.push([`👥 **${coming.length} / ${v.raid.size ?? 40}**`, ...ROLES.map(({ role, icon }) => `${emoji.role?.(role) || icon} **${count(role)}**`)].join("  "));
-  const desc = [head.join("\n")];
+  head.push([`👥 **${coming.length} / ${v.raid.size ?? 40}**`, ...ROLES.map(({ role, icon }) => `${emoji.role?.(role) || icon} **${count(role)}**`)].join(GAP));
+  // Une ligne vide entre la guilde, le bandeau et le compte par rôle
+  const desc = [head.join("\n\n")];
   if (v.raid.description) desc.push(v.raid.description.slice(0, 1500));
   const footer = otherAnswers(v, lang);
 
