@@ -457,5 +457,6 @@
  "Réservé aux officiers et au créateur du raid.": "Only officers and the raid's creator can do that.",
  "Un autre officier a modifié le plan : recharge.": "Another officer changed the plan: reload.",
  "Modèle introuvable.": "Template not found.",
- "{v} modèles au plus.": "{v} templates at most."
+ "{v} modèles au plus.": "{v} templates at most.",
+ "copie plus ancienne du même perso (même identifiant de jeu), ignorée.": "older copy of the same character (same game ID), ignored."
 }

@@ -9,6 +9,7 @@ export const ADDON_ERROR_TEXTS: readonly string[] = [
   "Export incomplet : recopie tout le texte, jusqu'à la ligne END.",
   "Export trop long.",
   "Export illisible.",
+  "copie plus ancienne du même perso (même identifiant de jeu), ignorée.",
   "texte d'un addon ForeverRoster trop ancien (1.6.4 ou avant) : mets l'addon à jour (page Addon du site), puis renvoie-le",
   "Texte d'un addon ForeverRoster trop ancien (1.6.4 ou avant) : mets l'addon à jour (page Addon du site), puis renvoie-le.",
   "texte modifié depuis l'addon (retouché à la main, ou abîmé par le copier-coller) : recopie-le tel quel depuis le jeu",

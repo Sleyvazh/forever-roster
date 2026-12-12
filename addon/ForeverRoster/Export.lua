@@ -269,6 +269,13 @@ function E.Snapshot(quiet)
       level = UnitLevel("player"), faction = (UnitFactionGroup("player")), guid = playerGuid(), gameName = gameFullName(name) },
     lines = captureLines(quiet), at = time(),
   }
+  -- Une vieille copie de ce perso sous une autre clé (autre royaume) : son relevé ne repart plus (1.8.0)
+  local guid, key = c.snapshot.header.guid, ns.charKey()
+  if guid then
+    for k, o in pairs(ForeverRosterDB.chars) do
+      if k ~= key and o.snapshot and o.snapshot.header and o.snapshot.header.guid == guid then o.snapshot = nil end
+    end
+  end
   return c.snapshot
 end
 
@@ -290,10 +297,23 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "P
 end
 
 -- Persos relevés sur ce compte (le perso connecté en premier)
+-- Copies d'un même perso (même GUID) : seule la plus récente (le perso connecté d'abord). L'addon gardait d'anciennes copies
+-- sous « Nom-Royaume » d'avant que le jeu ne cesse de donner le royaume (mi-novembre 2026) : « Tout renvoyer » les envoyait,
+-- et le site les appliquait après la bonne (rapport de Flo du 12/12/2026, 1.8.0).
 function E.Characters()
   local current, out = ns.charKey(), {}
+  local best = {}
   for key, c in pairs(ForeverRosterDB.chars or {}) do
-    if c.snapshot then out[#out + 1] = { key = key, current = key == current, snap = c.snapshot, char = c } end
+    local g = c.snapshot and c.snapshot.header and c.snapshot.header.guid
+    if g then
+      local b = best[g]
+      local better = not b or key == current or (b.key ~= current and (c.snapshot.at or 0) > (b.at or 0))
+      if better then best[g] = { key = key, at = c.snapshot.at } end
+    end
+  end
+  for key, c in pairs(ForeverRosterDB.chars or {}) do
+    local g = c.snapshot and c.snapshot.header and c.snapshot.header.guid
+    if c.snapshot and (not g or best[g].key == key) then out[#out + 1] = { key = key, current = key == current, snap = c.snapshot, char = c } end
   end
   table.sort(out, function(a, b)
     if a.current ~= b.current then return a.current end

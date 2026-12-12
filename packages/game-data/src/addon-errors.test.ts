@@ -33,3 +33,25 @@ describe("erreurs de lecture d'un texte de l'addon : chaque message a son motif"
     expect(matchAddonError("Un autre message")).toBeNull();
   });
 });
+
+describe("copies d'un même perso dans un envoi (même GUID) : seule la plus récente compte", () => {
+  // Rapport de Flo (12/12) : « Tout renvoyer » envoyait aussi les vieilles copies gardées sous « nom + royaume » (avant que
+  // le jeu ne cesse de donner le royaume), et la vieille copie, appliquée après la bonne, remettait d'anciennes données.
+  const G = "Player-6937-01311CF1";
+  const block = (realm: string, level: number, at: number) => sealText(`FRC;2;Dëap;${realm};WARLOCK;Scourge;${level};Horde;${at};1.7.10;${G};Dëap Purple\nEND;0`);
+  it("la plus récente gardée, même placée avant ; l'autre signalée", () => {
+    const r = parseCharacterExports([block("", 25, 1796328400), block("CAMWOW EU4 Realm 3 PvE", 21, 1795054968)].join("\n"));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.map(d => d.level)).toEqual([25]);
+    expect(r.errors).toEqual(["Dëap : copie plus ancienne du même perso (même identifiant de jeu), ignorée."]);
+    expect(matchAddonError(r.errors[0]!)).toMatchObject({ name: "Dëap" });
+    const reversed = parseCharacterExports([block("CAMWOW EU4 Realm 3 PvE", 21, 1795054968), block("", 25, 1796328400)].join("\n"));
+    expect(reversed.ok && reversed.data.map(d => d.level)).toEqual([25]);
+  });
+  it("sans GUID ou avec deux GUID différents : rien d'écarté", () => {
+    const other = sealText(`FRC;2;Dëap;;WARLOCK;Scourge;30;Horde;1796328500;1.7.10;Player-6937-00000001;Dëap Autre\nEND;0`);
+    const r = parseCharacterExports([block("", 25, 1796328400), other].join("\n"));
+    expect(r.ok && r.data).toHaveLength(2);
+  });
+});

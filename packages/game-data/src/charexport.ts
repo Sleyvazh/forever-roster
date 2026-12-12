@@ -187,7 +187,14 @@ export function parseCharacterExports(text: string): { ok: true; data: Character
     else errors.push(`${b[0]?.split(";")[2] || "?"} : ${r.error}`);
   }
   if (!data.length) return { ok: false, error: errors[0] ?? "Export illisible." };
-  return { ok: true, data, errors };
+  // Copies d'un même perso (même GUID) : seule la plus récente compte. L'addon gardait d'anciennes copies sous « nom +
+  // royaume » (avant que le jeu ne cesse de donner le royaume, mi-novembre 2026) et « Tout renvoyer » les envoyait aussi :
+  // appliquées après la bonne, elles remettaient d'anciennes données (rapport de Flo du 12/12/2026).
+  const newest = new Map<string, CharacterExport>();
+  for (const d of data) if (d.guid && (!newest.has(d.guid) || d.time > newest.get(d.guid)!.time)) newest.set(d.guid, d);
+  const kept = data.filter(d => !d.guid || newest.get(d.guid) === d);
+  for (const d of data) if (!kept.includes(d)) errors.push(`${d.name} : copie plus ancienne du même perso (même identifiant de jeu), ignorée.`);
+  return { ok: true, data: kept, errors };
 }
 
 /**

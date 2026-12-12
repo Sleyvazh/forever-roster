@@ -5632,6 +5632,27 @@ do
   IsInGroup, IsInRaid = keepG, keepR
   ForeverRosterDB.healEdits, ForeverRosterDB.heals = nil, nil
 end
+-- 11. Copies d'un même perso (rapport de Flo, 12/12/2026) : les vieilles copies gardées sous « nom + royaume » (avant que le
+-- jeu ne cesse de donner le royaume) ne partent plus avec « Tout renvoyer », et le relevé du perso efface la sienne
+do
+  local E = ns.Export
+  local keepChars, keepGUID = ForeverRosterDB.chars, UnitGUID
+  ForeverRosterDB.chars = {
+    ["Dëap-CAMWOW EU4 Realm 3 PvE"] = { recipes = {}, snapshot = { header = { name = "Dëap", guid = "Player-6937-01311CF1" }, lines = {}, at = 100 } },
+    ["Dëap-"] = { recipes = {}, snapshot = { header = { name = "Dëap", guid = "Player-6937-01311CF1" }, lines = {}, at = 200 } },
+    ["Sley-"] = { recipes = {}, snapshot = { header = { name = "Sley" }, lines = {}, at = 50 } },
+    ["Tournicoti-CAMWOW EU4 Realm 3 PvE"] = { recipes = {}, snapshot = { header = { name = "Tournicoti", guid = "Player-6937-00667019" }, lines = {}, at = 10 } },
+  }
+  local keys = {}
+  for _, e in ipairs(E.Characters()) do keys[#keys + 1] = e.key end
+  table.sort(keys)
+  assert(table.concat(keys, "|") == "Dëap-|Sley-|Tournicoti-CAMWOW EU4 Realm 3 PvE", "une seule copie par perso : la plus récente (" .. table.concat(keys, "|") .. ")")
+  UnitGUID = function(u) if u == "player" then return "Player-6937-00667019" end return nil end
+  E.Snapshot(true)
+  assert(ForeverRosterDB.chars["Tournicoti-CAMWOW EU4 Realm 3 PvE"].snapshot == nil, "relevé du perso : sa vieille copie effacée")
+  assert(ForeverRosterDB.chars[ns.charKey()].snapshot, "relevé du perso gardé")
+  ForeverRosterDB.chars, UnitGUID = keepChars, keepGUID
+end
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
