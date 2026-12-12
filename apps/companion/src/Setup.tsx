@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, errorText, type Game, type Install, type Status } from "./api";
 import { Spinner, useClock } from "./components";
+import { sessionWord } from "./platform";
 
 function Steps({ step }: { step: 1 | 2 | 3 }) {
   const cls = (n: number) => (n === step ? "on" : n < step ? "done" : "");
@@ -122,7 +123,7 @@ export function Ready({ s, onClose }: { s: Status; onClose: () => void }) {
       <ul className="lines">
         <li><span className="ck">✓</span><span>Persos et bilans envoyés à chaque <code>/reload</code> ou déconnexion</span></li>
         <li><span className="ck">✓</span><span>Données du site relevées chaque minute pendant que tu joues (toutes les {s.settings.syncMinutes} min sinon), chargées par l'addon sans <code>/reload</code> aux moments utiles</span></li>
-        <li><span className="ck">✓</span><span>{s.settings.startup === "manual" ? "Démarrage à la main" : "Démarre avec Windows"}, icône près de l'horloge (réglable dans les options)</span></li>
+        <li><span className="ck">✓</span><span>{s.settings.startup === "manual" ? "Démarrage à la main" : `Démarre avec ${sessionWord(s.os)}`}, icône près de l'horloge (réglable dans les options)</span></li>
       </ul>
       {running && <div className="alert warn">Le jeu est lancé : <b>relance-le une fois</b> pour que l'addon voie ForeverRoster_Data.</div>}
       <button className="btn primary block" type="button" onClick={onClose}>C'est parti</button>

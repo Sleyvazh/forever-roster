@@ -3586,6 +3586,7 @@ name = "roster-companion"
 version = "0.3.3"
 dependencies = [
  "keyring",
+ "libc",
  "notify",
  "rc-core",
  "serde",

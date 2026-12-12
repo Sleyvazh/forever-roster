@@ -40,6 +40,10 @@ tracing-appender = "0.2"
 tauri-plugin-updater = { version = "2.13.3", default-features = false, features = ["native-tls", "system-proxy"] }
 
 # Jeton de l'appareil : Gestionnaire d'identification de Windows (jamais dans un fichier)
+# Heure locale (localtime_r) hors Windows
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]

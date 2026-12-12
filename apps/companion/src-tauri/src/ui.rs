@@ -183,7 +183,7 @@ fn hhmm(t: i64) -> String {
     format!("{:02}:{:02}", s / 3600, (s % 3600) / 60)
 }
 
-/// Décalage de l'heure locale (Windows : heure d'été comprise, via l'API du système).
+/// Décalage de l'heure locale, heure d'été comprise (Windows : API du système ; ailleurs : localtime_r).
 pub(crate) fn local_offset_s() -> i64 {
     #[cfg(windows)]
     {
@@ -238,7 +238,23 @@ pub(crate) fn local_offset_s() -> i64 {
         }
         diff * 60
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        // SAFETY : tzset relit le fuseau (TZ, /etc/localtime) ; localtime_r remplit la structure tm fournie
+        unsafe {
+            unsafe extern "C" {
+                fn tzset();
+            }
+            tzset();
+            let now = libc::time(std::ptr::null_mut());
+            let mut tm: libc::tm = std::mem::zeroed();
+            if libc::localtime_r(&now, &mut tm).is_null() {
+                return 0;
+            }
+            tm.tm_gmtoff
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         0
     }
@@ -364,5 +380,18 @@ pub fn snapshot(app: &AppHandle, ctx: &Arc<Ctx>) -> UiStatus {
 pub fn emit(app: &AppHandle, ctx: &Arc<Ctx>) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.emit("status", snapshot(app, ctx));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod offset_tests {
+    use super::*;
+
+    #[test]
+    fn decalage_local_paris() {
+        // SAFETY : variable posée avant le calcul ; aucun autre test de ce binaire ne lit TZ
+        unsafe { std::env::set_var("TZ", "Europe/Paris") };
+        let o = local_offset_s();
+        assert!(o == 3600 || o == 7200, "{o}");
     }
 }

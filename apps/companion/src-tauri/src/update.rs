@@ -128,7 +128,8 @@ fn explain(e: &UpdError) -> String {
         UpdError::Reqwest(r) => format!("GitHub : {r}"),
         UpdError::Network(s) => format!("téléchargement impossible : {s}"),
         UpdError::ReleaseNotFound => "aucune version publiée pour l'instant".into(),
-        UpdError::TargetNotFound(_) | UpdError::TargetsNotFound(_) => "pas d'installateur Windows dans cette version".into(),
+        UpdError::TargetNotFound(_) | UpdError::TargetsNotFound(_) if cfg!(windows) => "pas d'installateur Windows dans cette version".into(),
+        UpdError::TargetNotFound(_) | UpdError::TargetsNotFound(_) => "pas de version pour ce système dans cette mise à jour".into(),
         UpdError::Minisign(_) | UpdError::Base64(_) | UpdError::SignatureUtf8(_) => "signature de l'installateur invalide : mise à jour refusée".into(),
         UpdError::SignedVersionMismatch { .. } | UpdError::MissingSignedVersion => {
             "la signature ne correspond pas à la version annoncée : mise à jour refusée".into()
@@ -224,7 +225,7 @@ pub async fn check(app: &AppHandle, manual: bool) -> Result<UiUpdate, String> {
     }
 }
 
-/// Notification Windows « Version X disponible » (si les notifications sont activées).
+/// Notification du système « Version X disponible » (si les notifications sont activées).
 fn notify(app: &AppHandle) {
     let ctx = app.state::<Arc<Ctx>>();
     if !ctx.state().settings.notifications.enabled {
@@ -311,7 +312,8 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         abort(app, &why);
         return Err(format!("Mise à jour non installée : {why}."));
     }
-    // Windows : install() a lancé l'installateur (qui relance l'appli) et quitté le processus. Ailleurs, on relance.
+    // Windows : install() a lancé l'installateur (qui relance l'appli) et quitté le processus. Linux : install() a
+    // remplacé le fichier AppImage, on relance.
     app.restart()
 }
 

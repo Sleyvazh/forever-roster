@@ -1,4 +1,4 @@
-//! Notifications Windows : coupées par défaut, chaque type activable dans les options.
+//! Notifications du système : coupées par défaut, chaque type activable dans les options.
 
 use std::sync::Arc;
 

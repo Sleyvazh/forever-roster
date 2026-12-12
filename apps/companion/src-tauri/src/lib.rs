@@ -1,5 +1,5 @@
 //! Roster Companion : l'appli de bureau (Tauri 2). Le travail sur les fichiers et le site est dans `rc-core` ;
-//! ici : icône près de l'horloge, fenêtre, boucle de fond, jeton, journal, démarrage avec Windows.
+//! ici : icône près de l'horloge, fenêtre, boucle de fond, jeton, journal, démarrage avec la session.
 
 mod commands;
 mod ctx;
@@ -212,8 +212,12 @@ pub(crate) fn apply_autostart(app: &AppHandle, ctx: &Arc<Ctx>) {
         Startup::Manual => al.disable(),
         Startup::Windows | Startup::Game => al.enable(),
     };
-    if let Err(e) = r {
-        tracing::warn!("démarrage avec Windows non réglé : {e}");
+    match r {
+        Err(e) if cfg!(windows) => tracing::warn!("démarrage avec Windows non réglé : {e}"),
+        Err(e) => tracing::warn!("démarrage avec la session non réglé : {e}"),
+        #[cfg(target_os = "linux")]
+        Ok(()) if startup != Startup::Manual => fix_autostart_entry(),
+        Ok(()) => {}
     }
 }
 
@@ -248,6 +252,22 @@ pub(crate) fn unlinked(app: &AppHandle, ctx: &Arc<Ctx>) {
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn exec_entre_guillemets() {
+        let d = "[Desktop Entry]\nType=Application\nName=Roster Companion\nExec=/home/flo/Mes Applis/Roster.AppImage --hidden\nTerminal=false";
+        let fixed = quote_exec(d, "/home/flo/Mes Applis/Roster.AppImage");
+        assert!(fixed.contains("\nExec=\"/home/flo/Mes Applis/Roster.AppImage\" --hidden\n"), "{fixed}");
+        assert!(fixed.contains("Name=Roster Companion"));
+        // Déjà juste ou chemin sans espace : rien ne change
+        assert_eq!(quote_exec(&fixed, "/home/flo/Mes Applis/Roster.AppImage"), fixed);
+        let simple = "Exec=/opt/rc --hidden";
+        assert_eq!(quote_exec(simple, "/opt/rc"), simple);
+    }
+
+    #[cfg(target_os = "linux")]
+    use super::quote_exec;
     use super::tomorrow_at;
 
     #[test]
@@ -259,5 +279,46 @@ mod tests {
         assert_eq!(tomorrow_at(now + 7200, 7200, 6), 1_792_036_800 + 86400);
         // Sans décalage connu : 6 h UTC
         assert_eq!(tomorrow_at(now, 0, 6), 1_792_044_000);
+    }
+}
+
+/// Entrée de démarrage de Linux (`~/.config/autostart/Roster Companion.desktop`, écrite par le plugin autostart) :
+/// le plugin n'entoure pas le chemin de guillemets, un dossier avec des espaces casserait le démarrage.
+#[cfg(target_os = "linux")]
+fn quote_exec(desktop: &str, exe: &str) -> String {
+    if !exe.contains(' ') {
+        return desktop.to_string();
+    }
+    let bare = format!("Exec={exe}");
+    desktop
+        .split('\n')
+        .map(|l| match l.strip_prefix(&bare) {
+            Some(rest) if rest.is_empty() || rest.starts_with(' ') => format!("Exec=\"{exe}\"{rest}"),
+            _ => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Guillemets ajoutés à l'entrée de démarrage si besoin (voir quote_exec). AppImage : le plugin pointe déjà sur le
+/// fichier AppImage (variable APPIMAGE), pas sur son dossier monté.
+#[cfg(target_os = "linux")]
+fn fix_autostart_entry() {
+    let exe = std::env::var("APPIMAGE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::current_exe().ok().map(|p| p.display().to_string()));
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")));
+    let (Some(exe), Some(dir)) = (exe, dir) else { return };
+    let file = dir.join("autostart").join("Roster Companion.desktop");
+    let Ok(text) = std::fs::read_to_string(&file) else { return };
+    let fixed = quote_exec(&text, &exe);
+    if fixed != text
+        && let Err(e) = std::fs::write(&file, fixed)
+    {
+        tracing::warn!("entrée de démarrage non corrigée : {e}");
     }
 }

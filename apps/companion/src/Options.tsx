@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, errorText, type Settings, type Status } from "./api";
 import { Toggle } from "./components";
+import { notificationsLabel, sessionWord } from "./platform";
 import { UpdateOptions } from "./Update";
 
 export function Options({ s, onJournal }: { s: Status; onJournal: () => void }) {
@@ -33,8 +34,8 @@ export function Options({ s, onJournal }: { s: Status; onJournal: () => void }) 
       {error && <div className="alert bad">{error}</div>}
       <div className="opt">
         <div className="lbl">Démarrage</div>
-        <label className="radio"><input type="radio" name="st" checked={s.settings.startup === "windows"} onChange={() => void set({ startup: "windows" })} /><span>Avec Windows</span><small>Toujours prête, icône près de l'horloge.</small></label>
-        <label className="radio"><input type="radio" name="st" checked={s.settings.startup === "game"} onChange={() => void set({ startup: "game" })} /><span>Avec le jeu</span><small>Démarre avec Windows mais reste invisible jusqu'au lancement de WoW, puis icône près de l'horloge le temps de jouer.</small></label>
+        <label className="radio"><input type="radio" name="st" checked={s.settings.startup === "windows"} onChange={() => void set({ startup: "windows" })} /><span>Avec {sessionWord(s.os)}</span><small>Toujours prête, icône près de l'horloge.</small></label>
+        <label className="radio"><input type="radio" name="st" checked={s.settings.startup === "game"} onChange={() => void set({ startup: "game" })} /><span>Avec le jeu</span><small>Démarre avec {sessionWord(s.os)} mais reste invisible jusqu'au lancement de WoW, puis icône près de l'horloge le temps de jouer.</small></label>
         <label className="radio"><input type="radio" name="st" checked={s.settings.startup === "manual"} onChange={() => void set({ startup: "manual" })} /><span>À la main</span><small>Rien ne démarre tout seul. Si tu oublies de l'ouvrir, les envois attendent la prochaine fois.</small></label>
       </div>
       <div className="opt">
@@ -51,7 +52,7 @@ export function Options({ s, onJournal }: { s: Status; onJournal: () => void }) 
         <label className="radio"><input type="radio" name="cl" checked={s.settings.close === "quit"} onChange={() => void set({ close: "quit" })} /><span>Quitte l'appli</span><small>La synchro s'arrête jusqu'au prochain lancement.</small></label>
       </div>
       <div className="opt">
-        <div className="sw"><span className="lbl">Notifications Windows</span><Toggle label="Notifications Windows" checked={n.enabled} onChange={v => void set({ notifications: { ...n, enabled: v } })} /></div>
+        <div className="sw"><span className="lbl">{notificationsLabel(s.os)}</span><Toggle label={notificationsLabel(s.os)} checked={n.enabled} onChange={v => void set({ notifications: { ...n, enabled: v } })} /></div>
         {([["errors", "Synchro en attente (site injoignable…)"], ["unknown", "Nouveau perso à créer ou ignorer"], ["fresh", "Nouveautés du site prêtes pour le jeu"], ["sent", "Envois au site (persos, bilans)"]] as const).map(([k, label]) => (
           <label key={k} className={`check${n.enabled ? "" : " dis"}`}><input type="checkbox" disabled={!n.enabled} checked={n[k]} onChange={e => void set({ notifications: { ...n, [k]: e.target.checked } })} /><span>{label}</span></label>
         ))}
