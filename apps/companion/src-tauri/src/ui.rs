@@ -387,11 +387,14 @@ pub fn emit(app: &AppHandle, ctx: &Arc<Ctx>) {
 mod offset_tests {
     use super::*;
 
+    /// Même décalage que la commande `date +%z` du système (fuseau de la machine, heure d'été comprise). Sans
+    /// toucher à TZ : modifier l'environnement dans un binaire de tests à plusieurs fils n'est pas sûr.
     #[test]
-    fn decalage_local_paris() {
-        // SAFETY : variable posée avant le calcul ; aucun autre test de ce binaire ne lit TZ
-        unsafe { std::env::set_var("TZ", "Europe/Paris") };
-        let o = local_offset_s();
-        assert!(o == 3600 || o == 7200, "{o}");
+    fn decalage_local_comme_le_systeme() {
+        let out = std::process::Command::new("date").arg("+%z").output().unwrap();
+        let z = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let sign = if z.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (z[1..3].parse().unwrap(), z[3..5].parse().unwrap());
+        assert_eq!(local_offset_s(), sign * (h * 3600 + m * 60), "date +%z = {z}");
     }
 }

@@ -154,10 +154,11 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v7
-      - name: Bibliothèques de Tauri (WebKitGTK 4.1, icône près de l'horloge)
+      # lua5.1 : l'aller-retour avec l'addon simulé (tests de rc-core) l'exige sur la CI
+      - name: Bibliothèques de Tauri (WebKitGTK 4.1, icône près de l'horloge) et Lua 5.1
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file > /dev/null
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file lua5.1 > /dev/null
       - uses: actions/setup-node@v7
         with:
           node-version: 24

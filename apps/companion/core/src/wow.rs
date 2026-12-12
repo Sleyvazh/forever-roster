@@ -293,7 +293,11 @@ pub fn candidate_roots() -> Vec<PathBuf> {
         out.extend(linux_roots(Path::new(&home)));
     }
     let mut seen = std::collections::HashSet::new();
-    out.retain(|p| p.is_dir() && seen.insert(p.to_string_lossy().to_lowercase()));
+    // Casse ignorée seulement sous Windows : sous Linux, ~/Games et ~/games sont deux dossiers
+    out.retain(|p| {
+        let key = p.to_string_lossy().into_owned();
+        p.is_dir() && seen.insert(if cfg!(windows) { key.to_lowercase() } else { key })
+    });
     out
 }
 
@@ -643,7 +647,8 @@ eu|1|aa|bb|cc||tpr/wow|eu.cdn|http://eu.cdn|tags|||1.60.1.70707|dd|wowf\n";
         let h = home.path();
         mkd(&h.join("Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface"));
         mkd(&h.join(".local/share/Steam/steamapps/compatdata/123/pfx/drive_c/Program Files (x86)/World of Warcraft/_retail_/WTF"));
-        mkd(&h.join("games/World of Warcraft/_forever_/WTF"));
+        // Pas de « games » en minuscules ici : sous Windows (NTFS, casse ignorée), il tomberait dans « Games »
+        mkd(&h.join(".wine/drive_c/Program Files/World of Warcraft/_forever_/WTF"));
         let roots: Vec<PathBuf> = linux_roots(h).into_iter().filter(|p| p.is_dir()).collect();
         assert_eq!(roots.len(), 3, "{roots:?}");
         assert!(
@@ -651,7 +656,7 @@ eu|1|aa|bb|cc||tpr/wow|eu.cdn|http://eu.cdn|tags|||1.60.1.70707|dd|wowf\n";
                 .iter()
                 .any(|p| p.ends_with("Games/battlenet/drive_c/Program Files (x86)/World of Warcraft"))
         );
-        assert!(roots.iter().any(|p| p.ends_with("games/World of Warcraft")));
+        assert!(roots.iter().any(|p| p.ends_with(".wine/drive_c/Program Files/World of Warcraft")));
     }
 
     #[cfg(not(windows))]
