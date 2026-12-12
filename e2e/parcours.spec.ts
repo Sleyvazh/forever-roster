@@ -325,8 +325,10 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await expect(page.locator("details.ad-more")).toHaveCount(2);
     await expect(page.locator(".ad").getByRole("button", { name: "Copier pour le jeu" })).toHaveCount(0);
     // Roster Companion : le dernier installateur signé, au nom fixe de chaque Release (scripts/companion-release.mjs)
-    await expect(page.getByRole("link", { name: "Télécharger Roster Companion" }))
+    await expect(page.getByRole("link", { name: "Télécharger pour Windows" }))
       .toHaveAttribute("href", "https://github.com/Sleyvazh/forever-roster/releases/latest/download/Roster-Companion-setup.exe");
+    await expect(page.getByRole("link", { name: "Télécharger pour Linux (AppImage)" }))
+      .toHaveAttribute("href", "https://github.com/Sleyvazh/forever-roster/releases/latest/download/Roster-Companion-x86_64.AppImage");
     if (process.env.SHOTS) await page.screenshot({ path: "test-results/shots/forever-addon.png", fullPage: true });
     // Téléphone : pas de défilement horizontal
     await page.setViewportSize({ width: 390, height: 844 });

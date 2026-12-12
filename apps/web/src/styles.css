@@ -2792,6 +2792,9 @@ p.rp-meta { margin: 0; color: var(--ink); }
 .ad-path code { flex: 1 1 260px; display: flex; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 6px; font-size: 13.5px; }
 .ad-path .btn { min-height: 44px; }
 .ad-step .link { font-weight: 600; }
+.ad-dl { display: grid; gap: 6px; justify-items: start; }
+.ad-dl-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.ad-dl .hint { margin: 0; font-size: 13px; color: var(--ink-3); }
 .ad-app.rec { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }
 .ad-app p, .ad-app .hint { color: var(--ink); }
 .ad-warn { color: var(--warn); font-size: 13.5px; margin: 0; }

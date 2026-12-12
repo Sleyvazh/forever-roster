@@ -9,8 +9,10 @@ import { dateLocale, N, t, tn, tx } from "../i18n";
 
 declare const __ADDON_VERSION__: string;
 declare const __ADDON_SHA256__: string;
-/** Dernier installateur de Roster Companion : copie au nom fixe dans chaque GitHub Release (scripts/companion-release.mjs). */
+/** Dernière version de Roster Companion, Windows et Linux : copies au nom fixe dans chaque GitHub Release (scripts/companion-release.mjs). */
 const COMPANION_URL = "https://github.com/Sleyvazh/forever-roster/releases/latest/download/Roster-Companion-setup.exe";
+const COMPANION_LINUX_FILE = "Roster-Companion-x86_64.AppImage";
+const COMPANION_LINUX_URL = `https://github.com/Sleyvazh/forever-roster/releases/latest/download/${COMPANION_LINUX_FILE}`;
 
 /** « 1.6.10 » plus récent que « 1.6.9 » : comparaison nombre par nombre. */
 export function newerVersion(a: string, b: string) {
@@ -43,7 +45,15 @@ export function AddonPage() {
   const unsealed = !!mine && newerVersion(SEALED_SINCE, mine);
   const [copied, setCopied] = useState(false);
   const download = (primary: boolean) => <a className={`btn${primary ? " primary" : ""} ad-dl`} href="/downloads/ForeverRoster.zip" download>{tx("Télécharger l'addon {latest}", { latest: latest })}</a>;
-  const companion = <a className="btn" href={COMPANION_URL}>{t("Télécharger Roster Companion")}</a>;
+  const companion = (
+    <div className="ad-dl">
+      <div className="ad-dl-b">
+        <a className="btn" href={COMPANION_URL}>{t("Télécharger pour Windows")}</a>
+        <a className="btn" href={COMPANION_LINUX_URL}>{t("Télécharger pour Linux (AppImage)")}</a>
+      </div>
+      <p className="hint">{tx("Linux : rends le fichier exécutable une fois ({el}), puis lance-le.", { el: <code>chmod +x {COMPANION_LINUX_FILE}</code> })}</p>
+    </div>
+  );
   return (
     <div className="stack ad" style={{ gap: 16 }}>
       <div className="page-head"><div className="ph-t"><span className="eyebrow">{t("Addon Forever Roster")}</span><h1>{t("Installer l'addon")}</h1></div></div>
@@ -78,7 +88,7 @@ export function AddonPage() {
           <div className="stack" style={{ gap: 4 }}>
             <h2 id="ad-app-t">{t("Roster Companion · recommandé pour toi")}</h2>
             <p>{t("Tu es officier : avec l'appli, toute la guilde reçoit les données du site sans copier-coller, et les inscriptions faites en jeu arrivent sur le site.")}</p>
-            <p className="ad-warn">{t("Windows peut afficher « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ». L'appli te donne ensuite un code à valider sur le site.")}</p>
+            <p className="ad-warn">{t("Sous Windows, SmartScreen peut afficher « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ». L'appli te donne ensuite un code à valider sur le site.")}</p>
           </div>
           {companion}
         </section>
@@ -86,8 +96,8 @@ export function AddonPage() {
         <details className="ad-more ad-line">
           <summary><b>{t("Roster Companion")}</b> <span className="ad-opt">{t("facultatif")}</span> <span>{t("L'appli de synchro automatique, surtout utile aux officiers : un ou deux suffisent pour toute la guilde.")}</span> <span className="ad-more-l">{t("En savoir plus ›")}</span></summary>
           <div className="stack" style={{ padding: "0 14px 14px", gap: 8 }}>
-            <p style={{ margin: 0 }}>{t("L'appli Windows fait la synchro toute seule, sans copier-coller, et se met à jour toute seule. Les officiers qui l'ont transmettent les données à toute la guilde par l'addon.")}</p>
-            <p className="ad-warn" style={{ margin: 0 }}>{t("Windows peut afficher « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ».")}</p>
+            <p style={{ margin: 0 }}>{t("L'appli, pour Windows et Linux, fait la synchro toute seule, sans copier-coller, et se met à jour toute seule. Les officiers qui l'ont transmettent les données à toute la guilde par l'addon.")}</p>
+            <p className="ad-warn" style={{ margin: 0 }}>{t("Sous Windows, SmartScreen peut afficher « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ».")}</p>
             <div>{companion}</div>
           </div>
         </details>
