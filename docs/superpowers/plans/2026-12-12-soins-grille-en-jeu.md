@@ -23,9 +23,9 @@
 rows = { { name, cls (fichier du jeu), classLabel, absent, dispelOnly, cells = { [key] = { state = "on"|"off"|"na"|"warn", changed } } } },
 absents = { name }, absentTanks = { name }, pending, noAddon = { name } }` ; `HU.SelectPlan(i)`, `HU.Click(name, key)`,
 `HU.SetShownToAll(on)` ; `HU.BuildTab(page)`, `HU.RefreshTab(page)`.
-- [ ] Tests (rouges) dans wow_sim : colonnes et leurs titres (Tanks / tank 1, groupes 1 à 4 pour 20 joueurs, 8 pour 40,
+- [x] Tests (rouges) dans wow_sim : colonnes et leurs titres (Tanks / tank 1, groupes 1 à 4 pour 20 joueurs, 8 pour 40,
   dissipations) ; cellules « na » pour une classe connue qui ne peut pas, toutes cliquables si classe inconnue ; « warn »
   pour la case d'un absent ; clic → changé (contour) et `pending` ; liste des plans (base, Ragnaros, boss de fiche) ;
   « Montrer ce plan à tout le raid » ; joueur sans droit : clic sans effet ; dessin sans erreur avec les titres affichés.
-- [ ] Modèle, dessin, branchement dans UI.lua, traductions ; tests verts (5 tests Lua + luac).
-- [ ] Commit, version 1.8.1, CHANGELOG, Nouveauté n°94, vérification complète, patch.
+- [x] Modèle, dessin, branchement dans UI.lua, traductions ; tests verts (5 tests Lua + luac).
+- [x] Commit, version 1.8.1, CHANGELOG, Nouveauté n°94, vérification complète, patch.

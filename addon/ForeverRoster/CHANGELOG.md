@@ -2,6 +2,14 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.8.1
+
+- **"Healing" tab, easier to read**: it now looks like the website's grid. Titled columns (tanks, the raid's groups, dispels), one box per instruction: gold when assigned, empty to click, greyed out when the player's class can't, green outline for a change not sent yet, "!" for a player who isn't in the raid, with a legend under the grid. At the top, pick the plan (base plan or a boss) and "Show this plan to the whole raid"; at the bottom, missing players to replace, "+ Add a raid member", changes to send, "Announce to the raid" and "Whisper them their instructions". The grid fits the window up to 40 players.
+
+Français :
+
+- **Onglet « Soins », plus lisible** : il reprend la grille du site. Colonnes titrées (tanks, groupes du raid, dissipations), une case par consigne : dorée quand elle est assignée, vide à cliquer, grisée quand la classe du joueur ne peut pas, contour vert pour un changement pas encore envoyé, « ! » pour un joueur qui n'est pas dans le raid, avec une légende sous la grille. En haut, le choix du plan (plan de base ou un boss) et « Montrer ce plan à tout le raid » ; en bas, les absents à remplacer, « + Ajouter un joueur du raid », les changements à envoyer, « Annoncer au raid » et « Leur chuchoter leur consigne ». La grille tient dans la fenêtre jusqu'à 40 joueurs.
+
 ## 1.8.0
 
 - **Healing plan**: prepared on the website (raid page, "Healing" tab: who heals which tank, which group, who dispels what, and an instruction, for every boss or for one boss), it reaches the addon with the website data and is shared within the raid.

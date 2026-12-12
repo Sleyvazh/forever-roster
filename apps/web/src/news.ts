@@ -8,6 +8,8 @@ import { N } from "./i18n";
 export interface NewsItem { n: number; date: string; kind: "site" | "addon" | "bot"; version?: string; title: string; text: string }
 
 export const NEWS: NewsItem[] = [
+  { n: 95, date: "2026-12-12", kind: "addon", version: "1.8", title: N("L'onglet « Soins » de l'addon reprend la grille du site"),
+    text: N("Avec l'addon 1.8.1, l'onglet « Soins » en jeu ressemble à celui du site : des colonnes titrées (tanks, groupes, dissipations) et une case par consigne. Une case dorée est assignée, une case vide se coche d'un clic, une case grise veut dire que la classe du joueur ne peut pas, un contour vert marque un changement pas encore envoyé et un « ! » un joueur qui n'est pas dans le raid ; une légende le rappelle sous la grille. Le chef choisit le plan en haut et peut le montrer à tout le raid ; en bas, il remplace les absents, ajoute un joueur, envoie ses changements, et annonce ou chuchote leur consigne à ceux qui n'ont pas l'addon. La grille tient dans la fenêtre jusqu'à 40 joueurs.") },
   { n: 94, date: "2026-12-12", kind: "site", title: N("Roster Companion existe aussi pour Linux"),
     text: N("Roster Companion, l'appli facultative qui fait la synchro sans copier-coller, existe maintenant pour Linux : un fichier AppImage à télécharger sur la page Addon, à rendre exécutable une fois. Elle trouve toute seule WoW installé avec Lutris, Wine, Steam (Proton) ou Bottles, et se met à jour toute seule comme sous Windows. Les versions Windows et Linux sortent désormais toujours ensemble.") },
   { n: 93, date: "2026-12-12", kind: "addon", version: "1.8", title: N("Un plan des soins, préparé sur le site et retouché en jeu"),
