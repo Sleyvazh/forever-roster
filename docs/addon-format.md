@@ -450,8 +450,15 @@ A;<raidId>;<n>;<prénom>;<tanks>;<groupes>;<dissipations>;<d>;<consigne>
   (malédiction), `p` (poison), `d` (maladie) ; `d` dans le champ suivant = « dissipations seulement » ; consigne ≤ 120
   caractères, sans « ; » ni « | ».
 - Seulement pour les raids dont l'heure est dans [maintenant − 12 h, maintenant + 24 h], au plus 12 000 octets de
-  lignes G et A par bloc (`MAX_HEAL_BYTES`) : les raids les plus proches d'abord, base puis plans propres ; le premier
-  plan qui ne tient plus arrête la liste.
+  lignes G et A par bloc (`MAX_HEAL_BYTES`), et seulement la place qui reste pour que le bloc entier tienne sous
+  59 000 octets avant la signature (`MAX_SHARED_BYTES` : un bloc de plus de 60 000 octets ne se partage plus) : raids
+  par heure, base puis plans propres ; le premier plan qui ne tient plus arrête la liste.
+- Retouches en jeu (messages du raid, préfixe `FRoster`, Heals.lua) : `HR;<8 premiers caractères de l'id du raid>;<version>;<i>;<k>;<morceau>`
+  (k morceaux d'un texte de lignes `G;<n>;<boss>;<encounterId>;<npcIds>` et `A;<n>;<prénom>;…` comme ci-dessus sans
+  l'id du raid), `HB;<raid>;<b|p|>;<boss>` (plan affiché chez tous : b base, p plan du boss, vide : boss ciblé),
+  `HQ;<raid>;<version>` (arrivée en cours de soirée : le chef, sinon un assistant, renvoie au raid toutes les retouches
+  plus récentes). Acceptées seulement d'un chef ou d'un assistant ; un plan est repéré par son boss (le numéro n'est
+  qu'un ordre) ; la plus récente l'emporte, plan par plan, contre la version du site.
 - Bornes : 31 plans par raid (base + 30), 24 lignes par plan, 6 tanks par ligne.
 
 ## Lignes M et Z (FRG)
