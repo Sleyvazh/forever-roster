@@ -93,18 +93,21 @@ impl Watch {
     }
 }
 
-/// Ce processus est-il le jeu installé dans `folder` ?
+/// Ce processus est-il le jeu installé dans `folder` ? (son exécutable est dans le dossier, ou, sous Linux, c'est le
+/// `Wow.exe` de ce dossier lancé par Wine)
 fn is_game(p: &sysinfo::Process, folder: &Path) -> bool {
-    if p.exe().is_some_and(|exe| is_inside(exe, folder)) {
-        return true;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let cmd: Vec<String> = p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        if rc_core::wow::is_game_process(&p.name().to_string_lossy(), &cmd, p.cwd(), folder) {
-            return true;
-        }
-    }
+    p.exe().is_some_and(|exe| is_inside(exe, folder)) || is_wine_game(p, folder)
+}
+
+/// Sous Wine, le processus visible est celui de Wine : sa ligne de commande et son dossier courant disent quel jeu.
+#[cfg(target_os = "linux")]
+fn is_wine_game(p: &sysinfo::Process, folder: &Path) -> bool {
+    let cmd: Vec<String> = p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    rc_core::wow::is_game_process(&p.name().to_string_lossy(), &cmd, p.cwd(), folder)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_wine_game(_p: &sysinfo::Process, _folder: &Path) -> bool {
     false
 }
 
