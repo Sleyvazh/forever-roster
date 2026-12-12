@@ -8,7 +8,7 @@
 **Spec :** `docs/superpowers/specs/2026-12-12-soins-grille-en-jeu-design.md`.
 
 ## Global Constraints
-- Addon 1.8.1, Nouveauté n°94, pas de migration ; textes en français et en anglais (`Locale_en.lua`, `locale_check`).
+- Addon 1.8.1, Nouveauté n°95 (n°94 pris entre-temps par Companion Linux), pas de migration ; textes en français et en anglais (`Locale_en.lua`, `locale_check`).
 - Aucun changement à Heals.lua (retouches, messages) ni au cadre.
 
 ## Review Focus
@@ -28,4 +28,4 @@ absents = { name }, absentTanks = { name }, pending, noAddon = { name } }` ; `HU
   pour la case d'un absent ; clic → changé (contour) et `pending` ; liste des plans (base, Ragnaros, boss de fiche) ;
   « Montrer ce plan à tout le raid » ; joueur sans droit : clic sans effet ; dessin sans erreur avec les titres affichés.
 - [x] Modèle, dessin, branchement dans UI.lua, traductions ; tests verts (5 tests Lua + luac).
-- [x] Commit, version 1.8.1, CHANGELOG, Nouveauté n°94, vérification complète, patch.
+- [x] Commit, version 1.8.1, CHANGELOG, Nouveauté n°95, vérification complète, patch.

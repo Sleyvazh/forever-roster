@@ -26,7 +26,7 @@ everyone: targeted boss / This plan » obscur.
   « N changements », « Annuler », « Envoyer au raid » ; encadré « N joueurs du plan n'ont pas l'addon : … » avec
   « Annoncer au raid » et « Leur chuchoter leur consigne ».
 - Ni chef ni assistant : la même grille, sans clic.
-- Rien d'autre ne change (retouches, messages, cadre). Addon 1.8.1, Nouveauté n°94.
+- Rien d'autre ne change (retouches, messages, cadre). Addon 1.8.1, Nouveauté n°95 (le n°94 a été pris par Roster Companion pour Linux).
 
 ## Laissé au constructeur
 - La liste à boutons ne dessine pas de grille : l'onglet a sa propre grille qui défile ; modèle de l'onglet (données)
