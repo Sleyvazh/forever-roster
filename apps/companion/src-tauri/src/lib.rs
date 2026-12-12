@@ -89,11 +89,16 @@ pub fn run() {
             let client = Client::new(sites(), &version).map_err(|e| e.to_string())?;
             let ctx = Arc::new(Ctx::new(version, state_file(&data_dir), log_dir, client));
             app.manage(ctx.clone());
-            // Appareil relié mais jeton absent du coffre (coffre vidé, autre session Windows…) : retour à l'appairage
-            // plutôt qu'une appli qui ne synchronise plus sans rien dire
-            if ctx.state().device.is_some() && ctx.token().is_none() {
+            // Appareil relié mais jeton absent pour de bon (coffre vidé, autre session…) : retour à l'appairage plutôt
+            // qu'une appli qui ne synchronise plus sans rien dire. Coffre momentanément illisible (verrouillé, invite
+            // refusée) : rien n'est délié, la lecture est retentée à la prochaine synchro
+            let linked = ctx.state().device.is_some();
+            let (_, loaded) = ctx.load_token();
+            if secrets::should_forget(linked, &loaded) {
                 tracing::warn!("jeton introuvable dans le coffre du système : nouvel appairage nécessaire");
                 forget_device(&ctx);
+            } else if linked && loaded == secrets::Loaded::Unreadable {
+                tracing::warn!("coffre du système illisible pour l'instant : jeton relu à la prochaine synchro");
             }
             tray::create(&handle)?;
             runner::spawn(handle.clone());

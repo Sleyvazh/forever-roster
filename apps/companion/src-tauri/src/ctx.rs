@@ -129,13 +129,28 @@ impl Ctx {
         }
     }
 
-    /// Jeton de l'appareil (lu une fois dans le Gestionnaire d'identification, puis gardé en mémoire).
+    /// Jeton de l'appareil (lu une fois dans le coffre du système, ou le fichier privé sous Linux, puis gardé en
+    /// mémoire). Coffre momentanément illisible : rien n'est gardé, la lecture est retentée au prochain appel.
     pub fn token(&self) -> Option<String> {
+        self.load_token().0
+    }
+
+    /// Jeton et résultat de la lecture (le démarrage ne délie l'appareil que sur une absence certaine).
+    pub fn load_token(&self) -> (Option<String>, crate::secrets::Loaded) {
+        use crate::secrets::Loaded;
         let mut cache = self.token.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.is_none() {
-            *cache = Some(crate::secrets::load());
+        if let Some(known) = cache.clone() {
+            let loaded = known.clone().map_or(Loaded::Absent, Loaded::Token);
+            return (known, loaded);
         }
-        cache.clone().flatten()
+        let loaded = crate::secrets::load();
+        match &loaded {
+            Loaded::Token(t) => *cache = Some(Some(t.clone())),
+            Loaded::Absent => *cache = Some(None),
+            Loaded::Unreadable => {}
+        }
+        let token = if let Loaded::Token(t) = &loaded { Some(t.clone()) } else { None };
+        (token, loaded)
     }
 
     pub fn set_token(&self, token: Option<&str>) {

@@ -11,15 +11,41 @@ fn entry() -> Option<keyring::Entry> {
         .ok()
 }
 
-fn vault_load() -> Option<String> {
-    match entry()?.get_password() {
-        Ok(t) if t.starts_with("rc_") => Some(t),
-        Ok(_) => None,
-        Err(keyring::Error::NoEntry) => None,
+/// Jeton du coffre : Ok(None) s'il n'y en a pas, Err si le coffre ne répond pas ou refuse (verrouillé, invite fermée).
+fn vault_load() -> Result<Option<String>, String> {
+    let Some(e) = entry() else {
+        return Err("coffre du système indisponible".into());
+    };
+    match e.get_password() {
+        Ok(t) if t.starts_with("rc_") => Ok(Some(t)),
+        Ok(_) | Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => {
             tracing::error!("jeton illisible dans le coffre du système : {e}");
-            None
+            Err(e.to_string())
         }
+    }
+}
+
+/// Résultat de la lecture du jeton. Illisible (coffre verrouillé, invite refusée) n'est pas absent : l'appli ne se
+/// délie que sur une absence certaine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loaded {
+    Token(String),
+    Absent,
+    Unreadable,
+}
+
+/// Au démarrage : appareil relié mais jeton absent pour de bon (coffre vidé, autre session) → nouvel appairage.
+/// Un coffre momentanément illisible ne délie rien : la lecture est retentée plus tard.
+pub fn should_forget(device_linked: bool, loaded: &Loaded) -> bool {
+    device_linked && *loaded == Loaded::Absent
+}
+
+fn from_vault(r: Result<Option<String>, String>) -> Loaded {
+    match r {
+        Ok(Some(t)) => Loaded::Token(t),
+        Ok(None) => Loaded::Absent,
+        Err(_) => Loaded::Unreadable,
     }
 }
 
@@ -66,10 +92,14 @@ fn data_dir() -> Option<std::path::PathBuf> {
     Some(base.join("fr.sleyvazh.rostercompanion"))
 }
 
-/// Coffre d'abord, puis fichier privé.
+/// Fichier privé d'abord (il n'existe que si le dernier enregistrement y est allé : un enregistrement réussi dans le
+/// coffre l'efface), puis coffre.
 #[cfg(target_os = "linux")]
-fn load_with(vault: impl FnOnce() -> Option<String>, dir: &std::path::Path) -> Option<String> {
-    vault().filter(|t| t.starts_with("rc_")).or_else(|| crate::token_file::read(dir))
+fn load_with(vault: impl FnOnce() -> Result<Option<String>, String>, dir: &std::path::Path) -> Loaded {
+    if let Some(t) = crate::token_file::read(dir) {
+        return Loaded::Token(t);
+    }
+    from_vault(vault())
 }
 
 /// Coffre d'abord (un ancien fichier privé est alors effacé) ; sinon fichier privé.
@@ -92,12 +122,12 @@ fn store_with(vault: impl FnOnce(&str) -> bool, dir: &std::path::Path, token: &s
     }
 }
 
-pub fn load() -> Option<String> {
+pub fn load() -> Loaded {
     #[cfg(target_os = "linux")]
     if let Some(dir) = data_dir() {
         return load_with(vault_load, &dir);
     }
-    vault_load()
+    from_vault(vault_load())
 }
 
 pub fn store(token: &str) {
@@ -146,11 +176,25 @@ mod tests {
     }
 
     #[test]
-    fn load_coffre_puis_fichier() {
+    fn load_fichier_puis_coffre() {
         let t = tempfile::tempdir().unwrap();
-        assert_eq!(load_with(|| Some("rc_v".into()), t.path()).as_deref(), Some("rc_v"));
+        assert_eq!(load_with(|| Ok(Some("rc_v".into())), t.path()), Loaded::Token("rc_v".into()));
+        // Fichier présent : le dernier enregistrement y est allé (un enregistrement réussi dans le coffre l'efface),
+        // il passe avant un vieux jeton resté dans le coffre
         token_file::write(t.path(), "rc_f").unwrap();
-        assert_eq!(load_with(|| None, t.path()).as_deref(), Some("rc_f"));
-        assert_eq!(load_with(|| Some("pas un jeton".into()), t.path()).as_deref(), Some("rc_f"));
+        assert_eq!(load_with(|| Ok(Some("rc_vieux".into())), t.path()), Loaded::Token("rc_f".into()));
+        assert_eq!(load_with(|| Ok(Some("pas un jeton".into())), t.path()), Loaded::Token("rc_f".into()));
+    }
+
+    /// Coffre verrouillé ou invite refusée au démarrage : illisible, pas absent (sinon l'appli se délie)
+    #[test]
+    fn coffre_illisible_n_est_pas_absent() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(load_with(|| Err("verrouillé".into()), t.path()), Loaded::Unreadable);
+        assert_eq!(load_with(|| Ok(None), t.path()), Loaded::Absent);
+        assert!(!should_forget(true, &Loaded::Unreadable));
+        assert!(should_forget(true, &Loaded::Absent));
+        assert!(!should_forget(false, &Loaded::Absent));
+        assert!(!should_forget(true, &Loaded::Token("rc_x".into())));
     }
 }
