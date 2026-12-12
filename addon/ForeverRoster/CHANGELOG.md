@@ -2,6 +2,20 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.8.0
+
+- **Healing plan**: prepared on the website (raid page, "Healing" tab: who heals which tank, which group, who dispels what, and an instruction, for every boss or for one boss), it reaches the addon with the website data and is shared within the raid.
+- **"Healing" frame, hidden by default**: turn it on in Options › Healing plan. It shows your instruction if you're in the plan, otherwise who heals you, or the whole raid plan; it follows the targeted boss, else the plan the leader shows to everyone. Everything about its look can be set: theme, background and its opacity (in and out of combat), border, corners, font, size, outline, colors, scale, spacing, width, title, position, with a live preview while Options are open.
+- **Edit in game**: the raid leader and assistants tick or untick boxes, replace a missing player in every plan at once, then "Send to the raid": everyone's frame updates (during an encounter, it's sent when combat ends). "Announce to the raid" and "Whisper those without the addon" cover players who don't have it. Try it all alone with the test raid.
+- **Sync, fixed**: "Resend all" no longer sends old copies of a character saved before the game stopped giving the realm (they could put old levels and patterns back on the website).
+
+Français :
+
+- **Plan des soins** : préparé sur le site (page du raid, onglet « Soins » : qui soigne quel tank, quel groupe, qui dissipe quoi, et une consigne, pour tous les boss ou pour un boss), il arrive dans l'addon avec les données du site et se partage dans le raid.
+- **Cadre « Soins », masqué par défaut** : à activer dans Options › Plan des soins. Il montre ta consigne si tu es dans le plan, sinon qui te soigne, ou le plan entier du raid ; il suit le boss ciblé, sinon le plan affiché chez tous par le chef. Son apparence se règle entièrement : thème, fond et son opacité (en combat et hors combat), bordure, coins, police, taille, contour, couleurs, échelle, espacement, largeur, titre, position, avec un aperçu en direct pendant que les Options sont ouvertes.
+- **Retouche en jeu** : le chef du raid et ses assistants cochent ou décochent, remplacent un absent dans tous les plans d'un coup, puis « Envoyer au raid » : le cadre de chacun se met à jour (pendant une rencontre, l'envoi part à la fin du combat). « Annoncer au raid » et « Chuchoter à ceux sans l'addon » couvrent ceux qui ne l'ont pas. Tout s'essaie seul avec le raid d'essai.
+- **Synchro, corrigé** : « Tout renvoyer » n'envoie plus les vieilles copies d'un perso gardées avant que le jeu ne cesse de donner le royaume (elles pouvaient remettre d'anciens niveaux et patrons sur le site).
+
 ## 1.7.10
 
 - **Known patterns, fixed**: the website sometimes said a player knew a pattern they didn't have. The addon now only reads your own profession windows, never another player's list, and each reading replaces the previous one for that profession, including patterns ticked “I know it” by hand on the website. Open each of your professions once in game, then sync: patterns recorded by mistake disappear from the website.

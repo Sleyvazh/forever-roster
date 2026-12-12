@@ -16,6 +16,7 @@ La fenêtre complète, ouverte par le **bouton de la minicarte** ou `/fr`, a une
 | **Sorties** | Sorties donjon du jour et de demain de tes groupes : places par rôle, inscrits, attente, note, ta place ; **Inviter les N** (ta sortie, le jour même) ou **Chuchoter <créateur>**. Inscription sur le site ou sur Discord |
 | **En raid** | Dans un groupe de raid seulement (la fenêtre s'ouvre dessus) : qui a l'addon dans le raid (et sa version), appel aux consommables et manques, objets à remettre (échange dans les 2 h), tes tâches sur les fiches de boss, fenêtre du butin |
 | **Compo** | Chef de raid, assistants et officiers : la compo collée : état de chaque perso (bon groupe, à déplacer, absent), **Inviter**, **Placer les groupes**, **Effacer la compo** (elle s'efface d'elle-même 12 h après l'heure du raid) |
+| **Soins** | En raid, quand le raid a un plan des soins (1.8.0) : le plan, plan par plan ; le chef et ses assistants cochent ou décochent, remplacent un absent dans tous les plans, **Envoyer au raid**, **Annoncer au raid**, **Chuchoter à ceux sans l'addon** |
 | **Patrons** | Patrons et BiS suivis dans tes sacs (**Annoncer**), autres patrons à marquer « recherché » |
 | **Options** | Touches (choisir, retirer), langue, et des interrupteurs (1.7 : le bouton dit « Activé » ou « Coupé ») : bouton de la minicarte, rappel de raid, rappel de synchro dans le chat, relevé présence et butin (et seuil de qualité), partage des données du site avec la guilde et le raid, inscriptions confiées à un officier ou transmises au site |
 
@@ -23,7 +24,7 @@ La fenêtre complète, ouverte par le **bouton de la minicarte** ou `/fr`, a une
 |---|---|
 | Raccourcis (AddOns > Forever Roster) | « Synchro rapide avec le site » et « Ouvrir ou fermer la fenêtre » (`Bindings.xml`) |
 | `/fr` | Ouvrir ou fermer la fenêtre |
-| `/fr accueil`, `raids`, `sorties`, `synchro`, `patrons`, `options`, `enraid`, `compo` | Ouvrir une page |
+| `/fr accueil`, `raids`, `sorties`, `synchro`, `patrons`, `options`, `enraid`, `compo`, `soins` | Ouvrir une page |
 | `/fr butin` | Fenêtre du maître du butin (s'ouvre seule en ouvrant un corps en butin de maître) ; `/fr butin <lien>` pour un objet déjà dans tes sacs |
 | `/fr boss` | Fiche du boss ciblé, sinon la première du raid |
 | `/fr conso` | Appel aux consommables (chef de raid ou assistant) |
@@ -53,6 +54,8 @@ Consommables (1.0) : les consommables demandés par les raids sont comptés dans
 Consommables au choix de la guilde (1.7.9) : seulement si la guilde a activé le suivi sur le site (ligne `U` des données du site) et pour les persos dont le joueur l'a accepté. Sans `U` : rien n'est compté, pas d'appel, une phrase le dit dans l'onglet En raid. Sans mon perso dans `U` : rien n'est compté ni envoyé, pas de réponse à l'appel, et l'onglet Synchro le dit. Chez le chef : ceux qui ne partagent pas sont à part (« Ne partagent pas : … »), jamais nommés dans le chat ; une réponse d'un ancien addon sans accord est écartée.
 
 Raid d'essai (1.1) : `/fr test`, hors groupe. Un panneau propose chaque étape avec 9 joueurs fictifs qui répondent comme de vrais addons : versions (une ancienne, un joueur sans addon), appel aux consommables (tes vraies potions comptent), fiche de Ragnaros en ciblant n'importe quel PNJ (fermée en attaquant), corps en soft reserve (bonus SR+, égalité à relancer, personne en MS puis jets OS, jet libre ; ton propre `/roll` compte) et corps au conseil (réponses, dont deux chuchotées, votes de deux membres du conseil, ta réponse et ton vote). « Donner » simule le butin de maître, « Garder, à remettre » puis « Échanger » simulent l'échange. Rien ne part au site, au chat du raid ni aux autres joueurs ; le vrai butin de maître et l'échange restent à vérifier dans un vrai raid.
+
+Plan des soins (1.8.0) : lignes G et A des données du site (docs/addon-format.md) ; cadre « Soins » masqué par défaut (Options › Plan des soins, apparence entièrement réglable, commune à tous tes persos) ; retouches du chef et des assistants par les messages du raid (HR, HB, HQ), la plus récente l'emporte, plan par plan, effacées 12 h après l'heure du raid.
 
 Patrons connus (1.7.10) : relevés à l'ouverture de la fenêtre d'un de tes métiers (jamais la liste d'un autre joueur ni un métier que tu n'as pas) ; chaque relevé remplace la liste du métier, et le site fait de même à la synchro.
 
