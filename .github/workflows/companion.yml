@@ -1,13 +1,15 @@
 name: Roster Companion
 
-# Appli de bureau (apps/companion) : cœur Rust testé sous Linux (avec l'addon simulé en Lua 5.1),
-# puis installateur Windows construit sur un vrai Windows. L'installateur se télécharge dans
-# l'onglet Actions du dépôt : run « Roster Companion », section Artifacts.
+# Appli de bureau (apps/companion) : cœur Rust testé sous Linux (avec l'addon simulé en Lua 5.1), puis, en parallèle,
+# l'installateur Windows construit sur un vrai Windows et l'AppImage Linux construite sur Ubuntu 22.04 (compatible avec
+# les distributions plus anciennes). Les deux se téléchargent dans l'onglet Actions du dépôt : run « Roster Companion »,
+# section Artifacts.
 #
 # Sur un tag companion-v<version> (git tag companion-v0.3.0 && git push origin companion-v0.3.0) : en plus,
-# l'installateur est signé pour l'updater de l'appli (secrets TAURI_SIGNING_PRIVATE_KEY et
+# l'installateur et l'AppImage sont signés pour l'updater de l'appli (secrets TAURI_SIGNING_PRIVATE_KEY et
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD, la clé privée générée sur le PC de Flo et jamais dans le dépôt), puis une
-# GitHub Release du tag est créée avec l'installateur, sa signature, latest.json (ce que l'appli lit) et le SHA-256 ;
+# GitHub Release du tag est créée avec les deux systèmes, leurs signatures, latest.json (ce que l'appli lit) et les
+# SHA-256 ; si l'un des deux builds échoue, pas de Release (Windows et Linux sortent toujours ensemble) ;
 # texte : section « ## <version> » de apps/companion/CHANGELOG.md. Détails : scripts/companion-release.mjs et
 # docs/operations.md (« Mises à jour de Roster Companion »). Sans tag : rien n'est signé, pas de Release.
 on:
@@ -15,9 +17,9 @@ on:
     branches: [main]
     tags: ["companion-v*"]
     # (les filtres paths ne s'appliquent pas aux tags)
-    paths: ["apps/companion/**", "addon/**", ".github/workflows/companion.yml", "scripts/companion-release.mjs"]
+    paths: ["apps/companion/**", "addon/**", ".github/workflows/companion.yml", "scripts/companion-release.mjs", "scripts/companion-release.test.mjs"]
   pull_request:
-    paths: ["apps/companion/**", "addon/**", ".github/workflows/companion.yml", "scripts/companion-release.mjs"]
+    paths: ["apps/companion/**", "addon/**", ".github/workflows/companion.yml", "scripts/companion-release.mjs", "scripts/companion-release.test.mjs"]
   workflow_dispatch:
 
 permissions:
@@ -73,6 +75,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked -p rc-core --all-targets -- -D warnings
       - run: cargo test --locked -p rc-core
+      - name: Script de la Release (Windows et Linux ensemble)
+        working-directory: ${{ github.workspace }}
+        run: node --test scripts/companion-release.test.mjs
       # Avis de sécurité RustSec sur les dépendances (Cargo.lock). Un avis sans correctif publié ne doit pas bloquer
       # une livraison : le pas est en avertissement (continue-on-error) ; à corriger ensuite par cargo update -p <crate>
       - name: cargo audit (avis RustSec, n'empêche pas la livraison)
@@ -138,12 +143,67 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p rc-core --lib
 
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    needs: core
+    defaults:
+      run:
+        working-directory: apps/companion
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bibliothèques de Tauri (WebKitGTK 4.1, icône près de l'horloge)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file > /dev/null
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/companion/package-lock.json
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/companion/target
+          key: companion-linux-${{ hashFiles('apps/companion/Cargo.lock') }}
+          restore-keys: companion-linux-
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      # Même ménage que sous Windows : le cache garde target/, anciennes AppImage comprises
+      - name: Anciennes AppImage retirées
+        run: rm -rf target/release/bundle
+      - name: AppImage
+        if: github.ref_type != 'tag'
+        run: npx tauri build --bundles appimage -- --locked
+      - name: AppImage signée pour l'updater
+        if: github.ref_type == 'tag'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roster-companion-linux
+          path: |
+            apps/companion/target/release/bundle/appimage/*.AppImage
+            apps/companion/target/release/bundle/appimage/*.AppImage.sig
+          if-no-files-found: error
+          retention-days: 30
+      # Le code de la fenêtre (src-tauri) compilé et testé sous Linux, comme sous Windows
+      - run: rustup component add clippy
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
   # Tag seulement : la GitHub Release. Le seul job qui écrit dans le dépôt (contents: write), et il ne construit rien :
-  # il reprend l'installateur signé du job windows
+  # il reprend l'installateur et l'AppImage signés des jobs windows et linux, et n'existe que si les deux ont réussi
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: windows
+    needs: [windows, linux]
     if: github.ref_type == 'tag'
     permissions:
       contents: write
@@ -155,8 +215,12 @@ jobs:
         with:
           name: roster-companion-windows
           path: ${{ runner.temp }}/nsis
+      - uses: actions/download-artifact@v4
+        with:
+          name: roster-companion-linux
+          path: ${{ runner.temp }}/appimage
       - name: latest.json, SHA-256 et texte de la Release
-        run: node scripts/companion-release.mjs --tag "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/nsis" --out "$RUNNER_TEMP/release"
+        run: node scripts/companion-release.mjs --tag "$GITHUB_REF_NAME" --dir-windows "$RUNNER_TEMP/nsis" --dir-linux "$RUNNER_TEMP/appimage" --out "$RUNNER_TEMP/release"
       # gh est préinstallé sur les runners. Run relancé : les fichiers de la Release existante sont remplacés
       - name: GitHub Release
         env:

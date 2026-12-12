@@ -8,24 +8,23 @@
  *       apps/companion/CHANGELOG.md a une section « ## <version> », et la clé publique de signature est dans
  *       tauri.conf.json (plugins > updater > pubkey). Sinon : échec, rien n'est construit.
  *
- *   node scripts/companion-release.mjs --tag companion-v0.3.0 --dir <dossier de l'installateur> --out <dossier>
- *       Après le build Windows : à partir de « Roster Companion_<version>_x64-setup.exe » et de son « .exe.sig »
- *       (signature minisign écrite par tauri build quand TAURI_SIGNING_PRIVATE_KEY est présente), écrit dans <dossier> :
- *         assets/Roster-Companion_<version>_x64-setup.exe      l'installateur (nom sans espace : celui de l'adresse)
- *         assets/Roster-Companion_<version>_x64-setup.exe.sig  sa signature
- *         assets/Roster-Companion-setup.exe                    le même installateur sous un nom fixe : le bouton de la
- *                                                              page Addon du site mène à releases/latest/download/<ce nom>
- *         assets/latest.json                                   ce que l'appli lit pour savoir s'il y a du nouveau
- *         assets/SHA256SUMS.txt                                empreinte de l'installateur (vérification à la main)
- *         notes.md                                             texte de la Release (section du CHANGELOG)
- *       latest.json : { version, notes, pub_date, platforms: { "windows-x86_64": { signature, url } } }, format
- *       statique du plugin updater de Tauri ; url = l'adresse de l'installateur dans la Release du tag.
- *       --repo <propriétaire/dépôt> (sinon GITHUB_REPOSITORY, sinon Sleyvazh/forever-roster).
+ *   node scripts/companion-release.mjs --tag companion-v0.4.0 --dir-windows <dossier NSIS> --dir-linux <dossier AppImage> --out <dossier>
+ *       Après les builds Windows et Linux, les deux ou rien : à partir de « Roster Companion_<version>_x64-setup.exe »,
+ *       de « Roster Companion_<version>_amd64.AppImage » et de leurs « .sig » (signatures minisign écrites par tauri
+ *       build quand TAURI_SIGNING_PRIVATE_KEY est présente), écrit dans <dossier> :
+ *         assets/Roster-Companion_<version>_x64-setup.exe(.sig)      l'installateur Windows et sa signature
+ *         assets/Roster-Companion_<version>_x86_64.AppImage(.sig)    l'AppImage Linux et sa signature
+ *         assets/Roster-Companion-setup.exe                          noms fixes de la dernière version : les boutons de
+ *         assets/Roster-Companion-x86_64.AppImage                    la page Addon mènent à releases/latest/download/<nom>
+ *         assets/latest.json                                         ce que l'appli lit pour savoir s'il y a du nouveau
+ *         assets/SHA256SUMS.txt                                      empreintes (vérification à la main)
+ *         notes.md                                                   texte de la Release (section du CHANGELOG)
+ *       latest.json : { version, notes, pub_date, platforms: { "windows-x86_64": {…}, "linux-x86_64": {…} } }, format
+ *       statique du plugin updater de Tauri ; url = l'adresse du fichier dans la Release du tag.
+ *       --dir : ancien nom de --dir-windows. --repo <propriétaire/dépôt> (sinon GITHUB_REPOSITORY, sinon
+ *       Sleyvazh/forever-roster).
  *
- * Essai en local, avec un faux installateur :
- *   mkdir -p /tmp/rc && printf 'MZfaux' > "/tmp/rc/Roster Companion_0.3.0_x64-setup.exe" \
- *     && printf 'dW50cnVzdGVkIGNvbW1lbnQ6IGZhdXNzZSBzaWduYXR1cmU=' > "/tmp/rc/Roster Companion_0.3.0_x64-setup.exe.sig" \
- *     && node scripts/companion-release.mjs --tag companion-v0.3.0 --dir /tmp/rc --out /tmp/rc/out
+ * Tests : node --test scripts/companion-release.test.mjs (faux fichiers et fausses signatures).
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -35,7 +34,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const APP = path.join(ROOT, "apps", "companion");
 const DEFAULT_REPO = "Sleyvazh/forever-roster";
-const TARGET = "windows-x86_64";
 
 function fail(msg) {
   console.error(`::error::${msg}`);
@@ -51,13 +49,15 @@ function help() {
 
 // Arguments
 const argv = process.argv.slice(2);
-const opt = { check: "", tag: "", dir: "", out: "", repo: "" };
+const opt = { check: "", tag: "", dirWindows: "", dirLinux: "", out: "", repo: "" };
 if (!argv.length || argv.includes("--help") || argv.includes("-h")) help();
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--check") opt.check = argv[++i] ?? "";
   else if (a === "--tag") opt.tag = argv[++i] ?? "";
-  else if (a === "--dir") opt.dir = argv[++i] ?? "";
+  // --dir : ancien nom de --dir-windows (relance d'un run d'avant la 0.4.0)
+  else if (a === "--dir" || a === "--dir-windows") opt.dirWindows = argv[++i] ?? "";
+  else if (a === "--dir-linux") opt.dirLinux = argv[++i] ?? "";
   else if (a === "--out") opt.out = argv[++i] ?? "";
   else if (a === "--repo") opt.repo = argv[++i] ?? "";
   else fail(`Argument inconnu : ${a} (--help).`);
@@ -102,59 +102,90 @@ if (opt.check) {
   process.exit(0);
 }
 
-// Installateur et signature
-if (!opt.dir || !opt.out) fail("--dir (dossier de l'installateur) et --out (dossier de sortie) sont obligatoires avec --tag.");
-const files = readdirSync(opt.dir);
-// Le dossier peut contenir d'anciens installateurs (cache de target/ sur la CI, 4/11 : 0.1.0 pris à la place de 0.3.3) :
-// on prend celui de la version du tag, et seulement lui
-const installers = files.filter(f => /-setup\.exe$/i.test(f));
-if (!installers.length) fail(`Aucun « *-setup.exe » dans ${opt.dir} : l'installateur NSIS manque.`);
-const exeName = installers.find(f => f.endsWith(`_${version}_x64-setup.exe`));
-if (!exeName) fail(`Pas d'installateur en version ${version} dans ${opt.dir} (trouvés : ${installers.join(", ")}).`);
-const sigName = files.find(f => f === `${exeName}.sig`);
-if (!sigName) fail(`Pas de ${exeName}.sig : tauri build n'a pas signé l'installateur (secret TAURI_SIGNING_PRIVATE_KEY, et createUpdaterArtifacts dans la configuration du build).`);
-const exe = readFileSync(path.join(opt.dir, exeName));
-const signature = readFileSync(path.join(opt.dir, sigName), "utf8").trim();
-if (!/^[A-Za-z0-9+/=\s]+$/.test(signature) || signature.length < 100) fail(`${sigName} ne ressemble pas à une signature (base64 écrit par tauri build).`);
-if (!Buffer.from(signature, "base64").toString("utf8").startsWith("untrusted comment:")) {
-  fail(`${sigName} n'est pas une signature minisign (le texte décodé doit commencer par « untrusted comment: »).`);
+// Fichiers construits et leurs signatures : Windows (installateur NSIS) et Linux (AppImage), les deux ou rien
+if (!opt.dirWindows || !opt.dirLinux || !opt.out) {
+  fail("--dir-windows (installateur), --dir-linux (AppImage) et --out (dossier de sortie) sont obligatoires avec --tag.");
 }
+
+/**
+ * Le fichier de la version du tag dans `dir` et sa signature minisign. Le dossier peut contenir d'anciens fichiers
+ * (cache de target/ sur la CI, 4/11 : 0.1.0 pris à la place de 0.3.3) : on prend celui de la version, et seulement lui.
+ */
+function pick(dir, { label, any, suffix }) {
+  let files = [];
+  try { files = readdirSync(dir); } catch { fail(`Dossier ${dir} illisible : ${label} manquant.`); }
+  const found = files.filter(f => any.test(f));
+  if (!found.length) fail(`Aucun fichier ${label} dans ${dir} : le build ${label} manque, rien n'est publié.`);
+  const name = found.find(f => f.endsWith(`_${version}${suffix}`));
+  if (!name) fail(`Pas de ${label} en version ${version} dans ${dir} (trouvés : ${found.join(", ")}).`);
+  const sigName = files.find(f => f === `${name}.sig`);
+  if (!sigName) fail(`Pas de ${name}.sig : tauri build n'a pas signé le fichier ${label} (secret TAURI_SIGNING_PRIVATE_KEY, et createUpdaterArtifacts dans la configuration du build).`);
+  const signature = readFileSync(path.join(dir, sigName), "utf8").trim();
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(signature) || signature.length < 100) fail(`${sigName} ne ressemble pas à une signature (base64 écrit par tauri build).`);
+  if (!Buffer.from(signature, "base64").toString("utf8").startsWith("untrusted comment:")) {
+    fail(`${sigName} n'est pas une signature minisign (le texte décodé doit commencer par « untrusted comment: »).`);
+  }
+  const bytes = readFileSync(path.join(dir, name));
+  return { name, bytes, signature, sha256: createHash("sha256").update(bytes).digest("hex"), dir };
+}
+
+const builds = [
+  {
+    target: "windows-x86_64",
+    system: "Windows",
+    ...pick(opt.dirWindows, { label: "installateur Windows (*-setup.exe)", any: /-setup\.exe$/i, suffix: "_x64-setup.exe" }),
+    asset: `Roster-Companion_${version}_x64-setup.exe`,
+    /** Nom fixe de la dernière version (bouton Windows de la page Addon du site). */
+    stable: "Roster-Companion-setup.exe",
+  },
+  {
+    target: "linux-x86_64",
+    system: "Linux",
+    ...pick(opt.dirLinux, { label: "AppImage Linux (*.AppImage)", any: /\.AppImage$/i, suffix: "_amd64.AppImage" }),
+    asset: `Roster-Companion_${version}_x86_64.AppImage`,
+    /** Nom fixe de la dernière version (bouton Linux de la page Addon du site). */
+    stable: "Roster-Companion-x86_64.AppImage",
+  },
+];
 
 // Sortie
 const repo = opt.repo || process.env.GITHUB_REPOSITORY || DEFAULT_REPO;
 if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) fail(`Dépôt « ${repo} » : attendu propriétaire/dépôt.`);
-const asset = `Roster-Companion_${version}_x64-setup.exe`;
-/** Nom fixe de la dernière version (bouton « Télécharger Roster Companion » de la page Addon du site). */
-const STABLE = "Roster-Companion-setup.exe";
-const url = `https://github.com/${repo}/releases/download/${tag}/${asset}`;
-const stableUrl = `https://github.com/${repo}/releases/latest/download/${STABLE}`;
-const sha256 = createHash("sha256").update(exe).digest("hex");
+const urlOf = name => `https://github.com/${repo}/releases/download/${tag}/${name}`;
+const stableUrlOf = name => `https://github.com/${repo}/releases/latest/download/${name}`;
 const pubDate = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-const latest = { version, notes, pub_date: pubDate, platforms: { [TARGET]: { signature, url } } };
+const platforms = Object.fromEntries(builds.map(b => [b.target, { signature: b.signature, url: urlOf(b.asset) }]));
+const latest = { version, notes, pub_date: pubDate, platforms };
 
 const assets = path.join(opt.out, "assets");
 mkdirSync(assets, { recursive: true });
-copyFileSync(path.join(opt.dir, exeName), path.join(assets, asset));
-copyFileSync(path.join(opt.dir, exeName), path.join(assets, STABLE));
-writeFileSync(path.join(assets, `${asset}.sig`), `${signature}\n`);
+const sums = [];
+for (const b of builds) {
+  copyFileSync(path.join(b.dir, b.name), path.join(assets, b.asset));
+  copyFileSync(path.join(b.dir, b.name), path.join(assets, b.stable));
+  writeFileSync(path.join(assets, `${b.asset}.sig`), `${b.signature}\n`);
+  sums.push(`${b.sha256}  ${b.asset}`, `${b.sha256}  ${b.stable}`);
+}
 writeFileSync(path.join(assets, "latest.json"), `${JSON.stringify(latest, null, 2)}\n`);
-writeFileSync(path.join(assets, "SHA256SUMS.txt"), `${sha256}  ${asset}\n${sha256}  ${STABLE}\n`);
+writeFileSync(path.join(assets, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);
+const [win, lin] = builds;
+const mo = b => (b.bytes.length / 1048576).toFixed(1);
 const body = [
   notes,
   "",
-  `Installateur Windows : [${asset}](${url}) (${(exe.length / 1048576).toFixed(1)} Mo, SHA-256 \`${sha256}\`) ; la dernière version est toujours à ${stableUrl} (bouton de la page Addon du site).`,
+  `Windows : [${win.asset}](${urlOf(win.asset)}) (${mo(win)} Mo, SHA-256 \`${win.sha256}\`) ; la dernière version est toujours à ${stableUrlOf(win.stable)} (bouton de la page Addon du site). Pendant la bêta, l'installateur n'est pas signé pour Windows : SmartScreen → « Informations complémentaires » → « Exécuter quand même ».`,
   "",
-  `Pendant la bêta, l'installateur n'est pas signé pour Windows : SmartScreen → « Informations complémentaires » → « Exécuter quand même ».`,
+  `Linux : [${lin.asset}](${urlOf(lin.asset)}) (${mo(lin)} Mo, SHA-256 \`${lin.sha256}\`) ; la dernière version est toujours à ${stableUrlOf(lin.stable)}. Rends le fichier exécutable une fois : \`chmod +x ${lin.stable}\` (ou clic droit › Propriétés › Autoriser l'exécution), puis lance-le.`,
   "",
-  "Depuis Roster Companion 0.3.0, l'appli propose cette version toute seule (vérification au démarrage, puis une fois par jour) : « Installer » télécharge l'installateur, vérifie sa signature et relance l'appli.",
+  "L'appli propose cette version toute seule (vérification au démarrage, puis une fois par jour) : « Installer » télécharge la nouvelle version, vérifie sa signature et relance l'appli. Windows et Linux sortent toujours ensemble.",
 ].join("\n");
 writeFileSync(path.join(opt.out, "notes.md"), `${body}\n`);
 
 const lines = [
   `### Roster Companion ${version} (${tag})`,
   "",
-  `- ${asset} : ${exe.length} octets, SHA-256 \`${sha256}\``,
-  `- latest.json : ${url}`,
+  ...builds.map(b => `- ${b.asset} : ${b.bytes.length} octets, SHA-256 \`${b.sha256}\``),
+  `- latest.json : ${builds.map(b => b.target).join(", ")}`,
   "",
   notes,
 ];
