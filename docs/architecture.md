@@ -94,7 +94,7 @@ erDiagram
 
 ## Roster Companion (appli de bureau)
 
-Appli Tauri 2 pour Windows (`apps/companion`, hors des espaces de travail npm : elle a son propre `package-lock.json` et un espace de travail Cargo). Le cœur en Rust (`rc-core`) ne dépend pas de la fenêtre et se teste seul ; l'appli (`src-tauri`) ajoute l'icône près de l'horloge, la fenêtre (interface React) et une boucle de fond. Détails : [apps/companion/README.md](../apps/companion/README.md).
+Appli Tauri 2 pour Windows et Linux (`apps/companion`, installateur NSIS et AppImage publiés ensemble ; hors des espaces de travail npm : elle a son propre `package-lock.json` et un espace de travail Cargo). Le cœur en Rust (`rc-core`) ne dépend pas de la fenêtre et se teste seul ; l'appli (`src-tauri`) ajoute l'icône près de l'horloge, la fenêtre (interface React) et une boucle de fond. Détails : [apps/companion/README.md](../apps/companion/README.md).
 
 ```mermaid
 flowchart LR
