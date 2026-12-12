@@ -29,6 +29,7 @@ Companion.lua
 UI.lua
 Raid.lua
 RaidUI.lua
+Heals.lua
 Bis.lua
 Hooks.lua
 Test.lua

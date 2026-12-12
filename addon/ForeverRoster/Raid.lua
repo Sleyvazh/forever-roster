@@ -275,6 +275,8 @@ local function send(msg, dist, target)
   qFlush()
   return true, e
 end
+-- Plan des soins (1.8.0) : envoi d'un message du raid (ou chuchoté) par la même file
+RA.Send = function(msg, dist, target) return send(msg, dist, target) end
 -- Fin d'une rencontre, levée d'une restriction du jeu : les messages retenus repartent sans attendre le prochain essai
 for _, event in ipairs({ "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) do
   ns.on(event, function() qFlush() end)
@@ -589,17 +591,36 @@ function RA.Sheets()
   table.sort(out, function(a, b) return (a.name or "") < (b.name or "") end)
   return out
 end
-function RA.SheetFor(unit)
+-- Boss ciblé parmi une liste { name, encounterId, npcIds } (fiches de boss, plans des soins 1.8.0) : PNJ, PNJ appris au
+-- premier combat, nom de la rencontre appris, nom du boss
+function RA.BossFor(unit, list)
   local npc, name = npcOf(unit), ns.str(UnitName and UnitName(unit))
-  if RA.test then return npc and RA.test.sheet or nil end -- raid d'essai : n'importe quel PNJ joue Ragnaros
+  if RA.test then -- raid d'essai : n'importe quel PNJ joue Ragnaros
+    if not npc then return nil end
+    for _, s in ipairs(list) do if s.name == (RA.test.sheet and RA.test.sheet.name) then return s end end
+    return nil
+  end
   if not npc and not name then return nil end
   local learned, names = db("bossNpcs"), db("bossNames")
-  for _, s in ipairs(RA.Sheets()) do
+  for _, s in ipairs(list) do
     for _, id in ipairs(s.npcIds or {}) do if id == npc then return s end end
     if npc and s.encounterId and learned[npc] == s.encounterId then return s end
     if name and ((s.encounterId and names[s.encounterId] == name) or norm(s.name) == norm(name)) then return s end
   end
   return nil
+end
+-- Boss d'une rencontre (ENCOUNTER_START) parmi une liste : identifiant, sinon nom appris ou nom du boss
+function RA.BossForEncounter(encounterId, name, list)
+  local names = db("bossNames")
+  for _, s in ipairs(list) do
+    if encounterId and s.encounterId == encounterId then return s end
+    if ns.str(name) and ((s.encounterId and names[s.encounterId] == name) or norm(s.name) == norm(name)) then return s end
+  end
+  return nil
+end
+function RA.SheetFor(unit)
+  if RA.test then return npcOf(unit) and RA.test.sheet or nil end
+  return RA.BossFor(unit, RA.Sheets())
 end
 -- Ce que le joueur doit faire sur ce boss (intitulés des lignes où il figure)
 function RA.MyTasks(sheet, who)

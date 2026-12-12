@@ -5388,11 +5388,182 @@ do
   assert(not out:find("Enchanting"), "export : ni patrons ni niveau d'un métier qu'il n'a pas")
   C_TradeSkillUI = realT
 end
+-- 10. Plan des soins (1.8.0, Heals.lua) : plan affiché (base, boss ciblé, rencontre, choix du chef), vues « moi » et
+-- « qui me soigne », retouches (chef ou assistant seulement, plus récente, plan par plan), arrivée en cours de soirée,
+-- annonce et chuchotements. Raid du site simulé : RA.Current() remplacé le temps du test.
+local function healsSim()
+  local RA, H = ns.Raid, ns.Heals
+  assert(H, "module Heals chargé")
+  local keep = { IsInRaid = IsInRaid, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo,
+    C_ChatInfo = C_ChatInfo, UnitName = UnitName, UnitGUID = UnitGUID, GetServerTime = GetServerTime, time = time, GetTime = GetTime,
+    C_Timer = C_Timer, Current = RA.Current, InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat,
+    UnitIsDead = UnitIsDead, UnitIsGroupLeader = UnitIsGroupLeader, UnitIsGroupAssistant = UnitIsGroupAssistant, versions = RA.versions }
+  local clock = 1798500000
+  local timers = {}
+  local function advance(sec)
+    clock = clock + sec
+    local due = {}
+    for i = #timers, 1, -1 do if timers[i].at <= clock then due[#due + 1] = table.remove(timers, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.fn() end
+  end
+  time = function() return clock end
+  GetTime = function() return clock end
+  GetServerTime = function() return clock end
+  C_Timer = { After = function(delay, fn) timers[#timers + 1] = { at = clock + (delay or 0), fn = fn } end, NewTicker = function() return {} end }
+  InCombatLockdown = function() return false end
+  UnitAffectingCombat = function() return false end
+  UnitIsDead = function() return false end
+  IsInRaid = function() return true end
+  IsInGroup = function() return true end
+  -- Le raid : moi (Tournicoti, chef), Gorrak (tank), Lysia (assistante), Vesper (groupe 2), Kaelis
+  local roster = { { "Tournicoti", 2, 1 }, { "Gorrak", 0, 1 }, { "Lysia", 1, 2 }, { "Vesper", 0, 2 }, { "Kaelis", 0, 3 } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3] end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  local hsent = {}
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function(prefix, msg, dist, target) hsent[#hsent + 1] = { prefix = prefix, msg = msg, dist = dist, target = target } return 0 end }
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
+  local TGT
+  UnitName = function(u) if u == "target" then return TGT end return keep.UnitName(u) end
+  UnitGUID = function(u) if u == "target" and TGT == "Ragnaros" then return "Creature-0-4372-409-2817-11502-00004A1B2C" end return nil end
+  local RID = "9c1e43ea-54e8-4b49-888f-5e19b5754f63"
+  local R8 = RID:sub(1, 8)
+  local function site(v0, v1)
+    local gs = assert(ns.Format.ParseFRG(table.concat({
+      "FRG;1;gh;1;Soins", "R;" .. RID .. ";" .. (clock + 600) .. ";Molten Core;;",
+      "G;" .. RID .. ";0;;;;" .. v0,
+      "A;" .. RID .. ";0;Tournicoti;Gorrak;1;c;;Innervation pour Lysia",
+      "A;" .. RID .. ";0;Lysia;Gorrak;2;md;;Bouclier sur Gorrak",
+      "A;" .. RID .. ";0;Dorine;;2;c;;",
+      "A;" .. RID .. ";0;Kaelis;;;c;d;Décurse le groupe 2",
+      "G;" .. RID .. ";1;Ragnaros;672;11502;" .. v1,
+      "A;" .. RID .. ";1;Tournicoti;;3,4;;;",
+      "A;" .. RID .. ";1;Dorine;Gorrak;;;;",
+      "END;1" }, "\n")))
+    return { entry = { raid = { id = RID, time = clock + 600, name = "Molten Core" }, group = gs[1] }, heals = gs[1].heals[RID], bosses = {} }
+  end
+  local data = site(100, 100)
+  RA.Current = function() return data end
+  ForeverRosterDB.healEdits = nil
+  H.ResetSession()
+  local function shown() local n, src = H.Shown("auto") return n, src end
+  -- a. Plan affiché
+  local n, src = shown()
+  assert(n == 0 and src == "base", "sans cible : plan de base")
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  n, src = shown()
+  assert(n == 1 and src == "target", "boss ciblé hors combat : son plan propre")
+  assert(H.Shown("base") == 0, "réglage « Toujours le plan de base »")
+  fire("ENCOUNTER_START", 672, "Ragnaros", 9, 40)
+  n, src = shown()
+  assert(n == 1 and src == "encounter", "rencontre : son plan")
+  fire("ENCOUNTER_END", 672, "Ragnaros", 9, 40, 1)
+  TGT = nil
+  H.ResetSession()
+  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";1", "RAID", "Lysia")
+  n, src = shown()
+  assert(n == 1 and src == "leader", "choix d'une assistante : affiché chez tous")
+  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";0", "RAID", "Vesper")
+  assert(shown() == 1, "choix d'un simple membre ignoré")
+  -- b. Vues
+  local plans = select(2, H.Plans())
+  local mine = H.Mine(plans[0], "Tournicoti")
+  assert(mine and mine.tanks[1] == "Gorrak" and mine.groups[1] == 1 and mine.dispels[1] == "curse" and mine.note == "Innervation pour Lysia", "ma consigne")
+  local k = H.Mine(plans[0], "Kaelis")
+  assert(k and k.dispelOnly and k.dispels[1] == "curse" and #k.tanks == 0, "dissipations seulement")
+  assert(H.Mine(plans[0], "Vesper") == nil, "pas dans le plan")
+  local forTank = H.Healers(plans[0], "Gorrak", true, 1)
+  assert(table.concat(forTank.healers, ",") == "Tournicoti,Lysia", "qui soigne le tank")
+  local forDps = H.Healers(plans[0], "Vesper", false, 2)
+  assert(table.concat(forDps.healers, ",") == "Lysia,Dorine", "qui soigne le groupe 2")
+  assert(table.concat(forDps.dispels.curse, ",") == "Tournicoti,Dorine,Kaelis" and table.concat(forDps.dispels.magic, ",") == "Lysia", "qui dissipe")
+  assert(#H.RaidRows(plans[1]) > 0, "plan du raid en lignes")
+  -- c. Retouche envoyée par le chef (moi)
+  advance(30)
+  H.Edit(0)
+  H.Toggle(0, "Lysia", "group:3", true)
+  assert(H.Pending() == 1 and H.IsChanged(0, "Lysia", "group:3"), "un changement, marqué")
+  local before = #hsent
+  assert(H.Send(), "envoyé")
+  assert(#hsent > before, "messages HR partis")
+  for i = before + 1, #hsent do assert(hsent[i].msg:find("^HR;" .. R8 .. ";") and #hsent[i].msg <= 255 and hsent[i].dist == "RAID", "HR ≤ 255 octets, au raid") end
+  plans = select(2, H.Plans())
+  assert(table.concat(plans[0].lines[2].groups, ",") == "2,3" and H.Pending() == 0, "retouche appliquée chez moi")
+  -- d. Retouches reçues : assistante plus récente acceptée ; simple membre et version plus ancienne ignorés
+  local mod = { n = 1, boss = "Ragnaros", encounterId = 672, npcIds = { 11502 }, lines = {
+    { name = "Tournicoti", tanks = {}, groups = { 4 }, dispels = {}, dispelOnly = false, note = "" } } }
+  local function deliver(sender, version, plan)
+    for _, m in ipairs(H.Pack(R8, version, { [plan.n] = plan })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", sender) end
+  end
+  deliver("Lysia", clock + 5, mod)
+  plans = select(2, H.Plans())
+  assert(#plans[1].lines == 1 and plans[1].lines[1].groups[1] == 4, "retouche d'une assistante appliquée")
+  local mod2 = { n = 1, boss = "Ragnaros", encounterId = 672, npcIds = { 11502 }, lines = { { name = "Vesper", tanks = {}, groups = { 1 }, dispels = {}, dispelOnly = false, note = "" } } }
+  deliver("Vesper", clock + 50, mod2)
+  assert(select(2, H.Plans())[1].lines[1].name == "Tournicoti", "retouche d'un simple membre ignorée")
+  deliver("Lysia", clock - 50, mod2)
+  assert(select(2, H.Plans())[1].lines[1].name == "Tournicoti", "retouche plus ancienne ignorée")
+  -- e. Plan du site plus récent que la retouche du plan 0 : il l'emporte ; le plan 1 garde sa retouche
+  data = site(clock + 1000, 100)
+  plans = select(2, H.Plans())
+  assert(table.concat(plans[0].lines[2].groups, ",") == "2" and plans[1].lines[1].groups[1] == 4, "le plus récent, plan par plan")
+  -- f. Remplacer un absent dans tous les plans
+  advance(2000)
+  H.Replace("Dorine", "Vesper")
+  assert(H.Send(), "remplacement envoyé")
+  plans = select(2, H.Plans())
+  local function names(p) local t = {} for _, l in ipairs(p.lines) do t[#t + 1] = l.name end return table.concat(t, ",") end
+  assert(not names(plans[0]):find("Dorine") and names(plans[0]):find("Vesper"), "remplacé dans la base")
+  -- g. Gardé au /reload ; effacé 12 h après l'heure du raid
+  H.ResetSession()
+  assert(names(select(2, H.Plans())[0]):find("Vesper"), "retouche gardée")
+  assert(ForeverRosterDB.healEdits[RID], "retouches dans la sauvegarde")
+  local savedClock = clock
+  clock = clock + 600 + 13 * 3600
+  H.Plans()
+  assert(ForeverRosterDB.healEdits[RID] == nil, "retouches effacées 12 h après le raid")
+  clock = savedClock
+  -- h. Arrivée en cours de soirée : un assistant se tait si le chef a répondu ; sinon il répond, au raid
+  H.Edit(1)
+  H.Toggle(1, "Tournicoti", "group:2", true)
+  H.Send()
+  roster[1][2], roster[2][2] = 1, 2 -- je deviens assistant, Gorrak chef
+  advance(30)
+  before = #hsent
+  fire("CHAT_MSG_ADDON", "FRoster", "HQ;" .. R8 .. ";0", "RAID", "Newbie")
+  deliver("Gorrak", clock - 1, mod)
+  advance(10)
+  for i = before + 1, #hsent do assert(not hsent[i].msg:find("^HR;"), "assistant silencieux : le chef a répondu") end
+  fire("CHAT_MSG_ADDON", "FRoster", "HQ;" .. R8 .. ";0", "RAID", "Newbie")
+  advance(10)
+  local answered = false
+  for i = before + 1, #hsent do if hsent[i].msg:find("^HR;") and hsent[i].dist == "RAID" then answered = true end end
+  assert(answered, "personne d'autre n'a répondu : l'assistant répond au raid")
+  roster[1][2], roster[2][2] = 2, 0
+  -- i. Annonce et chuchotements
+  local text = H.AnnounceText(1)
+  assert(text:find("Ragnaros") and text:find("Tournicoti"), "annonce du plan de Ragnaros")
+  RA.versions = { Lysia = { v = "1.8.0" } }
+  local w = H.WhisperTexts(0)
+  assert(w.Kaelis and w.Kaelis:find("Décurse le groupe 2") and not w.Lysia and not w.Tournicoti, "chuchotement à ceux sans l'addon seulement")
+  -- Rien de cassé : fiches de boss toujours reconnues
+  TGT = "Ragnaros"
+  assert(RA.BossFor("target", { { name = "Ragnaros", encounterId = 672, npcIds = { 11502 } } }), "reconnaissance commune des boss")
+  for name, v in pairs(keep) do
+    if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
+  end
+  ForeverRosterDB.healEdits = nil
+end
+healsSim()
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",
-  "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière" }
+  "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière", "Innervation pour Lysia", "Bouclier sur Gorrak",
+  "Décurse le groupe 2" }
 LOCALE_AUDIT.check("ForeverRoster", FIXTURES)
 print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
 print("wow_sim : tout est bon ; partage : vraie signature du site vérifiée (" .. shareChecks .. " fois)")
