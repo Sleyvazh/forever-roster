@@ -369,15 +369,21 @@ pub fn child_ci(parent: &Path, name: &str) -> PathBuf {
 
 /// Toutes les installations trouvées (racines connues + dossiers ajoutés à la main), sans doublon.
 pub fn detect(extra_roots: &[PathBuf]) -> Vec<Install> {
-    let mut roots = candidate_roots();
-    roots.extend(extra_roots.iter().cloned());
+    detect_from(extra_roots, candidate_roots())
+}
+
+/// Installations de `first` (dossiers choisis à la main), puis de `then` (racines trouvées toutes seules). Un même
+/// dossier trouvé par deux chemins (lien, jonction) n'est listé qu'une fois, sous le chemin choisi à la main : c'est
+/// celui que les options enregistrent.
+pub fn detect_from(first: &[PathBuf], then: Vec<PathBuf>) -> Vec<Install> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for r in roots {
+    for r in first.iter().cloned().chain(then) {
         for i in scan_root(&r) {
-            // Chemin réel (liens symboliques résolus) : un même dossier trouvé par deux chemins n'est listé qu'une fois
-            let key = fs::canonicalize(&i.path).unwrap_or_else(|_| i.path.clone());
-            if seen.insert(key.to_string_lossy().to_lowercase()) {
+            // Chemin réel (liens résolus) ; casse ignorée seulement sous Windows (Linux distingue Games et games)
+            let key = fs::canonicalize(&i.path).unwrap_or_else(|_| i.path.clone()).to_string_lossy().into_owned();
+            let key = if cfg!(windows) { key.to_lowercase() } else { key };
+            if seen.insert(key) {
                 out.push(i);
             }
         }
@@ -422,6 +428,9 @@ fn is_wow_exe(s: &str) -> bool {
 /// et sa ligne de commande (chemin Windows de `Wow*.exe`, comparé aux vues Wine du dossier), puis, en secours, son
 /// dossier courant.
 pub fn is_game_process(name: &str, cmd: &[String], cwd: Option<&Path>, folder: &Path) -> bool {
+    // Dossier choisi par un lien : Wine et le système voient le vrai chemin
+    let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let folder = real.as_path();
     let views = wine_views(folder);
     let mut wow = is_wow_exe(name);
     for arg in cmd {
@@ -716,5 +725,34 @@ eu|1|aa|bb|cc||tpr/wow|eu.cdn|http://eu.cdn|tags|||1.60.1.70707|dd|wowf\n";
         assert!(!is_game_process("Wow.exe", &cmd, Some(Path::new("/home/flo/autre")), f));
         assert!(!is_game_process("Battle.net.exe", &[], Some(f), f));
         assert!(!is_game_process("bash", &["/usr/bin/tail".to_string()], Some(f), f));
+    }
+
+    /// Même dossier trouvé tout seul et choisi à la main par un autre chemin (lien, jonction) : le chemin choisi gagne,
+    /// sinon le dossier enregistré dans les options ne correspond plus à aucune installation listée
+    #[cfg(unix)]
+    #[test]
+    fn dossier_choisi_a_la_main_gagne() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("World of Warcraft");
+        mkd(&root.join("_forever_/WTF"));
+        let link = dir.path().join("mon-wow");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let found = detect_from(std::slice::from_ref(&link), vec![root]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, link.join("_forever_"));
+    }
+
+    /// Dossier du jeu choisi par un lien (~/mon-wow → préfixe Lutris) : Wine voit le vrai chemin (C:\… du préfixe)
+    #[cfg(unix)]
+    #[test]
+    fn jeu_lance_par_un_lien() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("pfx/drive_c/Program Files (x86)/World of Warcraft");
+        mkd(&real.join("_forever_"));
+        let link = dir.path().join("mon-wow");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let cmd = vec![r"C:\Program Files (x86)\World of Warcraft\_forever_\Wow.exe".to_string()];
+        assert!(is_game_process("Wow.exe", &cmd, None, &link.join("_forever_")));
+        assert!(is_game_process("Wow.exe", &[], Some(&real.join("_forever_")), &link.join("_forever_")));
     }
 }
