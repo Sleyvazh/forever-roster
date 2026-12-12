@@ -329,6 +329,9 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
       .toHaveAttribute("href", "https://github.com/Sleyvazh/forever-roster/releases/latest/download/Roster-Companion-setup.exe");
     await expect(page.getByRole("link", { name: "Télécharger pour Linux (AppImage)" }))
       .toHaveAttribute("href", "https://github.com/Sleyvazh/forever-roster/releases/latest/download/Roster-Companion-x86_64.AppImage");
+    // Le bloc de téléchargement de Roster Companion ne reprend pas le style du bouton principal de l'addon (.ad-dl)
+    await expect(page.locator("a.ad-dl").first()).not.toHaveCSS("display", "grid");
+    await expect(page.getByRole("link", { name: "Télécharger pour Windows" }).locator("xpath=../..")).toHaveCSS("padding-left", "0px");
     if (process.env.SHOTS) await page.screenshot({ path: "test-results/shots/forever-addon.png", fullPage: true });
     // Téléphone : pas de défilement horizontal
     await page.setViewportSize({ width: 390, height: 844 });

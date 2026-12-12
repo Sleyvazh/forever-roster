@@ -46,8 +46,8 @@ export function AddonPage() {
   const [copied, setCopied] = useState(false);
   const download = (primary: boolean) => <a className={`btn${primary ? " primary" : ""} ad-dl`} href="/downloads/ForeverRoster.zip" download>{tx("Télécharger l'addon {latest}", { latest: latest })}</a>;
   const companion = (
-    <div className="ad-dl">
-      <div className="ad-dl-b">
+    <div className="ad-cdl">
+      <div className="ad-cdl-b">
         <a className="btn" href={COMPANION_URL}>{t("Télécharger pour Windows")}</a>
         <a className="btn" href={COMPANION_LINUX_URL}>{t("Télécharger pour Linux (AppImage)")}</a>
       </div>
