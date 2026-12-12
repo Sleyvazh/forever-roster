@@ -399,6 +399,46 @@ pub fn is_inside(exe: &Path, folder: &Path) -> bool {
     e.len() > f.len() && e.starts_with(&f) && e.as_bytes()[f.len()] == b'\\'
 }
 
+/// Le dossier du jeu tel qu'un programme Wine le voit : `Z:\…` (toute l'arborescence de Linux) et, pour un dossier
+/// sous `…/drive_c/`, `C:\…` (le disque C: du préfixe). Deux préfixes différents donnent le même `C:\…\_forever_` :
+/// accepté, un seul Forever tourne à la fois en pratique.
+pub fn wine_views(folder: &Path) -> Vec<String> {
+    let unix = folder.to_string_lossy().trim_end_matches('/').to_string();
+    let mut out = vec![format!("Z:{}", unix.replace('/', "\\"))];
+    let parts: Vec<&str> = unix.split('/').collect();
+    if let Some(i) = parts.iter().position(|p| *p == "drive_c") {
+        out.push(format!("C:\\{}", parts[i + 1..].join("\\")));
+    }
+    out
+}
+
+/// Exécutable du jeu (`Wow.exe`, `WowClassic.exe`, `WowT.exe`…), sans tenir compte des majuscules ni du chemin.
+fn is_wow_exe(s: &str) -> bool {
+    let base = s.rsplit(['\\', '/']).next().unwrap_or(s).to_ascii_lowercase();
+    base.starts_with("wow") && base.ends_with(".exe")
+}
+
+/// Sous Linux, ce processus est-il le jeu de ce dossier ? Le processus visible est celui de Wine : on regarde son nom
+/// et sa ligne de commande (chemin Windows de `Wow*.exe`, comparé aux vues Wine du dossier), puis, en secours, son
+/// dossier courant.
+pub fn is_game_process(name: &str, cmd: &[String], cwd: Option<&Path>, folder: &Path) -> bool {
+    let views = wine_views(folder);
+    let mut wow = is_wow_exe(name);
+    for arg in cmd {
+        if is_wow_exe(arg) {
+            wow = true;
+            if views.iter().any(|v| is_inside(Path::new(arg), Path::new(v))) {
+                return true;
+            }
+        }
+    }
+    wow && cwd.is_some_and(|c| {
+        let (c, f) = (c.to_string_lossy(), folder.to_string_lossy());
+        let (c, f) = (c.trim_end_matches('/'), f.trim_end_matches('/'));
+        c == f || c.starts_with(&format!("{f}/"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,5 +676,45 @@ eu|1|aa|bb|cc||tpr/wow|eu.cdn|http://eu.cdn|tags|||1.60.1.70707|dd|wowf\n";
         let found = detect(&[root.clone(), link, root.clone()]);
         let mine = found.iter().filter(|i| i.path.starts_with(dir.path())).count();
         assert_eq!(mine, 1, "{found:?}");
+    }
+
+    /* ---------- Jeu lancé sous Wine ---------- */
+
+    const LUTRIS: &str = "/home/flo/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_";
+
+    #[test]
+    fn vues_wine_z_et_c() {
+        let v = wine_views(Path::new(LUTRIS));
+        assert!(
+            v.contains(&r"Z:\home\flo\Games\battlenet\drive_c\Program Files (x86)\World of Warcraft\_forever_".to_string()),
+            "{v:?}"
+        );
+        assert!(v.contains(&r"C:\Program Files (x86)\World of Warcraft\_forever_".to_string()), "{v:?}");
+        assert_eq!(wine_views(Path::new("/home/deck/games/World of Warcraft/_forever_")).len(), 1);
+    }
+
+    #[test]
+    fn jeu_lance_sous_wine() {
+        let f = Path::new(LUTRIS);
+        let cmd = vec![r"C:\Program Files (x86)\World of Warcraft\_forever_\Wow.exe".to_string(), "-launch".to_string()];
+        assert!(is_game_process("Wow.exe", &cmd, None, f));
+        let cmd = vec![r"Z:\home\deck\games\World of Warcraft\_forever_\Wow.exe".to_string()];
+        assert!(is_game_process(
+            "wine64-preloader",
+            &cmd,
+            None,
+            Path::new("/home/deck/games/World of Warcraft/_forever_")
+        ));
+        // Secours : dossier courant du processus
+        assert!(is_game_process("Wow.exe", &[], Some(f), f));
+    }
+
+    #[test]
+    fn autre_prefixe_pas_le_meme_jeu() {
+        let f = Path::new(LUTRIS);
+        let cmd = vec![r"C:\Program Files (x86)\World of Warcraft\_retail_\Wow.exe".to_string()];
+        assert!(!is_game_process("Wow.exe", &cmd, Some(Path::new("/home/flo/autre")), f));
+        assert!(!is_game_process("Battle.net.exe", &[], Some(f), f));
+        assert!(!is_game_process("bash", &["/usr/bin/tail".to_string()], Some(f), f));
     }
 }

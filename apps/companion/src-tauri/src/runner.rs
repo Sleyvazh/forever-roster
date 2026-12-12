@@ -15,7 +15,7 @@
 //!   avant ne réinscrit pas sa copie, qui appartient à l'ancien appareil.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -93,6 +93,21 @@ impl Watch {
     }
 }
 
+/// Ce processus est-il le jeu installé dans `folder` ?
+fn is_game(p: &sysinfo::Process, folder: &Path) -> bool {
+    if p.exe().is_some_and(|exe| is_inside(exe, folder)) {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let cmd: Vec<String> = p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        if rc_core::wow::is_game_process(&p.name().to_string_lossy(), &cmd, p.cwd(), folder) {
+            return true;
+        }
+    }
+    false
+}
+
 async fn tick(app: &AppHandle, ctx: &Arc<Ctx>, sys: &mut System, watch: &mut Watch) -> Result<(), String> {
     let now = rc_core::now();
 
@@ -107,11 +122,16 @@ async fn tick(app: &AppHandle, ctx: &Arc<Ctx>, sys: &mut System, watch: &mut Wat
     }
 
     // 2. Jeu lancé ? (un exécutable dont le chemin est dans le dossier du jeu)
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
+    // Sous Linux, le jeu tourne sous Wine : l'exécutable visible est celui de Wine, d'où la ligne de commande et le
+    // dossier courant
+    let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+    #[cfg(target_os = "linux")]
+    let kind = kind.with_cmd(UpdateKind::OnlyIfNotSet).with_cwd(UpdateKind::OnlyIfNotSet);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     let mut running = Vec::new();
     for g in GAMES {
         if let Some(inst) = ctx.install_for(g)
-            && sys.processes().values().any(|p| p.exe().is_some_and(|exe| is_inside(exe, &inst.path)))
+            && sys.processes().values().any(|p| is_game(p, &inst.path))
         {
             running.push(g);
         }
