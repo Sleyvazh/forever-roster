@@ -121,7 +121,7 @@ pub struct Install {
 
 impl Install {
     pub fn addons_dir(&self) -> PathBuf {
-        self.path.join("Interface").join("AddOns")
+        child_ci(&child_ci(&self.path, "Interface"), "AddOns")
     }
     /// Rang de préférence quand plusieurs dossiers du même jeu existent : le jeu « normal » (`_forever_`,
     /// `_retail_`) avant une bêta (`_classic_beta_`, `_beta_`), avant un serveur de test (`_ptr_`, `_xptr_`).
@@ -150,7 +150,7 @@ impl Install {
     /// Sauvegardes de l'addon, une par compte WoW (`WTF\Account\<compte>\SavedVariables\ForeverRoster.lua`).
     /// Les dossiers de compte sans sauvegarde sont listés aussi : l'addon peut l'écrire plus tard.
     pub fn accounts(&self) -> Vec<Account> {
-        let root = self.path.join("WTF").join("Account");
+        let root = child_ci(&child_ci(&self.path, "WTF"), "Account");
         let Ok(rd) = fs::read_dir(&root) else { return vec![] };
         let mut out: Vec<Account> = rd
             .flatten()
@@ -161,9 +161,9 @@ impl Install {
                 if name.eq_ignore_ascii_case("SavedVariables") {
                     return None;
                 }
-                let sv = e.path().join("SavedVariables");
+                let sv = child_ci(&e.path(), "SavedVariables");
                 Some(Account {
-                    file: sv.join(format!("{MAIN_ADDON}.lua")),
+                    file: child_ci(&sv, &format!("{MAIN_ADDON}.lua")),
                     dir: sv,
                     name,
                 })
@@ -204,7 +204,7 @@ pub fn scan_root(root: &Path) -> Vec<Install> {
             }
             let path = e.path();
             // Un vrai dossier de jeu a Interface ou WTF (sinon : reste d'une désinstallation)
-            if !path.join("Interface").is_dir() && !path.join("WTF").is_dir() {
+            if !child_ci(&path, "Interface").is_dir() && !child_ci(&path, "WTF").is_dir() {
                 return None;
             }
             let row = rows.iter().find(|r| folder_of_product(&r.product).eq_ignore_ascii_case(&dir_name));
@@ -288,9 +288,83 @@ pub fn candidate_roots() -> Vec<PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        out.extend(linux_roots(Path::new(&home)));
+    }
     let mut seen = std::collections::HashSet::new();
     out.retain(|p| p.is_dir() && seen.insert(p.to_string_lossy().to_lowercase()));
     out
+}
+
+/// Racines possibles sous Linux, dans le dossier personnel : WoW sous Wine (Lutris, `~/.wine`), Proton (Steam, aussi
+/// en Flatpak, NonSteamLaunchers compris), Bottles, ou dossier posé à la main. Une seule étoile par motif : un seul
+/// niveau de dossier lu, jamais de recherche dans tout le dossier personnel. Rendues telles quelles (existantes ou
+/// non) : `candidate_roots` garde celles qui existent.
+pub fn linux_roots(home: &Path) -> Vec<PathBuf> {
+    const PREFIXES: [&str; 5] = [
+        "Games/*",
+        ".wine",
+        ".local/share/Steam/steamapps/compatdata/*/pfx",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/compatdata/*/pfx",
+        ".var/app/com.usebottles.bottles/data/bottles/bottles/*",
+    ];
+    let mut out = Vec::new();
+    for prefix in PREFIXES {
+        let bases: Vec<PathBuf> = match prefix.split_once("/*") {
+            Some((head, tail)) => {
+                let Ok(rd) = fs::read_dir(home.join(head)) else { continue };
+                let mut dirs: Vec<PathBuf> = rd
+                    .flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .map(|e| {
+                        let p = e.path();
+                        let tail = tail.trim_start_matches('/');
+                        if tail.is_empty() { p } else { p.join(tail) }
+                    })
+                    .collect();
+                dirs.sort();
+                dirs
+            }
+            None => vec![home.join(prefix)],
+        };
+        for base in bases {
+            for pf in ["Program Files (x86)", "Program Files"] {
+                out.push(base.join("drive_c").join(pf).join("World of Warcraft"));
+            }
+        }
+    }
+    out.push(home.join("Games").join("World of Warcraft"));
+    out.push(home.join("games").join("World of Warcraft"));
+    out
+}
+
+/// Entrée `name` de `parent` sans tenir compte des majuscules (Wine accepte `interface/addons`, le système de
+/// fichiers de Linux non) ; sinon `parent/name`, la casse habituelle pour créer. Windows : `parent/name` directement.
+pub fn child_ci(parent: &Path, name: &str) -> PathBuf {
+    #[cfg(not(windows))]
+    {
+        let exact = parent.join(name);
+        if exact.exists() {
+            return exact;
+        }
+        if let Ok(rd) = fs::read_dir(parent) {
+            let mut found: Vec<PathBuf> = rd
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
+                .map(|e| e.path())
+                .collect();
+            found.sort();
+            if let Some(p) = found.into_iter().next() {
+                return p;
+            }
+        }
+        exact
+    }
+    #[cfg(windows)]
+    {
+        parent.join(name)
+    }
 }
 
 /// Toutes les installations trouvées (racines connues + dossiers ajoutés à la main), sans doublon.
@@ -301,7 +375,9 @@ pub fn detect(extra_roots: &[PathBuf]) -> Vec<Install> {
     let mut out = Vec::new();
     for r in roots {
         for i in scan_root(&r) {
-            if seen.insert(i.path.to_string_lossy().to_lowercase()) {
+            // Chemin réel (liens symboliques résolus) : un même dossier trouvé par deux chemins n'est listé qu'une fois
+            let key = fs::canonicalize(&i.path).unwrap_or_else(|_| i.path.clone());
+            if seen.insert(key.to_string_lossy().to_lowercase()) {
                 out.push(i);
             }
         }
@@ -504,5 +580,61 @@ eu|1|aa|bb|cc||tpr/wow|eu.cdn|http://eu.cdn|tags|||1.60.1.70707|dd|wowf\n";
             is_inside(Path::new("\\\\?\\C:\\Games\\World of Warcraft\\_classic_beta_\\Wow.exe"), f),
             "chemin long de Windows"
         );
+    }
+
+    /* ---------- Linux : racines, majuscules, doublons ---------- */
+
+    fn mkd(p: &Path) {
+        std::fs::create_dir_all(p).unwrap();
+    }
+
+    #[test]
+    fn racines_linux_lutris_proton_bottles() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        mkd(&h.join("Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface"));
+        mkd(&h.join(".local/share/Steam/steamapps/compatdata/123/pfx/drive_c/Program Files (x86)/World of Warcraft/_retail_/WTF"));
+        mkd(&h.join("games/World of Warcraft/_forever_/WTF"));
+        let roots: Vec<PathBuf> = linux_roots(h).into_iter().filter(|p| p.is_dir()).collect();
+        assert_eq!(roots.len(), 3, "{roots:?}");
+        assert!(
+            roots
+                .iter()
+                .any(|p| p.ends_with("Games/battlenet/drive_c/Program Files (x86)/World of Warcraft"))
+        );
+        assert!(roots.iter().any(|p| p.ends_with("games/World of Warcraft")));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn dossiers_en_minuscules() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("World of Warcraft");
+        mkd(&root.join("_forever_/interface/addons"));
+        mkd(&root.join("_forever_/wtf/account/COMPTE/savedvariables"));
+        std::fs::write(
+            root.join("_forever_/wtf/account/COMPTE/savedvariables/ForeverRoster.lua"),
+            "ForeverRosterDB = {}",
+        )
+        .unwrap();
+        let installs = scan_root(&root);
+        let i = &installs[0];
+        assert!(i.addons_dir().ends_with("interface/addons"), "{:?}", i.addons_dir());
+        let acc = i.accounts();
+        assert_eq!(acc.len(), 1);
+        assert!(acc[0].file.is_file(), "{:?}", acc[0].file);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detect_sans_doublon_par_lien() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("World of Warcraft");
+        mkd(&root.join("_forever_/WTF"));
+        let link = dir.path().join("lien");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let found = detect(&[root.clone(), link, root.clone()]);
+        let mine = found.iter().filter(|i| i.path.starts_with(dir.path())).count();
+        assert_eq!(mine, 1, "{found:?}");
     }
 }
