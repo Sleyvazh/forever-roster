@@ -194,6 +194,18 @@ local function request(f)
   if id == "" or who == "" or not (itemId and itemId >= 1) or not (qty and qty >= 1) or not REQUEST_STATUS[status] then return nil end
   return { id = id, who = who, itemId = math.floor(itemId), n = math.floor(qty), status = status, by = status == "prepared" and utf8txt(f[7], 40) or "" }
 end
+-- Plan des soins (1.8.0) : une ligne A lue à partir du champ du prénom (`first` : 4 dans le FRG, 3 dans une retouche)
+-- prénom ; tanks « , » ; groupes « 1,3 » ; dissipations en lettres m c p d ; « d » = dissipations seulement ; consigne
+local DISPEL_OF = { m = "magic", c = "curse", p = "poison", d = "disease" }
+function F.HealLine(f, first)
+  local name = txt(f[first], 40)
+  if name == "" then return nil end
+  local groups, dispels = {}, {}
+  for g in plain(f[first + 2]):gmatch("%d+") do local n = tonumber(g) if n >= 1 and n <= 8 and #groups < 8 then groups[#groups + 1] = n end end
+  for c in plain(f[first + 3]):gmatch("[mcpd]") do dispels[DISPEL_OF[c]] = true end
+  return { name = name, tanks = names(f[first + 1], 6), groups = groups, dispels = dispels, dispelOnly = plain(f[first + 4]) == "d",
+    note = utf8txt(f[first + 5], 360) }
+end
 function F.ParseFRG(text)
   local groups, cur, count, n, lines = {}, nil, nil, 0, nil
   local function close()
@@ -212,7 +224,7 @@ function F.ParseFRG(text)
       if tonumber(f[2]) ~= 1 then return nil, L("Version non gérée (%s) : mets l'addon à jour.", tostring(f[2])) end
       cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = txt(f[5], 60), raids = {}, patterns = {}, bis = {},
         reserves = {}, officers = {}, consumables = {}, bosses = {}, council = {}, roster = {}, counts = nil, outings = {}, signups = {},
-        requests = {}, bankers = {}, bisLists = {}, sources = {}, sharers = {} }, nil, 0, { line }
+        requests = {}, bankers = {}, bisLists = {}, sources = {}, sharers = {}, heals = {} }, nil, 0, { line }
     elseif cur and f[1] == "M" and count == nil then
       cur.members = names(f[2], 1000)
     elseif cur and f[1] == "Z" and count == nil then
@@ -240,6 +252,21 @@ function F.ParseFRG(text)
     elseif cur and f[1] == "T" then
       local sheet = cur.bosses[txt(f[2], 40)] and cur.bosses[txt(f[2], 40)][tonumber(f[3]) or 0]
       if sheet and #sheet.rows < 12 then sheet.rows[#sheet.rows + 1] = { label = txt(f[4], 40), names = names(f[5]), text = txt(f[6], 120) } end
+    elseif cur and f[1] == "G" then
+      -- Plan des soins (1.8.0) : en-tête d'un plan, 0 = plan de base ; 31 plans au plus par raid
+      local raid, idx = txt(f[2], 40), tonumber(f[3])
+      local h = per(cur.heals, raid)
+      h.plans = h.plans or {}
+      h.count = h.count or 0
+      if idx and idx >= 0 and idx == math.floor(idx) and not h.plans[idx] and h.count < 31 then
+        h.count = h.count + 1
+        h.plans[idx] = { n = idx, boss = utf8txt(f[4], 60), encounterId = tonumber(f[5]), npcIds = ids(f[6]), version = tonumber(f[7]) or 0, lines = {} }
+      end
+    elseif cur and f[1] == "A" then
+      local h = cur.heals[txt(f[2], 40)]
+      local p = h and h.plans and h.plans[tonumber(f[3]) or -1]
+      local l = p and #p.lines < 24 and F.HealLine(f, 4)
+      if l then p.lines[#p.lines + 1] = l end
     elseif cur and f[1] == "L" then
       cur.council[txt(f[2], 40)] = names(f[3])
     elseif cur and f[1] == "I" then

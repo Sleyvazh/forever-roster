@@ -410,5 +410,38 @@ check(n2 == "Vesper" and r2 == 78 and hi2 == 99, "jet en anglais, royaume retir�
 local n3, r3b = F.RollParser("%1$s würfelt. Ergebnis: %2$d (%3$d-%4$d)")("Nyx würfelt. Ergebnis: 5 (1-100)")
 check(n3 == "Nyx" and r3b == 5, "jet positionnel")
 
+-- Plan des soins (lignes G et A, addon 1.8.0) : plan de base (0) et plans propres, hors du compte de END
+local longNote = string.rep("é", 200) -- 400 octets
+local hs = F.ParseFRG(table.concat({
+  "FRG;1;g;0;Les Veilleurs", "R;R1;1791100000;Hyjal Summit;;",
+  "G;R1;0;;;;7", "G;R1;1;Bandalar;672;11502,12;9",
+  "A;R1;0;Nyssaël;Brakka,Odran;1,3;md;;Bouclier |cffff0000avant le pull",
+  "A;R1;1;Kaelis;;;c;d;", "A;R1;1;Lysia;;2;;;" .. longNote, "A;R2;0;Perdu;;;m;;",
+  "END;1" }, "\n"))
+local hp = hs and hs[1].heals and hs[1].heals.R1
+check(hp and hp.plans[0] and hp.plans[0].version == 7 and hp.plans[0].boss == "", "plan de base : version")
+check(hp and hp.plans[1].boss == "Bandalar" and hp.plans[1].encounterId == 672 and hp.plans[1].npcIds[2] == 12 and hp.plans[1].version == 9, "plan propre : boss, rencontre, PNJ")
+local l0 = hp and hp.plans[0].lines[1]
+check(l0 and l0.name == "Nyssaël" and l0.tanks[2] == "Odran" and l0.groups[2] == 3 and l0.dispels.magic and l0.dispels.disease and not l0.dispels.curse, "ligne A : tanks, groupes, dissipations")
+check(l0 and not l0.note:find("|", 1, true) and not l0.dispelOnly, "consigne sans code du jeu")
+check(hp and hp.plans[1].lines[1].dispelOnly == true and hp.plans[1].lines[1].dispels.curse, "dissipations seulement")
+local long = hp and hp.plans[1].lines[2].note
+check(long and #long <= 360 and #long > 0 and not long:find("[\192-\255]$"), "consigne coupée sans casser un caractère")
+check(hs and hs[1].heals.R2 == nil, "ligne A sans G ignorée")
+-- Bornes : 31 plans par raid, 24 lignes par plan
+local many = { "FRG;1;g;0;G", "R;R1;0;Hyjal;;" }
+for n = 0, 40 do many[#many + 1] = "G;R1;" .. n .. ";Boss " .. n .. ";;;1" end
+for i = 1, 30 do many[#many + 1] = "A;R1;0;Joueur" .. i .. ";;1;;;" end
+many[#many + 1] = "END;1"
+local hm = F.ParseFRG(table.concat(many, "\n"))
+local count = 0
+for _ in pairs(hm and hm[1].heals.R1.plans or {}) do count = count + 1 end
+check(count == 31, "31 plans au plus")
+check(hm and #hm[1].heals.R1.plans[0].lines == 24, "24 lignes au plus par plan")
+-- Ligne lue seule (retouches en jeu) : à partir de l'indice du prénom
+local one = F.HealLine({ "A", "1", "Mirelle", "Gorrak", "2", "pd", "", "Totem" }, 3)
+check(one and one.name == "Mirelle" and one.tanks[1] == "Gorrak" and one.groups[1] == 2 and one.dispels.poison and one.dispels.disease and one.note == "Totem", "HealLine")
+check(F.HealLine({ "A", "1", "" }, 3) == nil, "HealLine sans prénom")
+
 if failures > 0 then os.exit(1) end
 print("format_test : tout est bon" .. (verified > 0 and (" ; signature du site vérifiée (" .. verified .. " groupes de sample.frg)") or ""))

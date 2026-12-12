@@ -377,6 +377,7 @@ function G.RaidData(e)
     consumables = (g.consumables or {})[id] or {}, bosses = (g.bosses or {})[id] or {},
     council = ((g.council or {})[id] and #g.council[id] > 0) and g.council[id] or (g.officers or {}), roster = (g.roster or {})[id] or {},
     counts = g.counts, tracking = g.tracking == true, sharers = g.sharers or {},
+    heals = (g.heals or {})[id], -- plan des soins (1.8.0) : { plans = { [n] = { boss, encounterId, npcIds, version, lines } } }
   }
 end
 
