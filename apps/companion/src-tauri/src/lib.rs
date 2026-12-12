@@ -250,38 +250,6 @@ pub(crate) fn unlinked(app: &AppHandle, ctx: &Arc<Ctx>) {
     windows::show_main(app);
 }
 
-#[cfg(test)]
-mod tests {
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn exec_entre_guillemets() {
-        let d = "[Desktop Entry]\nType=Application\nName=Roster Companion\nExec=/home/flo/Mes Applis/Roster.AppImage --hidden\nTerminal=false";
-        let fixed = quote_exec(d, "/home/flo/Mes Applis/Roster.AppImage");
-        assert!(fixed.contains("\nExec=\"/home/flo/Mes Applis/Roster.AppImage\" --hidden\n"), "{fixed}");
-        assert!(fixed.contains("Name=Roster Companion"));
-        // Déjà juste ou chemin sans espace : rien ne change
-        assert_eq!(quote_exec(&fixed, "/home/flo/Mes Applis/Roster.AppImage"), fixed);
-        let simple = "Exec=/opt/rc --hidden";
-        assert_eq!(quote_exec(simple, "/opt/rc"), simple);
-    }
-
-    #[cfg(target_os = "linux")]
-    use super::quote_exec;
-    use super::tomorrow_at;
-
-    #[test]
-    fn jusqu_a_demain_en_heure_locale() {
-        // 14/10/2026 21:30 UTC = 23:30 à Paris (UTC+2) : demain 6 h à Paris = 15/10 04:00 UTC
-        let now = 1_792_013_400;
-        assert_eq!(tomorrow_at(now, 7200, 6), 1_792_036_800);
-        // 14/10/2026 23:30 UTC = 15/10 01:30 à Paris : « demain » est le 16/10, 6 h à Paris = 16/10 04:00 UTC
-        assert_eq!(tomorrow_at(now + 7200, 7200, 6), 1_792_036_800 + 86400);
-        // Sans décalage connu : 6 h UTC
-        assert_eq!(tomorrow_at(now, 0, 6), 1_792_044_000);
-    }
-}
-
 /// Entrée de démarrage de Linux (`~/.config/autostart/Roster Companion.desktop`, écrite par le plugin autostart) :
 /// le plugin n'entoure pas le chemin de guillemets, un dossier avec des espaces casserait le démarrage.
 #[cfg(target_os = "linux")]
@@ -320,5 +288,37 @@ fn fix_autostart_entry() {
         && let Err(e) = std::fs::write(&file, fixed)
     {
         tracing::warn!("entrée de démarrage non corrigée : {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn exec_entre_guillemets() {
+        let d = "[Desktop Entry]\nType=Application\nName=Roster Companion\nExec=/home/flo/Mes Applis/Roster.AppImage --hidden\nTerminal=false";
+        let fixed = quote_exec(d, "/home/flo/Mes Applis/Roster.AppImage");
+        assert!(fixed.contains("\nExec=\"/home/flo/Mes Applis/Roster.AppImage\" --hidden\n"), "{fixed}");
+        assert!(fixed.contains("Name=Roster Companion"));
+        // Déjà juste ou chemin sans espace : rien ne change
+        assert_eq!(quote_exec(&fixed, "/home/flo/Mes Applis/Roster.AppImage"), fixed);
+        let simple = "Exec=/opt/rc --hidden";
+        assert_eq!(quote_exec(simple, "/opt/rc"), simple);
+    }
+
+    #[cfg(target_os = "linux")]
+    use super::quote_exec;
+    use super::tomorrow_at;
+
+    #[test]
+    fn jusqu_a_demain_en_heure_locale() {
+        // 14/10/2026 21:30 UTC = 23:30 à Paris (UTC+2) : demain 6 h à Paris = 15/10 04:00 UTC
+        let now = 1_792_013_400;
+        assert_eq!(tomorrow_at(now, 7200, 6), 1_792_036_800);
+        // 14/10/2026 23:30 UTC = 15/10 01:30 à Paris : « demain » est le 16/10, 6 h à Paris = 16/10 04:00 UTC
+        assert_eq!(tomorrow_at(now + 7200, 7200, 6), 1_792_036_800 + 86400);
+        // Sans décalage connu : 6 h UTC
+        assert_eq!(tomorrow_at(now, 0, 6), 1_792_044_000);
     }
 }
