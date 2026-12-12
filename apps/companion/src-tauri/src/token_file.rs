@@ -27,6 +27,10 @@ pub fn read(dir: &Path) -> Option<String> {
 /// Écrit le jeton : dossier créé en 700, fichier temporaire créé directement en 600, puis renommé.
 pub fn write(dir: &Path, token: &str) -> std::io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    // Dossier déjà créé par Tauri (journal, données de la fenêtre), en 755 : resserré
+    if fs::metadata(dir)?.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
     let tmp = dir.join(format!("{FILE}.tmp"));
     let _ = fs::remove_file(&tmp);
     let res = (|| {
@@ -70,6 +74,17 @@ mod tests {
         assert_eq!(read(&d).as_deref(), Some("rc_abc"));
         // Aucun fichier temporaire laissé
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+    }
+
+    /// Dossier déjà créé par Tauri (journal, données de la fenêtre) en 755 : resserré à 700 (vu le 12/12 sous Xvfb).
+    #[test]
+    fn dossier_existant_resserre_a_700() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("rc");
+        fs::create_dir(&d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        write(&d, "rc_abc").unwrap();
+        assert_eq!(mode(&d), 0o700);
     }
 
     #[test]
