@@ -59,6 +59,12 @@ describe("plan des soins (modèle)", () => {
     expect(by("pr")).toMatchObject({ note: "", dispelOnly: false });
   });
 
+  it("remplir : plus de druides et chamans que de groupes, chacun en a un (le moins couvert)", () => {
+    const lines = fillFromCompo(["a", "b", "c", "d", "e", "f"].map(k => P(k, "Druid")), [], 4);
+    for (const l of lines) expect(l.groups.length).toBeGreaterThan(0);
+    expect([...new Set(lines.flatMap(l => l.groups))].sort()).toEqual([1, 2, 3, 4]);
+  });
+
   it("remplir : un invité Discord soigneur garde son nom d'inscription", () => {
     const guest: HealPerson = { key: "guest:Bob", characterId: null, guest: "Bob", name: "Bob", cls: "Druid", spec: "", role: "Heal", group: 2 };
     const lines = fillFromCompo([guest], [], 2);

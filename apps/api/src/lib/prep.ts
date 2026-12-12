@@ -13,7 +13,7 @@ type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
 
 export async function inheritPrep(db: Tx, raidIds: string[]) {
   if (!raidIds.length) return;
-  const created = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt }).from(raids).where(inArray(raids.id, raidIds));
+  const created = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, heals: raids.heals }).from(raids).where(inArray(raids.id, raidIds));
   for (const r of created) {
     const key = instanceKey(r.name);
     // Le plus récent avant celui-ci (date prévue, sinon création), parmi les raids du même nom qui ont une préparation
@@ -25,7 +25,9 @@ export async function inheritPrep(db: Tx, raidIds: string[]) {
       .orderBy(desc(sql`coalesce(${raids.scheduledAt}, ${raids.createdAt})`)).limit(200);
     const from = candidates.find(c => instanceKey(c.name) === key);
     const prep: RaidPrep = from ? from.prep : { ...EMPTY_PREP, instance: instanceOf(r.name) };
-    await db.update(raids).set({ prep, council: from?.council ?? null, ...(from && { heals: from.heals }) }).where(eq(raids.id, r.id));
+    // Un raid renommé qui a déjà son plan des soins le garde
+    const ownHeals = r.heals.base.lines.length > 0 || r.heals.bosses.length > 0;
+    await db.update(raids).set({ prep, council: from?.council ?? null, ...(from && !ownHeals && { heals: from.heals }) }).where(eq(raids.id, r.id));
   }
 }
 

@@ -199,6 +199,21 @@ describe("plan des soins (lignes G et A, addon 1.8.0)", () => {
   });
 });
 
+describe("plan des soins : le bloc entier reste partageable", () => {
+  it("les lignes G et A cèdent la place quand le reste du bloc est déjà gros", async () => {
+    const { sign } = await testSigner();
+    const bytes = (t: string) => new TextEncoder().encode(t).length;
+    const heals = { plans: Array.from({ length: 14 }, (_, n) => ({ n, boss: n ? `Boss ${n}` : "", encounterId: null, npcIds: [], version: AT,
+      lines: Array.from({ length: 24 }, (_, i) => ({ name: `Soigneur${i}`, tanks: ["Greta"], groups: [1], dispels: ["magic" as const], dispelOnly: false, note: "x".repeat(100) })) })) };
+    // ~50 000 octets de patrons suivis : avec 12 000 octets de plan, le bloc dépasserait 60 000
+    const patterns = Array.from({ length: 450 }, (_, i) => ({ itemId: 100000 + i, recipe: `Pattern: Very Long Recipe Name Number ${i} ${"y".repeat(40)}`, wanted: ["Greta"], known: ["Thalwen"] }));
+    const text = groupAddonExport(G1, AT, [{ id: R1, name: "Hyjal Summit", at: AT + 3600, status: null, character: null, heals }], patterns, [], [], undefined, { members: ["Greta"], sign });
+    expect(bytes(text)).toBeLessThanOrEqual(60_000);
+    expect(text).toContain(`G;${R1};0;`);
+    expect(await verifyWithTestKey(canonicalGroupBlock(text, "FRG"), groupBlockSignature(text)!.signature)).toBe(true);
+  });
+});
+
 describe("forme canonique (ce que le site signe)", () => {
   it("FRG : champs 5 et 6 des lignes R vidés (séparateurs gardés), sans Z ni END", async () => {
     const { sign } = await testSigner();

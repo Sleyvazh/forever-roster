@@ -106,8 +106,15 @@ export function fillFromCompo(people: HealPerson[], tanks: string[], groups: num
     if (tanks.length && i < tanks.length * 2) lines.get(p.key)!.tanks.push(tanks[i % tanks.length]!);
     else onGroups.push(p);
   });
-  if (onGroups.length) {
-    for (let g = 1; g <= groups; g++) lines.get(onGroups[(g - 1) % onGroups.length]!.key)!.groups.push(g);
+  if (onGroups.length && groups > 0) {
+    // Chaque groupe a quelqu'un ; ceux qui restent prennent le groupe le moins couvert
+    const load = new Map<number, number>();
+    for (let g = 1; g <= groups; g++) { lines.get(onGroups[(g - 1) % onGroups.length]!.key)!.groups.push(g); load.set(g, 1); }
+    for (const p of onGroups.slice(groups)) {
+      const g = [...load.entries()].sort((a, b) => a[1] - b[1] || a[0] - b[0])[0]![0];
+      lines.get(p.key)!.groups.push(g);
+      load.set(g, load.get(g)! + 1);
+    }
   }
   const all = [...lines.values()];
   for (const d of DISPELS) {

@@ -103,6 +103,26 @@ describe("plan des soins", () => {
     expect((await gm.c.get(url(g, r2))).json().heals.base).toEqual(saved.base);
   });
 
+  it("renommer un raid qui a déjà son plan : il le garde (pas celui d'un autre raid du même nom)", async () => {
+    const { gm, g, priest, druid } = await group("Renomme");
+    const r1 = await newRaid(gm.c, g, "Hyjal Summit", 2);
+    await gm.c.put(url(g, r1), { heals: { ...EMPTY_HEALS, base: { version: 0, lines: [line(priest.id, "Priest", { groups: [1] })] } }, base: null });
+    const r2 = await newRaid(gm.c, g, "Raid du jeudi", 30);
+    const mine: RaidHeals = (await gm.c.put(url(g, r2), { heals: { ...EMPTY_HEALS, base: { version: 0, lines: [line(druid.id, "Druid", { groups: [3] })] } }, base: null })).json().heals;
+    await gm.c.put(`/api/groups/${g.id}/raids/${r2}`, { name: "Hyjal Summit", scheduledAt: inHours(30), slots: [] });
+    expect((await gm.c.get(url(g, r2))).json().heals.base).toEqual(mine.base);
+  });
+
+  it("perso sorti du groupe mais encore dans la compo : ni joueur ni tank du plan", async () => {
+    const { gm, g, tank, priest } = await group("SortiCompo");
+    const r = await newRaid(gm.c, g, "Hyjal Summit", 2);
+    await gm.c.put(`/api/groups/${g.id}/raids/${r}`, { name: "Hyjal Summit", scheduledAt: inHours(2), slots: [{ group: 1, pos: 1, characterId: tank.id }, { group: 1, pos: 2, characterId: priest.id }] });
+    await gm.c.put(`/api/groups/${g.id}/characters/${tank.id}`, { assigned: false });
+    const d = (await gm.c.get(url(g, r))).json();
+    expect(d.tanks).toEqual([]);
+    expect(d.people.map((x: { key: string }) => x.key)).toEqual([priest.id]);
+  });
+
   it("modèles : enregistrer, remplacer, limite, supprimer", async () => {
     const { gm, p, g, priest } = await group("Modeles");
     const r = await newRaid(gm.c, g, "Hyjal Summit", 2);

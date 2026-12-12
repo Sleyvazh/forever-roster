@@ -1,7 +1,7 @@
 import { bossKey, EMPTY_HEALS, knownBosses, specDef, type GroupExportHeals, type HealPerson, type RaidHeals, type RaidPrep } from "@forever/game-data";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, raidSignups, type RaidSlot } from "../db/schema";
+import { characters, groupCharacters, raidSignups, type RaidSlot } from "../db/schema";
 import { groupNames } from "./prep";
 
 /**
@@ -24,7 +24,10 @@ export async function healPeople(db: Db, raid: Raid): Promise<{ people: HealPers
     ? slots.map(s => ({ group: s.group as number | null, characterId: s.characterId ?? signups.find(x => x.id === s.signupId)?.characterId ?? null, signup: s.signupId ? signups.find(x => x.id === s.signupId) : signups.find(x => x.characterId && x.characterId === s.characterId) }))
     : signups.filter(s => (COMING as readonly string[]).includes(s.status)).map(s => ({ group: null as number | null, characterId: s.characterId, signup: s }));
   const ids = [...new Set(wanted.map(w => w.characterId).filter((x): x is string => !!x))];
-  const chars = ids.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1 }).from(characters).where(inArray(characters.id, ids)) : [];
+  // Seulement les persos encore rangés dans le groupe (comme l'onglet Compo)
+  const chars = ids.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1 }).from(characters)
+    .innerJoin(groupCharacters, and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, raid.groupId)))
+    .where(inArray(characters.id, ids)) : [];
   const byId = new Map(chars.map(c => [c.id, c]));
   const people: HealPerson[] = [];
   const seen = new Set<string>();

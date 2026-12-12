@@ -3,7 +3,7 @@ import {
   type Dispel, type HealLine, type HealPerson, type RaidHeals,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ApiError, del, get, post, put } from "../api";
 import { useGameText } from "../gameText";
 import { N, t, tn, tx } from "../i18n";
@@ -28,6 +28,13 @@ const dispelName = (d: Dispel) => t(DISPEL_NAME[d]);
 
 /** Brouillons par raid : gardés en changeant d'onglet, jusqu'à l'enregistrement. */
 const drafts = new Map<string, { heals: RaidHeals; base: string | null }>();
+// Quitter la page avec un brouillon (même depuis un autre onglet du raid) : le navigateur demande confirmation
+let warnOn = false;
+const warnUnsaved = () => {
+  if (warnOn || typeof window === "undefined") return;
+  warnOn = true;
+  window.addEventListener("beforeunload", e => { if (drafts.size > 0) e.preventDefault(); });
+};
 
 const emptyLine = (p: HealPerson, dispelOnly = false): HealLine =>
   ({ characterId: p.characterId, guest: p.guest, cls: p.cls, tanks: [], groups: [], dispels: [], note: "", dispelOnly });
@@ -45,14 +52,6 @@ export function RaidHealsPanel({ groupId, raidId }: { groupId: string; raidId: s
   const [saving, setSaving] = useState(false);
   const [savedNow, setSavedNow] = useState(false);
 
-  // Quitter la page avec des changements non enregistrés : le navigateur demande confirmation
-  useEffect(() => {
-    if (!draft) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [draft]);
-
   const d = q.data;
   const heals = draft?.heals ?? d?.heals;
   const present = useMemo(() => new Set((d?.people ?? []).map(p => p.key)), [d]);
@@ -66,6 +65,7 @@ export function RaidHealsPanel({ groupId, raidId }: { groupId: string; raidId: s
   const setDraft = (next: RaidHeals) => {
     const v = { heals: next, base: draft?.base ?? d.heals.updatedAt };
     drafts.set(raidId, v);
+    warnUnsaved();
     setDraftState(v);
     setSavedNow(false);
   };

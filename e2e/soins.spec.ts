@@ -95,5 +95,21 @@ test("plan des soins : remplir, cocher, enregistrer, absent", async ({ page, con
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 
+  await test.step("brouillon gardé d'un onglet à l'autre ; fermer la page avec un brouillon : le navigateur demande", async () => {
+    const other = await context.newPage();
+    await other.goto(`/groups/${group}/raids/${raid}/soins`);
+    await other.getByRole("button", { name: "Lysia · Groupe 1", exact: true }).click();
+    await expect(other.getByText("Changements non enregistrés.")).toBeVisible();
+    await other.getByRole("tab", { name: "Compo" }).click();
+    await other.getByRole("tab", { name: "Soins" }).click();
+    await expect(other.getByRole("button", { name: "Lysia · Groupe 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await other.getByRole("tab", { name: "Compo" }).click();
+    await expect(other.getByRole("tab", { name: "Compo" })).toHaveAttribute("aria-selected", "true");
+    await expect(other.getByRole("button", { name: "Lysia · Groupe 1", exact: true })).toHaveCount(0);
+    const asked = new Promise<string>(resolve => { other.once("dialog", d => { resolve(d.type()); void d.dismiss(); }); setTimeout(() => resolve("aucune"), 3000); });
+    await other.close({ runBeforeUnload: true });
+    expect(await asked).toBe("beforeunload");
+  });
+
   await db.end();
 });

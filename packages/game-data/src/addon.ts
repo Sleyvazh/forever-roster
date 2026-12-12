@@ -312,7 +312,19 @@ export function bankLines(bank: GroupExportBank): string[] {
  * du groupe (M) et signature du site (Z).
  * Spécification : docs/addon-format.md.
  */
+/** Taille visée du bloc entier avant la signature : sous la limite de l'addon (60 000 octets, Share.lua), place gardée pour Z. */
+export const MAX_SHARED_BYTES = 59_000;
+
 export function groupAddonExport(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[] = [], council: string[] = [], counts?: GroupExportCounts, share: GroupExportShare = {}, outings: GroupExportOuting[] = [], bank?: GroupExportBank, extras: GroupExportExtras = {}): string {
+  // Plan des soins : il ne prend que la place qui reste sous MAX_SHARED_BYTES (un bloc trop gros ne se partage plus du tout)
+  const build = (heals: string[]) => assemble(group, generatedAt, raids, patterns, bis, council, counts, share, outings, bank, extras, heals);
+  const bytes = (l: string[]) => l.reduce((n, x) => n + new TextEncoder().encode(x).length + 1, 0);
+  const rest = bytes(build([]).all);
+  const { all, counted } = build(healLines(raids, Math.max(0, Math.min(MAX_HEAL_BYTES, MAX_SHARED_BYTES - rest))));
+  return sealGroupBlock("FRG", all, counted, share.sign);
+}
+/** Lignes du bloc (en-tête compris) et nombre de lignes comptées par END. */
+function assemble(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[], council: string[], counts: GroupExportCounts | undefined, share: GroupExportShare, outings: GroupExportOuting[], bank: GroupExportBank | undefined, extras: GroupExportExtras, heals: string[]): { all: string[]; counted: number } {
   const lines = [
     ...raids.map(r => ["R", r.id, r.at, clean(r.name), r.status ?? "", r.character ? gameName(r.character) : "", r.lootMode ?? ""].join(";")),
     ...patterns.filter(p => p.wanted.length || p.known.length)
@@ -335,8 +347,9 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
       ...(r.council?.length ? [["L", r.id, list(r.council)].join(";")] : []),
       ...((r.consumables ?? []).length ? (r.roster ?? []).map(m => ["I", r.id, gameName(m.name), m.role ?? "", m.dps ?? ""].join(";")) : []),
     ]),
-    // Plan des soins (addon 1.8.0) : G et A, après les lignes du lot G, hors du compte de END ; MAX_HEAL_BYTES au plus
-    ...healLines(raids),
+    // Plan des soins (addon 1.8.0) : G et A, après les lignes du lot G, hors du compte de END ; MAX_HEAL_BYTES au plus, et la
+    // place qui reste sous MAX_SHARED_BYTES
+    ...heals,
     // Lot I : N objets reçus sur la période (« Nom+Alt:3,Autre:0 » : les persos d'un même joueur partagent le compte)
     ...(counts?.entries.length ? [["N", clean(counts.short), clean(counts.label),
       counts.entries.map(e => [...new Set(e.names.map(gameName).filter(Boolean))].join("+") + ":" + Math.round(e.n)).filter(x => !x.startsWith(":")).join(",")].join(";")] : []),
@@ -356,5 +369,5 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
     // Partage entre joueurs : M (persos du groupe, prénoms comme la ligne O) toujours, en dernier ; Z ajoutée par sealGroupBlock
     `M;${list(share.members ?? [])}`,
   ];
-  return sealGroupBlock("FRG", [`FRG;${ADDON_FORMAT_VERSION};${group.id};${generatedAt};${clean(group.name)}`, ...lines, ...extra], lines.length, share.sign);
+  return { all: [`FRG;${ADDON_FORMAT_VERSION};${group.id};${generatedAt};${clean(group.name)}`, ...lines, ...extra], counted: lines.length };
 }
