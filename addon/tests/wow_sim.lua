@@ -5419,7 +5419,7 @@ local function healsSim()
   -- Le raid : moi (Tournicoti, chef), Gorrak (tank), Lysia (assistante), Vesper (groupe 2), Kaelis
   local roster = { { "Tournicoti", 2, 1 }, { "Gorrak", 0, 1 }, { "Lysia", 1, 2 }, { "Vesper", 0, 2 }, { "Kaelis", 0, 3 } }
   GetNumGroupMembers = function() return #roster end
-  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3] end end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, r[4] end end
   UnitIsGroupLeader = function() return roster[1][2] == 2 end
   UnitIsGroupAssistant = function() return roster[1][2] == 1 end
   local hsent = {}
@@ -5689,26 +5689,98 @@ local function healsSim()
   assert(HU.Note():IsShown(), "aperçu pendant les Options")
   HU.Preview(false)
   assert(not HU.Note():IsShown(), "aperçu arrêté")
-  -- Onglet « Soins » du chef : grille, envoi, annonce ; un absent avec « Remplacer par… »
-  local tab = readRows(HU.FillTab)
-  assert(hasRow(tab, "Retouche du plan des soins") and hasButton(tab, "Annoncer au raid") and hasButton(tab, "Chuchoter à ceux sans l'addon"), "onglet Soins du chef")
-  assert(hasButton(tab, "Gorrak") and hasButton(tab, "G1"), "cases : tanks et groupes")
-  assert(hasRow(tab, "Dorine n'est pas dans le raid.") or hasRow(tab, "Plan : "), "absent signalé")
-  assert(H.Working(0) == nil and H.Working(1) == nil, "l'onglet affiche sans créer de copie de travail")
-  -- Tank absent : sa ligne « n'est pas dans le raid » avec « Remplacer par… » ; boss d'une fiche sans plan propre proposé
-  roster[2][1] = "Gorrok"
+  -- Onglet « Soins » en grille (1.8.1, maquette jeu v5, piste A) : modèle (données) puis dessin
+  H.Discard()
+  roster[1][4], roster[2][4], roster[3][4], roster[4][4], roster[5][4] = "DRUID", "WARRIOR", "PRIEST", "ROGUE", "MAGE"
+  local m = HU.TabModel()
+  local function col(mm, key) for _, c in ipairs(mm.columns) do if c.key == key then return c end end end
+  local function row(mm, name) for _, r in ipairs(mm.rows) do if r.name == name then return r end end end
+  assert(m.canEdit and m.title == "Plan de base", "modèle : plan de base, chef")
+  assert(col(m, "tank:Gorrak") and col(m, "tank:Gorrak").kind == "tank" and col(m, "tank:Gorrak").sub == "tank 1", "colonne de tank titrée")
+  assert(col(m, "group:1") and col(m, "group:2") and not col(m, "group:3"), "5 joueurs : groupes 1 et 2")
+  assert(col(m, "dispel:magic").label == "Magie" and col(m, "dispel:curse").dispel == "curse", "colonnes des dissipations")
+  assert(row(m, "Tournicoti").cells["dispel:magic"].state == "na" and row(m, "Tournicoti").cells["dispel:curse"].state == "on", "druide : pas de magie")
+  assert(row(m, "Lysia").cells["dispel:curse"].state == "na" and row(m, "Lysia").cells["tank:Gorrak"].state == "on", "prêtre : pas de malédiction")
+  local dor = row(m, "Dorine")
+  assert(dor.absent and dor.cells["group:2"].state == "warn" and dor.cells["dispel:magic"].state == "off", "absent : « ! » ; classe inconnue : tout est permis")
+  local kae = row(m, "Kaelis")
+  assert(kae.dispelOnly and kae.cells["group:1"].state == "none" and kae.cells["dispel:magic"].state == "na" and kae.cells["dispel:curse"].state == "on", "dissipations seulement")
+  assert(m.absents[1] == "Dorine", "absent signalé sous la grille")
+  -- 20 et 40 joueurs : 4 et 8 groupes
+  local realCount = GetNumGroupMembers
+  GetNumGroupMembers = function() return 20 end
+  assert(col(HU.TabModel(), "group:4") and not col(HU.TabModel(), "group:5"), "20 joueurs : 4 groupes")
+  GetNumGroupMembers = function() return 40 end
+  assert(col(HU.TabModel(), "group:8"), "40 joueurs : 8 groupes")
+  GetNumGroupMembers = realCount
+  -- Clic : changé (contour), compte des changements ; une case impossible ne change rien
+  assert(H.Working(0) == nil, "l'onglet affiche sans créer de copie de travail")
+  HU.Click("Lysia", "group:1")
+  m = HU.TabModel()
+  assert(row(m, "Lysia").cells["group:1"].state == "on" and row(m, "Lysia").cells["group:1"].changed and m.pending == 1, "clic : coché, changé, 1 changement")
+  HU.Click("Lysia", "dispel:curse")
+  assert(HU.TabModel().pending == 1, "case impossible : rien")
+  -- Joueurs sans l'addon (dans le raid seulement)
+  RA.versions = { Lysia = { v = "1.8.1" } }
+  assert(table.concat(HU.TabModel().noAddon, ",") == "Kaelis", "sans l'addon : Kaelis")
+  -- Liste des plans : base, Ragnaros, et un boss de fiche sans plan propre ; son premier changement crée son plan
   local realSheets = RA.Sheets
   RA.Sheets = function() return { { name = "Garr", encounterId = 666, npcIds = { 12057 }, rows = { {} } } } end
-  tab = readRows(HU.FillTab)
-  local absentTank = hasRow(tab, "Gorrak n'est pas dans le raid.")
-  assert(absentTank, "tank absent signalé")
-  local hasReplace = false
-  for _, b in ipairs(absentTank.buttons) do if b[1] == "Remplacer par…" then hasReplace = true end end
-  assert(hasReplace, "tank absent : Remplacer par…")
-  local total = tonumber((hasRow(tab, "Plan : ").text:match("%(%d+ sur (%d+)%)")))
-  assert(total == 3, "plans proposés : base, Ragnaros, et Garr (fiche de boss sans plan propre)")
+  m = HU.TabModel()
+  local labels = {}
+  for _, e in ipairs(m.entries) do labels[#labels + 1] = e.label end
+  assert(table.concat(labels, "|") == "Plan de base|Ragnaros|Garr", "plans proposés (" .. table.concat(labels, "|") .. ")")
+  HU.SelectPlan(3)
+  m = HU.TabModel()
+  assert(m.title == "Garr" and row(m, "Lysia").cells["tank:Gorrak"].state == "on", "boss sans plan propre : le plan de base")
+  HU.Click("Tournicoti", "group:2")
+  assert(H.Pending() == 2, "plan propre de Garr créé au premier clic")
   RA.Sheets = realSheets
+  HU.SelectPlan(1)
+  -- Tank absent : signalé
+  roster[2][1] = "Gorrok"
+  assert(HU.TabModel().absentTanks[1] == "Gorrak", "tank absent signalé")
   roster[2][1] = "Gorrak"
+  -- « Montrer ce plan à tout le raid »
+  local hb0 = #hsent
+  HU.SetShownToAll(true)
+  advance(1)
+  assert(HU.TabModel().shownToAll and hsent[#hsent].msg:find("^HB;" .. R8 .. ";b;"), "plan montré à tout le raid")
+  HU.SetShownToAll(false)
+  advance(1)
+  assert(not HU.TabModel().shownToAll, "plus montré")
+  -- Dessin : titres et boutons affichés
+  local page = CreateFrame("Frame")
+  HU.BuildTab(page)
+  HU.RefreshTab(page)
+  assert(anyText("Tanks") and anyText("Groupes") and anyText("Dissipations") and anyText("Envoyer au raid") and anyText("Plan de base ▾"), "grille dessinée avec ses titres")
+  -- Largeurs : la grille tient dans la fenêtre, même à 40 joueurs (8 groupes) et 3 tanks, fenêtre par défaut ou au plus étroit
+  for _, case in ipairs({ { 556, 3, 8 }, { 430, 3, 8 }, { 556, 2, 4 }, { 430, 4, 8 }, { 1000, 2, 8 } }) do
+    local width, nT, nG = case[1], case[2], case[3]
+    local lay = HU.Layout(width, nT, nG)
+    local total = lay.name + nT * lay.tank + nG * lay.group + 4 * lay.dispel + 2 * lay.gap
+    assert(total <= width, ("grille de %d px pour %d px (%d tanks, %d groupes)"):format(total, width, nT, nG))
+    assert(lay.group >= 16 and lay.tank >= 26 and lay.dispel >= 26, ("colonnes trop étroites à %d px"):format(width))
+    assert(lay.cell <= lay.group - 2 and lay.cell >= 14, ("case de %d px pour une colonne de %d px"):format(lay.cell, lay.group))
+  end
+  assert(HU.Layout(1000, 2, 8).name == 170, "fenêtre large : mise en page complète")
+  -- Barre d'envoi : sur une ligne si la place suffit, sinon « + Ajouter » au-dessus
+  assert(HU.Layout(556, 3, 8).footOneLine and not HU.Layout(430, 3, 8).footOneLine, "barre d'envoi : une ligne seulement si elle tient")
+  -- Fenêtre étroite : pastilles seules en tête des dissipations, leurs noms sur une ligne à part
+  page.sf.GetWidth = function() return 438 end
+  RA.test = { members = {} } for i = 1, 40 do RA.test.members[i] = "J" .. i end
+  HU.RefreshTab(page)
+  assert(anyText("●|r Magie   |cff"), "fenêtre étroite : ligne des dissipations")
+  RA.test = nil page.sf.GetWidth = nil
+  -- Sans droit : rien ne change
+  roster[1][2] = 0
+  H.Discard()
+  m = HU.TabModel()
+  assert(not m.canEdit, "sans droit : lecture seule")
+  HU.Click("Lysia", "group:1")
+  assert(H.Pending() == 0, "sans droit : clic sans effet")
+  HU.RefreshTab(page)
+  roster[1][2] = 2
   for name, v in pairs(keep) do
     if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
   end

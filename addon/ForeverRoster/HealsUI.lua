@@ -209,20 +209,35 @@ local function inRaid(name)
   for _, n in ipairs(raidMembers()) do if first(n) == first(name) then return true end end
   return false
 end
-local function groupsCount() return math.max(2, math.min(8, math.ceil(#raidMembers() / 5))) end
-function HU.FillTab(rows)
-  local id, plans = H.Plans()
-  if not id or not plans then
-    rows.Add(INK .. L["Pas de plan des soins pour ce raid : il se prépare sur le site, onglet « Soins » de la page du raid."] .. "|r")
-    return
-  end
-  -- Plans proposés : ceux du raid, ceux créés en jeu pas encore envoyés, puis les boss des fiches sans plan propre
+-- Groupes du raid : selon le nombre de joueurs (2 au moins, 8 au plus)
+local function groupsCount()
+  local n = RA().test and #(RA().test.members or {}) or (GetNumGroupMembers and GetNumGroupMembers() or 0)
+  return math.max(2, math.min(8, math.ceil(n / 5)))
+end
+-- Plans proposés : ceux du raid, ceux créés en jeu pas encore envoyés, puis les boss des fiches sans plan propre
+local function entriesOf(plans)
   local entries, keys = {}, {}
-  for _, n in ipairs(sortedPlans(plans)) do entries[#entries + 1] = { n = n } keys[H.KeyOf(plans[n])] = true end
-  for n, p in pairs(H.WorkPlans()) do if not plans[n] and not keys[H.KeyOf(p)] then entries[#entries + 1] = { n = n } keys[H.KeyOf(p)] = true end end
-  for _, sheet in ipairs(RA().Sheets and RA().Sheets() or {}) do
-    if not keys[H.KeyOf({ n = 1, boss = sheet.name })] then entries[#entries + 1] = { boss = sheet } keys[H.KeyOf({ n = 1, boss = sheet.name })] = true end
+  for _, n in ipairs(sortedPlans(plans)) do entries[#entries + 1] = { n = n, label = H.Title(n, plans[n]) } keys[H.KeyOf(plans[n])] = true end
+  for n, p in pairs(H.WorkPlans()) do
+    if not plans[n] and not keys[H.KeyOf(p)] then entries[#entries + 1] = { n = n, label = H.Title(n, p) } keys[H.KeyOf(p)] = true end
   end
+  for _, sheet in ipairs(RA().Sheets and RA().Sheets() or {}) do
+    local k = H.KeyOf({ n = 1, boss = sheet.name })
+    if not keys[k] then entries[#entries + 1] = { boss = sheet, label = sheet.name } keys[k] = true end
+  end
+  return entries
+end
+local CAN = { PRIEST = { magic = true, disease = true }, PALADIN = { magic = true, poison = true, disease = true }, DRUID = { curse = true, poison = true },
+  SHAMAN = { poison = true, disease = true }, MAGE = { curse = true } }
+local CLASS_LABEL = { PRIEST = N("Prêtre"), PALADIN = N("Paladin"), DRUID = N("Druide"), SHAMAN = N("Chaman"), MAGE = N("Mage"), WARRIOR = N("Guerrier"),
+  ROGUE = N("Voleur"), HUNTER = N("Chasseur"), WARLOCK = N("Démoniste") }
+
+-- Modèle de l'onglet (données seules, testables) : plans, colonnes titrées, lignes et état de chaque case, absents,
+-- changements en attente, joueurs sans l'addon
+function HU.TabModel()
+  local id, plans = H.Plans()
+  if not id or not plans then return nil end
+  local entries = entriesOf(plans)
   local idx
   for i, e in ipairs(entries) do
     if tabSel and ((tabSel.n and e.n == tabSel.n) or (tabSel.boss and e.boss and e.boss.name == tabSel.boss.name)) then idx = i end
@@ -233,100 +248,353 @@ function HU.FillTab(rows)
     idx = idx or 1
     tabSel = entries[idx]
   end
-  local edit = H.CanEdit()
-  local look = NF.Look(KEY)
-  local tabN = tabSel.n
-  -- Affiché : la copie de travail s'il y en a une ; un boss sans plan propre montre le plan de base
-  local plan = (tabN and (H.Working(tabN) or plans[tabN])) or plans[0] or { lines = {} }
-  local title = tabSel.boss and (tabSel.boss.name .. "  " .. INK .. L["(suit le plan de base)"] .. "|r") or H.Title(tabN, plan)
-  -- Premier changement sur un boss sans plan propre : son plan propre est créé (copie du plan de base)
-  local function target()
-    if tabSel.boss then
-      local n = H.Edit(nil, tabSel.boss)
-      tabSel = { n = n }
-    end
-    return tabSel.n
-  end
-  local order = entries
-  local function move(d) return function() tabSel = order[(idx - 1 + d) % #order + 1] ns.UI.Refresh() end end
-  rows.Header(edit and L["Retouche du plan des soins"] or L["Plan des soins"])
-  rows.Add(L("Plan : %s", GOLD .. title .. "|r") .. "  " .. INK .. L("(%d sur %d)", idx, #order) .. "|r", { { "◀", 40, move(-1) }, { "▶", 40, move(1) } })
-  if not edit then
-    for _, r in ipairs(H.RaidRows(plan)) do rows.Add((r.dispel and dispelText(r.dispel) or r.label) .. " : " .. names(r.names, look, me())) end
-    return
-  end
+  local n = tabSel.n
+  local plan = (n and (H.Working(n) or plans[n])) or plans[0] or { lines = {} }
   local shownN, src = H.Shown("auto")
-  rows.Add(L("Affiché chez tous : %s", src == "leader" and H.Title(shownN, plans[shownN]) or L["boss ciblé"]),
-    { pick(L["Boss ciblé"], 110, src ~= "leader", function() H.SetLeaderPick(nil) ns.UI.Refresh() end),
-      pick(L["Ce plan"], 100, src == "leader" and shownN == tabN, function() if tabN then H.SetLeaderPick(tabN) end ns.UI.Refresh() end) })
-  -- Colonnes : tanks du plan, groupes du raid, dissipations que la classe peut faire (toutes si on ne la connaît pas)
+  local m = { entries = entries, index = idx, title = entries[idx].label, canEdit = H.CanEdit(), shownToAll = src == "leader" and shownN == n and n ~= nil,
+    columns = {}, rows = {}, absents = {}, absentTanks = {}, pending = H.Pending(), noAddon = {} }
+  -- Colonnes : tanks du plan (dans l'ordre), groupes du raid, dissipations
   local tanks, seen = {}, {}
   for _, l in ipairs(plan.lines) do for _, t in ipairs(l.tanks) do if not seen[first(t)] then seen[first(t)] = true tanks[#tanks + 1] = t end end end
-  local CAN = { PRIEST = { magic = true, disease = true }, PALADIN = { magic = true, poison = true, disease = true }, DRUID = { curse = true, poison = true },
-    SHAMAN = { poison = true, disease = true }, MAGE = { curse = true } }
-  for _, l in ipairs(plan.lines) do
+  for i, t in ipairs(tanks) do m.columns[#m.columns + 1] = { key = "tank:" .. t, kind = "tank", label = t, sub = L("tank %d", i) } end
+  for g = 1, groupsCount() do m.columns[#m.columns + 1] = { key = "group:" .. g, kind = "group", label = tostring(g) } end
+  for _, d in ipairs(H.DISPELS) do m.columns[#m.columns + 1] = { key = "dispel:" .. d, kind = "dispel", label = L[H.DISPEL_LABEL[d]], dispel = d } end
+  -- Lignes : soigneurs, puis « dissipations seulement »
+  local ordered = {}
+  for _, l in ipairs(plan.lines) do if not l.dispelOnly then ordered[#ordered + 1] = l end end
+  for _, l in ipairs(plan.lines) do if l.dispelOnly then ordered[#ordered + 1] = l end end
+  for _, l in ipairs(ordered) do
     local present = inRaid(l.name)
     local file = rosterOf(l.name)
-    local buttons = {}
-    local function cell(label, width, col)
-      local on, changed = H.Has(l, col), tabN and H.IsChanged(tabN, l.name, col) or false
-      buttons[#buttons + 1] = { label, width, function() H.Toggle(target(), l.name, col) ns.UI.Refresh() end, { color = changed and GREENC or GOLDC, selected = on } }
+    local r = { name = l.name, cls = file, classLabel = file and CLASS_LABEL[file] and L[CLASS_LABEL[file]] or nil, absent = not present, dispelOnly = l.dispelOnly, cells = {} }
+    for _, c in ipairs(m.columns) do
+      local state
+      if l.dispelOnly and c.kind ~= "dispel" then state = "none"
+      elseif c.kind == "dispel" and file and CAN[file] and not CAN[file][c.dispel] then state = "na"
+      elseif c.kind == "dispel" and file and not CAN[file] then state = "na"
+      else
+        local on = H.Has(l, c.key)
+        state = on and (present and "on" or "warn") or "off"
+      end
+      r.cells[c.key] = { state = state, changed = n ~= nil and state ~= "none" and state ~= "na" and H.IsChanged(n, l.name, c.key) or false }
     end
-    if not l.dispelOnly then
-      for _, t in ipairs(tanks) do cell(t, 76, "tank:" .. t) end
-      for g = 1, groupsCount() do cell(L("G%d", g), 40, "group:" .. g) end
-    end
-    for _, d in ipairs(H.DISPELS) do
-      if not file or not CAN[file] or CAN[file][d] then cell(L[H.DISPEL_LABEL[d]], 92, "dispel:" .. d) end
-    end
-    local text = colorName(l.name, look) .. (l.dispelOnly and (INK .. "  · " .. L["dissipations seulement"] .. "|r") or "")
-    if not present then
-      text = text .. "  " .. "|cfff0b43c" .. L("%s n'est pas dans le raid.", l.name) .. "|r"
-      buttons[#buttons + 1] = { L["Remplacer par…"], 140, function(self)
-        local items = {}
-        for _, m in ipairs(raidMembers()) do
-          items[#items + 1] = { m, GOLDC, false, function() H.Replace(l.name, m) ns.UI.Refresh() end }
-        end
-        K.choices(self, items)
-      end }
-    end
-    rows.Add(text, buttons)
+    m.rows[#m.rows + 1] = r
+    if not present then m.absents[#m.absents + 1] = l.name end
   end
-  rows.Add("", { { L["+ Ajouter un joueur du raid"], 220, function(self)
-    local items = {}
-    for _, m in ipairs(raidMembers()) do
-      local listed = false
-      for _, l in ipairs(plan.lines) do if first(l.name) == first(m) then listed = true end end
-      if not listed then items[#items + 1] = { m, GOLDC, false, function() H.Add(target(), m) ns.UI.Refresh() end } end
-    end
-    if #items > 0 then K.choices(self, items) end
-  end } })
-  -- Tanks du plan qui ne sont pas dans le raid : remplacés dans tous les plans
-  for _, t in ipairs(tanks) do
-    if not inRaid(t) then
-      rows.Add("|cfff0b43c" .. L("%s n'est pas dans le raid.", t) .. "|r  " .. INK .. L["(tank)"] .. "|r", { { L["Remplacer par…"], 140, function(self)
-        local items = {}
-        for _, m in ipairs(raidMembers()) do items[#items + 1] = { m, GOLDC, false, function() H.Replace(t, m) ns.UI.Refresh() end } end
-        K.choices(self, items)
-      end } })
-    end
-  end
-  local pending = H.Pending()
-  local sendLine = pending > 0 and (GREEN .. L("%d changement(s) pas encore envoyé(s) : contour vert.", pending) .. "|r") or (INK .. L["Aucun changement en attente."] .. "|r")
-  if H.InEncounter() then sendLine = sendLine .. "\n" .. INK .. L["Pendant la rencontre, l'envoi part à la fin du combat."] .. "|r" end
-  rows.Add(sendLine, pending > 0 and { { L["Envoyer au raid"], 160, function() H.Send() ns.UI.Refresh() end }, { L["Annuler"], 100, function() H.Discard() ns.UI.Refresh() end } } or nil)
-  -- Qui a l'addon (réponses de version) ; annonce et chuchotements
-  local with, without = 0, {}
+  for _, t in ipairs(tanks) do if not inRaid(t) then m.absentTanks[#m.absentTanks + 1] = t end end
+  -- Joueurs du plan, dans le raid, sans réponse de version
   for _, l in ipairs(plan.lines) do
-    if inRaid(l.name) then
-      local has = first(l.name) == first(me())
+    if inRaid(l.name) and first(l.name) ~= first(me()) then
+      local has = false
       for name in pairs(RA().versions or {}) do if first(name) == first(l.name) then has = true end end
-      if has then with = with + 1 else without[#without + 1] = l.name end
+      if not has then m.noAddon[#m.noAddon + 1] = l.name end
     end
   end
-  rows.Add(L("%d joueurs du plan sur %d ont l'addon", with, with + #without) .. (#without > 0 and (INK .. "  (" .. L("sans : %s", table.concat(without, ", ")) .. ")|r") or ""))
-  local busy = H.InEncounter()
-  rows.Add(busy and (INK .. L["Pas d'annonce pendant une rencontre."] .. "|r") or L["Pour ceux qui n'ont pas l'addon"], not busy and {
-    { L["Annoncer au raid"], 160, function() H.Announce(tabN or 0) end },
-    { L["Chuchoter à ceux sans l'addon"], 230, function() H.Whisper(tabN or 0) end } } or nil)
+  m.plan = plan
+  return m
+end
+function HU.SelectPlan(i)
+  local m = HU.TabModel()
+  if m and m.entries[i] then tabSel = m.entries[i] end
+  if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+end
+-- Clic sur une case : un boss sans plan propre reçoit le sien (copie de la base) au premier changement
+function HU.Click(name, key)
+  local m = HU.TabModel()
+  if not m or not m.canEdit then return false end
+  for _, r in ipairs(m.rows) do
+    if first(r.name) == first(name) then
+      local cell = r.cells[key]
+      if not cell or cell.state == "na" or cell.state == "none" then return false end
+    end
+  end
+  if tabSel.boss then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
+  H.Toggle(tabSel.n, name, key)
+  if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+  return true
+end
+function HU.SetShownToAll(on)
+  local m = HU.TabModel()
+  if not m or not m.canEdit then return false end
+  if on and not tabSel.n then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
+  H.SetLeaderPick(on and tabSel.n or nil)
+  if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+  return true
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Dessin de l'onglet : barre du haut, grille qui défile, légende, absents, envoi, joueurs sans l'addon
+--------------------------------------------------------------------------------------------------------------------
+local WHITE, CHECK = "Interface\\Buttons\\WHITE8x8", "Interface\\Buttons\\UI-CheckBox-Check"
+local DISPEL_RGB = { magic = { 0.235, 0.549, 1 }, curse = { 0.651, 0.302, 1 }, poison = { 0.184, 0.702, 0.267 }, disease = { 0.722, 0.525, 0.18 } }
+local function fs(parent, size, color)
+  local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  if size then pcall(f.SetFont, f, (GameFontHighlight and GameFontHighlight.GetFont and select(1, GameFontHighlight:GetFont())) or "Fonts\\FRIZQT__.TTF", size, "") end
+  if color then f:SetTextColor(color[1], color[2], color[3]) end
+  f:SetJustifyH("LEFT")
+  return f
+end
+local function box(parent, w, h)
+  local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  b:SetSize(w, h)
+  if b.SetBackdrop then b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 }) end
+  b.check = b:CreateTexture(nil, "OVERLAY") b.check:SetTexture(CHECK) b.check:SetPoint("CENTER") b.check:SetSize(h + 2, h + 2)
+  b.mark = fs(b, 13) b.mark:SetPoint("CENTER") b.mark:SetJustifyH("CENTER")
+  return b
+end
+-- Une case : état (on, off, na, warn, none), changé (contour vert)
+local function paint(b, cell, enabled)
+  local st = cell and cell.state or "none"
+  b:Show()
+  b.check:Hide() b.mark:SetText("")
+  if not b.SetBackdropColor then return end
+  if st == "none" then b:Hide() return end
+  if st == "on" then b:SetBackdropColor(K.C.gold[1], K.C.gold[2], K.C.gold[3], 1) b.check:Show() b.check:SetVertexColor(0.05, 0.08, 0.15)
+  elseif st == "warn" then b:SetBackdropColor(0, 0, 0, 0) b.mark:SetText("|cfff0b43c!|r")
+  elseif st == "na" then b:SetBackdropColor(0.14, 0.17, 0.28, 0.9)
+  else b:SetBackdropColor(0.04, 0.06, 0.13, 1) end
+  if cell.changed then b:SetBackdropBorderColor(0.31, 0.83, 0.37, 1)
+  elseif st == "warn" then b:SetBackdropBorderColor(0.94, 0.71, 0.24, 1)
+  elseif st == "na" then b:SetBackdropBorderColor(0.14, 0.17, 0.28, 1)
+  else b:SetBackdropBorderColor(0.24, 0.27, 0.38, 1) end
+  b:SetEnabled(enabled and st ~= "na")
+end
+
+-- Largeurs de la grille pour une largeur donnée : complète, réduite, puis ajustée à la fenêtre (40 joueurs dans une fenêtre
+-- étroite : groupes pour 1 part, tanks et dissipations pour 2). La barre d'envoi tient sur une ligne seulement si la place suffit.
+local ADD_W, FOOT_W = 200, 332
+function HU.Layout(width, nT, nG)
+  local function total(l) return l.name + nT * l.tank + nG * l.group + 4 * l.dispel + 2 * l.gap end
+  local lay = { name = 170, tank = 66, group = 30, dispel = 72, gap = 16 }
+  if total(lay) > width then lay = { name = 120, tank = 56, group = 24, dispel = 50, gap = 8 } end
+  if total(lay) > width then
+    local name, gap = 90, 6
+    local room = width - name - 2 * gap
+    local group = math.max(16, math.floor(room / (nG + 2 * (nT + 4))))
+    local wide = math.min(56, math.max(26, math.floor((room - nG * group) / (nT + 4))))
+    lay = { name = name, tank = wide, group = group, dispel = wide, gap = gap, tight = true }
+    local over = total(lay) - width
+    if over > 0 then lay.name = math.max(60, name - over) end
+  end
+  lay.cell = math.min(26, lay.group - 2)
+  lay.footOneLine = 6 + ADD_W + 8 <= width - FOOT_W
+  return lay
+end
+
+function HU.BuildTab(p)
+  local top = -40
+  p.empty = fs(p) p.empty:SetPoint("TOPLEFT", 10, top) p.empty:SetWidth(500)
+  -- Barre du haut : plan (liste) et « Montrer ce plan à tout le raid »
+  p.planLabel = fs(p) p.planLabel:SetPoint("TOPLEFT", 10, top - 6) p.planLabel:SetText(L["Plan"])
+  p.planBtn = K.button(p, "", 200, nil) p.planBtn:SetPoint("LEFT", p.planLabel, "RIGHT", 10, 0)
+  p.planBtn:SetScript("OnClick", function(self)
+    local m = HU.TabModel()
+    if not m then return end
+    local items = {}
+    for i, e in ipairs(m.entries) do items[#items + 1] = { e.label, GOLDC, i == m.index, function() HU.SelectPlan(i) end } end
+    K.choices(self, items)
+  end)
+  p.showAll = K.statusButton(p) p.showAll:SetSize(250, K.tall(22)) p.showAll:SetPoint("TOPRIGHT", -24, top)
+  p.showAll:SetScript("OnClick", function() local m = HU.TabModel() if m then HU.SetShownToAll(not m.shownToAll) end end)
+  -- Grille qui défile
+  local sf, bar = K.scrollFrame(p)
+  sf:SetPoint("TOPLEFT", 4, top - 40) sf:SetPoint("BOTTOMRIGHT", -bar, 4)
+  p.sf = sf
+  p.body = CreateFrame("Frame", nil, sf)
+  p.body:SetSize(540, 10)
+  sf:SetScrollChild(p.body)
+  p.pool = { texts = {}, cells = {}, buttons = {} }
+  -- Fenêtre agrandie ou rétrécie : la grille se refait à la nouvelle largeur
+  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if p:IsVisible() then HU.RefreshTab(p) end end) end
+end
+
+-- Petits réservoirs de textes, cases et boutons, réutilisés à chaque dessin
+local function take(p, kind, make)
+  local pool = p.pool[kind]
+  pool.used = (pool.used or 0) + 1
+  local x = pool[pool.used]
+  if not x then x = make() pool[pool.used] = x end
+  x:Show()
+  return x
+end
+local function release(p)
+  for _, kind in ipairs({ "texts", "cells", "buttons" }) do
+    local pool = p.pool[kind]
+    for i = 1, #pool do pool[i]:Hide() end
+    pool.used = 0
+  end
+end
+
+function HU.RefreshTab(p)
+  release(p)
+  local m = HU.TabModel()
+  local body = p.body
+  local show = m ~= nil
+  for _, f in ipairs({ p.planLabel, p.planBtn, p.showAll }) do if show then f:Show() else f:Hide() end end
+  if not m then
+    p.empty:SetText(INK .. L["Pas de plan des soins pour ce raid : il se prépare sur le site, onglet « Soins » de la page du raid."] .. "|r")
+    p.empty:Show()
+    return
+  end
+  p.empty:Hide()
+  p.planBtn:SetText(m.title .. " ▾")
+  K.styleStatus(p.showAll, (m.shownToAll and "☑ " or "☐ ") .. L["Montrer ce plan à tout le raid"], GOLDC, m.shownToAll)
+  if m.canEdit then p.showAll:Show() else p.showAll:Hide() end
+  local look = NF.Look(KEY)
+  local sw = p.sf.GetWidth and p.sf:GetWidth()
+  local width = (type(sw) == "number" and sw > 100) and (sw - 8) or 540
+  body:SetWidth(width)
+  local function text(s, x, y, w, color, size)
+    local t = take(p, "texts", function() return fs(body) end)
+    pcall(t.SetFont, t, "Fonts\\FRIZQT__.TTF", size or 12, "")
+    t:ClearAllPoints() t:SetPoint("TOPLEFT", x, -y) t:SetWidth(w or 300) t:SetText(s)
+    if color then t:SetTextColor(color[1], color[2], color[3]) else t:SetTextColor(0.925, 0.906, 0.847) end
+    return t
+  end
+  local function btn(label, w, x, y, fn, gold)
+    local b = take(p, "buttons", function() return K.statusButton(body) end)
+    K.styleStatus(b, label, GOLDC, gold or false)
+    b:SetSize(w, K.tall(22)) b:ClearAllPoints() b:SetPoint("TOPLEFT", x, -y)
+    b:SetScript("OnClick", fn)
+    return b
+  end
+  -- Largeurs : nom, tanks, groupes, dissipations, écarts entre les blocs ; réduites si la fenêtre est étroite
+  local nT, nG = 0, 0
+  for _, c in ipairs(m.columns) do if c.kind == "tank" then nT = nT + 1 elseif c.kind == "group" then nG = nG + 1 end end
+  local lay = HU.Layout(width, nT, nG)
+  local nameW, tankW, groupW, dispW, gapW, tight = lay.name, lay.tank, lay.group, lay.dispel, lay.gap, lay.tight
+  local cellW, cellH = lay.cell, math.min(22, lay.cell)
+  local xs, x = {}, nameW
+  local prev
+  for i, c in ipairs(m.columns) do
+    if prev and prev ~= c.kind then x = x + gapW end
+    local w = c.kind == "tank" and tankW or c.kind == "group" and groupW or dispW
+    xs[i] = { x = x, w = w }
+    x = x + w
+    prev = c.kind
+  end
+  local y = 4
+  -- Titres des blocs, puis des colonnes
+  local GOLDT = { K.C.gold[1], K.C.gold[2], K.C.gold[3] }
+  local blocks = { tank = L["Tanks"], group = L["Groupes"], dispel = L["Dissipations"] }
+  local firstOf, lastOf = {}, {}
+  for i, c in ipairs(m.columns) do firstOf[c.kind] = firstOf[c.kind] or i lastOf[c.kind] = i end
+  for kind, label in pairs(blocks) do
+    if firstOf[kind] then
+      local x0, x1 = xs[firstOf[kind]].x, xs[lastOf[kind]].x + xs[lastOf[kind]].w
+      local t = text(label, x0, y, x1 - x0, GOLDT, 11)
+      t:SetJustifyH("CENTER")
+    end
+  end
+  y = y + 18
+  text(L["Soigneur"], 6, y + 6, nameW - 8, nil, 12)
+  -- Fenêtre étroite : les dissipations n'ont que leur pastille de couleur, leur nom passe dans une ligne sous les titres
+  local function dot(d) local rgb = DISPEL_RGB[d] return string.format("|cff%02x%02x%02x●|r", rgb[1] * 255, rgb[2] * 255, rgb[3] * 255) end
+  for i, c in ipairs(m.columns) do
+    local label = c.label
+    if c.dispel then label = tight and dot(c.dispel) or (dot(c.dispel) .. " " .. c.label) end
+    local t = text(label, xs[i].x, y, xs[i].w, nil, (c.kind == "dispel" or tight) and 11 or 12)
+    t:SetJustifyH("CENTER")
+    if c.sub then local s2 = text(c.sub, xs[i].x, y + 14, xs[i].w, { 0.6, 0.64, 0.71 }, 10) s2:SetJustifyH("CENTER") end
+  end
+  y = y + 34
+  if tight then
+    local parts = {}
+    for _, d in ipairs(H.DISPELS) do parts[#parts + 1] = dot(d) .. " " .. L[H.DISPEL_LABEL[d]] end
+    local t = text(table.concat(parts, "   "), xs[1].x, y - 4, width - xs[1].x, { 0.6, 0.64, 0.71 }, 10)
+    t:SetJustifyH("RIGHT")
+    y = y + 14
+  end
+  -- Lignes
+  local section
+  for _, r in ipairs(m.rows) do
+    if r.dispelOnly and not section then
+      section = true
+      text(L["Dissipations seulement"], 6, y + 4, width - 12, GOLDT, 11)
+      y = y + 22
+    end
+    local name = colorName(r.name, look)
+    -- Fenêtre étroite : le nom seul (et « ! » s'il n'est pas dans le raid), pour rester sur une ligne
+    local sub
+    if tight then sub = r.absent and " |cfff0b43c!|r" or ""
+    else sub = r.absent and (" |cfff0b43c" .. L["pas dans le raid"] .. "|r") or (r.classLabel and (" |cff9aa3b6" .. r.classLabel .. "|r") or "") end
+    text(name .. sub, 6, y + 6, nameW - 8, nil, tight and 11 or 12)
+    for i, c in ipairs(m.columns) do
+      local cell = r.cells[c.key]
+      local b = take(p, "cells", function() return box(body, 26, 22) end)
+      b:SetSize(cellW, cellH) b.check:SetSize(cellH + 2, cellH + 2)
+      b:ClearAllPoints() b:SetPoint("TOPLEFT", xs[i].x + math.floor((xs[i].w - cellW) / 2), -(y + 2 + math.floor((22 - cellH) / 2)))
+      paint(b, cell, m.canEdit)
+      if cell and cell.state == "none" then
+        local dot = text("·", xs[i].x, y + 4, xs[i].w, { 0.3, 0.33, 0.45 }) dot:SetJustifyH("CENTER")
+      end
+      local who, key = r.name, c.key
+      b:SetScript("OnClick", function() HU.Click(who, key) end)
+    end
+    y = y + 28
+  end
+  -- Légende
+  y = y + 6
+  text(INK .. L["Case dorée : assigné · case vide : clic pour assigner · contour vert : changé, pas encore envoyé · case grise : sa classe ne peut pas · « ! » : joueur pas dans le raid"] .. "|r", 6, y, width - 12, nil, 11)
+  y = y + 30
+  -- Absents : remplacer par un joueur du raid
+  local function replaceMenu(who)
+    return function(self)
+      local items = {}
+      for _, mm in ipairs(raidMembers()) do items[#items + 1] = { mm, GOLDC, false, function() H.Replace(who, mm) ns.UI.Refresh() end } end
+      K.choices(self, items)
+    end
+  end
+  if m.canEdit then
+    for _, a in ipairs(m.absents) do
+      text("|cfff0b43c⚠ " .. L("%s n'est pas dans le raid : ses cases sont à donner à quelqu'un.", a) .. "|r", 6, y + 4, width - 170)
+      btn(L["Remplacer par…"], 150, width - 156, y, replaceMenu(a))
+      y = y + 30
+    end
+    for _, t in ipairs(m.absentTanks) do
+      text("|cfff0b43c⚠ " .. L("%s n'est pas dans le raid (tank) : ses soigneurs sont à donner à un autre tank.", t) .. "|r", 6, y + 4, width - 170)
+      btn(L["Remplacer par…"], 150, width - 156, y, replaceMenu(t))
+      y = y + 30
+    end
+    -- Envoi : « + Ajouter » à gauche, changements et boutons à droite ; au-dessus l'un de l'autre si la place manque
+    btn(L["+ Ajouter un joueur du raid ▾"], ADD_W, 6, y, function(self)
+      local items = {}
+      for _, mm in ipairs(raidMembers()) do
+        local listed = false
+        for _, l in ipairs(m.plan.lines) do if first(l.name) == first(mm) then listed = true end end
+        if not listed then items[#items + 1] = { mm, GOLDC, false, function()
+          if tabSel.boss then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
+          H.Add(tabSel.n, mm) ns.UI.Refresh()
+        end } end
+      end
+      if #items > 0 then K.choices(self, items) end
+    end)
+    if not lay.footOneLine then y = y + 30 end
+    if m.pending > 0 then
+      local t = text(GREEN .. L("%d changement(s)", m.pending) .. "|r", width - FOOT_W, y + 4, 94)
+      t:SetJustifyH("RIGHT")
+      btn(L["Annuler"], 90, width - 232, y, function() H.Discard() ns.UI.Refresh() end)
+      btn(L["Envoyer au raid"], 130, width - 136, y, function() H.Send() ns.UI.Refresh() end, true)
+    else
+      local t = text(INK .. L["Aucun changement en attente."] .. "|r", width - FOOT_W, y + 4, FOOT_W - 6)
+      t:SetJustifyH("RIGHT")
+    end
+    y = y + 36
+    if H.InEncounter() then text(INK .. L["Pendant la rencontre, l'envoi part à la fin du combat."] .. "|r", 6, y, width - 12) y = y + 20 end
+  end
+  -- Joueurs sans l'addon : annonce et chuchotements
+  if #m.noAddon > 0 then
+    text(L("%d joueur(s) du plan n'ont pas l'addon : %s", #m.noAddon, table.concat(m.noAddon, ", ")), 6, y + 4, width - 12)
+    y = y + 24
+  end
+  if m.canEdit then
+    if H.InEncounter() then text(INK .. L["Pas d'annonce pendant une rencontre."] .. "|r", 6, y + 4, width - 12)
+    else
+      local n = tabSel.n or 0
+      btn(L["Annoncer au raid"], 160, 6, y, function() H.Announce(n) end)
+      btn(L["Leur chuchoter leur consigne"], 230, 172, y, function() H.Whisper(n) end)
+    end
+    y = y + 30
+  end
+  body:SetHeight(y + 10)
 end

@@ -780,12 +780,10 @@ end
 -- Plan des soins (1.8.0, HealsUI.lua) : retouche par le chef et ses assistants, annonce, chuchotements
 local function buildSoins(p)
   pageHint(p, L["Le plan des soins du raid, préparé sur le site. Le chef et ses assistants le retouchent ici ; « Envoyer au raid » met à jour le cadre de chacun."])
-  p.list = list(p, -40)
+  if ns.HealsUI then ns.HealsUI.BuildTab(p) end -- grille du site (1.8.1, maquette jeu v5)
 end
 refreshers.soins = function(p)
-  p.list.Reset()
-  if ns.HealsUI then ns.HealsUI.FillTab(p.list) end
-  p.list.Done()
+  if ns.HealsUI then ns.HealsUI.RefreshTab(p) end
 end
 local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins,
   patrons = buildPatrons, options = buildOptions, bis = buildBis }
