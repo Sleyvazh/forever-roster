@@ -5726,6 +5726,15 @@ local function healsSim()
   assert(odd.state == "on" and odd.odd, "druide chargé de la magie : case cochée et signalée")
   assert(HU.TabModel().odd[1] == "Tournicoti", "signalé sous la grille")
   HU.Click("Tournicoti", "dispel:magic")
+  assert(row(HU.TabModel(), "Tournicoti").cells["dispel:magic"].state == "na", "case impossible enlevée : grise")
+  H.Discard()
+  -- Venue du site (le druide devient prêtre : sa malédiction est impossible) : enlevée, elle reste grise avec le contour vert
+  roster[1][4] = "PRIEST"
+  assert(row(HU.TabModel(), "Tournicoti").cells["dispel:curse"].odd, "malédiction du site impossible : signalée")
+  HU.Click("Tournicoti", "dispel:curse")
+  local gone = row(HU.TabModel(), "Tournicoti").cells["dispel:curse"]
+  assert(gone.state == "na" and gone.changed, "enlevée : grise, contour vert (changement pas encore envoyé)")
+  roster[1][4] = "DRUID"
   assert(not H.Has(H.Working(0) and (function() for _, l in ipairs(H.Working(0).lines) do if l.name == "Tournicoti" then return l end end end)(), "dispel:magic"), "case impossible enlevée d'un clic")
   H.Discard()
   -- Mise à jour en direct : un changement du plan redessine l'onglet
@@ -5817,7 +5826,7 @@ local function healsSim()
     assert(lay.group >= 16 and lay.tank >= 26 and lay.dispel >= 26, ("colonnes trop étroites à %d px"):format(width))
     assert(lay.cell <= lay.group - 2 and lay.cell >= 14, ("case de %d px pour une colonne de %d px"):format(lay.cell, lay.group))
   end
-  assert(HU.Layout(1000, 2, 8).name == 170, "fenêtre large : mise en page complète")
+  assert(HU.Layout(1000, 2, 8).name == 170 and HU.Layout(1000, 2, 8).dispel >= 80, "fenêtre large : mise en page complète, nom des dissipations en tête")
   -- Barre d'envoi : sur une ligne si la place suffit, sinon « + Ajouter » au-dessus
   assert(HU.Layout(556, 3, 8).footOneLine and not HU.Layout(430, 3, 8).footOneLine, "barre d'envoi : une ligne seulement si elle tient")
   -- Fenêtre étroite : pastilles seules en tête des dissipations, leurs noms sur une ligne à part

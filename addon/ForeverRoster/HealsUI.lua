@@ -291,7 +291,7 @@ function HU.TabModel()
       elseif l.dispelOnly and c.kind ~= "dispel" then state = "none"
       elseif cannot then state = "na"
       else state = "off" end
-      r.cells[c.key] = { state = state, odd = odd, changed = n ~= nil and state ~= "none" and state ~= "na" and H.IsChanged(n, l.name, c.key) or false }
+      r.cells[c.key] = { state = state, odd = odd, changed = n ~= nil and state ~= "none" and H.IsChanged(n, l.name, c.key) or false }
     end
     m.rows[#m.rows + 1] = r
     if not present then m.absents[#m.absents + 1] = l.name end
@@ -381,8 +381,9 @@ local function paint(b, cell, enabled)
   elseif st == "warn" then b:SetBackdropColor(0, 0, 0, 0) b.mark:SetText("|cfff0b43c!|r")
   elseif st == "na" then b:SetBackdropColor(0.14, 0.17, 0.28, 0.9)
   else b:SetBackdropColor(0.04, 0.06, 0.13, 1) end
-  if cell.odd or st == "warn" then b:SetBackdropBorderColor(ORANGE[1], ORANGE[2], ORANGE[3], 1)
+  if cell.odd then b:SetBackdropBorderColor(ORANGE[1], ORANGE[2], ORANGE[3], 1)
   elseif cell.changed then b:SetBackdropBorderColor(0.31, 0.83, 0.37, 1)
+  elseif st == "warn" then b:SetBackdropBorderColor(ORANGE[1], ORANGE[2], ORANGE[3], 1)
   elseif st == "na" then b:SetBackdropBorderColor(0.14, 0.17, 0.28, 1)
   else b:SetBackdropBorderColor(0.24, 0.27, 0.38, 1) end
   b:SetEnabled(enabled and st ~= "na")
@@ -395,7 +396,7 @@ local function menuItem(label, selected, fn) return { label = label, color = GOL
 local ADD_W, FOOT_W, SHOW_W = 200, 332, 236
 function HU.Layout(width, nT, nG)
   local function total(l) return l.name + nT * l.tank + nG * l.group + 4 * l.dispel + 2 * l.gap end
-  local lay = { name = 170, tank = 66, group = 30, dispel = 72, gap = 16 }
+  local lay = { name = 170, tank = 66, group = 30, dispel = 86, gap = 16 }
   if total(lay) > width then lay = { name = 120, tank = 56, group = 24, dispel = 50, gap = 8 } end
   if total(lay) > width then
     local name, gap = 90, 6
@@ -471,7 +472,11 @@ function HU.RefreshTab(p)
   local pw = p.GetWidth and p:GetWidth()
   pw = (type(pw) == "number" and pw > 100) and pw or 584
   p.planBtn:SetText(m.title .. ARROW)
-  p.planBtn:SetWidth(m.canShowToAll and math.max(120, math.min(200, pw - 24 - SHOW_W - 10 - 60)) or 200)
+  local planW = m.canShowToAll and math.max(120, math.min(200, pw - 24 - SHOW_W - 10 - 60)) or 200
+  p.planBtn:SetWidth(planW)
+  -- Nom de boss trop long : coupé dans le bouton plutôt que de déborder
+  local label = p.planBtn.GetFontString and p.planBtn:GetFontString()
+  if label then label:SetWidth(planW - 10) if label.SetWordWrap then label:SetWordWrap(false) end end
   K.styleStatus(p.showAll, L["Montrer ce plan à tout le raid"], GOLDC, m.shownToAll)
   if m.canShowToAll then p.showAll:Show() else p.showAll:Hide() end
   local look = NF.Look(KEY)
@@ -588,7 +593,7 @@ function HU.RefreshTab(p)
     for _, a in ipairs(m.absents) do banner(L("%s n'est pas dans le raid : ses cases sont à donner à quelqu'un.", a), a) end
     for _, t in ipairs(m.absentTanks) do banner(L("%s n'est pas dans le raid (tank) : ses soigneurs sont à donner à un autre tank.", t), t) end
     for _, o in ipairs(m.odd) do
-      y = y + tall(text("|cfff0b43c" .. L("Contour orange : %s ne peut pas le faire ; clic sur la case pour l'enlever.", o) .. "|r", 6, y + 4, width - 12), 26)
+      y = y + tall(text("|cfff0b43c" .. L("Contour orange : %s ne peut pas assurer cette consigne ; clic sur la case pour l'enlever.", o) .. "|r", 6, y + 4, width - 12), 26)
     end
     -- Envoi : « + Ajouter » à gauche, changements et boutons à droite ; l'un au-dessus de l'autre si la place manque
     btn(L["+ Ajouter un joueur du raid"] .. ARROW, ADD_W, 6, y, function(self)
