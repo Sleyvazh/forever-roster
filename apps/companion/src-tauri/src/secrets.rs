@@ -122,6 +122,14 @@ mod tests {
     use super::*;
     use crate::token_file;
 
+    /// La boucle de fond lit le jeton depuis une tâche tokio : le coffre ne doit pas y lancer son propre runtime
+    /// (panique « Cannot start a runtime from within a runtime » vue le 12/12 avec la feature tokio de keyring).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn coffre_lu_depuis_tokio() {
+        let r = tokio::task::spawn(async { vault_load() }).await;
+        assert!(r.is_ok(), "le coffre a paniqué dans une tâche tokio");
+    }
+
     #[test]
     fn store_bascule_sur_le_fichier() {
         let t = tempfile::tempdir().unwrap();

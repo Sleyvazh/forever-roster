@@ -13,8 +13,17 @@ serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
 tokio = { version = "1", features = ["time"] }
-# TLS du système (SChannel sous Windows) : magasin de certificats et proxy de Windows, rien à compiler en C
-reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "http2", "charset", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "http2", "charset", "system-proxy"] }
+
+# TLS du système hors Linux (SChannel sous Windows) : magasin de certificats et proxy de Windows
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+# Linux : rustls (chiffrement ring, le même que l'updater de Tauri) et certificats du système, pour qu'une AppImage
+# construite sur Ubuntu 22.04 ne dépende pas de la version d'OpenSSL de la distribution
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

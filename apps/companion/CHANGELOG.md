@@ -2,6 +2,11 @@
 
 La section « ## <version> » de la version publiée devient le texte de la GitHub Release et des « notes » de la mise à jour que l'appli affiche (scripts/companion-release.mjs la lit sur un tag `companion-v<version>`). En français : l'appli n'est pas traduite.
 
+## 0.4.0
+
+- Roster Companion existe aussi pour Linux : un fichier AppImage (Ubuntu, Debian, Fedora, Arch, Mint…), à rendre exécutable une fois. L'appli trouve toute seule WoW installé avec Lutris, Wine, Steam (Proton) ou Bottles, et voit quand le jeu tourne sous Wine. Le lien avec ton compte est rangé dans le coffre du bureau (GNOME Trousseau, KWallet), sinon dans un fichier que toi seul peux lire.
+- Windows et Linux sortent maintenant toujours ensemble, avec le même numéro de version, et se mettent à jour tout seuls de la même façon. Rien ne change pour l'appli Windows.
+
 ## 0.3.3
 
 - Mises à jour automatiques actives : première version qui contient la clé de signature (identifiant `40F7CF3E0E39DACB`). Elle s'installe une dernière fois à la main ; ensuite l'appli propose chaque nouvelle version toute seule (au démarrage, puis une fois par jour) et l'installe sur un clic, jamais pendant que le jeu tourne.

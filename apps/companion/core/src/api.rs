@@ -192,6 +192,9 @@ struct ErrorBody {
 
 impl Client {
     pub fn new(sites: Sites, app_version: &str) -> Result<Self, ApiError> {
+        // Linux : rustls sans fournisseur choisi d'office ; ring, le même que l'updater (déjà installé : rien)
+        #[cfg(target_os = "linux")]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .user_agent(format!("RosterCompanion/{app_version} ({})", std::env::consts::OS))
             .connect_timeout(Duration::from_secs(10))
@@ -331,6 +334,12 @@ fn short(e: reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn client_https_construit() {
+        assert!(Client::new(Sites::default(), "0.0.0").is_ok());
+    }
+
     use super::*;
 
     #[test]
