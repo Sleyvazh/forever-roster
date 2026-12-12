@@ -5,6 +5,7 @@ La section « ## <version> » de la version publiée devient le texte de la GitH
 ## 0.4.0
 
 - Roster Companion existe aussi pour Linux : un fichier AppImage (Ubuntu, Debian, Fedora, Arch, Mint…), à rendre exécutable une fois. L'appli trouve toute seule WoW installé avec Lutris, Wine, Steam (Proton) ou Bottles, et voit quand le jeu tourne sous Wine. Le lien avec ton compte est rangé dans le coffre du bureau (GNOME Trousseau, KWallet), sinon dans un fichier que toi seul peux lire.
+- Sous Linux, les connexions au site et à GitHub utilisent l'échange de clés hybride post-quantique (X25519MLKEM768), comme les navigateurs récents.
 - Windows et Linux sortent maintenant toujours ensemble, avec le même numéro de version, et se mettent à jour tout seuls de la même façon. Rien ne change pour l'appli Windows.
 
 ## 0.3.3

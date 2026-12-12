@@ -192,9 +192,10 @@ struct ErrorBody {
 
 impl Client {
     pub fn new(sites: Sites, app_version: &str) -> Result<Self, ApiError> {
-        // Linux : rustls sans fournisseur choisi d'office ; ring, le même que l'updater (déjà installé : rien)
+        // Linux : aws-lc-rs (post-quantique) comme fournisseur par défaut du processus, avant l'updater (déjà installé :
+        // rien) ; rustls a aussi ring (dépendance de l'updater), il ne peut donc pas choisir seul
         #[cfg(target_os = "linux")]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let http = reqwest::Client::builder()
             .user_agent(format!("RosterCompanion/{app_version} ({})", std::env::consts::OS))
             .connect_timeout(Duration::from_secs(10))
@@ -334,6 +335,15 @@ fn short(e: reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// Linux : chiffrement aws-lc-rs, avec l'échange de clés hybride post-quantique (X25519MLKEM768) proposé en premier
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn echange_de_cles_post_quantique() {
+        Client::new(Sites::default(), "0.0.0").unwrap();
+        let p = rustls::crypto::CryptoProvider::get_default().expect("fournisseur installé");
+        assert_eq!(p.kx_groups.first().map(|g| g.name()), Some(rustls::NamedGroup::X25519MLKEM768));
+    }
 
     #[test]
     fn client_https_construit() {

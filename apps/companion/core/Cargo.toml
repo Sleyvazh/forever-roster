@@ -19,11 +19,13 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "htt
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 
-# Linux : rustls (chiffrement ring, le même que l'updater de Tauri) et certificats du système, pour qu'une AppImage
-# construite sur Ubuntu 22.04 ne dépende pas de la version d'OpenSSL de la distribution
+# Linux : rustls avec aws-lc-rs (échange de clés hybride post-quantique X25519MLKEM768 ; ring n'en a pas et est
+# déconseillé depuis rustls 0.23.48) et certificats du système, pour qu'une AppImage construite sur Ubuntu 22.04 ne
+# dépende pas de la version d'OpenSSL de la distribution. Installé comme fournisseur par défaut dans Client::new :
+# l'updater de Tauri s'en sert aussi (il n'installe ring que si aucun fournisseur ne l'est)
 [target.'cfg(target_os = "linux")'.dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

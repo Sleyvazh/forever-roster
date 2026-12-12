@@ -49,7 +49,7 @@ tauri-plugin-updater = { version = "2.13.3", default-features = false, features 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
-# Mises à jour : rustls (ring), comme rc-core
+# Mises à jour : rustls ; fournisseur aws-lc-rs installé par rc-core (Client::new) avant la première vérification
 tauri-plugin-updater = { version = "2.13.3", default-features = false, features = ["rustls-tls"] }
 # Secret Service (GNOME Trousseau, KWallet) par zbus, sans bibliothèque C, avec son propre exécuteur (async-io : la
 # feature tokio panique quand le jeton est lu depuis la boucle de fond) ; le trousseau du noyau (linux-native)
