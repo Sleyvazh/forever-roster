@@ -188,7 +188,7 @@ end
 --------------------------------------------------------------------------------------------------------------------
 -- Sous-onglet « Soins » : retouche (chef et assistants), annonce et chuchotements
 --------------------------------------------------------------------------------------------------------------------
-local tabN -- plan choisi dans l'onglet
+local tabSel -- plan choisi dans l'onglet : { n = numéro } ou { boss = fiche de boss sans plan propre }
 local function sortedPlans(plans)
   local list = {}
   for n in pairs(plans) do list[#list + 1] = n end
@@ -216,16 +216,39 @@ function HU.FillTab(rows)
     rows.Add(INK .. L["Pas de plan des soins pour ce raid : il se prépare sur le site, onglet « Soins » de la page du raid."] .. "|r")
     return
   end
-  local order = sortedPlans(plans)
-  if not tabN or not plans[tabN] then tabN = H.Shown("auto") or order[1] end
+  -- Plans proposés : ceux du raid, ceux créés en jeu pas encore envoyés, puis les boss des fiches sans plan propre
+  local entries, keys = {}, {}
+  for _, n in ipairs(sortedPlans(plans)) do entries[#entries + 1] = { n = n } keys[H.KeyOf(plans[n])] = true end
+  for n, p in pairs(H.WorkPlans()) do if not plans[n] and not keys[H.KeyOf(p)] then entries[#entries + 1] = { n = n } keys[H.KeyOf(p)] = true end end
+  for _, sheet in ipairs(RA().Sheets and RA().Sheets() or {}) do
+    if not keys[H.KeyOf({ n = 1, boss = sheet.name })] then entries[#entries + 1] = { boss = sheet } keys[H.KeyOf({ n = 1, boss = sheet.name })] = true end
+  end
+  local idx
+  for i, e in ipairs(entries) do
+    if tabSel and ((tabSel.n and e.n == tabSel.n) or (tabSel.boss and e.boss and e.boss.name == tabSel.boss.name)) then idx = i end
+  end
+  if not idx then
+    local shown = H.Shown("auto")
+    for i, e in ipairs(entries) do if e.n == shown then idx = i end end
+    idx = idx or 1
+    tabSel = entries[idx]
+  end
   local edit = H.CanEdit()
   local look = NF.Look(KEY)
-  local w = edit and select(2, H.Edit(tabN)) or plans[tabN]
-  local plan = w or plans[tabN]
-  local title = H.Title(tabN, plan)
-  local idx = 1
-  for i, n in ipairs(order) do if n == tabN then idx = i end end
-  local function move(d) return function() tabN = order[(idx - 1 + d) % #order + 1] ns.UI.Refresh() end end
+  local tabN = tabSel.n
+  -- Affiché : la copie de travail s'il y en a une ; un boss sans plan propre montre le plan de base
+  local plan = (tabN and (H.Working(tabN) or plans[tabN])) or plans[0] or { lines = {} }
+  local title = tabSel.boss and (tabSel.boss.name .. "  " .. INK .. L["(suit le plan de base)"] .. "|r") or H.Title(tabN, plan)
+  -- Premier changement sur un boss sans plan propre : son plan propre est créé (copie du plan de base)
+  local function target()
+    if tabSel.boss then
+      local n = H.Edit(nil, tabSel.boss)
+      tabSel = { n = n }
+    end
+    return tabSel.n
+  end
+  local order = entries
+  local function move(d) return function() tabSel = order[(idx - 1 + d) % #order + 1] ns.UI.Refresh() end end
   rows.Header(edit and L["Retouche du plan des soins"] or L["Plan des soins"])
   rows.Add(L("Plan : %s", GOLD .. title .. "|r") .. "  " .. INK .. L("(%d sur %d)", idx, #order) .. "|r", { { "◀", 40, move(-1) }, { "▶", 40, move(1) } })
   if not edit then
@@ -235,7 +258,7 @@ function HU.FillTab(rows)
   local shownN, src = H.Shown("auto")
   rows.Add(L("Affiché chez tous : %s", src == "leader" and H.Title(shownN, plans[shownN]) or L["boss ciblé"]),
     { pick(L["Boss ciblé"], 110, src ~= "leader", function() H.SetLeaderPick(nil) ns.UI.Refresh() end),
-      pick(L["Ce plan"], 100, src == "leader" and shownN == tabN, function() H.SetLeaderPick(tabN) ns.UI.Refresh() end) })
+      pick(L["Ce plan"], 100, src == "leader" and shownN == tabN, function() if tabN then H.SetLeaderPick(tabN) end ns.UI.Refresh() end) })
   -- Colonnes : tanks du plan, groupes du raid, dissipations que la classe peut faire (toutes si on ne la connaît pas)
   local tanks, seen = {}, {}
   for _, l in ipairs(plan.lines) do for _, t in ipairs(l.tanks) do if not seen[first(t)] then seen[first(t)] = true tanks[#tanks + 1] = t end end end
@@ -246,8 +269,8 @@ function HU.FillTab(rows)
     local file = rosterOf(l.name)
     local buttons = {}
     local function cell(label, width, col)
-      local on, changed = H.Has(l, col), H.IsChanged(tabN, l.name, col)
-      buttons[#buttons + 1] = { label, width, function() H.Toggle(tabN, l.name, col) ns.UI.Refresh() end, { color = changed and GREENC or GOLDC, selected = on } }
+      local on, changed = H.Has(l, col), tabN and H.IsChanged(tabN, l.name, col) or false
+      buttons[#buttons + 1] = { label, width, function() H.Toggle(target(), l.name, col) ns.UI.Refresh() end, { color = changed and GREENC or GOLDC, selected = on } }
     end
     if not l.dispelOnly then
       for _, t in ipairs(tanks) do cell(t, 76, "tank:" .. t) end
@@ -274,10 +297,20 @@ function HU.FillTab(rows)
     for _, m in ipairs(raidMembers()) do
       local listed = false
       for _, l in ipairs(plan.lines) do if first(l.name) == first(m) then listed = true end end
-      if not listed then items[#items + 1] = { m, GOLDC, false, function() H.Add(tabN, m) ns.UI.Refresh() end } end
+      if not listed then items[#items + 1] = { m, GOLDC, false, function() H.Add(target(), m) ns.UI.Refresh() end } end
     end
     if #items > 0 then K.choices(self, items) end
   end } })
+  -- Tanks du plan qui ne sont pas dans le raid : remplacés dans tous les plans
+  for _, t in ipairs(tanks) do
+    if not inRaid(t) then
+      rows.Add("|cfff0b43c" .. L("%s n'est pas dans le raid.", t) .. "|r  " .. INK .. L["(tank)"] .. "|r", { { L["Remplacer par…"], 140, function(self)
+        local items = {}
+        for _, m in ipairs(raidMembers()) do items[#items + 1] = { m, GOLDC, false, function() H.Replace(t, m) ns.UI.Refresh() end } end
+        K.choices(self, items)
+      end } })
+    end
+  end
   local pending = H.Pending()
   local sendLine = pending > 0 and (GREEN .. L("%d changement(s) pas encore envoyé(s) : contour vert.", pending) .. "|r") or (INK .. L["Aucun changement en attente."] .. "|r")
   if H.InEncounter() then sendLine = sendLine .. "\n" .. INK .. L["Pendant la rencontre, l'envoi part à la fin du combat."] .. "|r" end
@@ -294,6 +327,6 @@ function HU.FillTab(rows)
   rows.Add(L("%d joueurs du plan sur %d ont l'addon", with, with + #without) .. (#without > 0 and (INK .. "  (" .. L("sans : %s", table.concat(without, ", ")) .. ")|r") or ""))
   local busy = H.InEncounter()
   rows.Add(busy and (INK .. L["Pas d'annonce pendant une rencontre."] .. "|r") or L["Pour ceux qui n'ont pas l'addon"], not busy and {
-    { L["Annoncer au raid"], 160, function() H.Announce(tabN) end },
-    { L["Chuchoter à ceux sans l'addon"], 230, function() H.Whisper(tabN) end } } or nil)
+    { L["Annoncer au raid"], 160, function() H.Announce(tabN or 0) end },
+    { L["Chuchoter à ceux sans l'addon"], 230, function() H.Whisper(tabN or 0) end } } or nil)
 end

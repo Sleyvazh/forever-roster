@@ -5463,10 +5463,10 @@ local function healsSim()
   fire("ENCOUNTER_END", 672, "Ragnaros", 9, 40, 1)
   TGT = nil
   H.ResetSession()
-  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";1", "RAID", "Lysia")
+  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";p;Ragnaros", "RAID", "Lysia")
   n, src = shown()
   assert(n == 1 and src == "leader", "choix d'une assistante : affiché chez tous")
-  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";0", "RAID", "Vesper")
+  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";b;", "RAID", "Vesper")
   assert(shown() == 1, "choix d'un simple membre ignoré")
   -- b. Vues
   local plans = select(2, H.Plans())
@@ -5552,6 +5552,95 @@ local function healsSim()
   -- Rien de cassé : fiches de boss toujours reconnues
   TGT = "Ragnaros"
   assert(RA.BossFor("target", { { name = "Ragnaros", encounterId = 672, npcIds = { 11502 } } }), "reconnaissance commune des boss")
+  -- k. Relecture finale (12/12) : plans repérés par leur boss, envoi des seuls plans changés, choix du chef plus fort que la
+  -- cible, arrivée en cours de soirée (toutes les retouches plus récentes), plan propre créé en jeu, tank absent, chuchotements
+  ForeverRosterDB.healEdits = nil
+  H.ResetSession()
+  H.Discard()
+  data = site(100, 100)
+  local function packed(from)
+    local text = {}
+    for i = from + 1, #hsent do
+      local m = hsent[i].msg
+      if m:find("^HR;") then local f = {} for x in m:gmatch("[^;]*") do f[#f + 1] = x end text[#text + 1] = m:match("^HR;[^;]*;[^;]*;[^;]*;[^;]*;(.*)$") end
+    end
+    return table.concat(text)
+  end
+  -- Regarder un plan sans le changer, puis retoucher la base : seule la base part
+  advance(30)
+  H.Edit(1)
+  H.Toggle(0, "Lysia", "group:4", true)
+  local b0 = #hsent
+  assert(H.Send(), "base envoyée")
+  local p0 = packed(b0)
+  assert(p0:find("^G;0;") and not p0:find("\nG;") and not p0:find("Ragnaros"), "seule la base part (pas le plan seulement regardé)")
+  -- Deux lots de retouches, puis un arrivant : il reçoit les deux
+  advance(30)
+  H.Toggle(1, "Tournicoti", "group:1", true)
+  assert(H.Send(), "Ragnaros envoyé")
+  advance(30)
+  b0 = #hsent
+  fire("CHAT_MSG_ADDON", "FRoster", "HQ;" .. R8 .. ";0", "RAID", "Newbie")
+  advance(10)
+  local p1 = packed(b0)
+  assert(p1:find("G;0;") and p1:find("Ragnaros"), "l'arrivant reçoit toutes les retouches plus récentes que les siennes")
+  -- Le site renumérote (un plan propre ajouté avant Ragnaros) : la retouche de Ragnaros reste sur Ragnaros
+  local renum = assert(ns.Format.ParseFRG(table.concat({
+    "FRG;1;gh;1;Soins", "R;" .. RID .. ";" .. (clock + 600) .. ";Molten Core;;",
+    "G;" .. RID .. ";0;;;;100", "A;" .. RID .. ";0;Tournicoti;Gorrak;1;c;;",
+    "G;" .. RID .. ";1;Golemagg the Incinerator;670;11988;100", "A;" .. RID .. ";1;Lysia;;1;;;",
+    "G;" .. RID .. ";2;Ragnaros;672;11502;100", "A;" .. RID .. ";2;Dorine;;;;;",
+    "END;1" }, "\n")))
+  data = { entry = { raid = { id = RID, time = clock + 600, name = "Molten Core" }, group = renum[1] }, heals = renum[1].heals[RID], bosses = {} }
+  local plans2 = select(2, H.Plans())
+  local function who(p) local t = {} for _, l in ipairs(p.lines) do t[#t + 1] = l.name end return table.concat(t, ",") end
+  assert(plans2[1].boss == "Golemagg the Incinerator" and who(plans2[1]) == "Lysia", "Golemagg : son plan du site, intact")
+  assert(plans2[2].boss == "Ragnaros" and who(plans2[2]):find("Tournicoti"), "Ragnaros : la retouche suit le boss")
+  local count = 0
+  for _ in pairs(plans2) do count = count + 1 end
+  assert(count == 3, "pas de plan fantôme")
+  -- Cible collante puis choix du chef : le choix du chef l'emporte
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  assert(select(2, H.Shown("auto")) == "target", "boss ciblé")
+  fire("CHAT_MSG_ADDON", "FRoster", "HB;" .. R8 .. ";p;Golemagg the Incinerator", "RAID", "Lysia")
+  local sn, ssrc = H.Shown("auto")
+  assert(sn == 1 and ssrc == "leader", "le choix du chef passe devant la cible d'avant")
+  TGT = nil
+  -- Plan propre créé en jeu pour un boss qui n'en a pas : seuls les vrais changements comptent
+  local gn = H.Edit(nil, { name = "Garr", encounterId = 666, npcIds = { 12057 } })
+  assert(gn and gn > 2 and H.Pending() == 0, "plan propre créé (copie de la base), rien à envoyer encore")
+  H.Toggle(gn, "Tournicoti", "group:3", true)
+  assert(H.Pending() == 1, "un seul changement")
+  b0 = #hsent
+  assert(H.Send(), "plan propre envoyé")
+  assert(packed(b0):find("Garr"), "le plan de Garr part")
+  local found = false
+  for _, p in pairs(select(2, H.Plans())) do if p.boss == "Garr" then found = true end end
+  assert(found, "plan de Garr gardé chez moi")
+  -- Tank absent (pas dans le raid) : remplacé dans les plans
+  roster[2][1] = "Gorrok"
+  assert(H.Replace("Gorrak", "Vesper") >= 1, "tank absent remplacé")
+  local base = select(2, H.Plans())[0]
+  H.Send()
+  base = select(2, H.Plans())[0]
+  assert(base.lines[1].tanks[1] == "Vesper", "le tank remplacé dans la base")
+  roster[2][1] = "Gorrak"
+  -- Chuchotement long : découpé en messages de 255 octets au plus
+  local whispers = {}
+  local realChat = SendChatMessage
+  SendChatMessage = function(text, kind) if kind == "WHISPER" then whispers[#whispers + 1] = text end end
+  data = site(clock + 5000, 100)
+  ForeverRosterDB.healEdits = nil
+  data.heals.plans[0].lines[4].note = string.rep("é", 120)
+  data.heals.plans[0].lines[4].tanks = { "Gorrak", "Vesper", "Lysia" }
+  RA.versions = {}
+  assert(H.Whisper(0), "chuchotements demandés")
+  advance(5)
+  assert(#whispers >= 2, "chuchotement long découpé")
+  for _, w in ipairs(whispers) do assert(#w <= 255, "chuchotement ≤ 255 octets") end
+  SendChatMessage = realChat
+  data = site(clock + 5000, 100)
   -- j. Le cadre (HealsUI.lua, NoteFrame.lua) : masqué par défaut, contenu selon le rôle, apparence, Options, onglet
   local HU, NF = ns.HealsUI, ns.NoteFrame
   local function readRows(fill)
@@ -5605,6 +5694,21 @@ local function healsSim()
   assert(hasRow(tab, "Retouche du plan des soins") and hasButton(tab, "Annoncer au raid") and hasButton(tab, "Chuchoter à ceux sans l'addon"), "onglet Soins du chef")
   assert(hasButton(tab, "Gorrak") and hasButton(tab, "G1"), "cases : tanks et groupes")
   assert(hasRow(tab, "Dorine n'est pas dans le raid.") or hasRow(tab, "Plan : "), "absent signalé")
+  assert(H.Working(0) == nil and H.Working(1) == nil, "l'onglet affiche sans créer de copie de travail")
+  -- Tank absent : sa ligne « n'est pas dans le raid » avec « Remplacer par… » ; boss d'une fiche sans plan propre proposé
+  roster[2][1] = "Gorrok"
+  local realSheets = RA.Sheets
+  RA.Sheets = function() return { { name = "Garr", encounterId = 666, npcIds = { 12057 }, rows = { {} } } } end
+  tab = readRows(HU.FillTab)
+  local absentTank = hasRow(tab, "Gorrak n'est pas dans le raid.")
+  assert(absentTank, "tank absent signalé")
+  local hasReplace = false
+  for _, b in ipairs(absentTank.buttons) do if b[1] == "Remplacer par…" then hasReplace = true end end
+  assert(hasReplace, "tank absent : Remplacer par…")
+  local total = tonumber((hasRow(tab, "Plan : ").text:match("%(%d+ sur (%d+)%)")))
+  assert(total == 3, "plans proposés : base, Ragnaros, et Garr (fiche de boss sans plan propre)")
+  RA.Sheets = realSheets
+  roster[2][1] = "Gorrak"
   for name, v in pairs(keep) do
     if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
   end

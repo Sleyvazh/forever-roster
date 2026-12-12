@@ -6,7 +6,9 @@
 -- comparent plan par plan : le plus récent l'emporte. Gardées dans la sauvegarde, effacées 12 h après l'heure du raid.
 -- Messages (préfixe FRoster) : HR;<raid8>;<version>;<i>;<k>;<morceau> (k morceaux d'un texte de lignes
 -- « G;<n>;<boss>;<encounterId>;<npcIds> » et « A;<n>;<prénom>;<tanks>;<groupes>;<lettres>;<d>;<consigne> ») ;
--- HB;<raid8>;<n|> (plan affiché chez tous) ; HQ;<raid8>;<ma version la plus récente> (arrivée en cours de soirée).
+-- HB;<raid8>;<b|p|>;<boss> (plan affiché chez tous : b base, p plan du boss, vide : boss ciblé) ;
+-- HQ;<raid8>;<ma version la plus récente> (arrivée en cours de soirée). Les plans sont repérés par leur boss (le
+-- numéro n'est qu'un ordre d'affichage : il change quand le site ajoute ou retire un plan propre).
 local _, ns = ...
 local L, N = ns.L, ns.N
 local H = {}
@@ -33,6 +35,14 @@ local function copy(t)
   return out
 end
 local function clean(s, max) return (ns.text(s):gsub("[;|\r\n]", " "):sub(1, max or 360)) end
+-- Clé d'un plan : "" pour le plan de base, sinon le nom du boss sans casse, accents ni ponctuation
+local function norm(s)
+  s = ns.text(s):lower()
+  for a, b in pairs({ ["é"] = "e", ["è"] = "e", ["ê"] = "e", ["à"] = "a", ["â"] = "a", ["ô"] = "o", ["î"] = "i", ["û"] = "u", ["ç"] = "c" }) do s = s:gsub(a, b) end -- nolocale
+  return (s:gsub("[^%w]", ""))
+end
+local function keyOf(p) if not p or p.n == 0 or ns.text(p.boss) == "" then return "" end return norm(p.boss) end
+H.KeyOf = keyOf
 
 local listeners = {}
 function H.OnChange(fn) listeners[#listeners + 1] = fn end
@@ -44,7 +54,7 @@ H.Changed = changed
 --------------------------------------------------------------------------------------------------------------------
 local session = {}
 function H.ResetSession()
-  session = { targetN = nil, encounterN = nil, leaderN = nil, work = nil, askedAt = nil, heardHR = 0, inEncounter = false }
+  session = { targetK = nil, encounterK = nil, leaderK = nil, work = nil, askedAt = nil, heardHR = 0, inEncounter = false }
 end
 H.ResetSession()
 
@@ -57,16 +67,25 @@ local function purge()
   local t = time()
   for id, e in pairs(db()) do if (e.at or 0) > 0 and t > e.at + KEEP then db()[id] = nil end end
 end
--- Plans du raid en cours, retouches comprises : raidId, { [n] = plan }, heure du raid
+-- Plans du raid en cours, retouches comprises (repérées par leur boss) : raidId, { [n] = plan }, heure du raid, { [clé] = n }
 function H.Plans()
   purge()
   local id, site, at = current()
   if not id then return nil, nil end
   local edits = (db()[id] or {}).plans or {}
-  local out = {}
-  for n, p in pairs(site) do out[n] = (edits[n] and (edits[n].version or 0) > (p.version or 0)) and edits[n] or p end
-  for n, p in pairs(edits) do if not out[n] then out[n] = p end end
-  return id, out, at
+  local out, byKey, maxN = {}, {}, 0
+  for n, p in pairs(site) do
+    local k = keyOf(p)
+    local e = edits[k]
+    if e and (e.version or 0) > (p.version or 0) then e.n = n out[n] = e else out[n] = p end
+    byKey[k] = n
+    if n > maxN then maxN = n end
+  end
+  local extra = {}
+  for k in pairs(edits) do if byKey[k] == nil then extra[#extra + 1] = k end end
+  table.sort(extra)
+  for _, k in ipairs(extra) do maxN = maxN + 1 edits[k].n = maxN out[maxN] = edits[k] byKey[k] = maxN end
+  return id, out, at, byKey
 end
 local function raid8() local id = current() return id and id:sub(1, 8) end
 local function bossList(plans)
@@ -77,19 +96,19 @@ local function bossList(plans)
 end
 -- Numéro du plan propre d'un boss (nil : pas de plan propre)
 local function planOfBoss(name, plans)
-  for n, p in pairs(plans) do if n > 0 and ns.text(p.boss):lower() == ns.text(name):lower() then return n end end
+  for n, p in pairs(plans) do if n > 0 and keyOf(p) == norm(name) then return n end end
   return nil
 end
 
 -- Plan affiché : rencontre en cours, boss ciblé (hors combat, gardé ensuite), choix du chef, sinon la base.
 -- mode "base" : toujours le plan de base. Rend n, source ("encounter", "target", "leader", "base"), ou nil sans plan.
 function H.Shown(mode)
-  local _, plans = H.Plans()
+  local _, plans, _, byKey = H.Plans()
   if not plans or not plans[0] and not next(plans) then return nil end
   if mode == "base" then return plans[0] and 0 or nil, "base" end
-  if session.encounterN and plans[session.encounterN] then return session.encounterN, "encounter" end
-  if session.targetN and plans[session.targetN] then return session.targetN, "target" end
-  if session.leaderN and plans[session.leaderN] then return session.leaderN, "leader" end
+  if session.encounterK and byKey[session.encounterK] then return byKey[session.encounterK], "encounter" end
+  if session.targetK and byKey[session.targetK] then return byKey[session.targetK], "target" end
+  if session.leaderK and byKey[session.leaderK] then return byKey[session.leaderK], "leader" end
   return plans[0] and 0 or nil, "base"
 end
 
@@ -155,7 +174,7 @@ end
 local function work()
   local id, plans = H.Plans()
   if not id then return nil end
-  if not session.work or session.work.raid ~= id then session.work = { raid = id, plans = {}, original = {} } end
+  if not session.work or session.work.raid ~= id then session.work = { raid = id, plans = {}, original = {}, created = {} } end
   return session.work, plans
 end
 -- Copie de travail du plan n ; un boss (fiche) sans plan propre : `boss` = { name, encounterId, npcIds } crée son plan
@@ -164,13 +183,15 @@ function H.Edit(n, boss)
   if not w then return nil end
   if not n and boss then
     n = planOfBoss(boss.name, plans)
+    for k, p in pairs(w.plans) do if not n and w.created[k] and keyOf(p) == norm(boss.name) then n = k end end
     if not n then
       n = 1
       for k in pairs(plans) do if k >= n then n = k + 1 end end
       for k in pairs(w.plans) do if k >= n then n = k + 1 end end
       local base = plans[0] or { lines = {} }
       w.plans[n] = { n = n, boss = boss.name, encounterId = boss.encounterId, npcIds = copy(boss.npcIds or {}), version = 0, lines = copy(base.lines) }
-      w.original[n] = { lines = {} }
+      w.original[n] = { lines = copy(base.lines) } -- seuls les vrais changements comptent
+      w.created[n] = true
       return n, w.plans[n]
     end
   end
@@ -287,6 +308,16 @@ function H.IsChanged(n, name, col)
   return has(lineOf(w.plans[n], name), col) ~= has(w.original[n] and lineOf(w.original[n], name), col)
 end
 function H.Discard() session.work = nil changed() end
+-- Copie de travail d'un plan, s'il y en a une (l'onglet l'affiche sans en créer)
+function H.Working(n) local w = session.work return w and w.plans[n] or nil end
+function H.WorkPlans() local w = session.work return w and w.plans or {} end
+local function notes(p) local t = {} for _, l in ipairs(p and p.lines or {}) do t[#t + 1] = first(l.name) .. "=" .. (l.note or "") .. (l.dispelOnly and "|d" or "") end table.sort(t) return table.concat(t, ";") end
+local function differs(a, b)
+  local x, y = cells(a), cells(b)
+  for k in pairs(x) do if not y[k] then return true end end
+  for k in pairs(y) do if not x[k] then return true end end
+  return notes(a) ~= notes(b)
+end
 
 -- Texte d'une retouche (plans entiers), puis messages HR de 255 octets au plus
 local function payload(plans)
@@ -337,7 +368,7 @@ local function remember(id, at, plans, version)
   for n, p in pairs(plans) do
     local q = copy(p)
     q.n, q.version = n, version
-    e.plans[n] = q
+    e.plans[keyOf(q)] = q
   end
   db()[id] = e
 end
@@ -345,12 +376,17 @@ end
 function H.Send()
   local w = session.work
   local id, _, at = H.Plans()
-  if not (w and id and w.raid == id and next(w.plans)) or not H.CanEdit() then return false end
+  if not (w and id and w.raid == id) or not H.CanEdit() then return false end
+  -- Seulement les plans vraiment changés (un plan regardé dans l'onglet n'est pas renvoyé)
+  local send = {}
+  for n, p in pairs(w.plans) do if differs(w.original[n], p) then send[n] = p end end
+  if not next(send) then session.work = nil changed() return false end
   local version = now()
-  local msgs = H.Pack(id:sub(1, 8), version, w.plans)
+  local msgs = H.Pack(id:sub(1, 8), version, send)
   if not msgs then ns.print(L["retouche trop longue : envoie-la en deux fois (moins de plans à la fois)."]) return false end
-  remember(id, at, w.plans, version)
+  remember(id, at, send, version)
   session.work = nil
+  session.heardHR = time()
   for _, m in ipairs(msgs) do RA().Send(m, "RAID") end
   changed()
   return true
@@ -358,9 +394,12 @@ end
 -- Plan affiché chez tous (chef et assistants) : n, ou nil pour « Boss ciblé »
 function H.SetLeaderPick(n)
   local r8 = raid8()
+  local _, plans = H.Plans()
   if not r8 or not H.CanEdit() then return false end
-  session.leaderN = n
-  RA().Send("HB;" .. r8 .. ";" .. (n or ""), "RAID")
+  local p = n and plans[n]
+  session.leaderK = p and keyOf(p) or nil
+  session.targetK = nil -- le choix du chef passe devant le boss ciblé avant lui
+  RA().Send("HB;" .. r8 .. ";" .. (not p and "" or n == 0 and "b" or "p") .. ";" .. (p and n ~= 0 and clean(p.boss, 60) or ""), "RAID")
   changed()
   return true
 end
@@ -401,9 +440,11 @@ local function apply(sender, version, text)
       if l then last.lines[#last.lines + 1] = l end
     end
   end
+  local _, _, _, byKey = H.Plans()
   local newer = {}
   for n, p in pairs(got) do
-    if version > ((plans[n] and plans[n].version) or 0) then newer[n] = p end
+    local cur = byKey[keyOf(p)]
+    if version > ((cur and plans[cur] and plans[cur].version) or 0) then newer[n] = p end
   end
   if next(newer) then remember(id, at, newer, version) changed() end
 end
@@ -411,8 +452,8 @@ local function onHR(sender, f, _, msg)
   if same(sender, me()) then return end -- l'écho de mes propres envois : déjà appliqué
   local r8, version, i, k = f[2], tonumber(f[3]), tonumber(f[4]), tonumber(f[5])
   if not (r8 and version and i and k) or k > MAX_PARTS or i < 1 or i > k then return end
-  session.heardHR = time()
   if not H.Accept(sender, r8, version) then return end
+  session.heardHR = time()
   local head = table.concat({ f[1], f[2], f[3], f[4], f[5] }, ";") .. ";"
   local key = first(sender) .. "\1" .. r8 .. "\1" .. version
   local e = rx[key] or { parts = {}, got = 0, k = k }
@@ -425,7 +466,8 @@ local function onHR(sender, f, _, msg)
 end
 local function onHB(sender, f)
   if f[2] ~= raid8() or (rankOf(sender) or 0) < 1 then return end
-  session.leaderN = tonumber(f[3])
+  session.leaderK = (f[3] == "b" and "") or (f[3] == "p" and norm(f[4])) or nil
+  session.targetK = nil -- le choix du chef passe devant le boss ciblé avant lui
   changed()
 end
 -- Arrivée en cours de soirée : le chef répond (1 s), sinon un assistant (3 s et plus), au raid ; on se tait si une
@@ -439,17 +481,29 @@ local function onHQ(sender, f)
   if same(sender, me()) then return end
   local id, _ = H.Plans()
   if not id or f[2] ~= id:sub(1, 8) then return end
-  local mine = newest(id)
-  if mine <= (tonumber(f[3]) or 0) or not H.CanEdit() then return end
+  local mine, theirs = newest(id), tonumber(f[3]) or 0
+  if mine <= theirs or not H.CanEdit() then return end
   local asked = time()
   local delay = (UnitIsGroupLeader and UnitIsGroupLeader("player")) and 1 or 3
   C_Timer.After(delay, function()
     if session.heardHR >= asked then return end
     local e = db()[id]
     if not e then return end
-    local plans = {}
-    for n, p in pairs(e.plans) do if p.version == mine then plans[n] = p end end
-    for _, m in ipairs(H.Pack(id:sub(1, 8), mine, plans) or {}) do RA().Send(m, "RAID") end
+    -- Toutes les retouches plus récentes que les siennes, chacune avec sa version (un lot par version)
+    local byVersion = {}
+    for _, p in pairs(e.plans) do
+      if (p.version or 0) > theirs then
+        byVersion[p.version] = byVersion[p.version] or {}
+        byVersion[p.version][keyOf(p) == "" and 0 or (p.n and p.n > 0 and p.n or 1)] = p
+      end
+    end
+    local versions = {}
+    for v in pairs(byVersion) do versions[#versions + 1] = v end
+    table.sort(versions)
+    session.heardHR = time()
+    for _, v in ipairs(versions) do
+      for _, m in ipairs(H.Pack(id:sub(1, 8), v, byVersion[v]) or {}) do RA().Send(m, "RAID") end
+    end
   end)
 end
 -- Je demande les retouches de la soirée (entrée en raid, chargement) : une fois par minute au plus
@@ -517,7 +571,7 @@ function H.Whisper(n)
   C_Timer.After(RA().test and 0 or 3, function()
     for name, text in pairs(H.WhisperTexts(n)) do
       if RA().test or not SendChatMessage then ns.print("|cffece7d8" .. L["[essai]"] .. "|r " .. name .. " · " .. text)
-      else SendChatMessage(text, "WHISPER", nil, RA().WhisperName(name)) end
+      else for _, part in ipairs(RA().Chunks(text, 250)) do SendChatMessage(part, "WHISPER", nil, RA().WhisperName(name)) end end
     end
   end)
   return true
@@ -533,26 +587,27 @@ ns.on("PLAYER_TARGET_CHANGED", function()
   local _, plans = H.Plans()
   if not plans then return end
   local b = RA().BossFor("target", bossList(plans))
-  if b and b.n ~= session.targetN then session.targetN = b.n changed() end
+  local k = b and keyOf(plans[b.n])
+  if k and k ~= session.targetK then session.targetK = k session.leaderK = nil changed() end
 end)
 ns.on("ENCOUNTER_START", function(encounterId, name)
   session.inEncounter = true
   local _, plans = H.Plans()
   if plans then
     local b = RA().BossForEncounter(not ns.secret(encounterId) and encounterId or nil, ns.str(name), bossList(plans))
-    session.encounterN = b and b.n or nil
+    session.encounterK = b and keyOf(plans[b.n]) or nil
   end
   changed()
 end)
 ns.on("ENCOUNTER_END", function()
   session.inEncounter = false
-  session.encounterN = nil
+  session.encounterK = nil
   changed()
 end)
 ns.on("PLAYER_REGEN_DISABLED", function() changed() end)
 ns.on("PLAYER_REGEN_ENABLED", function() changed() end)
 ns.on("GROUP_ROSTER_UPDATE", function()
-  if not (IsInRaid and IsInRaid()) then session.leaderN, session.targetN, session.encounterN = nil, nil, nil end
+  if not (IsInRaid and IsInRaid()) then session.leaderK, session.targetK, session.encounterK = nil, nil, nil end
   if C_Timer then C_Timer.After(5, function() H.AskEdits() end) end
   changed()
 end)
