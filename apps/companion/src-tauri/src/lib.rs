@@ -6,6 +6,8 @@ mod ctx;
 mod notify;
 mod runner;
 mod secrets;
+#[cfg(target_os = "linux")]
+mod token_file;
 mod tray;
 mod ui;
 mod update;
