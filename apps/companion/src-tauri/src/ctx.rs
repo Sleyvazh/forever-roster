@@ -29,6 +29,16 @@ pub struct Ctx {
     /// Une passe commencée sous une autre génération ne réinscrit pas son résultat.
     pub generation: AtomicU64,
     token: Mutex<Option<Option<String>>>,
+    /// Dernière lecture du coffre restée illisible (verrouillé, invite refusée) : relue au plus toutes les 2 minutes.
+    vault_failed_at: Mutex<Option<std::time::Instant>>,
+}
+
+/// Délai entre deux lectures d'un coffre illisible.
+const VAULT_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Faut-il relire le coffre ? Oui sans échec récent, sinon 2 minutes après le dernier.
+fn vault_retry_due(failed_at: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    failed_at.is_none_or(|t| now.duration_since(t) >= VAULT_RETRY)
 }
 
 /// Ce qui n'est pas enregistré : recalculé en continu.
@@ -79,6 +89,7 @@ impl Ctx {
             live: Mutex::new(Live::default()),
             generation: AtomicU64::new(0),
             token: Mutex::new(None),
+            vault_failed_at: Mutex::new(None),
         }
     }
 
@@ -143,11 +154,16 @@ impl Ctx {
             let loaded = known.clone().map_or(Loaded::Absent, Loaded::Token);
             return (known, loaded);
         }
+        let mut failed_at = self.vault_failed_at.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        if !vault_retry_due(*failed_at, now) {
+            return (None, Loaded::Unreadable);
+        }
         let loaded = crate::secrets::load();
         match &loaded {
             Loaded::Token(t) => *cache = Some(Some(t.clone())),
             Loaded::Absent => *cache = Some(None),
-            Loaded::Unreadable => {}
+            Loaded::Unreadable => *failed_at = Some(now),
         }
         let token = if let Loaded::Token(t) = &loaded { Some(t.clone()) } else { None };
         (token, loaded)
@@ -158,6 +174,7 @@ impl Ctx {
             Some(t) => crate::secrets::store(t),
             None => crate::secrets::clear(),
         }
+        *self.vault_failed_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.map(str::to_string));
     }
 
@@ -180,5 +197,20 @@ impl Ctx {
             }),
             None => preferred(&live.installs, game).cloned(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Coffre illisible : relu au plus toutes les 2 minutes (une invite du coffre ne revient pas toutes les 5 s)
+    #[test]
+    fn coffre_illisible_relu_toutes_les_2_min() {
+        let t0 = std::time::Instant::now();
+        assert!(vault_retry_due(None, t0));
+        assert!(!vault_retry_due(Some(t0), t0 + std::time::Duration::from_secs(5)));
+        assert!(!vault_retry_due(Some(t0), t0 + std::time::Duration::from_secs(119)));
+        assert!(vault_retry_due(Some(t0), t0 + std::time::Duration::from_secs(120)));
     }
 }
