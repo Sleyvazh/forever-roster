@@ -215,12 +215,26 @@ function RA.StartTest()
     { label = L["Moutons"], names = { "Sylvaë", "Ilyra" }, text = "" }, -- nolocale
     { label = L["Interruptions"], names = { m }, text = L["les soigneurs d'abord"] },
   } }
+  -- Plan des soins (1.8.0) : plan de base et plan propre de Ragnaros sur les joueurs fictifs ; moi, malédictions seulement
+  local function hl(name, tanks, groups, dispels, note, only)
+    local d = {}
+    for _, x in ipairs(dispels) do d[x] = true end
+    return { name = name, tanks = tanks, groups = groups, dispels = d, note = note or "", dispelOnly = only or false }
+  end
+  local heals = { plans = {
+    [0] = { n = 0, boss = "", npcIds = {}, version = 0, lines = {
+      hl("Nyssaël", { "Gorrak" }, { 1 }, { "magic" }, L["Bouclier sur Gorrak avant le pull"]), hl("Grumdal", { "Brakka" }, { 2 }, { "disease" }), -- nolocale
+      hl("Mirelle", {}, { 1, 2 }, { "poison" }), hl(m, {}, {}, { "curse" }, L["Décurse le groupe 2 en priorité"], true) } },
+    [1] = { n = 1, boss = "Ragnaros", encounterId = 672, npcIds = { 11502 }, version = 0, lines = {
+      hl("Nyssaël", { "Gorrak", "Brakka" }, {}, { "magic" }), hl("Grumdal", {}, { 1 }, { "disease" }), hl("Mirelle", {}, { 2 }, {}), -- nolocale
+      hl(m, {}, {}, { "curse" }, L["Décurse le groupe 2 en priorité"], true) } },
+  } }
   RA.test = {
     members = members, handover = {}, log = { loot = {} }, sheet = raggy,
     send = T.send, award = T.award, trade = T.trade,
     data = {
       entry = { raid = { id = "essai", name = L["Raid d'essai"] .. " · Molten Core", time = time(), loot = "softres" }, group = { name = L["Groupe d'essai"] } },
-      loot = "softres", consumables = CONSUMABLES, bosses = { raggy, domo }, council = { m, "Gorrak", "Nyssaël" }, roster = roster, -- nolocale
+      loot = "softres", consumables = CONSUMABLES, bosses = { raggy, domo }, council = { m, "Gorrak", "Nyssaël" }, roster = roster, heals = heals, -- nolocale
       counts = counts, tracking = true, sharers = sharers,
       reserves = {
         [ITEM.ring.id] = { { name = m, bonus = 0 }, { name = "Gorrak", bonus = 20 }, { name = "Vesper", bonus = 10 } },

@@ -5552,12 +5552,86 @@ local function healsSim()
   -- Rien de cassé : fiches de boss toujours reconnues
   TGT = "Ragnaros"
   assert(RA.BossFor("target", { { name = "Ragnaros", encounterId = 672, npcIds = { 11502 } } }), "reconnaissance commune des boss")
+  -- j. Le cadre (HealsUI.lua, NoteFrame.lua) : masqué par défaut, contenu selon le rôle, apparence, Options, onglet
+  local HU, NF = ns.HealsUI, ns.NoteFrame
+  local function readRows(fill)
+    local out = {}
+    fill({ Header = function(t) out[#out + 1] = { text = t, buttons = {} } end, Add = function(t, b) out[#out + 1] = { text = t or "", buttons = b or {} } end, Reset = function() end, Done = function() end })
+    return out
+  end
+  local function hasRow(rows, text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return r end end end
+  local function hasButton(rows, label) for _, r in ipairs(rows) do for _, b in ipairs(r.buttons) do if b[1] == label then return b end end end end
+  ForeverRosterDB.heals, ForeverRosterDB.looks = nil, nil
+  H.ResetSession()
+  TGT = nil
+  HU.Preview(false)
+  HU.Update()
+  assert(not HU.Note():IsShown(), "cadre masqué par défaut, même avec un plan")
+  HU.Config().shown = true
+  HU.Update()
+  assert(HU.Note():IsShown() and HU.Note().frame.title:GetText() == "Soins · Plan de base", "cadre activé : plan de base")
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  assert(HU.Note().frame.title:GetText() == "Soins · Ragnaros", "le cadre suit le boss ciblé")
+  H.ResetSession()
+  local title, source, rows = HU.Content()
+  assert(rows[1].label == "Tu soignes" and rows[1].value:find("Gorrak") and source == "plan de base", "soigneur : ma consigne")
+  local realName = UnitName
+  UnitName = function(u) if u == "player" then return "Vesper" end return realName(u) end
+  title, source, rows = HU.Content()
+  assert(rows[1].label == "Te soignent" and rows[1].value:find("Lysia"), "DPS du groupe 2 : qui le soigne")
+  UnitName = realName
+  rows = select(3, HU.Content("raid"))
+  assert(#rows >= 3, "plan du raid en lignes")
+  HU.Config().shown = nil
+  -- Apparence : un réglage à la main passe en « Personnalisé » ; « Réinitialiser l'apparence » remet tout
+  NF.Set("heals", "bgAlpha", 0.3)
+  assert(NF.Look("heals").theme == "custom" and NF.Look("heals").bgAlpha == 0.3, "réglage à la main : Personnalisé")
+  NF.Step("heals", "size", 100)
+  assert(NF.Look("heals").size == 24, "taille bornée")
+  NF.ApplyTheme("heals", "epure")
+  assert(NF.Look("heals").bgAlpha == 0 and NF.Look("heals").border == "none", "thème Épuré")
+  NF.Reset("heals")
+  assert(NF.Look("heals").theme == "forever" and NF.Look("heals").bgAlpha == NF.DEFAULT.bgAlpha and ForeverRosterDB.looks.heals == nil, "apparence réinitialisée")
+  -- Options : section du plan des soins et aperçu ; l'aperçu s'arrête en quittant les Options
+  local opts = readRows(HU.FillOptions)
+  assert(hasRow(opts, "Plan des soins") and hasRow(opts, "Afficher le cadre") and hasRow(opts, "Opacité du fond : 94 %") and hasButton(opts, "Réinitialiser l'apparence"), "Options du plan des soins")
+  HU.Preview(true)
+  assert(HU.Note():IsShown(), "aperçu pendant les Options")
+  HU.Preview(false)
+  assert(not HU.Note():IsShown(), "aperçu arrêté")
+  -- Onglet « Soins » du chef : grille, envoi, annonce ; un absent avec « Remplacer par… »
+  local tab = readRows(HU.FillTab)
+  assert(hasRow(tab, "Retouche du plan des soins") and hasButton(tab, "Annoncer au raid") and hasButton(tab, "Chuchoter à ceux sans l'addon"), "onglet Soins du chef")
+  assert(hasButton(tab, "Gorrak") and hasButton(tab, "G1"), "cases : tanks et groupes")
+  assert(hasRow(tab, "Dorine n'est pas dans le raid.") or hasRow(tab, "Plan : "), "absent signalé")
   for name, v in pairs(keep) do
     if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
   end
   ForeverRosterDB.healEdits = nil
 end
 healsSim()
+-- 10 bis. Raid d'essai : un plan des soins d'exemple, l'onglet « Soins » et « Envoyer au raid » sans rien envoyer
+do
+  local RA, H, HU = ns.Raid, ns.Heals, ns.HealsUI
+  local keepG, keepR = IsInGroup, IsInRaid
+  IsInGroup, IsInRaid = function() return false end, function() return false end
+  assert(RA.StartTest(), "raid d'essai lancé")
+  local id, plans = H.Plans()
+  assert(id == "essai" and plans[0] and plans[1] and plans[1].boss == "Ragnaros", "plan d'exemple du raid d'essai")
+  assert(ns.UI.NavVisible("soins"), "onglet Soins visible pendant le raid d'essai")
+  local sentBefore = 0
+  local realSend = C_ChatInfo
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function() sentBefore = sentBefore + 1 return 0 end }
+  H.Edit(0)
+  H.Toggle(0, "Mirelle", "group:2")
+  assert(H.Send(), "envoyé (raid d'essai)")
+  assert(sentBefore == 0, "rien ne part aux autres joueurs pendant le raid d'essai")
+  C_ChatInfo = realSend
+  RA.StopTest()
+  IsInGroup, IsInRaid = keepG, keepR
+  ForeverRosterDB.healEdits, ForeverRosterDB.heals = nil, nil
+end
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",

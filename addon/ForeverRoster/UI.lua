@@ -38,6 +38,7 @@ local TABS = {
   { key = "raids", label = N("Raids"), icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01" },
   { key = "enraid", label = N("En raid"), icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", sub = true },
   { key = "compo", label = N("Compo"), icon = "Interface\\Icons\\Ability_Warrior_RallyingCry", sub = true },
+  { key = "soins", label = N("Soins"), icon = "Interface\\Icons\\Spell_Holy_FlashHeal", sub = true }, -- plan des soins (1.8.0)
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
   { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
   { key = "synchro", label = N("Synchro"), icon = "Interface\\Icons\\INV_Letter_15" },
@@ -670,6 +671,8 @@ refreshers.options = function(p)
   rows.Add(L["Transmettre au site les inscriptions de la guilde"] ..
     "\n" .. INK .. L["Officiers avec Roster Companion."] .. "|r",
     { switch(relaying, function() if relaying then ForeverRosterDB.relaying = false else ForeverRosterDB.relaying = nil end U.Refresh() end) })
+  -- Plan des soins (1.8.0) : le cadre, son contenu et son apparence
+  if ns.HealsUI then ns.HealsUI.FillOptions(rows) end
   rows.Done()
 end
 
@@ -774,13 +777,24 @@ refreshers.accueil = function(p)
   rows.Done()
 end
 
-local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo,
+-- Plan des soins (1.8.0, HealsUI.lua) : retouche par le chef et ses assistants, annonce, chuchotements
+local function buildSoins(p)
+  pageHint(p, L["Le plan des soins du raid, préparé sur le site. Le chef et ses assistants le retouchent ici ; « Envoyer au raid » met à jour le cadre de chacun."])
+  p.list = list(p, -40)
+end
+refreshers.soins = function(p)
+  p.list.Reset()
+  if ns.HealsUI then ns.HealsUI.FillTab(p.list) end
+  p.list.Done()
+end
+local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins,
   patrons = buildPatrons, options = buildOptions, bis = buildBis }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
 -- officiers d'un groupe, ou quand une compo est chargée
 local function visible(t)
   if t.key == "enraid" then return IsInRaid and IsInRaid() or false end
+  if t.key == "soins" then return (((IsInRaid and IsInRaid()) or (ns.Raid and ns.Raid.test ~= nil)) and ns.Heals and ns.Heals.Plans() ~= nil) or false end
   if t.key == "compo" then
     local lead = (IsInGroup and IsInGroup()) and ((UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")))
     return lead or amOfficer() or (ns.Compo and ns.Compo.Get() ~= nil) or false
@@ -873,6 +887,8 @@ local function buildMain()
   -- Redimensionnable, taille gardée (Kit.resizable) ; les pages se remettent en page à la nouvelle taille
   K.resizable(main, "main", MIN_W, MIN_H, MAX_W, MAX_H, function() U.Refresh() end)
   main:SetScript("OnShow", function() ns.safe("Roster Companion", ns.Companion.AutoRefresh, "window") U.Refresh() end)
+  -- Fenêtre fermée : plus d'aperçu du cadre du plan des soins
+  main:HookScript("OnHide", function() if ns.HealsUI then ns.safe(N("affichage"), ns.HealsUI.Preview, false) end end)
   layoutNav()
 end
 
@@ -882,6 +898,8 @@ function U.Refresh()
   ns.safe(N("affichage"), layoutNav)
   local fn = refreshers[tab]
   if fn then ns.safe(N("affichage"), fn, pages[tab]) end
+  -- Plan des soins : aperçu du cadre tant que les Options sont ouvertes
+  if ns.HealsUI then ns.safe(N("affichage"), ns.HealsUI.Preview, tab == "options") end
 end
 
 -- Ouvre la fenêtre sur une page : celle demandée (barre latérale, /fr enraid…), sinon En raid dans un groupe de raid, sinon la
@@ -897,7 +915,7 @@ function U.Show(tab)
   for _, t in ipairs(TABS) do
     local on = t.key == tab
     if on then pages[t.key]:Show() main:SetWindowTitle("Forever Roster  ·  " .. L[t.label]) else pages[t.key]:Hide() end
-    main.tabs[t.key]:SetOn(on or (t.key == "raids" and (tab == "enraid" or tab == "compo")))
+    main.tabs[t.key]:SetOn(on or (t.key == "raids" and (tab == "enraid" or tab == "compo" or tab == "soins")))
   end
   front(main)
   if main:IsShown() then U.Refresh() else main:Show() end
