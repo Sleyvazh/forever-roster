@@ -33,3 +33,18 @@ everyone: targeted boss / This plan » obscur.
   séparé du dessin pour les tests.
 - Case « impossible » : grisée (le jeu n'a pas de motif hachuré prêt à l'emploi) ; coche : texture de case à cocher du jeu.
 - Largeurs des colonnes adaptées à la largeur de la fenêtre (minimums).
+
+## Après la relecture finale (même version 1.8.1)
+- « Montrer ce plan à tout le raid » seulement pour un plan que le raid a déjà (venu du site ou envoyé) : pour un boss
+  sans plan propre ou un plan créé en jeu pas encore envoyé, le bouton est caché (sinon le choix partait vide et le raid
+  perdait le plan affiché).
+- Case assignée que la ligne ou la classe ne permet pas (remplaçant d'une autre classe) : dorée avec contour orange,
+  signalée sous la grille, et un clic l'enlève.
+- Groupes affichés : aussi le plus haut groupe occupé dans le raid ou cité dans le plan.
+- L'onglet se redessine tout seul quand le plan change (envoi d'un assistant, choix du chef), et à chaque changement
+  de taille de la fenêtre.
+- Fenêtre étroite : grille ajustée (40 joueurs, 3 tanks tiennent au plus étroit), pastilles seules en tête des
+  dissipations avec leurs noms sur une ligne à part, barre d'envoi sur deux lignes si besoin, textes qui passent à la
+  ligne pris en compte.
+- Pastilles et flèche de liste en petites textures du jeu (la police n'a pas ● ni ▾) ; pas de ☐ ☑ ⚠.
+- Corrigé de 1.8.0 : les listes « Remplacer par… » et « + Ajouter un joueur du raid » ne s'ouvraient pas.

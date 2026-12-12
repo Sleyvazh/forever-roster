@@ -114,7 +114,8 @@ function HU.Preview(on)
   preview = on
   HU.Update()
 end
-H.OnChange(function() HU.Update() end)
+-- Un changement du plan (envoi d'un assistant, choix du chef, retouche) : le cadre et l'onglet « Soins » s'il est ouvert
+H.OnChange(function() HU.Update() if ns.UI and ns.UI.RefreshSoins then ns.UI.RefreshSoins() end end)
 ns.on("PLAYER_REGEN_DISABLED", function() noteFrame():SetCombat(true) end)
 ns.on("PLAYER_REGEN_ENABLED", function() noteFrame():SetCombat(false) end)
 ns.on("PLAYER_ENTERING_WORLD", function() HU.Update() end)
@@ -188,7 +189,7 @@ end
 --------------------------------------------------------------------------------------------------------------------
 -- Sous-onglet « Soins » : retouche (chef et assistants), annonce et chuchotements
 --------------------------------------------------------------------------------------------------------------------
-local tabSel -- plan choisi dans l'onglet : { n = numéro } ou { boss = fiche de boss sans plan propre }
+local tabSel -- clé du plan choisi dans l'onglet (même boss après l'envoi, même si son numéro change)
 local function sortedPlans(plans)
   local list = {}
   for n in pairs(plans) do list[#list + 1] = n end
@@ -209,21 +210,31 @@ local function inRaid(name)
   for _, n in ipairs(raidMembers()) do if first(n) == first(name) then return true end end
   return false
 end
--- Groupes du raid : selon le nombre de joueurs (2 au moins, 8 au plus)
-local function groupsCount()
+-- Groupes affichés : selon le nombre de joueurs, mais aussi le plus haut groupe occupé dans le raid ou cité dans le plan
+-- (2 au moins, 8 au plus)
+local function groupsCount(plan)
   local n = RA().test and #(RA().test.members or {}) or (GetNumGroupMembers and GetNumGroupMembers() or 0)
-  return math.max(2, math.min(8, math.ceil(n / 5)))
+  local most = math.ceil(n / 5)
+  if not RA().test then
+    for i = 1, n do
+      local _, _, sub = GetRaidRosterInfo(i)
+      if type(sub) == "number" and sub > most then most = sub end
+    end
+  end
+  for _, l in ipairs(plan.lines) do for _, g in ipairs(l.groups or {}) do if g > most then most = g end end end
+  return math.max(2, math.min(8, most))
 end
 -- Plans proposés : ceux du raid, ceux créés en jeu pas encore envoyés, puis les boss des fiches sans plan propre
 local function entriesOf(plans)
   local entries, keys = {}, {}
-  for _, n in ipairs(sortedPlans(plans)) do entries[#entries + 1] = { n = n, label = H.Title(n, plans[n]) } keys[H.KeyOf(plans[n])] = true end
+  local function add(e) entries[#entries + 1] = e keys[e.key] = true end
+  for _, n in ipairs(sortedPlans(plans)) do add({ n = n, key = H.KeyOf(plans[n]), label = H.Title(n, plans[n]) }) end
   for n, p in pairs(H.WorkPlans()) do
-    if not plans[n] and not keys[H.KeyOf(p)] then entries[#entries + 1] = { n = n, label = H.Title(n, p) } keys[H.KeyOf(p)] = true end
+    if not plans[n] and not keys[H.KeyOf(p)] then add({ n = n, key = H.KeyOf(p), label = H.Title(n, p) }) end
   end
   for _, sheet in ipairs(RA().Sheets and RA().Sheets() or {}) do
     local k = H.KeyOf({ n = 1, boss = sheet.name })
-    if not keys[k] then entries[#entries + 1] = { boss = sheet, label = sheet.name } keys[k] = true end
+    if not keys[k] then add({ boss = sheet, key = k, label = sheet.name }) end
   end
   return entries
 end
@@ -233,31 +244,32 @@ local CLASS_LABEL = { PRIEST = N("Prêtre"), PALADIN = N("Paladin"), DRUID = N("
   ROGUE = N("Voleur"), HUNTER = N("Chasseur"), WARLOCK = N("Démoniste") }
 
 -- Modèle de l'onglet (données seules, testables) : plans, colonnes titrées, lignes et état de chaque case, absents,
--- changements en attente, joueurs sans l'addon
+-- cases assignées impossibles, changements en attente, joueurs sans l'addon
 function HU.TabModel()
   local id, plans = H.Plans()
   if not id or not plans then return nil end
   local entries = entriesOf(plans)
   local idx
-  for i, e in ipairs(entries) do
-    if tabSel and ((tabSel.n and e.n == tabSel.n) or (tabSel.boss and e.boss and e.boss.name == tabSel.boss.name)) then idx = i end
-  end
+  for i, e in ipairs(entries) do if tabSel and e.key == tabSel then idx = i end end
   if not idx then
     local shown = H.Shown("auto")
     for i, e in ipairs(entries) do if e.n == shown then idx = i end end
     idx = idx or 1
-    tabSel = entries[idx]
+    tabSel = entries[idx].key
   end
-  local n = tabSel.n
+  local entry = entries[idx]
+  local n = entry.n
   local plan = (n and (H.Working(n) or plans[n])) or plans[0] or { lines = {} }
   local shownN, src = H.Shown("auto")
-  local m = { entries = entries, index = idx, title = entries[idx].label, canEdit = H.CanEdit(), shownToAll = src == "leader" and shownN == n and n ~= nil,
-    columns = {}, rows = {}, absents = {}, absentTanks = {}, pending = H.Pending(), noAddon = {} }
+  local canEdit = H.CanEdit()
+  local m = { entries = entries, index = idx, entry = entry, title = entry.label, canEdit = canEdit,
+    canShowToAll = canEdit and n ~= nil and plans[n] ~= nil, shownToAll = src == "leader" and shownN == n and n ~= nil,
+    columns = {}, rows = {}, absents = {}, absentTanks = {}, odd = {}, pending = H.Pending(), noAddon = {} }
   -- Colonnes : tanks du plan (dans l'ordre), groupes du raid, dissipations
   local tanks, seen = {}, {}
   for _, l in ipairs(plan.lines) do for _, t in ipairs(l.tanks) do if not seen[first(t)] then seen[first(t)] = true tanks[#tanks + 1] = t end end end
   for i, t in ipairs(tanks) do m.columns[#m.columns + 1] = { key = "tank:" .. t, kind = "tank", label = t, sub = L("tank %d", i) } end
-  for g = 1, groupsCount() do m.columns[#m.columns + 1] = { key = "group:" .. g, kind = "group", label = tostring(g) } end
+  for g = 1, groupsCount(plan) do m.columns[#m.columns + 1] = { key = "group:" .. g, kind = "group", label = tostring(g) } end
   for _, d in ipairs(H.DISPELS) do m.columns[#m.columns + 1] = { key = "dispel:" .. d, kind = "dispel", label = L[H.DISPEL_LABEL[d]], dispel = d } end
   -- Lignes : soigneurs, puis « dissipations seulement »
   local ordered = {}
@@ -267,19 +279,23 @@ function HU.TabModel()
     local present = inRaid(l.name)
     local file = rosterOf(l.name)
     local r = { name = l.name, cls = file, classLabel = file and CLASS_LABEL[file] and L[CLASS_LABEL[file]] or nil, absent = not present, dispelOnly = l.dispelOnly, cells = {} }
+    local anyOdd = false
     for _, c in ipairs(m.columns) do
-      local state
-      if l.dispelOnly and c.kind ~= "dispel" then state = "none"
-      elseif c.kind == "dispel" and file and CAN[file] and not CAN[file][c.dispel] then state = "na"
-      elseif c.kind == "dispel" and file and not CAN[file] then state = "na"
-      else
-        local on = H.Has(l, c.key)
-        state = on and (present and "on" or "warn") or "off"
-      end
-      r.cells[c.key] = { state = state, changed = n ~= nil and state ~= "none" and state ~= "na" and H.IsChanged(n, l.name, c.key) or false }
+      -- Impossible : soins pour une ligne « dissipations seulement », ou dissipation que la classe (connue) ne fait pas
+      local cannot = (l.dispelOnly and c.kind ~= "dispel") or (c.kind == "dispel" and file ~= nil and not (CAN[file] and CAN[file][c.dispel]))
+      local state, odd
+      if H.Has(l, c.key) then
+        state = present and "on" or "warn"
+        odd = cannot or nil -- assigné quand même (remplaçant d'une autre classe) : signalé, et on peut l'enlever
+        anyOdd = anyOdd or cannot
+      elseif l.dispelOnly and c.kind ~= "dispel" then state = "none"
+      elseif cannot then state = "na"
+      else state = "off" end
+      r.cells[c.key] = { state = state, odd = odd, changed = n ~= nil and state ~= "none" and state ~= "na" and H.IsChanged(n, l.name, c.key) or false }
     end
     m.rows[#m.rows + 1] = r
     if not present then m.absents[#m.absents + 1] = l.name end
+    if anyOdd then m.odd[#m.odd + 1] = l.name end
   end
   for _, t in ipairs(tanks) do if not inRaid(t) then m.absentTanks[#m.absentTanks + 1] = t end end
   -- Joueurs du plan, dans le raid, sans réponse de version
@@ -295,10 +311,17 @@ function HU.TabModel()
 end
 function HU.SelectPlan(i)
   local m = HU.TabModel()
-  if m and m.entries[i] then tabSel = m.entries[i] end
+  if m and m.entries[i] then tabSel = m.entries[i].key end
   if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end
--- Clic sur une case : un boss sans plan propre reçoit le sien (copie de la base) au premier changement
+-- Numéro du plan choisi ; un boss sans plan propre reçoit le sien (copie de la base) au premier changement
+local function editable(m)
+  if m.entry.n then return m.entry.n end
+  local n, p = H.Edit(nil, m.entry.boss)
+  if p then tabSel = H.KeyOf(p) end
+  return n
+end
+HU.Editable = editable
 function HU.Click(name, key)
   local m = HU.TabModel()
   if not m or not m.canEdit then return false end
@@ -308,16 +331,17 @@ function HU.Click(name, key)
       if not cell or cell.state == "na" or cell.state == "none" then return false end
     end
   end
-  if tabSel.boss then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
-  H.Toggle(tabSel.n, name, key)
+  local n = editable(m)
+  if not n then return false end
+  H.Toggle(n, name, key)
   if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
   return true
 end
+-- Seulement un plan que le raid a déjà (envoyé ou venu du site) : sinon le choix partirait vide et le raid perdrait le plan affiché
 function HU.SetShownToAll(on)
   local m = HU.TabModel()
-  if not m or not m.canEdit then return false end
-  if on and not tabSel.n then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
-  H.SetLeaderPick(on and tabSel.n or nil)
+  if not m or not m.canShowToAll then return false end
+  H.SetLeaderPick(on and m.entry.n or nil)
   if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
   return true
 end
@@ -326,7 +350,11 @@ end
 -- Dessin de l'onglet : barre du haut, grille qui défile, légende, absents, envoi, joueurs sans l'addon
 --------------------------------------------------------------------------------------------------------------------
 local WHITE, CHECK = "Interface\\Buttons\\WHITE8x8", "Interface\\Buttons\\UI-CheckBox-Check"
-local DISPEL_RGB = { magic = { 0.235, 0.549, 1 }, curse = { 0.651, 0.302, 1 }, poison = { 0.184, 0.702, 0.267 }, disease = { 0.722, 0.525, 0.18 } }
+local ORANGE = { 0.94, 0.71, 0.24 }
+-- Flèche de liste et pastilles de couleur en petites textures (la police du jeu n'a pas ▾ ni ●)
+local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
+local DISPEL_RGB = { magic = { 60, 140, 255 }, curse = { 166, 77, 255 }, poison = { 47, 179, 68 }, disease = { 184, 134, 46 } }
+local function swatch(d) local c = DISPEL_RGB[d] return ("|T%s:9:9:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(WHITE, c[1], c[2], c[3]) end
 local function fs(parent, size, color)
   local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   if size then pcall(f.SetFont, f, (GameFontHighlight and GameFontHighlight.GetFont and select(1, GameFontHighlight:GetFont())) or "Fonts\\FRIZQT__.TTF", size, "") end
@@ -342,7 +370,7 @@ local function box(parent, w, h)
   b.mark = fs(b, 13) b.mark:SetPoint("CENTER") b.mark:SetJustifyH("CENTER")
   return b
 end
--- Une case : état (on, off, na, warn, none), changé (contour vert)
+-- Une case : état (on, off, na, warn, none), impossible mais assignée (contour orange), changé (contour vert)
 local function paint(b, cell, enabled)
   local st = cell and cell.state or "none"
   b:Show()
@@ -353,16 +381,18 @@ local function paint(b, cell, enabled)
   elseif st == "warn" then b:SetBackdropColor(0, 0, 0, 0) b.mark:SetText("|cfff0b43c!|r")
   elseif st == "na" then b:SetBackdropColor(0.14, 0.17, 0.28, 0.9)
   else b:SetBackdropColor(0.04, 0.06, 0.13, 1) end
-  if cell.changed then b:SetBackdropBorderColor(0.31, 0.83, 0.37, 1)
-  elseif st == "warn" then b:SetBackdropBorderColor(0.94, 0.71, 0.24, 1)
+  if cell.odd or st == "warn" then b:SetBackdropBorderColor(ORANGE[1], ORANGE[2], ORANGE[3], 1)
+  elseif cell.changed then b:SetBackdropBorderColor(0.31, 0.83, 0.37, 1)
   elseif st == "na" then b:SetBackdropBorderColor(0.14, 0.17, 0.28, 1)
   else b:SetBackdropBorderColor(0.24, 0.27, 0.38, 1) end
   b:SetEnabled(enabled and st ~= "na")
 end
+-- Liste déroulante : K.choices attend des champs nommés
+local function menuItem(label, selected, fn) return { label = label, color = GOLDC, selected = selected or false, onClick = fn } end
 
 -- Largeurs de la grille pour une largeur donnée : complète, réduite, puis ajustée à la fenêtre (40 joueurs dans une fenêtre
 -- étroite : groupes pour 1 part, tanks et dissipations pour 2). La barre d'envoi tient sur une ligne seulement si la place suffit.
-local ADD_W, FOOT_W = 200, 332
+local ADD_W, FOOT_W, SHOW_W = 200, 332, 236
 function HU.Layout(width, nT, nG)
   local function total(l) return l.name + nT * l.tank + nG * l.group + 4 * l.dispel + 2 * l.gap end
   local lay = { name = 170, tank = 66, group = 30, dispel = 72, gap = 16 }
@@ -385,16 +415,16 @@ function HU.BuildTab(p)
   local top = -40
   p.empty = fs(p) p.empty:SetPoint("TOPLEFT", 10, top) p.empty:SetWidth(500)
   -- Barre du haut : plan (liste) et « Montrer ce plan à tout le raid »
-  p.planLabel = fs(p) p.planLabel:SetPoint("TOPLEFT", 10, top - 6) p.planLabel:SetText(L["Plan"])
-  p.planBtn = K.button(p, "", 200, nil) p.planBtn:SetPoint("LEFT", p.planLabel, "RIGHT", 10, 0)
+  p.planLabel = fs(p) p.planLabel:SetPoint("TOPLEFT", 10, top - 6) p.planLabel:SetText(L["Plan :"])
+  p.planBtn = K.button(p, "", 200, nil) p.planBtn:SetPoint("LEFT", p.planLabel, "RIGHT", 8, 0)
   p.planBtn:SetScript("OnClick", function(self)
     local m = HU.TabModel()
     if not m then return end
     local items = {}
-    for i, e in ipairs(m.entries) do items[#items + 1] = { e.label, GOLDC, i == m.index, function() HU.SelectPlan(i) end } end
+    for i, e in ipairs(m.entries) do items[#items + 1] = menuItem(e.label, i == m.index, function() HU.SelectPlan(i) end) end
     K.choices(self, items)
   end)
-  p.showAll = K.statusButton(p) p.showAll:SetSize(250, K.tall(22)) p.showAll:SetPoint("TOPRIGHT", -24, top)
+  p.showAll = K.statusButton(p) p.showAll:SetSize(SHOW_W, K.tall(22)) p.showAll:SetPoint("TOPRIGHT", -24, top)
   p.showAll:SetScript("OnClick", function() local m = HU.TabModel() if m then HU.SetShownToAll(not m.shownToAll) end end)
   -- Grille qui défile
   local sf, bar = K.scrollFrame(p)
@@ -437,19 +467,29 @@ function HU.RefreshTab(p)
     return
   end
   p.empty:Hide()
-  p.planBtn:SetText(m.title .. " ▾")
-  K.styleStatus(p.showAll, (m.shownToAll and "☑ " or "☐ ") .. L["Montrer ce plan à tout le raid"], GOLDC, m.shownToAll)
-  if m.canEdit then p.showAll:Show() else p.showAll:Hide() end
+  -- Barre du haut : la liste des plans rétrécit pour laisser la place au bouton de droite
+  local pw = p.GetWidth and p:GetWidth()
+  pw = (type(pw) == "number" and pw > 100) and pw or 584
+  p.planBtn:SetText(m.title .. ARROW)
+  p.planBtn:SetWidth(m.canShowToAll and math.max(120, math.min(200, pw - 24 - SHOW_W - 10 - 60)) or 200)
+  K.styleStatus(p.showAll, L["Montrer ce plan à tout le raid"], GOLDC, m.shownToAll)
+  if m.canShowToAll then p.showAll:Show() else p.showAll:Hide() end
   local look = NF.Look(KEY)
   local sw = p.sf.GetWidth and p.sf:GetWidth()
   local width = (type(sw) == "number" and sw > 100) and (sw - 8) or 540
   body:SetWidth(width)
-  local function text(s, x, y, w, color, size)
+  local function text(s, x, y, w, color, size, justify)
     local t = take(p, "texts", function() return fs(body) end)
     pcall(t.SetFont, t, "Fonts\\FRIZQT__.TTF", size or 12, "")
     t:ClearAllPoints() t:SetPoint("TOPLEFT", x, -y) t:SetWidth(w or 300) t:SetText(s)
+    t:SetJustifyH(justify or "LEFT") -- un texte réutilisé ne garde pas l'alignement de son usage précédent
     if color then t:SetTextColor(color[1], color[2], color[3]) else t:SetTextColor(0.925, 0.906, 0.847) end
     return t
+  end
+  -- Hauteur réelle d'un texte qui passe à la ligne (au moins min)
+  local function tall(t, min)
+    local h = t.GetStringHeight and t:GetStringHeight()
+    return math.max(min, (type(h) == "number" and h or 0) + 10)
   end
   local function btn(label, w, x, y, fn, gold)
     local b = take(p, "buttons", function() return K.statusButton(body) end)
@@ -475,34 +515,31 @@ function HU.RefreshTab(p)
   end
   local y = 4
   -- Titres des blocs, puis des colonnes
-  local GOLDT = { K.C.gold[1], K.C.gold[2], K.C.gold[3] }
+  local GOLDT, GREY = { K.C.gold[1], K.C.gold[2], K.C.gold[3] }, { 0.6, 0.64, 0.71 }
   local blocks = { tank = L["Tanks"], group = L["Groupes"], dispel = L["Dissipations"] }
   local firstOf, lastOf = {}, {}
   for i, c in ipairs(m.columns) do firstOf[c.kind] = firstOf[c.kind] or i lastOf[c.kind] = i end
-  for kind, label in pairs(blocks) do
+  for _, kind in ipairs({ "tank", "group", "dispel" }) do
     if firstOf[kind] then
       local x0, x1 = xs[firstOf[kind]].x, xs[lastOf[kind]].x + xs[lastOf[kind]].w
-      local t = text(label, x0, y, x1 - x0, GOLDT, 11)
-      t:SetJustifyH("CENTER")
+      text(blocks[kind], x0, y, x1 - x0, GOLDT, 11, "CENTER")
     end
   end
   y = y + 18
   text(L["Soigneur"], 6, y + 6, nameW - 8, nil, 12)
-  -- Fenêtre étroite : les dissipations n'ont que leur pastille de couleur, leur nom passe dans une ligne sous les titres
-  local function dot(d) local rgb = DISPEL_RGB[d] return string.format("|cff%02x%02x%02x●|r", rgb[1] * 255, rgb[2] * 255, rgb[3] * 255) end
+  -- Colonnes de dissipation étroites : la pastille seule, les noms passent dans une ligne sous les titres
+  local dotsOnly = dispW < 80
   for i, c in ipairs(m.columns) do
     local label = c.label
-    if c.dispel then label = tight and dot(c.dispel) or (dot(c.dispel) .. " " .. c.label) end
-    local t = text(label, xs[i].x, y, xs[i].w, nil, (c.kind == "dispel" or tight) and 11 or 12)
-    t:SetJustifyH("CENTER")
-    if c.sub then local s2 = text(c.sub, xs[i].x, y + 14, xs[i].w, { 0.6, 0.64, 0.71 }, 10) s2:SetJustifyH("CENTER") end
+    if c.dispel then label = dotsOnly and swatch(c.dispel) or (swatch(c.dispel) .. " " .. c.label) end
+    text(label, xs[i].x, y, xs[i].w, nil, (c.kind == "dispel" or tight) and 11 or 12, "CENTER")
+    if c.sub then text(c.sub, xs[i].x, y + 14, xs[i].w, GREY, 10, "CENTER") end
   end
   y = y + 34
-  if tight then
+  if dotsOnly then
     local parts = {}
-    for _, d in ipairs(H.DISPELS) do parts[#parts + 1] = dot(d) .. " " .. L[H.DISPEL_LABEL[d]] end
-    local t = text(table.concat(parts, "   "), xs[1].x, y - 4, width - xs[1].x, { 0.6, 0.64, 0.71 }, 10)
-    t:SetJustifyH("RIGHT")
+    for _, d in ipairs(H.DISPELS) do parts[#parts + 1] = swatch(d) .. " " .. L[H.DISPEL_LABEL[d]] end
+    text(table.concat(parts, "   "), xs[1].x, y - 4, width - xs[1].x, GREY, 10, "RIGHT")
     y = y + 14
   end
   -- Lignes
@@ -525,9 +562,7 @@ function HU.RefreshTab(p)
       b:SetSize(cellW, cellH) b.check:SetSize(cellH + 2, cellH + 2)
       b:ClearAllPoints() b:SetPoint("TOPLEFT", xs[i].x + math.floor((xs[i].w - cellW) / 2), -(y + 2 + math.floor((22 - cellH) / 2)))
       paint(b, cell, m.canEdit)
-      if cell and cell.state == "none" then
-        local dot = text("·", xs[i].x, y + 4, xs[i].w, { 0.3, 0.33, 0.45 }) dot:SetJustifyH("CENTER")
-      end
+      if cell and cell.state == "none" then text("·", xs[i].x, y + 4, xs[i].w, { 0.3, 0.33, 0.45 }, 12, "CENTER") end
       local who, key = r.name, c.key
       b:SetScript("OnClick", function() HU.Click(who, key) end)
     end
@@ -535,62 +570,60 @@ function HU.RefreshTab(p)
   end
   -- Légende
   y = y + 6
-  text(INK .. L["Case dorée : assigné · case vide : clic pour assigner · contour vert : changé, pas encore envoyé · case grise : sa classe ne peut pas · « ! » : joueur pas dans le raid"] .. "|r", 6, y, width - 12, nil, 11)
-  y = y + 30
-  -- Absents : remplacer par un joueur du raid
+  y = y + tall(text(INK .. L["Case dorée : assignée · case vide : clic pour assigner · contour vert : changé, pas encore envoyé · case grise : sa classe ne peut pas · « ! » : joueur pas dans le raid"] .. "|r", 6, y, width - 12, nil, 11), 24)
+  -- Absents à remplacer, cases impossibles à enlever (chef et assistants)
   local function replaceMenu(who)
     return function(self)
       local items = {}
-      for _, mm in ipairs(raidMembers()) do items[#items + 1] = { mm, GOLDC, false, function() H.Replace(who, mm) ns.UI.Refresh() end } end
+      for _, mm in ipairs(raidMembers()) do items[#items + 1] = menuItem(mm, false, function() H.Replace(who, mm) ns.UI.Refresh() end) end
       K.choices(self, items)
     end
   end
+  local function banner(s, who)
+    local t = text("|cfff0b43c" .. s .. "|r", 6, y + 4, width - 170)
+    btn(L["Remplacer par…"], 150, width - 156, y, replaceMenu(who))
+    y = y + tall(t, 30)
+  end
   if m.canEdit then
-    for _, a in ipairs(m.absents) do
-      text("|cfff0b43c⚠ " .. L("%s n'est pas dans le raid : ses cases sont à donner à quelqu'un.", a) .. "|r", 6, y + 4, width - 170)
-      btn(L["Remplacer par…"], 150, width - 156, y, replaceMenu(a))
-      y = y + 30
+    for _, a in ipairs(m.absents) do banner(L("%s n'est pas dans le raid : ses cases sont à donner à quelqu'un.", a), a) end
+    for _, t in ipairs(m.absentTanks) do banner(L("%s n'est pas dans le raid (tank) : ses soigneurs sont à donner à un autre tank.", t), t) end
+    for _, o in ipairs(m.odd) do
+      y = y + tall(text("|cfff0b43c" .. L("Contour orange : %s ne peut pas le faire ; clic sur la case pour l'enlever.", o) .. "|r", 6, y + 4, width - 12), 26)
     end
-    for _, t in ipairs(m.absentTanks) do
-      text("|cfff0b43c⚠ " .. L("%s n'est pas dans le raid (tank) : ses soigneurs sont à donner à un autre tank.", t) .. "|r", 6, y + 4, width - 170)
-      btn(L["Remplacer par…"], 150, width - 156, y, replaceMenu(t))
-      y = y + 30
-    end
-    -- Envoi : « + Ajouter » à gauche, changements et boutons à droite ; au-dessus l'un de l'autre si la place manque
-    btn(L["+ Ajouter un joueur du raid ▾"], ADD_W, 6, y, function(self)
+    -- Envoi : « + Ajouter » à gauche, changements et boutons à droite ; l'un au-dessus de l'autre si la place manque
+    btn(L["+ Ajouter un joueur du raid"] .. ARROW, ADD_W, 6, y, function(self)
       local items = {}
       for _, mm in ipairs(raidMembers()) do
         local listed = false
         for _, l in ipairs(m.plan.lines) do if first(l.name) == first(mm) then listed = true end end
-        if not listed then items[#items + 1] = { mm, GOLDC, false, function()
-          if tabSel.boss then tabSel = { n = (H.Edit(nil, tabSel.boss)) } end
-          H.Add(tabSel.n, mm) ns.UI.Refresh()
-        end } end
+        if not listed then items[#items + 1] = menuItem(mm, false, function()
+          local mm2 = HU.TabModel()
+          local n = mm2 and editable(mm2)
+          if n then H.Add(n, mm) end
+          ns.UI.Refresh()
+        end) end
       end
       if #items > 0 then K.choices(self, items) end
     end)
     if not lay.footOneLine then y = y + 30 end
     if m.pending > 0 then
-      local t = text(GREEN .. L("%d changement(s)", m.pending) .. "|r", width - FOOT_W, y + 4, 94)
-      t:SetJustifyH("RIGHT")
+      text(GREEN .. L("%d changement(s)", m.pending) .. "|r", width - FOOT_W, y + 4, 94, nil, 12, "RIGHT")
       btn(L["Annuler"], 90, width - 232, y, function() H.Discard() ns.UI.Refresh() end)
       btn(L["Envoyer au raid"], 130, width - 136, y, function() H.Send() ns.UI.Refresh() end, true)
     else
-      local t = text(INK .. L["Aucun changement en attente."] .. "|r", width - FOOT_W, y + 4, FOOT_W - 6)
-      t:SetJustifyH("RIGHT")
+      text(INK .. L["Aucun changement en attente."] .. "|r", width - FOOT_W, y + 4, FOOT_W - 6, nil, 12, "RIGHT")
     end
     y = y + 36
-    if H.InEncounter() then text(INK .. L["Pendant la rencontre, l'envoi part à la fin du combat."] .. "|r", 6, y, width - 12) y = y + 20 end
+    if H.InEncounter() then y = y + tall(text(INK .. L["Pendant la rencontre, l'envoi part à la fin du combat."] .. "|r", 6, y, width - 12), 20) end
   end
   -- Joueurs sans l'addon : annonce et chuchotements
   if #m.noAddon > 0 then
-    text(L("%d joueur(s) du plan n'ont pas l'addon : %s", #m.noAddon, table.concat(m.noAddon, ", ")), 6, y + 4, width - 12)
-    y = y + 24
+    y = y + tall(text(L("Sans l'addon (%d) : %s", #m.noAddon, table.concat(m.noAddon, ", ")), 6, y + 4, width - 12), 24)
   end
   if m.canEdit then
     if H.InEncounter() then text(INK .. L["Pas d'annonce pendant une rencontre."] .. "|r", 6, y + 4, width - 12)
     else
-      local n = tabSel.n or 0
+      local n = m.entry.n or 0
       btn(L["Annoncer au raid"], 160, 6, y, function() H.Announce(n) end)
       btn(L["Leur chuchoter leur consigne"], 230, 172, y, function() H.Whisper(n) end)
     end

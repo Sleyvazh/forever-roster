@@ -926,6 +926,11 @@ function U.ShowCompo() U.Show("compo") end
 function U.ShowExport() U.Show("synchro") end
 function U.ShowGroup() U.Show("raids") end
 U.RefreshCompo = U.Refresh
+-- Plan des soins changé : l'onglet « Soins » se redessine s'il est affiché
+function U.RefreshSoins()
+  if not main or not main:IsShown() or ForeverRosterDB.tab ~= "soins" or not pages.soins then return end -- nolocale
+  ns.safe(N("affichage"), refreshers.soins, pages.soins)
+end
 U.RefreshGroup = U.Refresh
 
 -- Groupe changé : En raid et Compo paraissent ou disparaissent de la barre ; la page en cours se remet à jour

@@ -5697,7 +5697,7 @@ local function healsSim()
   local function row(mm, name) for _, r in ipairs(mm.rows) do if r.name == name then return r end end end
   assert(m.canEdit and m.title == "Plan de base", "modèle : plan de base, chef")
   assert(col(m, "tank:Gorrak") and col(m, "tank:Gorrak").kind == "tank" and col(m, "tank:Gorrak").sub == "tank 1", "colonne de tank titrée")
-  assert(col(m, "group:1") and col(m, "group:2") and not col(m, "group:3"), "5 joueurs : groupes 1 et 2")
+  assert(col(m, "group:1") and col(m, "group:2") and col(m, "group:3") and not col(m, "group:4"), "5 joueurs, Kaelis assise dans le groupe 3 : groupes 1 à 3")
   assert(col(m, "dispel:magic").label == "Magie" and col(m, "dispel:curse").dispel == "curse", "colonnes des dissipations")
   assert(row(m, "Tournicoti").cells["dispel:magic"].state == "na" and row(m, "Tournicoti").cells["dispel:curse"].state == "on", "druide : pas de magie")
   assert(row(m, "Lysia").cells["dispel:curse"].state == "na" and row(m, "Lysia").cells["tank:Gorrak"].state == "on", "prêtre : pas de malédiction")
@@ -5713,6 +5713,27 @@ local function healsSim()
   GetNumGroupMembers = function() return 40 end
   assert(col(HU.TabModel(), "group:8"), "40 joueurs : 8 groupes")
   GetNumGroupMembers = realCount
+  -- Un joueur assis dans le groupe 5, ou un groupe 6 dans le plan : leur colonne existe même à 5 joueurs
+  roster[4][3] = 5
+  assert(col(HU.TabModel(), "group:5") and not col(HU.TabModel(), "group:6"), "groupe 5 occupé : sa colonne")
+  roster[4][3] = 2
+  H.Toggle(0, "Lysia", "group:6", true)
+  assert(col(HU.TabModel(), "group:6"), "groupe 6 dans le plan : sa colonne")
+  H.Discard()
+  -- Case assignée que la classe ne peut pas faire (remplaçant d'une autre classe) : dorée, signalée, et on peut l'enlever
+  H.Toggle(0, "Tournicoti", "dispel:magic", true)
+  local odd = row(HU.TabModel(), "Tournicoti").cells["dispel:magic"]
+  assert(odd.state == "on" and odd.odd, "druide chargé de la magie : case cochée et signalée")
+  assert(HU.TabModel().odd[1] == "Tournicoti", "signalé sous la grille")
+  HU.Click("Tournicoti", "dispel:magic")
+  assert(not H.Has(H.Working(0) and (function() for _, l in ipairs(H.Working(0).lines) do if l.name == "Tournicoti" then return l end end end)(), "dispel:magic"), "case impossible enlevée d'un clic")
+  H.Discard()
+  -- Mise à jour en direct : un changement du plan redessine l'onglet
+  local redraws, realUI = 0, ns.UI
+  ns.UI = setmetatable({ RefreshSoins = function() redraws = redraws + 1 end }, { __index = realUI })
+  H.Discard()
+  assert(redraws == 1, "changement du plan : onglet redessiné")
+  ns.UI = realUI
   -- Clic : changé (contour), compte des changements ; une case impossible ne change rien
   assert(H.Working(0) == nil, "l'onglet affiche sans créer de copie de travail")
   HU.Click("Lysia", "group:1")
@@ -5733,8 +5754,14 @@ local function healsSim()
   HU.SelectPlan(3)
   m = HU.TabModel()
   assert(m.title == "Garr" and row(m, "Lysia").cells["tank:Gorrak"].state == "on", "boss sans plan propre : le plan de base")
+  -- « Montrer à tout le raid » : seulement pour un plan déjà envoyé (sinon le raid perdrait le plan affiché)
+  local hbBefore = #hsent
+  assert(not HU.TabModel().canShowToAll and HU.SetShownToAll(true) == false, "boss sans plan envoyé : pas d'affichage chez tous")
+  advance(1)
+  assert(#hsent == hbBefore, "rien envoyé au raid")
   HU.Click("Tournicoti", "group:2")
   assert(H.Pending() == 2, "plan propre de Garr créé au premier clic")
+  assert(not HU.TabModel().canShowToAll, "plan créé en jeu, pas encore envoyé : pas d'affichage chez tous")
   RA.Sheets = realSheets
   HU.SelectPlan(1)
   -- Tank absent : signalé
@@ -5753,7 +5780,34 @@ local function healsSim()
   local page = CreateFrame("Frame")
   HU.BuildTab(page)
   HU.RefreshTab(page)
-  assert(anyText("Tanks") and anyText("Groupes") and anyText("Dissipations") and anyText("Envoyer au raid") and anyText("Plan de base ▾"), "grille dessinée avec ses titres")
+  assert(anyText("Tanks") and anyText("Groupes") and anyText("Dissipations") and anyText("Envoyer au raid") and anyText("Plan de base"), "grille dessinée avec ses titres")
+  -- Menus : la liste des plans s'ouvre et change de plan ; « Remplacer par… » remplace l'absent
+  local realChoices, lastMenu = ns.Kit.choices, nil
+  ns.Kit.choices = function(a, items) lastMenu = realChoices(a, items) return lastMenu end
+  rawget(page.planBtn, "scripts").OnClick(page.planBtn)
+  assert(lastMenu and lastMenu.buttons[2]:IsShown(), "liste des plans ouverte")
+  rawget(lastMenu.buttons[2], "scripts").OnClick()
+  assert(HU.TabModel().title == "Ragnaros", "plan choisi dans la liste")
+  HU.SelectPlan(1)
+  HU.RefreshTab(page)
+  local replaceBtn
+  for _, b in ipairs(page.pool.buttons) do if b:IsShown() and rawget(b.label, "text") == "Remplacer par…" then replaceBtn = b end end
+  assert(replaceBtn, "bouton « Remplacer par… » pour l'absent")
+  lastMenu = nil
+  rawget(replaceBtn, "scripts").OnClick(replaceBtn)
+  assert(lastMenu, "menu des remplaçants ouvert")
+  rawget(lastMenu.buttons[1], "scripts").OnClick()
+  assert(H.Pending() >= 1 and not HU.TabModel().absents[1], "absent remplacé")
+  H.Discard()
+  ns.Kit.choices = realChoices
+  -- Textes réutilisés : un nom reprend l'alignement à gauche même si le texte servait avant à un titre centré
+  local justify = {}
+  for _, t in ipairs(page.pool.texts) do justify[t] = "CENTER" t.SetJustifyH = function(self, j) justify[self] = j end end
+  HU.RefreshTab(page)
+  for _, t in ipairs(page.pool.texts) do
+    if rawget(t, "text") == "Soigneur" then assert(justify[t] == "LEFT", "texte réutilisé : aligné à gauche") end
+    t.SetJustifyH = nil
+  end
   -- Largeurs : la grille tient dans la fenêtre, même à 40 joueurs (8 groupes) et 3 tanks, fenêtre par défaut ou au plus étroit
   for _, case in ipairs({ { 556, 3, 8 }, { 430, 3, 8 }, { 556, 2, 4 }, { 430, 4, 8 }, { 1000, 2, 8 } }) do
     local width, nT, nG = case[1], case[2], case[3]
@@ -5770,7 +5824,7 @@ local function healsSim()
   page.sf.GetWidth = function() return 438 end
   RA.test = { members = {} } for i = 1, 40 do RA.test.members[i] = "J" .. i end
   HU.RefreshTab(page)
-  assert(anyText("●|r Magie   |cff"), "fenêtre étroite : ligne des dissipations")
+  assert(anyText("|t Magie   |T"), "fenêtre étroite : ligne des dissipations")
   RA.test = nil page.sf.GetWidth = nil
   -- Sans droit : rien ne change
   roster[1][2] = 0
