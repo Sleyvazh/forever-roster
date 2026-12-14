@@ -8,6 +8,7 @@ import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
+import { tavernExport } from "../lib/tavern";
 import { exportHeals, HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "../lib/heals";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
@@ -190,7 +191,9 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     await bankExport(db, groupId, new Date(now)),
     // BiS en jeu (1.7.8) : W et V ; suivi des consommables (1.7.9) : U, seulement s'il est allumé dans la guilde ; les mêmes
     // pour tous les membres, signées
-    { bisLists, sources, ...(await trackingOf(db, groupId) && { consumableSharers: (await sharingCharacters(db, groupId)).map(c => c.name) }) });
+    { bisLists, sources, ...(await trackingOf(db, groupId) && { consumableSharers: (await sharingCharacters(db, groupId)).map(c => c.name) }),
+      // Taverne (1.10.0) : TB et TC, les mêmes pour tous les membres (le bloc reste signé) ; rien quand elle est coupée
+      ...await tavernExport(db, groupId, new Date(now)).then(tavern => tavern && { tavern }) });
   return { text, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };
 }
 

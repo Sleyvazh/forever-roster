@@ -91,35 +91,26 @@ export function duelLine(r: DuelReport): string {
 /**
  * Soldes pour l'addon. `players` : un joueur par entrée, avec ses prénoms (persos de la guilde) ; `dup` : un prénom que
  * porte aussi un autre joueur de la guilde (marqué `?`, pas de duel en jetons avec lui). `counted` / `refused` : duels
- * (identifiants) que le site a comptés ou refusés, pour l'accusé.
+ * (identifiants) que le site a comptés ou refusés, pour l'accusé ; `ackSince` : instant (secondes Unix) depuis lequel
+ * l'accusé est complet (tout duel enregistré par le site depuis lors y figure).
  */
 export interface TavernExport {
   season: number; seasonStart: number; nextGrant: number;
   players: { names: string[]; balance: number; duels: number; dup?: boolean }[];
-  counted: string[]; refused: string[];
+  counted: string[]; refused: string[]; ackSince: number;
 }
 
 const ackId = (id: string) => id.replace(/[;|,\s]/g, "");
 
 /**
- * `TB;<saison>;<début>;<prochain versement>;<prénom>+<prénom>[?]:<solde>:<duels>,…` puis `TC;<comptés>;<refusés>`. TB est
- * toujours écrite (sa présence veut dire « Taverne allumée »), même sans joueur ; TC aussi, vide au besoin. Dans `budget`
- * octets : les identifiants de TC d'abord (au plus la moitié), puis TB perd ses derniers joueurs.
+ * `TB;<saison>;<début>;<prochain versement>;<prénom>+<prénom>[?]:<solde>:<duels>,…` puis `TC;<comptés>;<refusés>;<depuis>`.
+ * TB est toujours écrite (sa présence veut dire « Taverne allumée »), même sans joueur ; TC aussi, vide au besoin. TC n'est
+ * jamais coupée (l'appelant la garde sous son plafond et règle `ackSince` en conséquence) ; `budget` octets au plus pour
+ * l'ensemble, et TB, qui vient après TC, perd ses derniers joueurs plutôt que de dépasser.
  */
 export function tavernLines(t: TavernExport, budget = MAX_TAVERN_BYTES): string[] {
-  const fit = (ids: string[], room: number) => {
-    const out: string[] = [];
-    let used = 0;
-    for (const id of ids.map(ackId).filter(Boolean)) {
-      if (used + bytes(id) + 1 > room) break;
-      out.push(id);
-      used += bytes(id) + 1;
-    }
-    return out;
-  };
-  const half = Math.floor(budget / 2);
-  const counted = fit(t.counted, half), refused = fit(t.refused, half - counted.reduce((n, x) => n + bytes(x) + 1, 0));
-  const tc = `TC;${counted.join(",")};${refused.join(",")}`;
+  const ids = (xs: string[]) => xs.map(ackId).filter(Boolean).join(",");
+  const tc = `TC;${ids(t.counted)};${ids(t.refused)};${Math.round(t.ackSince)}`;
   const head = `TB;${Math.round(t.season)};${Math.round(t.seasonStart)};${Math.round(t.nextGrant)};`;
   let room = budget - bytes(tc) - 1 - bytes(head);
   const entries: string[] = [];

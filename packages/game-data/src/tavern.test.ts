@@ -52,25 +52,32 @@ describe("TB et TC", () => {
   test("soldes, homonymes, accusé", () => {
     const l = tavernLines({ season: 2, seasonStart: 1789000000, nextGrant: 1790100000,
       players: [{ names: ["Vesper", "Vespa"], balance: 2350, duels: 11 }, { names: ["Greta"], balance: 1000, duels: 0, dup: true }],
-      counted: ["a1", "b2"], refused: ["c3"] });
-    expect(l).toEqual(["TB;2;1789000000;1790100000;Vesper+Vespa:2350:11,Greta?:1000:0", "TC;a1,b2;c3"]);
+      counted: ["a1", "b2"], refused: ["c3"], ackSince: 1788500000 });
+    expect(l).toEqual(["TB;2;1789000000;1790100000;Vesper+Vespa:2350:11,Greta?:1000:0", "TC;a1,b2;c3;1788500000"]);
   });
   test("rien à écrire : TB sans joueur et TC vide", () => {
-    expect(tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players: [], counted: [], refused: [] })).toEqual(["TB;1;5;6;", "TC;;"]);
+    expect(tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players: [], counted: [], refused: [], ackSince: 4 })).toEqual(["TB;1;5;6;", "TC;;;4"]);
   });
   test("le budget coupe les derniers joueurs", () => {
     const players = Array.from({ length: 50 }, (_, i) => ({ names: [`Joueur${i}`], balance: 1000, duels: 1 }));
-    const l = tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players, counted: [], refused: [] }, 200);
+    const l = tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players, counted: [], refused: [], ackSince: 4 }, 200);
     expect(l[0]!.length).toBeLessThanOrEqual(200);
     expect(l[0]).toContain("Joueur0:1000:1");
     expect(l[0]).not.toContain("Joueur49");
     expect(l[0]!.endsWith(",")).toBe(false);
   });
+  test("TC n'est jamais coupée : le budget ne limite que TB", () => {
+    const ids = Array.from({ length: 400 }, (_, i) => `Vesper${i.toString(36)}abcdef`);
+    const players = Array.from({ length: 50 }, (_, i) => ({ names: [`Joueur${i}`], balance: 1000, duels: 1 }));
+    const l = tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players, counted: ids, refused: [], ackSince: 4 }, 500);
+    expect(l[1]).toBe(`TC;${ids.join(",")};;4`);
+    expect(l[0]).toBe("TB;1;5;6;");
+  });
 });
 
 describe("bloc FRG", () => {
   const G = { id: "g", name: "Les Veilleurs" };
-  const t = { season: 1, seasonStart: 5, nextGrant: 6, players: [{ names: ["Vesper"], balance: 1000, duels: 0 }], counted: [], refused: [] };
+  const t = { season: 1, seasonStart: 5, nextGrant: 6, players: [{ names: ["Vesper"], balance: 1000, duels: 0 }], counted: [], refused: [], ackSince: 4 };
   test("TB et TC juste avant M, END inchangé, rien sans extras.tavern", () => {
     const base = groupAddonExport(G, 1, [], [], [], [], undefined, {}, [], undefined, { consumableSharers: ["Greta"] }).split("\n");
     const withT = groupAddonExport(G, 1, [], [], [], [], undefined, {}, [], undefined, { consumableSharers: ["Greta"], tavern: t }).split("\n");

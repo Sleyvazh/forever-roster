@@ -1,5 +1,8 @@
-import { TAVERN_START, TAVERN_WEEKLY, tavernGrantTimes } from "@forever/game-data";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import {
+  checkDuelRolls, gameName, nextTavernGrant, sameCharacter, TAVERN_ACK_DAYS, TAVERN_MAX_START, TAVERN_START, TAVERN_WEEKLY, tavernGrantTimes,
+  type DuelReport, type TavernExport,
+} from "@forever/game-data";
+import { and, asc, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { characters, groupCharacters, groupMembers, groups, tavernDuels, tavernSeasons, tavernToggles } from "../db/schema";
 import { conflict, notFound } from "./http";
@@ -186,5 +189,179 @@ function statsOf(duels: (typeof tavernDuels.$inferSelect)[], who: (c: string | n
     fastest: { rolls: fastest.rollCount, winner: fw.name, winnerCls: fw.cls },
     streak: best ? { n: best.n, name: sw.name, cls: sw.cls } : null,
     duels: duels.length, staked: duels.reduce((s, d) => s + d.stake, 0),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Duels confirmés par le perdant (lignes DL des blocs FRC)
+// ---------------------------------------------------------------------------------------------------------------
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Un duel peut finir au plus 5 minutes « dans le futur » (horloges des joueurs). */
+const DUEL_AHEAD_MS = 5 * 60_000;
+const MAX_DUEL_ROLLS = 200;
+type GuildChar = { id: string; name: string; guid: string | null; userId: string };
+
+export interface DuelsResult {
+  /** Identifiants des duels comptés par cet envoi. */
+  counted: string[];
+  /** Duels refusés (écrits avec leur raison) ; `name` : prénom du perdant, pour le message du bloc. */
+  refused: { duelId: string; name: string; why: string }[];
+  /** Duels laissés de côté sans rien écrire (envoyeur sans droit, groupe inconnu). */
+  ignored: string[];
+}
+
+/**
+ * Perso rangé dans la guilde qui porte ce prénom : le prénom de la ligne vient du jeu, le GUID est déclaré dans le message
+ * et se falsifie, donc un GUID connu ne vaut que pour le perso qui porte ce prénom. Deux joueurs sous le même prénom : refus.
+ */
+function resolveChar(chars: GuildChar[], name: string, guid: string | null): { char: GuildChar } | { why: string } {
+  const byName = chars.filter(c => sameCharacter(name, c.name));
+  if (new Set(byName.map(c => c.userId)).size > 1) return { why: N("prénom en double") };
+  if (guid) {
+    const hits = chars.filter(c => c.guid === guid);
+    if (hits.length) {
+      if (hits.some(c => !sameCharacter(name, c.name))) return { why: N("GUID d'un autre perso") };
+      return { char: hits[0]! };
+    }
+  }
+  const target = byName[0];
+  if (!target) return { why: N("perso introuvable") };
+  if (guid && target.guid && target.guid !== guid) return { why: N("GUID différent sur la fiche") };
+  return { char: target };
+}
+
+/**
+ * Duels confirmés par leur perdant (lignes DL, spec Taverne), envoyés par le perdant lui-même (« soi ») ou relayés par un
+ * officier de la guilde. Contrôles dans l'ordre : déjà en base (rien) ; envoyeur (soi, relais, sinon ignoré sans rien
+ * écrire) ; Taverne allumée ; perdant et gagnant rangés dans la guilde, deux joueurs différents ; mise, départ et jets ;
+ * fin dans la saison en cours. Un refus est écrit avec sa raison, pour l'accusé. `users.game_relay` n'est pas regardé :
+ * jouer en jetons vaut accord.
+ */
+export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelReport[], now: Date): Promise<DuelsResult> {
+  const res: DuelsResult = { counted: [], refused: [], ignored: [] };
+  type Ctx = { enabled: boolean; season: { id: string; startedAt: Date } | null; seasonList: { id: string; startedAt: Date; endedAt: Date | null }[]; chars: GuildChar[]; members: Set<string>; officer: boolean };
+  const groupsSeen = new Map<string, Ctx | null>();
+  const mine = await db.select({ name: characters.name, guid: characters.guid }).from(characters).where(eq(characters.userId, uploader.id));
+
+  const context = async (groupId: string): Promise<Ctx | null> => {
+    if (groupsSeen.has(groupId)) return groupsSeen.get(groupId)!;
+    let ctx: Ctx | null = null;
+    if (UUID.test(groupId)) {
+      const [g] = await db.select({ on: groups.tavernEnabled }).from(groups).where(eq(groups.id, groupId));
+      if (g) {
+        const seasonList = await seasonsOf(db, groupId);
+        const chars = await db.select({ id: characters.id, name: characters.name, guid: characters.guid, userId: characters.userId })
+          .from(groupCharacters).innerJoin(characters, eq(characters.id, groupCharacters.characterId)).where(eq(groupCharacters.groupId, groupId));
+        const members = await db.select({ userId: groupMembers.userId, role: groupMembers.role }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
+        const role = members.find(m => m.userId === uploader.id)?.role;
+        ctx = { enabled: g.on, season: seasonList.at(-1) ?? null, seasonList, chars, members: new Set(members.map(m => m.userId)), officer: !!role && role !== "member" };
+      }
+    }
+    groupsSeen.set(groupId, ctx);
+    return ctx;
+  };
+
+  for (const d of duels) {
+    const ctx = await context(d.groupId);
+    if (!ctx) { res.ignored.push(d.duelId); continue; }
+    // 1. Déjà en base : rien (une confirmation reçue deux fois compte une fois)
+    const [known] = await db.select({ id: tavernDuels.id }).from(tavernDuels).where(and(eq(tavernDuels.groupId, d.groupId), eq(tavernDuels.duelId, d.duelId)));
+    if (known) continue;
+    // 2. Envoyeur : « soi » (le perdant est un perso de l'envoyeur, rangé ou non dans la guilde), sinon relais par un officier
+    const self = ctx.members.has(uploader.id) && mine.some(c => sameCharacter(d.loser, c.name) && (!d.loserGuid || !c.guid || c.guid === d.loserGuid));
+    if (!self && !ctx.officer) { res.ignored.push(d.duelId); continue; }
+
+    const loser = resolveChar(ctx.chars, d.loser, d.loserGuid), winner = resolveChar(ctx.chars, d.winner, d.winnerGuid);
+    const lc = "char" in loser && ctx.members.has(loser.char.userId) ? loser.char : null, wc = "char" in winner && ctx.members.has(winner.char.userId) ? winner.char : null;
+    const endedMs = d.endedAt * 1000;
+    const season = ctx.seasonList.find(s => endedMs >= s.startedAt.getTime() && (!s.endedAt || endedMs < s.endedAt.getTime())) ?? null;
+
+    const why = ((): string | null => {
+      // 3. Taverne allumée
+      if (!ctx.enabled) return N("taverne coupée");
+      // 4. Perdant et gagnant : persos rangés dans la guilde, deux joueurs différents
+      if ("why" in loser) return loser.why;
+      if ("why" in winner) return winner.why;
+      if (!lc || !wc) return N("pas membre");
+      if (lc.userId === wc.userId) return N("même joueur");
+      if (self && lc.userId !== uploader.id) return N("perso d'un autre joueur");
+      // 5. Mise, départ, jets
+      if (!(d.stake >= 1) || d.start < 2 || d.start > TAVERN_MAX_START || !(d.rollCount >= 1) || d.rollCount > MAX_DUEL_ROLLS) return N("jets");
+      if (d.rolls && (d.rolls.length > MAX_DUEL_ROLLS || !checkDuelRolls(d.start, d.rolls, d.challenger))) return N("jets");
+      // 6. Fini dans la saison en cours, pas plus de 5 minutes dans le futur
+      if (endedMs > now.getTime() + DUEL_AHEAD_MS || !ctx.season || !season || season.id !== ctx.season.id) return N("hors saison");
+      return null;
+    })();
+
+    const [row] = await db.insert(tavernDuels).values({
+      groupId: d.groupId, seasonId: season?.id ?? null, duelId: d.duelId, status: why ? "refused" : "counted", reason: why,
+      winnerUserId: wc?.userId ?? null, loserUserId: lc?.userId ?? null, winnerCharacterId: wc?.id ?? null, loserCharacterId: lc?.id ?? null,
+      stake: d.stake, start: d.start, rolls: d.rolls, rollCount: d.rolls ? d.rolls.length : d.rollCount, endedAt: new Date(endedMs),
+      relayedBy: self ? null : uploader.id, createdAt: now,
+    }).onConflictDoNothing().returning({ id: tavernDuels.id });
+    if (!row) continue; // un autre envoi l'a écrit entre-temps
+    if (why) res.refused.push({ duelId: d.duelId, name: gameName(d.loser), why });
+    else res.counted.push(d.duelId);
+  }
+  return res;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Export vers le bloc FRG : TB (soldes) et TC (accusé)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Place de la ligne TC (octets) : au-delà, les duels les plus anciens sont retirés et `ackSince` avance. */
+const MAX_TC_BYTES = 3000;
+const safeId = (id: string) => id.replace(/[;|,\s]/g, "");
+const byteLength = (s: string) => new TextEncoder().encode(s).length;
+
+/**
+ * Soldes et accusé de la guilde pour les lignes TB / TC, les mêmes pour tous les membres. Joueurs : les membres qui ont au
+ * moins un perso rangé, avec les prénoms de ces persos (le main d'abord) ; `dup` quand l'un de ces prénoms est aussi celui
+ * d'un autre joueur. Accusé : les duels comptés ou refusés enregistrés par le site depuis 14 jours (heure d'enregistrement),
+ * le plus récent d'abord ; si TC dépasse 3 000 octets, les plus anciens sont retirés et `ackSince` devient l'heure du plus
+ * ancien gardé (tous les duels enregistrés depuis `ackSince` sont listés). Null quand la Taverne est coupée.
+ */
+export async function tavernExport(db: Db, groupId: string, now: Date): Promise<TavernExport | null> {
+  const [g] = await db.select({ on: groups.tavernEnabled }).from(groups).where(eq(groups.id, groupId));
+  if (!g?.on) return null;
+  const season = (await seasonsOf(db, groupId)).at(-1);
+  if (!season) return null;
+
+  const rows = await db.select({ userId: groupCharacters.userId, main: groupCharacters.isMain, name: characters.name })
+    .from(groupCharacters).innerJoin(characters, eq(characters.id, groupCharacters.characterId))
+    .innerJoin(groupMembers, and(eq(groupMembers.groupId, groupCharacters.groupId), eq(groupMembers.userId, groupCharacters.userId)))
+    .where(eq(groupCharacters.groupId, groupId)).orderBy(desc(groupCharacters.isMain), asc(groupCharacters.createdAt), asc(characters.name));
+  const names = new Map<string, string[]>();
+  for (const r of rows) names.set(r.userId, [...(names.get(r.userId) ?? []), gameName(r.name)]);
+  const key = (n: string) => n.normalize("NFC").toLocaleLowerCase("fr");
+  const owners = new Map<string, Set<string>>();
+  for (const [u, ns] of names) for (const n of ns) owners.set(key(n), (owners.get(key(n)) ?? new Set()).add(u));
+  const bal = await balances(db, groupId, now);
+  const players = [...names].map(([u, ns]) => {
+    const b = bal.get(u);
+    return { names: ns, balance: b?.balance ?? TAVERN_START, duels: b?.duels ?? 0, ...(ns.some(n => owners.get(key(n))!.size > 1) && { dup: true }) };
+  }).sort((a, b) => b.duels - a.duels || b.balance - a.balance || a.names[0]!.localeCompare(b.names[0]!));
+
+  const from = new Date(now.getTime() - TAVERN_ACK_DAYS * 86400e3);
+  const recent = await db.select({ id: tavernDuels.duelId, status: tavernDuels.status, at: tavernDuels.createdAt }).from(tavernDuels)
+    .where(and(eq(tavernDuels.groupId, groupId), gte(tavernDuels.createdAt, from))).orderBy(desc(tavernDuels.createdAt), desc(tavernDuels.duelId));
+  const entries = recent.map(r => ({ ...r, id: safeId(r.id) })).filter(r => r.id);
+  // Longueur de « TC;<comptés>;<refusés>;<depuis> » : ids séparés par des virgules, depuis sur 10 chiffres
+  let used = byteLength("TC;;;") + 10, nCounted = 0, nRefused = 0, kept = entries.length;
+  for (const [i, e] of entries.entries()) {
+    const cost = byteLength(e.id) + ((e.status === "counted" ? nCounted : nRefused) ? 1 : 0);
+    if (used + cost > MAX_TC_BYTES) { kept = i; break; }
+    used += cost;
+    if (e.status === "counted") nCounted++; else nRefused++;
+  }
+  // Pas de coupe au milieu d'un groupe de duels enregistrés au même instant : ils sont tous gardés ou tous retirés
+  while (kept > 0 && kept < entries.length && entries[kept - 1]!.at.getTime() === entries[kept]!.at.getTime()) kept--;
+  const keptEntries = entries.slice(0, kept);
+  const ackSince = kept < entries.length ? Math.ceil((keptEntries.at(-1)?.at.getTime() ?? now.getTime()) / 1000) : Math.floor(from.getTime() / 1000);
+  return {
+    season: season.number, seasonStart: Math.floor(season.startedAt.getTime() / 1000), nextGrant: Math.floor(nextTavernGrant(now).getTime() / 1000),
+    players, counted: keptEntries.filter(e => e.status === "counted").map(e => e.id), refused: keptEntries.filter(e => e.status === "refused").map(e => e.id), ackSince,
   };
 }

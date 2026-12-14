@@ -1,15 +1,33 @@
+import { readFileSync } from "node:fs";
+import { createVerify } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { canonicalGroupBlock, groupBlockSignature, MAX_SHARED_BYTES, sealText, duelLine, type DuelReport } from "@forever/game-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { groupMembers, groups, tavernDuels, tavernSeasons, tavernToggles } from "../src/db/schema";
-import { balances, newSeason, setTavern, tavernPage } from "../src/lib/tavern";
+import { groupMembers, groups, tavernDuels, tavernSeasons, tavernToggles, users } from "../src/db/schema";
+import { syncSigner } from "../src/lib/sync-signing";
+import { applyDuels, balances, newSeason, setTavern, tavernExport, tavernPage } from "../src/lib/tavern";
+import { groupExport } from "../src/routes/addon";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /**
  * Taverne (14/12/2026) : réglage de la guilde, saisons et soldes recalculés depuis les périodes allumées, les versements
  * du mercredi 5 h (heure de Paris) et les duels comptés. Noms fictifs ; `now` est imposé aux fonctions de lib/tavern.
  */
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const fixture = (name: string) => readFileSync(path.join(ROOT, "addon/tests/fixtures", name), "utf8");
+const PUBLIC_PEM = fixture("site-test-key.pub.pem");
+const KEY = Buffer.from(fixture("site-test-key.pem")).toString("base64");
+/** Signature du bloc vérifiée par Node avec la clé publique de test (keyId a3de5db8). */
+function verified(block: string) {
+  const sig = groupBlockSignature(block);
+  if (!sig || sig.keyId !== "a3de5db8") return false;
+  return createVerify("sha256").update(Buffer.from(canonicalGroupBlock(block, "FRG"), "utf8")).verify(PUBLIC_PEM, sig.signature, "base64");
+}
+
 let env: TestEnv;
-beforeAll(async () => { env = await setup(); });
+beforeAll(async () => { env = await setup({ SYNC_SIGNING_KEY: KEY }); });
 afterAll(async () => { await env.close(); });
 const db = () => env.app.ctx.db;
 
@@ -199,3 +217,290 @@ describe("page, classement et droits", () => {
     expect((await stranger.c.get(`/api/groups/${g.id}/tavern`)).statusCode).toBe(404);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Duels confirmés (applyDuels) et lignes TB / TC du bloc FRG (tavernExport)
+// ---------------------------------------------------------------------------------------------------------------
+const NOW = D("2027-03-24T12:00:00Z");
+const NOW_S = Math.floor(NOW.getTime() / 1000);
+let dseq = 0;
+/** Un duel déclaré par le perdant `l` contre le gagnant `w` (jets : 6 jets, le dernier est celui du perdant). */
+const report = (groupId: string, l: Player, w: Player, o: Partial<DuelReport> = {}): DuelReport => ({
+  groupId, duelId: `Duel${++dseq}x`, loser: l.char.name, loserGuid: null, winner: w.char.name, winnerGuid: null, challenger: "w",
+  stake: 200, start: 1000, rolls: [523, 87, 12, 9, 4, 1], rollCount: 6, endedAt: NOW_S - 60, ...o,
+});
+const rows = (groupId: string) => db().select().from(tavernDuels).where(eq(tavernDuels.groupId, groupId));
+const bal = async (groupId: string, p: Player) => (await balances(db(), groupId, NOW)).get(p.id)!.balance;
+/** Guilde avec Taverne allumée depuis le lundi 22/03 (versement du mercredi 24/03 déjà tombé : 2 000 chacun). */
+async function tavernGuild(name: string, n = 2) {
+  const s = await guild(name, n);
+  await setTavern(db(), s.g.id, s.owner.id, true, D("2027-03-22T10:00:00Z"));
+  return s;
+}
+
+describe("duels confirmés", () => {
+  it("une confirmation reçue deux fois (soi puis relais) compte une fois : gagnant +200, perdant −200", async () => {
+    const { g, owner, players } = await tavernGuild("Deux");
+    const [l, w] = players as [Player, Player];
+    const d = report(g.id, l, w);
+    const a = await applyDuels(db(), { id: l.id }, [d], NOW);
+    expect(a).toEqual({ counted: [d.duelId], refused: [], ignored: [] });
+    const b = await applyDuels(db(), { id: owner.id }, [d], NOW);
+    expect(b).toEqual({ counted: [], refused: [], ignored: [] });
+    const r = await rows(g.id);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ status: "counted", loserUserId: l.id, winnerUserId: w.id, loserCharacterId: l.char.id, winnerCharacterId: w.char.id, relayedBy: null, stake: 200, rollCount: 6 });
+    expect(r[0]!.createdAt).toEqual(NOW);
+    expect(await bal(g.id, w)).toBe(2200);
+    expect(await bal(g.id, l)).toBe(1800);
+  });
+
+  it("un gagnant qui envoie sa propre victoire est ignoré : rien en base", async () => {
+    const { g, players } = await tavernGuild("Gagnant");
+    const [l, w] = players as [Player, Player];
+    const d = report(g.id, l, w);
+    expect(await applyDuels(db(), { id: w.id }, [d], NOW)).toEqual({ counted: [], refused: [], ignored: [d.duelId] });
+    expect(await rows(g.id)).toHaveLength(0);
+  });
+
+  it("groupe inconnu ou non-membre : ignoré, rien en base", async () => {
+    const { g, players } = await tavernGuild("Inconnu");
+    const [l, w] = players as [Player, Player];
+    const stranger = await signedIn(env, "InconnuEtranger");
+    const ghost = report("00000000-0000-4000-8000-000000000000", l, w), junk = report("pas-un-uuid", l, w);
+    expect((await applyDuels(db(), { id: l.id }, [ghost, junk], NOW)).ignored).toEqual([ghost.duelId, junk.duelId]);
+    const d = report(g.id, l, w);
+    expect((await applyDuels(db(), { id: stranger.user.id }, [d], NOW)).ignored).toEqual([d.duelId]);
+    expect(await rows(g.id)).toHaveLength(0);
+  });
+
+  it("relais : un membre simple est ignoré ; un officier compte, même si le perdant a coupé le relais", async () => {
+    const { g, owner, players } = await tavernGuild("Relais", 3);
+    const [l, w, other] = players as [Player, Player, Player];
+    await db().update(users).set({ gameRelay: false }).where(eq(users.id, l.id));
+    const d = report(g.id, l, w);
+    expect(await applyDuels(db(), { id: other.id }, [d], NOW)).toEqual({ counted: [], refused: [], ignored: [d.duelId] });
+    expect(await rows(g.id)).toHaveLength(0);
+    expect(await applyDuels(db(), { id: owner.id }, [d], NOW)).toEqual({ counted: [d.duelId], refused: [], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "counted", relayedBy: owner.id });
+  });
+
+  it("soi : un perso du perdant non rangé dans la guilde ne vaut pas (refus, mais le perso rangé d'un autre n'est pas pris pour lui)", async () => {
+    const { g, players } = await tavernGuild("Soi");
+    const [l, w] = players as [Player, Player];
+    // l envoie un duel perdu par un perso à lui, absent de la guilde : refusé « perso introuvable », écrit
+    const mine = (await l.c.post("/api/characters", { name: "Horsguilde", race: "Undead", cls: "Mage", spec1: "Frost", professions: PROFS })).json().character;
+    expect(mine.id).toBeTruthy();
+    const d = report(g.id, l, w, { loser: "Horsguilde" });
+    expect(await applyDuels(db(), { id: l.id }, [d], NOW)).toEqual({ counted: [], refused: [{ duelId: d.duelId, name: "Horsguilde", why: "perso introuvable" }], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "refused", reason: "perso introuvable", loserUserId: null, winnerUserId: w.id });
+  });
+
+  it("prénom porté par deux joueurs : refusé « prénom en double »", async () => {
+    const { g, players } = await tavernGuild("Double", 3);
+    const [l, w, twin] = players as [Player, Player, Player];
+    const c = (await twin.c.post("/api/characters", { name: l.char.name, race: "Undead", cls: "Mage", spec1: "Frost", professions: PROFS })).json().character;
+    await twin.c.put(`/api/groups/${g.id}/characters/${c.id}`, { assigned: true });
+    const d = report(g.id, l, w);
+    const r = await applyDuels(db(), { id: l.id }, [d], NOW);
+    expect(r.refused).toEqual([{ duelId: d.duelId, name: l.char.name, why: "prénom en double" }]);
+    expect((await rows(g.id))[0]).toMatchObject({ status: "refused", reason: "prénom en double" });
+    expect(await bal(g.id, w)).toBe(2000);
+  });
+
+  it("Taverne coupée : refusé « taverne coupée » ; duel d'une saison close : « hors saison » ; futur : « hors saison »", async () => {
+    const { g, owner, players } = await tavernGuild("Saison");
+    const [l, w] = players as [Player, Player];
+    const old = report(g.id, l, w, { endedAt: Math.floor(D("2027-03-22T20:00:00Z").getTime() / 1000) });
+    const future = report(g.id, l, w, { endedAt: NOW_S + 600 });
+    const soon = report(g.id, l, w, { endedAt: NOW_S + 240 });
+    await newSeason(db(), g.id, owner.id, D("2027-03-23T10:00:00Z"));
+    const r = await applyDuels(db(), { id: l.id }, [old, future, soon], NOW);
+    expect(r.refused.map(x => [x.duelId, x.why])).toEqual([[old.duelId, "hors saison"], [future.duelId, "hors saison"]]);
+    expect(r.counted).toEqual([soon.duelId]);
+    await setTavern(db(), g.id, owner.id, false, D("2027-03-24T13:00:00Z"));
+    const off = report(g.id, l, w);
+    expect((await applyDuels(db(), { id: l.id }, [off], D("2027-03-24T13:05:00Z"))).refused).toEqual([{ duelId: off.duelId, name: l.char.name, why: "taverne coupée" }]);
+  });
+
+  it("jets incohérents refusés ; ~12 accepté sans vérification de la suite", async () => {
+    const { g, players } = await tavernGuild("Jets");
+    const [l, w] = players as [Player, Player];
+    const bad = [
+      report(g.id, l, w, { challenger: "l" }), // le perdant n'a pas pu faire le dernier jet
+      report(g.id, l, w, { rolls: [523, 87, 12, 9, 4, 2], rollCount: 6 }),
+      report(g.id, l, w, { rolls: [1001, 1], rollCount: 2, challenger: "w" }),
+      report(g.id, l, w, { stake: 0 }),
+      report(g.id, l, w, { start: 1 }),
+      report(g.id, l, w, { start: 1_000_001 }),
+    ];
+    const r = await applyDuels(db(), { id: l.id }, bad, NOW);
+    expect(r.refused.map(x => x.why)).toEqual(Array(bad.length).fill("jets"));
+    const long = report(g.id, l, w, { rolls: null, rollCount: 12 });
+    expect(await applyDuels(db(), { id: l.id }, [long], NOW)).toMatchObject({ counted: [long.duelId] });
+    expect((await rows(g.id)).find(x => x.duelId === long.duelId)).toMatchObject({ status: "counted", rolls: null, rollCount: 12 });
+  });
+
+  it("GUID : un GUID connu ne vaut que pour le perso qui porte ce prénom", async () => {
+    const { g, players } = await tavernGuild("Guid");
+    const [l, w] = players as [Player, Player];
+    const { characters } = await import("../src/db/schema");
+    await db().update(characters).set({ guid: "Player-4440-0A1B2C3D" }).where(eq(characters.id, w.char.id));
+    const good = report(g.id, l, w, { winnerGuid: "Player-4440-0A1B2C3D" });
+    expect((await applyDuels(db(), { id: l.id }, [good], NOW)).counted).toEqual([good.duelId]);
+    // le GUID de w donné pour un autre prénom : refusé
+    const trick = report(g.id, l, { ...w, char: { ...w.char, name: "Inconnu" } }, { winnerGuid: "Player-4440-0A1B2C3D" });
+    expect((await applyDuels(db(), { id: l.id }, [trick], NOW)).refused[0]!.why).toBe("GUID d'un autre perso");
+  });
+});
+
+describe("import d'un bloc FRC avec DL", () => {
+  it("le résumé du bloc dit les duels comptés et refusés ; relancer ne change rien", async () => {
+    const { g, owner, players } = await guild("Route");
+    const [l, w] = players as [Player, Player];
+    await setTavern(db(), g.id, owner.id, true, new Date(Date.now() - 86400e3));
+    const t = Math.floor(Date.now() / 1000);
+    const dl = [
+      duelLine(report(g.id, l, w, { endedAt: t - 60 })), duelLine(report(g.id, l, w, { endedAt: t - 90 })),
+      duelLine(report(g.id, l, w, { endedAt: t - 120, rolls: [500, 3, 2], rollCount: 3 })),
+    ];
+    const text = sealText([`FRC;2;${l.char.name};Forever EU;PRIEST;Undead;60;Horde;${t};1.10.0;;`, ...dl, `END;${dl.length}`].join("\n"));
+    const first = (await l.c.post("/api/addon/import", { text })).json();
+    expect(first.errors).toEqual([]);
+    expect(first.results[0].message).toContain(`2 duels comptés · 1 refusé (${l.char.name} : jets)`);
+    expect(await rows(g.id)).toHaveLength(3);
+    const again = (await l.c.post("/api/addon/import", { text })).json();
+    expect(again.results[0].message).not.toContain("duel");
+    expect(await rows(g.id)).toHaveLength(3);
+  });
+});
+
+describe("bloc FRG : TB et TC", () => {
+  const tbtc = (text: string) => text.split("\n").filter(x => x.startsWith("TB;") || x.startsWith("TC;"));
+
+  it("TB et TC présents, signés, identiques pour deux membres ; un refus dans le 2e champ de TC ; absents quand la Taverne est coupée", async () => {
+    const { g, owner, players } = await guild("Bloc");
+    const [l, w] = players as [Player, Player];
+    const signer = syncSigner(env.cfg);
+    // coupée : ni TB ni TC
+    expect(tbtc((await groupExport(db(), g.id, owner.id, signer)).text)).toEqual([]);
+    await setTavern(db(), g.id, owner.id, true, new Date(Date.now() - 86400e3));
+    const t = Math.floor(Date.now() / 1000);
+    const ok = report(g.id, l, w, { endedAt: t - 60 }), bad = report(g.id, l, w, { endedAt: t - 90, rolls: [3, 2], rollCount: 2 });
+    await applyDuels(db(), { id: l.id }, [ok, bad], new Date());
+    const [a, b] = [(await groupExport(db(), g.id, l.id, signer)).text, (await groupExport(db(), g.id, w.id, signer)).text];
+    const lines = tbtc(a);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(new RegExp(`^TB;1;\\d+;\\d+;`));
+    expect(lines[0]).toContain(`${l.char.name}:`);
+    expect(lines[0]).toContain(`${w.char.name}:`);
+    const [, counted, refused, since] = lines[1]!.split(";");
+    expect(counted).toBe(ok.duelId);
+    expect(refused).toBe(bad.duelId);
+    expect(Number(since)).toBeGreaterThan(t - 15 * 86400);
+    expect(Number(since)).toBeLessThan(t - 13 * 86400);
+    expect(verified(a)).toBe(true);
+    expect(verified(b)).toBe(true);
+    expect(tbtc(b)).toEqual(lines);
+    // le dernier compte : la ligne M reste après TC
+    const ls = a.split("\n");
+    expect(ls.findIndex(x => x.startsWith("TC;"))).toBe(ls.findIndex(x => x.startsWith("M;")) - 1);
+  });
+
+  it("tavernExport : joueurs avec persos rangés, prénoms (main d'abord), dup, soldes de la saison", async () => {
+    const { g, owner, players } = await tavernGuild("Export", 3);
+    const [a, b, c] = players as [Player, Player, Player];
+    const alt = (await a.c.post("/api/characters", { name: "Alt Coulé", race: "Undead", cls: "Mage", spec1: "Frost", professions: PROFS })).json().character;
+    await a.c.put(`/api/groups/${g.id}/characters/${alt.id}`, { assigned: true });
+    const twin = (await b.c.post("/api/characters", { name: c.char.name, race: "Undead", cls: "Mage", spec1: "Frost", professions: PROFS })).json().character;
+    await b.c.put(`/api/groups/${g.id}/characters/${twin.id}`, { assigned: true });
+    await applyDuels(db(), { id: a.id }, [report(g.id, a, owner)], NOW); // a perd contre le chef
+    const t = (await tavernExport(db(), g.id, NOW))!;
+    expect(t.season).toBe(1);
+    expect(t.seasonStart).toBe(Math.floor(D("2027-03-22T10:00:00Z").getTime() / 1000));
+    expect(t.nextGrant).toBe(Math.floor(D("2027-03-31T03:00:00Z").getTime() / 1000));
+    const byName = (n: string) => t.players.find(p => p.names.includes(n))!;
+    expect(byName(a.char.name)).toMatchObject({ names: [a.char.name, "Alt"], balance: 1800, duels: 1 });
+    expect(byName(owner.char.name)).toMatchObject({ balance: 2200, duels: 1 });
+    expect(byName(b.char.name)).toMatchObject({ balance: 2000, duels: 0, dup: true });
+    expect(byName(c.char.name)).toMatchObject({ dup: true });
+    expect(byName(a.char.name).dup).toBeFalsy();
+    expect(t.players).toHaveLength(4);
+    expect(t.counted).toHaveLength(1);
+  });
+
+  it("tavernExport : null quand la Taverne est coupée", async () => {
+    const { g } = await guild("Nulle", 1);
+    expect(await tavernExport(db(), g.id, NOW)).toBeNull();
+  });
+
+  it("accusé : fenêtre de 14 jours sur l'heure d'enregistrement, ackSince = maintenant − 14 jours si rien n'est coupé", async () => {
+    const { g, owner, players } = await tavernGuild("Fenetre");
+    const [l, w] = players as [Player, Player];
+    const s1 = await seasonId(g.id, 1);
+    const mk = (id: string, status: "counted" | "refused", created: string) => db().insert(tavernDuels).values({
+      groupId: g.id, seasonId: s1, duelId: id, status, reason: status === "refused" ? "jets" : null, winnerUserId: w.id, loserUserId: l.id,
+      stake: 10, start: 1000, rolls: null, rollCount: 3, endedAt: D("2027-03-23T10:00:00Z"), createdAt: D(created),
+    });
+    await mk("vieux", "counted", "2027-03-10T11:59:59Z"); // avant la fenêtre (24/03 12:00 − 14 j = 10/03 12:00)
+    await mk("limite", "counted", "2027-03-10T12:00:00Z");
+    await mk("recent", "refused", "2027-03-24T11:00:00Z");
+    await mk("milieu", "counted", "2027-03-17T11:00:00Z");
+    const t = (await tavernExport(db(), g.id, NOW))!;
+    expect(t.counted).toEqual(["milieu", "limite"]); // le plus récent d'abord
+    expect(t.refused).toEqual(["recent"]);
+    expect(t.ackSince).toBe(NOW_S - 14 * 86400);
+    void owner;
+  });
+
+  it("300 duels : TC reste sous 3 000 octets, ackSince = le plus ancien gardé, tous ceux d'après y sont", async () => {
+    const { g, owner, players } = await tavernGuild("Trois", 2);
+    const [l, w] = players as [Player, Player];
+    const s1 = await seasonId(g.id, 1);
+    const values = Array.from({ length: 300 }, (_, i) => ({
+      groupId: g.id, seasonId: s1, duelId: `${l.char.name}${(1_000_000 + i).toString(36)}`, status: (i % 5 ? "counted" : "refused") as "counted" | "refused",
+      reason: i % 5 ? null : "jets", winnerUserId: w.id, loserUserId: l.id, stake: 1, start: 1000, rolls: null, rollCount: 2,
+      endedAt: D("2027-03-23T10:00:00Z"), createdAt: new Date(NOW.getTime() - (i + 1) * 3600e3),
+    }));
+    await db().insert(tavernDuels).values(values);
+    const t = (await tavernExport(db(), g.id, NOW))!;
+    const tc = tavernLinesTC(t);
+    expect(new TextEncoder().encode(tc).length).toBeLessThanOrEqual(3000);
+    const listed = new Set([...t.counted, ...t.refused]);
+    expect(listed.size).toBeLessThan(300);
+    expect(listed.size).toBeGreaterThan(100);
+    const kept = values.filter(v => listed.has(v.duelId));
+    const oldest = Math.min(...kept.map(v => v.createdAt.getTime() / 1000));
+    expect(t.ackSince).toBe(oldest);
+    for (const v of values) if (v.createdAt.getTime() / 1000 >= t.ackSince) expect(listed.has(v.duelId)).toBe(true);
+    expect(listed.has(values[299]!.duelId)).toBe(false);
+    void owner;
+  });
+
+  it("grosse guilde (60 membres, 300 duels sur 14 jours) : le bloc FRG reste sous MAX_SHARED_BYTES, TB et TC signés", async () => {
+    const { g, owner, players } = await guild("Grosse", 59);
+    await setTavern(db(), g.id, owner.id, true, new Date(Date.now() - 86400e3));
+    const s1 = await seasonId(g.id, 1);
+    const now = Date.now();
+    const values = Array.from({ length: 300 }, (_, i) => {
+      const l = players[i % 59]!, w = players[(i * 7 + 1) % 59]!;
+      return {
+        groupId: g.id, seasonId: s1, duelId: `${l.char.name}${(1_000_000 + i).toString(36)}`, status: "counted" as const, winnerUserId: w.id, loserUserId: l.id,
+        winnerCharacterId: w.char.id, loserCharacterId: l.char.id, stake: 50, start: 1000, rolls: null, rollCount: 2,
+        endedAt: new Date(now - 60e3), createdAt: new Date(now - (i + 1) * 3500e3),
+      };
+    });
+    await db().insert(tavernDuels).values(values.filter(v => v.winnerUserId !== v.loserUserId));
+    const { text } = await groupExport(db(), g.id, owner.id, syncSigner(env.cfg));
+    expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(MAX_SHARED_BYTES);
+    expect(verified(text)).toBe(true);
+    const tb = text.split("\n").find(x => x.startsWith("TB;"))!, tc = text.split("\n").find(x => x.startsWith("TC;"))!;
+    expect(tb.split(",").length).toBeGreaterThan(30);
+    expect(new TextEncoder().encode(tc).length).toBeLessThanOrEqual(3000);
+    expect(tc.split(";")[1]!.split(",").length).toBeGreaterThan(50);
+  });
+});
+
+function tavernLinesTC(t: NonNullable<Awaited<ReturnType<typeof tavernExport>>>) {
+  return `TC;${t.counted.join(",")};${t.refused.join(",")};${t.ackSince}`;
+}

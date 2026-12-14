@@ -25,6 +25,7 @@ import { importGuildExports } from "./guild-import";
 import { HttpError } from "./http";
 import { importKnownRecipes, setWantedPatterns } from "./recipes";
 import { signUpSiteUser } from "./signups";
+import { applyDuels } from "./tavern";
 import { addonText, colon, errorText, type Lang, N, tr, trn } from "./i18n";
 
 type CharacterRow = typeof characters.$inferSelect;
@@ -190,6 +191,15 @@ function relayedText(r: Awaited<ReturnType<typeof applyRelayed>>, lang: Lang) {
   ].filter(Boolean).join(" · ");
 }
 
+/** Résumé des duels de la Taverne pour le message du bloc : « 2 duels comptés · 1 refusé (Gorrak : jets) ». */
+function duelsText(r: Awaited<ReturnType<typeof applyDuels>>, lang: Lang) {
+  const counted = r.counted.length, refused = r.refused.length;
+  return [
+    counted && trn(lang, counted, "{n} duel compté", "{n} duels comptés"),
+    refused && trn(lang, refused, "{n} refusé ({list})", "{n} refusés ({list})", { list: [...new Set(r.refused.map(x => `${x.name}${colon(lang)}${tr(lang, x.why)}`))].join(", ") }),
+  ].filter(Boolean).join(" · ");
+}
+
 /** Patrons connus et recherchés, inscriptions : enregistrés à part. Renvoie un résumé à afficher. */
 async function applyExtras(db: Db, user: User, c: CharacterRow, d: CharacterExport, parts: ReadonlySet<ImportPart>, lang: Lang) {
   const out: string[] = [];
@@ -331,6 +341,13 @@ export async function importCharacters(db: Db, user: User, blocks: CharacterExpo
       if (parts.has("signups") && d.relayed.length) {
         let note: string | null = null;
         try { note = relayedText(await applyRelayed(db, user, d, now), lang); } catch (e) { out[first] = { ...(out[first] ?? base), status: "error", message: failure(e, "transmission des inscriptions impossible", lang) }; }
+        const res = out[first];
+        if (note && res) out[first] = { ...res, message: res.message ? `${res.message} · ${note}` : note };
+      }
+      // Lignes DL (Taverne) : duels confirmés par leur perdant, avec le même sort que les lignes V
+      if (parts.has("signups") && d.duels.length) {
+        let note: string | null = null;
+        try { note = duelsText(await applyDuels(db, user, d.duels, now), lang); } catch (e) { out[first] = { ...(out[first] ?? base), status: "error", message: failure(e, "transmission des duels impossible", lang) }; }
         const res = out[first];
         if (note && res) out[first] = { ...res, message: res.message ? `${res.message} · ${note}` : note };
       }
