@@ -406,7 +406,8 @@ end
 -- écrite dans le bloc FRC du perso connecté (ligne DL) si je relaie (Eligible), que je suis officier d'un groupe à Taverne
 -- allumée (ligne TB) dont le perdant et le gagnant sont membres (ligne M), qu'aucun des deux n'est un de mes persos (un
 -- officier gagnant ne relaie pas sa propre victoire : le site l'ignorerait) ; GUID du perdant d'après la liste de guilde et
--- son nom complet (duelGuid : un homonyme absent de la liste est refusé), du gagnant d'après son prénom (checkGuid).
+-- son nom complet (duelGuid : un homonyme absent de la liste est refusé) ; celui du gagnant vide (le TVL ne donne que son
+-- prénom).
 -- Réponse : TVK;<duel> chuchoté au nom complet du perdant (« confié à … » chez lui), à chaque TVL
 -- redit. Le réglage « relais » du site ne s'applique pas aux duels (jouer en jetons, c'est accepter). Gardées dans
 -- ForeverRosterDB.tavern.relayed[duel] = { group, line, name, from, got } jusqu'à l'accusé du site (TC de ce groupe) ou
@@ -485,8 +486,9 @@ function R.DuelLoss(name, f, dist, raw)
   if not g then return refuseDuel(name, officer and "member" or "group") end
   local guid, why = duelGuid(name, raw)
   if not guid then return refuseDuel(name, why) end
-  -- Gagnant : le TVL ne donne que son prénom, GUID du seul membre à ce prénom (sinon vide)
-  local e = { id = id, loser = rec.loser, loserGuid = guid, winner = rec.winner, winnerGuid = checkGuid(rec.winner, "") or "", lw = rec.lw,
+  -- Gagnant : le TVL ne donne que son prénom, GUID vide (jamais deviné d'après le prénom : le site retrouve le perso à ce
+  -- prénom dans la guilde et refuse un prénom porté par deux joueurs)
+  local e = { id = id, loser = rec.loser, loserGuid = guid, winner = rec.winner, winnerGuid = "", lw = rec.lw,
     stake = rec.stake, start = rec.start, rolls = rec.rolls, n = rec.n, ended = rec.ended }
   local db, t = duelStore(), now()
   local from = (type(raw) == "string" and raw ~= "") and raw or name

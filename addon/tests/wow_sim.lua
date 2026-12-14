@@ -6649,7 +6649,8 @@ local function tavernSim()
     advance(1)
     local k = since(n, "^TVK;")
     assert(#k == 1 and k[1].msg == "TVK;" .. id and k[1].dist == "WHISPER" and k[1].target == "Greta-Forever EU", "TVK chuchoté à Greta-Forever EU")
-    local line = dl(id) .. "Greta;" .. GUID.greta .. ";Gorrak;" .. GUID.gorrak .. ";l;100;1000;ej,2f,1;" .. ended
+    -- GUID du gagnant vide : le TVL ne donne que son prénom (jamais deviné ; le site refuse un prénom porté par deux joueurs)
+    local line = dl(id) .. "Greta;" .. GUID.greta .. ";Gorrak;;l;100;1000;ej,2f,1;" .. ended
     assert(E.Build({ all = true }):find("\n" .. line .. "\n", 1, true), "ligne DL relayée dans le bloc du perso connecté")
     assert(not E.IsSent(c), "le perso de l'officier a quelque chose à envoyer")
     assert(journalHas("TVL de Greta gardé"), "journal : gardé")
@@ -6716,6 +6717,30 @@ local function tavernSim()
     local line
     for _, l in ipairs(T.Lines()) do if l[3] == d2.id then line = table.concat(l, ";") end end
     assert(line and line:find(dl(d2.id) .. "Tournicoti;" .. GUID.me .. ";Gorrak;;", 1, true), "la liste n'a qu'un autre Gorrak : GUID du gagnant vide : " .. tostring(line))
+  end)
+
+  -- Adversaire absent de la liste de guilde relevée : GUID vide, jamais celui d'un de mes persos du même prénom
+  case("GUID de l'adversaire absent de la liste de guilde : vide, pas celui de mon perso homonyme", function()
+    fresh()
+    table.remove(ForeverRosterDB.guilds[GK].roster.members, 2) -- plus de Gorrak dans la liste
+    ForeverRosterDB.chars["Gorrak-Autre Royaume"] = { recipes = {}, snapshot = { header = { name = "Gorrak", guid = "Player-4321-000000AA" }, lines = {}, at = 1 } }
+    local d = duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    local line
+    for _, l in ipairs(T.Lines()) do if l[3] == d.id then line = table.concat(l, ";") end end
+    assert(line and line:find(dl(d.id) .. "Tournicoti;" .. GUID.me .. ";Gorrak;;", 1, true), "GUID du gagnant vide : " .. tostring(line))
+  end)
+
+  -- Nouvelle saison (début dans TB) après un duel pas encore compté : il ne s'ajoute plus aux 1 000 de la nouvelle saison
+  case("nouvelle saison : un duel de la saison d'avant pas encore compté n'est plus dans les soldes en jeu", function()
+    fresh()
+    duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    assert(T.Tokens() == 900 and T.Tokens("Gorrak") == 1100, "avant : 900 et 1100")
+    advance(60)
+    frg({ seasonStart = clock - 10 })
+    T.OnGroups()
+    assert(T.Tokens() == 1000 and T.Tokens("Gorrak") == 1000, "nouvelle saison : 1 000 chacun (" .. tostring(T.Tokens()) .. ", " .. tostring(T.Tokens("Gorrak")) .. ")")
   end)
 
   -- Compte avec deux guildes à Taverne : le solde de l'une ne compte pas les duels joués dans l'autre
@@ -7337,10 +7362,29 @@ local function tavernSim()
     UnitIsPlayer = function(u) return u == "target" end
     click(p.challenge)
     assert(W.challenge:IsShown() and W.challenge.name == "Gorrak-Martel", "Défier ma cible")
+    -- Valeurs proposées : bornées (départ de 2 à 1 000 000, enjeu de 1 au moins), le champ montre la valeur gardée
+    local function propose(edit, text) edit:SetText(text) rawget(edit, "scripts").OnEditFocusLost(edit) return edit:GetText() end
+    local o = T.Store().opts
+    assert(propose(p.start, "1") == "2" and o.start == 2, "départ 1 : 2 (" .. tostring(o.start) .. ")")
+    assert(propose(p.start, "5000000") == "1000000" and o.start == 1000000, "départ 5 000 000 : 1 000 000")
+    assert(propose(p.start, "750.6") == "750" and o.start == 750, "départ 750,6 : 750")
+    assert(propose(p.start, "abc") == "750" and o.start == 750, "départ illisible : rien de changé")
+    assert(propose(p.stake, "0") == "1" and o.stake == 1, "enjeu 0 : 1")
+    assert(propose(p.stake, "-40") == "1" and o.stake == 1, "enjeu négatif : 1")
+    assert(propose(p.stake, "250") == "250" and o.stake == 250, "enjeu 250")
     -- Taverne coupée : pas de jetons ni de classement, l'or reste
     fresh({ off = true })
     m = TU.TabModel()
     assert(m.balance == nil and m.off and m.rankTitle == nil and #m.ranking == 0, "Taverne coupée : ni jetons ni classement")
+    assert(m.off == "Pas de jetons : Taverne coupée par la guilde, ou données du site pas chargées. L'or et « pour rien » marchent toujours.", "Taverne coupée : la raison")
+    -- Taverne allumée, mais mon prénom marqué « ? » (porté par un autre joueur) : la raison, pas « coupée »
+    fresh({ tb = "Tournicoti+Brindille?:1000:0,Gorrak:1000:0,Greta:800:2,Brakka:1500:4" })
+    m = TU.TabModel()
+    assert(m.balance == nil and m.rankTitle and m.off == "Pas de jetons : ton prénom est porté par un autre joueur de la guilde. L'or et « pour rien » marchent toujours.", "prénom en double : " .. tostring(m.off))
+    -- TB sans moi (joueurs coupés par la taille du bloc) : resynchroniser
+    fresh({ tb = "Gorrak:1000:0,Greta:800:2,Brakka:1500:4" })
+    m = TU.TabModel()
+    assert(m.balance == nil and m.rankTitle and m.off == "Pas de jetons : ton solde n'est pas dans les données du site ; resynchronise. L'or et « pour rien » marchent toujours.", "absent de TB : " .. tostring(m.off))
   end)
 
   case("fenêtres : clic droit : Menu.ModifyMenu → « Défier au death roll » ; sans lui, UnitPopup_ShowMenu et réglage ; action bloquée → repli coupé, une ligne", function()
@@ -7404,6 +7448,27 @@ local function tavernSim()
     n = #printed
     hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
     assert(T.Opt("oldMenu") == false and #printed == n + 1, "erreur à l'ajout : coupé, une ligne")
+    -- Menu.ModifyMenu présent mais en échec pour chaque menu : l'ancienne méthode reste (réglage visible, ligne ajoutée)
+    T.SetOpt("oldMenu", nil)
+    TU.Reset()
+    Menu = { ModifyMenu = function() error("refusé") end }
+    UIDropDownMenu_AddButton = function(info) added[#added + 1] = info end
+    fire("PLAYER_LOGIN")
+    r = optRow(optionRows(), "Clic droit par l'ancienne méthode")
+    assert(r and r.buttons[1][1] == "Activé", "ModifyMenu en échec : réglage « ancienne méthode » visible")
+    local k = #added
+    hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
+    assert(#added == k + 1 and added[#added].text == "Défier au death roll", "ModifyMenu en échec : ligne par l'ancienne méthode")
+    -- Un seul menu accepté : le nouveau système suffit, pas de doublon par l'ancienne méthode
+    TU.Reset()
+    local one = {}
+    Menu = { ModifyMenu = function(tag, fn) if tag ~= "MENU_UNIT_PLAYER" then error("refusé") end one[tag] = fn end }
+    fire("PLAYER_LOGIN")
+    assert(one.MENU_UNIT_PLAYER and not optRow(optionRows(), "Clic droit par l'ancienne méthode"), "un menu accepté : nouveau système, pas de réglage")
+    k = #added
+    hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
+    assert(#added == k, "un menu accepté : pas de ligne par l'ancienne méthode")
+    Menu = nil
   end)
 
   case("garde anti-taint : UnitPopupButtons et UnitPopupMenus surveillés, jamais touchés", function()

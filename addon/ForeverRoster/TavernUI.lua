@@ -821,7 +821,12 @@ function TU.TabModel()
   local tv = g and g.tavern
   m.balance = tv and T.Tokens() or nil
   if m.balance then m.grant, m.season = L["+1 000 à chaque reset du mercredi, sans plafond"], seasonText(tv)
-  else m.off = L["Pas de jetons : Taverne coupée par la guilde, ou données du site pas chargées. L'or et « pour rien » marchent toujours."] end
+  else
+    local why = T.NoTokens()
+    m.off = why == "dup" and L["Pas de jetons : ton prénom est porté par un autre joueur de la guilde. L'or et « pour rien » marchent toujours."]
+      or why == "missing" and L["Pas de jetons : ton solde n'est pas dans les données du site ; resynchronise. L'or et « pour rien » marchent toujours."]
+      or L["Pas de jetons : Taverne coupée par la guilde, ou données du site pas chargées. L'or et « pour rien » marchent toujours."]
+  end
   local E = T.Engine()
   local list = E and E:Ledger() or {}
   for i = 1, math.min(8, #list) do m.duels[i] = duelLine(list[i]) end
@@ -897,15 +902,21 @@ function TU.BuildTab(p)
   p.challenge:SetPoint("TOPLEFT", 12, -32)
   local how = fs(b, "GameFontHighlightSmall") how:SetPoint("TOPLEFT", p.challenge, "TOPRIGHT", 10, 2) how:SetPoint("RIGHT", -10, 0)
   how:SetText(L["ou clic droit sur un joueur > Défier au death roll, ou /dr nom"])
-  -- Valeurs proposées à l'ouverture d'un défi (gardées : celles du dernier défi les remplacent)
-  local function proposal(text, y, key)
+  -- Valeurs proposées à l'ouverture d'un défi (gardées : celles du dernier défi les remplacent), bornées comme un défi :
+  -- départ de 2 à 1 000 000, enjeu de 1 à 1 000 000 000 ; le champ montre la valeur gardée (illisible : rien ne change)
+  local function proposal(text, y, key, lo, hi, default)
     local l = fs(b, "GameFontHighlightSmall") l:SetPoint("TOPLEFT", 12, y) l:SetText(text)
     local e = editBox(b, 70, 10) e:SetPoint("LEFT", l, "RIGHT", 8, 0)
-    e:SetScript("OnEditFocusLost", function(self) local v = tonumber(self:GetText()) if v and v >= 1 then opts()[key] = math.floor(v) end end)
+    e:SetScript("OnEditFocusLost", function(self)
+      local v = tonumber(self:GetText())
+      if v and v == v then opts()[key] = math.max(lo, math.min(hi, math.floor(v))) end
+      self:SetText(tostring(opts()[key] or default))
+    end)
     return e
   end
-  p.start = proposal(L["Départ proposé :"], -72, "start")
-  p.stake = proposal(L["Enjeu proposé :"], -98, "stake")
+  local core = ns.TavernCore
+  p.start = proposal(L["Départ proposé :"], -72, "start", core.MIN_START, core.MAX_START, 1000)
+  p.stake = proposal(L["Enjeu proposé :"], -98, "stake", 1, core.MAX_STAKE, 100)
   local unit = fs(b, "GameFontHighlightSmall") unit:SetPoint("LEFT", p.stake, "RIGHT", 6, 0) unit:SetText(L["jetons"])
   p.list = K.list(p, -168)
 end
@@ -949,7 +960,7 @@ function TU.FillOptions(rows)
   rows.Add(L["Recevoir les défis"] .. "\n" .. INK .. L["(sinon, refus tout seul)"] .. "|r", { sw("receive") })
   rows.Add(L["Voir les duels de la guilde à côté"] .. "\n" .. INK .. L["(petite fenêtre, sans pouvoir jouer ; jamais en combat)"] .. "|r", { sw("spectate") })
   rows.Add(L["Sons du duel"], { sw("sound") })
-  if not newMenu() then
+  if not menus.new then
     rows.Add(L["Clic droit par l'ancienne méthode"] .. "\n" .. INK .. L["(ce jeu n'a pas le nouveau menu ; se coupe tout seul si le jeu bloque l'addon)"] .. "|r", { sw("oldMenu") })
   end
 end
@@ -993,9 +1004,9 @@ local function oldHook(dropdown, which, unit, name)
   if not ok then cutOld() end
 end
 local function installMenus(login)
+  -- Nouveau système : seulement si au moins un menu l'accepte ; sinon l'ancienne méthode reste (accroche et réglage)
   if not menus.new and newMenu() then
-    for _, tag in ipairs(TAGS) do pcall(Menu.ModifyMenu, tag, onMenu) end
-    menus.new = true
+    for _, tag in ipairs(TAGS) do if pcall(Menu.ModifyMenu, tag, onMenu) then menus.new = true end end
   end
   if login and not menus.new and not menus.old and type(hooksecurefunc) == "function" and type(UnitPopup_ShowMenu) == "function" then
     menus.old = pcall(hooksecurefunc, "UnitPopup_ShowMenu", oldHook)

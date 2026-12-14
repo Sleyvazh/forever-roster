@@ -133,7 +133,9 @@ local function tavern()
   local g = T.Group()
   return g and g.tavern, g
 end
-local function ackOf(tv) return { counted = tv.counted or {}, refused = tv.refused or {}, since = tv.since } end
+-- Accusé du site pour les soldes (Core.MyBalance, Core.Others) : TC, et le début de la saison (TB) : un duel d'avant n'y
+-- compte plus
+local function ackOf(tv) return { counted = tv.counted or {}, refused = tv.refused or {}, since = tv.since, seasonStart = tv.seasonStart } end
 
 --------------------------------------------------------------------------------------------------------------------
 -- Moteur
@@ -221,7 +223,8 @@ end
 
 -- GUID d'un perso pour la ligne DL : le mien ; sinon, dans la liste de guilde relevée (Guild.lua), le membre de ce nom
 -- complet quand on le connaît (full : nom donné au défi ou par le jeu ; un membre de ce prénom d'un autre nom de famille,
--- seulement : vide, jamais le GUID d'un homonyme), ou le seul membre à ce prénom ; sinon un de mes persos relevés ; sinon vide
+-- seulement : vide, jamais le GUID d'un homonyme), ou le seul membre à ce prénom ; sinon vide (jamais le GUID d'un de mes
+-- persos : l'adversaire n'en est pas un, et un GUID faux fait refuser le duel par le site)
 local function guidOf(name, full)
   local key = first(name)
   if key == "" then return "" end
@@ -239,10 +242,6 @@ local function guidOf(name, full)
   end
   if other then return "" end
   if n == 1 then return cleanGuid(found.guid) end
-  for k, c in pairs(ForeverRosterDB.chars or {}) do
-    local h = type(c) == "table" and c.snapshot and c.snapshot.header
-    if h and first(h.name or k) == key then return cleanGuid(h.guid) end
-  end
   return ""
 end
 
@@ -324,6 +323,17 @@ end
 function T.Tokens(name)
   if not T.Engine() then return nil end
   return tokens(name)
+end
+-- Pourquoi je n'ai pas de jetons (onglet) : off (aucun groupe à Taverne allumée dont je suis : coupée, ou données du site
+-- pas chargées), dup (mon prénom marqué « ? » : porté par un autre joueur), missing (TB sans moi : joueurs coupés par la
+-- taille du bloc, ou données d'avant mon arrivée) ; nil : j'en ai
+function T.NoTokens()
+  local tv = tavern()
+  if not (tv and tv.players and tv.list) then return "off" end
+  local mine = tv.players[me()]
+  if mine and mine.dup then return "dup" end
+  if not (mine and tv.list[mine.i]) then return "missing" end
+  return nil
 end
 -- Classement de la saison (10 premiers et ma place) : joueurs avec au moins un duel en jetons ; ma ligne a mon solde en jeu
 function T.Ranking()

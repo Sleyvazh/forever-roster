@@ -897,6 +897,41 @@ do
   check(W2.sent(nil, "TVL;") == 0 and #ledger(A2) == 0 and #ledger(B2) == 0, "22b. sans perte")
 end
 
+-- 24. Nouvelle saison (début dans l'accusé, ack.seasonStart) : un duel de la saison d'avant, pas encore compté, n'est plus
+-- ajouté au solde du site (1 000 de la nouvelle saison), ni le mien ni ceux des autres (TVL entendus)
+do
+  local seasonStart = 2000000000
+  local now = seasonStart + 60
+  local ack = { counted = {}, refused = {}, since = seasonStart - 14 * 86400, seasonStart = seasonStart }
+  local L = { { id = "Vesper1", kind = "j", state = "won", stake = 500, ended = seasonStart - 3600 },
+    { id = "Vesper2", kind = "j", state = "lost", stake = 70, ended = seasonStart - 1 },
+    { id = "Vesper3", kind = "j", state = "lost", stake = 30, ended = seasonStart } }
+  check(Core.MyBalance(1000, seasonStart + 7 * 86400, L, ack, now) == 970, "24. mon solde : duels d'avant la saison laissés de côté (" .. tostring(Core.MyBalance(1000, seasonStart + 7 * 86400, L, ack, now)) .. ")")
+  local tb = { { names = { "Vesper" }, balance = 1000, duels = 0 }, { names = { "Gorrak" }, balance = 1000, duels = 0 } }
+  local heard = { { id = "h1", from = "Gorrak", loser = "Gorrak", winner = "Vesper", stake = 400, ended = seasonStart - 3600 },
+    { id = "h2", from = "Gorrak", loser = "Gorrak", winner = "Vesper", stake = 25, ended = seasonStart + 10 } }
+  local list = Core.Others(tb, heard, ack)
+  check(list[1].balance == 1025 and list[2].balance == 975 and list[2].duels == 1, "24. soldes des autres : TVL d'avant la saison laissés de côté")
+  -- Sans début de saison connu (ancien accusé) : comme avant
+  check(Core.MyBalance(1000, seasonStart + 7 * 86400, L, { counted = {}, refused = {}, since = ack.since }, now) == 1400, "24. sans début de saison : tout compte")
+end
+
+-- 25. Accusé : un duel montré « refusé » puis listé compté par le site (le vrai perdant l'a confirmé après un refus écrit
+-- sous son identifiant) devient « compté » ; le solde le compte une fois (celui du site)
+do
+  local store = { ledger = { { id = "D1", kind = "j", state = "won", stake = 200, ended = 1790000000 } } }
+  local t = 1790000060
+  local e = Core.New({ me = "Vesper", now = function() return t end, send = function() end, store = store })
+  e:SetAck({}, { D1 = true }, t - 14 * 86400)
+  check(store.ledger[1].state == "refused", "25. refusé par le site")
+  check(Core.MyBalance(1000, 0, store.ledger, { counted = {}, refused = { D1 = true }, since = t - 14 * 86400 }, t) == 1000, "25. refusé : pas ajouté")
+  e:SetAck({ D1 = true }, {}, t - 14 * 86400)
+  check(store.ledger[1].state == "counted", "25. compté ensuite : « compté » (" .. tostring(store.ledger[1].state) .. ")")
+  check(Core.MyBalance(1200, 0, store.ledger, { counted = { D1 = true }, refused = {}, since = t - 14 * 86400 }, t) == 1200, "25. compté une fois (dans le solde du site)")
+  e:SetAck({}, { D1 = true }, t - 14 * 86400)
+  check(store.ledger[1].state == "counted", "25. compté : jamais repassé à refusé")
+end
+
 -- 23. Heard() oublie les TVL de plus de 14 jours sans attendre un Tick
 do
   local W = World()

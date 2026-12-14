@@ -12,7 +12,8 @@
 --   empreintes, ou seul au bout de 30 s sans réponse de l'autre addon ; le gagnant sans réponse garde le duel « pending »,
 --   qui passe « won » quand il entend le TVL du perdant ;
 -- - le solde en jeu ajoute les duels pas encore dans l'accusé du site (TC), jamais un duel fini avant <depuis> + 600 s
---   (règle R2 : il est peut-être déjà dans le solde du site), plus rien au bout de 14 jours.
+--   (règle R2 : il est peut-être déjà dans le solde du site) ni avant le début de la saison (TB), plus rien au bout de
+--   14 jours.
 local _, ns = ...
 ns = ns or {}
 local C = {}
@@ -157,20 +158,25 @@ function C.Grants(from, now)
   return n
 end
 
+-- Accusé du site : { counted, refused, since, seasonStart } (seasonStart : début de la saison, champ 3 de TB ; nil ou 0 :
+-- inconnu)
 local function sets(ack)
   ack = ack or {}
-  return ack.counted or {}, ack.refused or {}, tonumber(ack.since)
+  local start = tonumber(ack.seasonStart)
+  return ack.counted or {}, ack.refused or {}, tonumber(ack.since), (start and start > 0) and start or nil
 end
 -- Mon solde en jeu : solde du site (TB) + 1 000 par versement passé depuis `nextGrant` + mes duels en jetons finis pas
 -- encore dans l'accusé (gains +, pertes −). Pas ajoutés : en attente du perdant (pending), contestés, de plus de 14 jours,
--- comptés ou refusés par le site, et ceux finis avant <depuis> + 600 s absents de l'accusé (R2). nil sans solde du site.
+-- comptés ou refusés par le site, ceux finis avant <depuis> + 600 s absents de l'accusé (R2) et ceux finis avant le début
+-- de la saison (après « Nouvelle saison », le solde du site repart de 1 000 : un duel de la saison d'avant n'y compte plus).
+-- nil sans solde du site.
 function C.MyBalance(site, nextGrant, ledger, ack, now)
   if not tonumber(site) then return nil end
-  local counted, refused, since = sets(ack)
+  local counted, refused, since, season = sets(ack)
   local total = tonumber(site) + C.WEEKLY * C.Grants(nextGrant, now)
   for _, e in ipairs(ledger or {}) do
     if e.kind == "j" and (e.state == "won" or e.state == "lost") and not counted[e.id] and not refused[e.id]
-      and now - e.ended <= C.ACK and not (since and e.ended < since + C.SKEW) then
+      and now - e.ended <= C.ACK and not (since and e.ended < since + C.SKEW) and not (season and e.ended < season) then
       total = total + (e.state == "won" and e.stake or -e.stake)
     end
   end
@@ -178,11 +184,12 @@ function C.MyBalance(site, nextGrant, ledger, ack, now)
 end
 
 -- Soldes des autres : chaque joueur de TB ({ names, balance, duels, dup }), plus les duels annoncés à la guilde par leur
--- perdant (TVL entendus, engine:Heard()) pas encore dans l'accusé. Un TVL compte seulement s'il vient du perdant
--- (expéditeur donné par le jeu, `from`), entre deux joueurs différents de TB sans prénom en double. Renvoie une copie.
+-- perdant (TVL entendus, engine:Heard()) pas encore dans l'accusé, finis dans la saison (ack.seasonStart). Un TVL compte
+-- seulement s'il vient du perdant (expéditeur donné par le jeu, `from`), entre deux joueurs différents de TB sans prénom
+-- en double. Renvoie une copie.
 -- Mes pertes y sont aussi (engine:Heard()) : pour mon propre solde, Tavern.lua remplace mon entrée par MyBalance.
 function C.Others(tb, heard, ack)
-  local counted, refused, since = sets(ack)
+  local counted, refused, since, season = sets(ack)
   local out, byName = {}, {}
   for i, p in ipairs(tb or {}) do
     local e = { names = p.names, balance = p.balance, duels = p.duels or 0, dup = p.dup }
@@ -192,7 +199,7 @@ function C.Others(tb, heard, ack)
   for _, r in pairs(heard or {}) do
     local l, w = byName[r.loser or ""], byName[r.winner or ""]
     if r.from and r.loser == r.from and l and w and l ~= w and not counted[r.id] and not refused[r.id]
-      and not (since and r.ended < since + C.SKEW) then
+      and not (since and r.ended < since + C.SKEW) and not (season and r.ended < season) then
       l.balance, w.balance = l.balance - r.stake, w.balance + r.stake
       l.duels, w.duels = l.duels + 1, w.duels + 1
     end
@@ -411,12 +418,13 @@ end
 
 -- Accusé du site (TC) : comptés, refusés, et l'instant depuis lequel il est complet. Un duel fini avant <depuis> + 600 s
 -- et absent de l'accusé n'est jamais ajouté au solde (R2 : il est peut-être déjà dans TB) : il garde son état (une perte
--- reste à envoyer au site), avec e.r2 = true pour l'afficher « pas ajouté ».
+-- reste à envoyer au site), avec e.r2 = true pour l'afficher « pas ajouté ». Un refusé listé compté ensuite (le vrai
+-- perdant l'a confirmé après un refus écrit sous son identifiant) devient compté ; un compté ne change plus.
 function E:SetAck(counted, refused, since)
   counted, refused, since = counted or {}, refused or {}, tonumber(since)
   local changed = false
   for _, e in ipairs(self.store.ledger) do
-    if e.kind == "j" and e.state ~= "counted" and e.state ~= "refused" then
+    if e.kind == "j" and e.state ~= "counted" and (e.state ~= "refused" or counted[e.id]) then
       local s, r2 = e.state, nil
       if counted[e.id] then s = "counted"
       elseif refused[e.id] then s = "refused"
