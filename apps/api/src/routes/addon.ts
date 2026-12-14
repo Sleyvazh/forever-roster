@@ -1,4 +1,4 @@
-import { dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
+import { bossKey, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, knownBosses, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -8,7 +8,7 @@ import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
-import { exportHeals } from "../lib/heals";
+import { exportHeals, HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "../lib/heals";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
 import { catalogSources, staticSource } from "../lib/bis-sources";
@@ -155,6 +155,14 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
   const listed = await raidSignupsExport(db, raidRows.map(r => r.id), played);
   // Plan des soins (addon 1.8.0) : lignes G et A pour les raids de la soirée seulement
   const heals = await exportHeals(db, groupId, raidRows, new Date(now));
+  const evening = (r: { scheduledAt: Date | null }) => !!r.scheduledAt && r.scheduledAt.getTime() >= now - HEAL_EXPORT_BEFORE_MS && r.scheduledAt.getTime() <= now + HEAL_EXPORT_AFTER_MS;
+  const sheetsFor = (r: (typeof raidRows)[number]) => {
+    const soon = evening(r);
+    const mine = r.prep.bosses.map(({ strat, ...b }) => ({ ...b, ...(soon && strat ? { strat } : {}),
+      rows: b.rows.map(row => ({ label: row.label, text: row.text, names: row.characterIds.flatMap(id => byId.get(id) ?? []), ...(row.ordered ? { ordered: true } : {}) })) }));
+    const empty = soon ? knownBosses(r.prep.instance).filter(k => !mine.some(b => bossKey(b.name) === bossKey(k.name))).map(k => ({ ...k, rows: [] })) : [];
+    return { bosses: [...mine, ...empty], keepEmptySheets: soon };
+  };
   const text = groupAddonExport(g, Math.floor(now / 1000),
     raidRows.map(r => {
       const m = myByRaid.get(r.id);
@@ -162,7 +170,8 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
         signups: listed.get(r.id) ?? [],
         lootMode: r.lootMode, reserves: reservesOf.get(r.id),
         consumables: r.prep.consumables,
-        bosses: r.prep.bosses.map(b => ({ ...b, rows: b.rows.map(row => ({ label: row.label, text: row.text, names: row.characterIds.flatMap(id => byId.get(id) ?? []) })) })),
+        // Notes de strat (addon 1.9.0) : rappel et boss vides de l'instance (à remplir en jeu) pour les raids de la soirée
+        ...sheetsFor(r),
         council: r.lootMode === "council" && r.council ? r.council.flatMap(u => byUser.get(u) ?? []) : null,
         roster: coming.filter(c => c.raidId === r.id).map(c => ({ name: c.name, role: specDef(c.cls, c.spec)?.role ?? null, dps: dpsType(c.cls, c.spec) })),
         heals: heals.get(r.id) };

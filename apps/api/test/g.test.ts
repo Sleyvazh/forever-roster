@@ -97,6 +97,52 @@ describe("préparation du raid (lot G)", () => {
     expect(items.map((i: { id: number }) => i.id)).toEqual([990202]);
   });
 
+  it("notes de strat : rotation, rappel, version, export de la soirée", async () => {
+    const { gm, p, g, tank, rogue } = await group("Strat");
+    const r = await newRaid(gm.c, g, "Molten Core", 2 / 24);
+    const put = (bosses: object[]) => gm.c.put(`/api/groups/${g.id}/raids/${r}/prep`, { instance: "mc", consumables: [], bosses });
+    const raggy = (strat: string[], ids = [rogue.id, tank.id]) => ({ name: "Ragnaros", encounterId: 672, npcIds: [11502], version: 1,
+      rows: [{ label: "Kick", characterIds: ids, text: "", ordered: true }], strat });
+    const first = (await put([raggy(["Fils à la submersion", "  "]), { name: "Garr", encounterId: 666, npcIds: [12057], rows: [], strat: ["Bannir les adds"] }])).json().prep;
+    // Ligne de rappel vide retirée ; version posée par le serveur (celle envoyée est ignorée) ; ordre des persos gardé
+    expect(first.bosses[0].strat).toEqual(["Fils à la submersion"]);
+    expect(first.bosses[0].version).toBeGreaterThan(1_700_000_000);
+    expect(first.bosses[0].rows[0]).toEqual({ label: "Kick", characterIds: [rogue.id, tank.id], text: "", ordered: true });
+    // Fiche d'un boss connu sans lignes mais avec un rappel : gardée
+    expect(first.bosses.map((b: { name: string }) => b.name)).toEqual(["Ragnaros", "Garr"]);
+    const v = first.bosses[0].version;
+    await new Promise(res => setTimeout(res, 1100));
+    expect((await put([raggy(["Fils à la submersion"]), first.bosses[1]])).json().prep.bosses[0].version).toBe(v);
+    const changed = (await put([raggy(["Fils à la submersion", "Reculer avant le knockback"]), first.bosses[1]])).json().prep;
+    expect(changed.bosses[0].version).toBeGreaterThan(v);
+    // Limites : 3 lignes de rappel, 100 caractères ; un membre ne peut pas enregistrer
+    expect((await put([raggy(["a", "b", "c", "d"])])).statusCode).toBe(400);
+    expect((await put([raggy(["x".repeat(101)])])).statusCode).toBe(400);
+    expect((await p.c.put(`/api/groups/${g.id}/raids/${r}/prep`, { instance: "mc", consumables: [], bosses: [] })).statusCode).toBe(403);
+
+    // Export : raid de la soirée (dans 2 h) → version, « o », rappel, et une ligne F pour chaque autre boss de Molten Core
+    const lines: string[] = (await p.c.get(`/api/groups/${g.id}/addon-export`)).json().text.split("\n");
+    const f = lines.findIndex(l => l.startsWith(`F;${r};`) && l.includes(";Ragnaros;"));
+    expect(lines[f]).toBe(`F;${r};${lines[f]!.split(";")[2]};672;11502;Ragnaros;${changed.bosses[0].version}`);
+    const n = lines[f]!.split(";")[2];
+    expect(lines).toContain(`T;${r};${n};Kick;Stratrogue,Strattank;;o`);
+    expect(lines).toContain(`D;${r};${n};Reculer avant le knockback`);
+    expect(lines.filter(l => l.startsWith(`F;${r};`))).toHaveLength(10);
+    expect(lines.some(l => l.startsWith(`F;${r};`) && l.endsWith(";Lucifron"))).toBe(true);
+    // Raid dans 3 jours : ni rappel ni boss vides
+    const later = await newRaid(gm.c, g, "Molten Core", 3);
+    await gm.c.put(`/api/groups/${g.id}/raids/${later}/prep`, { instance: "mc", consumables: [], bosses: [raggy(["Rappel lointain"])] });
+    const far: string[] = (await p.c.get(`/api/groups/${g.id}/addon-export`)).json().text.split("\n");
+    expect(far.filter(l => l.startsWith(`F;${later};`))).toHaveLength(1);
+    expect(far.some(l => l.startsWith(`D;${later};`))).toBe(false);
+    expect(far.some(l => l.startsWith(`T;${later};`) && l.endsWith(";o"))).toBe(true);
+    // Le raid suivant du même nom reprend rappel et version
+    const next = await newRaid(gm.c, g, "Molten Core", 10);
+    const inherited = (await gm.c.get(`/api/groups/${g.id}/raids/${next}/prep`)).json().prep;
+    expect(inherited.bosses[0]).toMatchObject({ name: "Ragnaros", strat: ["Rappel lointain"] });
+    expect(inherited.bosses[0].version).toBeGreaterThan(0);
+  });
+
   it("conseil du butin choisi pour le raid, export pour l'addon (C, F, T, L), réservations cachées", async () => {
     const { gm, p, g, tank, rogue } = await group("Conseil");
     const r = await newRaid(gm.c, g, "Molten Core", 2, { lootMode: "council" });
@@ -110,7 +156,7 @@ describe("préparation du raid (lot G)", () => {
     const text: string = (await p.c.get(`/api/groups/${g.id}/addon-export`)).json().text;
     const lines = text.split("\n");
     expect(lines).toContain(`C;${r};990202;1;tank;Flask of the Titans Test`);
-    expect(lines).toContain(`F;${r};1;672;11502;Ragnaros`);
+    expect(lines.some(l => /^F;[^;]+;1;672;11502;Ragnaros;\d+$/.test(l) && l.startsWith(`F;${r};`))).toBe(true); // version au bout (1.9.0)
     expect(lines).toContain(`T;${r};1;Tank principal;Conseiltank;`);
     expect(lines).toContain(`L;${r};Conseiltank`);
     expect(lines.some(l => l.startsWith(`I;${r};`))).toBe(false); // personne d'inscrit

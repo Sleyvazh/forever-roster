@@ -1,4 +1,4 @@
-import { bossKey, CONSUMABLE_TARGETS, gameName, knownBosses, PREP_LIMITS, RAID_INSTANCES, specDef, type RaidPrep } from "@forever/game-data";
+import { bossKey, CONSUMABLE_TARGETS, gameName, knownBosses, PREP_LIMITS, RAID_INSTANCES, sheetHasContent, specDef, stampSheetVersions, type RaidPrep } from "@forever/game-data";
 import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -29,7 +29,12 @@ const prepInput = z.object({
       label: z.string().trim().max(L.label),
       characterIds: z.array(z.uuid()).max(L.characters),
       text: z.string().trim().max(L.text),
+      // Notes de strat (addon 1.9.0) : persos dans l'ordre d'une rotation
+      ordered: z.boolean().optional(),
     })).max(L.rows),
+    // Notes de strat : rappel de 3 lignes de 100 caractères au plus ; la version, posée par le serveur, est ignorée
+    strat: z.array(z.string().trim().max(L.stratText)).max(L.strat).optional(),
+    version: z.number().optional(),
   })).max(L.bosses),
 });
 
@@ -124,9 +129,12 @@ export async function prepRoutes(app: FastifyInstance) {
     const prep: RaidPrep = {
       instance: body.instance,
       consumables: body.consumables.map(c => ({ ...c, name: names.get(c.itemId) ?? `Objet ${c.itemId}` })),
-      // Les fiches vides des boss connus ne sont pas gardées (ils restent proposés) ; un boss ajouté à la main reste
-      bosses: body.bosses.map(b => ({ ...b, rows: b.rows.map(row => ({ ...row, characterIds: [...new Set(row.characterIds)].filter(id => byId.has(id)) })) }))
-        .filter(b => b.rows.length || !knownBosses(body.instance).some(k => bossKey(k.name) === bossKey(b.name))),
+      // Les fiches vides des boss connus ne sont pas gardées (ils restent proposés) ; un boss ajouté à la main reste ; une fiche
+      // qui n'a qu'un rappel de strat est gardée. Version de chaque fiche : gardée si elle n'a pas changé, sinon l'heure.
+      bosses: stampSheetVersions(r.prep.bosses, body.bosses.map(({ version: _v, strat, ...b }) => {
+        const lines = (strat ?? []).filter(x => x !== "");
+        return { ...b, ...(lines.length ? { strat: lines } : {}), rows: b.rows.map(row => ({ ...row, characterIds: [...new Set(row.characterIds)].filter(id => byId.has(id)) })) };
+      }).filter(b => sheetHasContent(b) || !knownBosses(body.instance).some(k => bossKey(k.name) === bossKey(b.name))), Math.floor(Date.now() / 1000)),
     };
     await db.update(raids).set({ prep, updatedAt: new Date() }).where(eq(raids.id, r.id));
     bus.group({ t: "raid", g: p.id, r: r.id });
