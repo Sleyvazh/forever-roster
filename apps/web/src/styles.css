@@ -3152,4 +3152,4 @@ p.rp-meta { margin: 0; color: var(--ink); }
 .tv-ask .tv-mut { margin: 6px 0 12px; }
 .tv-ask-b { justify-content: flex-end; }
 @media (max-width: 900px) { .tv-grid { grid-template-columns: minmax(0, 1fr); } .tv-mine .tv-how { border-left: 0; padding-left: 0; } }
-@media (max-width: 520px) { .tv-sol { font-size: 38px; } .tv-rank th, .tv-rank td { padding: 6px 4px; } }
+@media (max-width: 520px) { .tv-best { display: none; } .tv-sol { font-size: 38px; } .tv-rank th, .tv-rank td { padding: 6px 4px; } }

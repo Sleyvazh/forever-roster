@@ -109,7 +109,7 @@ export function TavernPage({ groupId, enabled, myId, guard }: { groupId: string;
           <Card title={season ? t("Classement · depuis le {date}", { date: dayLong(season.startedAt) }) : t("Classement")}>
             {d.ranking.length ? (
               <table className="tv-rank">
-                <thead><tr><th>#</th><th>{t("Joueur")}</th><th className="r">{t("Victoires")}</th><th className="r">{t("Plus gros gain")}</th><th className="r">{t("Jetons")}</th></tr></thead>
+                <thead><tr><th>#</th><th>{t("Joueur")}</th><th className="r">{t("Victoires")}</th><th className="r tv-best">{t("Plus gros gain")}</th><th className="r">{t("Jetons")}</th></tr></thead>
                 <tbody>
                   {d.ranking.map((r, i) => {
                     const mine = r.userId === myId;
@@ -118,7 +118,7 @@ export function TavernPage({ groupId, enabled, myId, guard }: { groupId: string;
                       <tr key={r.userId} className={mine ? "me" : undefined}>
                         <td className="n">{gap ? <span title={t("Ta place")}>{r.rank}</span> : r.rank}</td>
                         <td><CharName name={r.name} cls={r.cls} />{mine && <span className="tv-mut"> {t("(toi)")}</span>}</td>
-                        <td className="r">{r.wins}</td><td className="r">{num(r.best)}</td><td className="j">{num(r.balance)}</td>
+                        <td className="r">{r.wins}</td><td className="r tv-best">{num(r.best)}</td><td className="j">{num(r.balance)}</td>
                       </tr>
                     );
                   })}

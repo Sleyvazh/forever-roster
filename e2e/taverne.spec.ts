@@ -126,6 +126,14 @@ test("Taverne : allumer, jetons, classement, chiffres, nouvelle saison", async (
     await shot(page.locator(".tv"), "1-page");
   });
 
+  await test.step("360 px : pas de défilement horizontal, colonne « Plus gros gain » masquée", async () => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(page.locator(".tv-rank tbody tr")).toHaveCount(2);
+    await expect(page.locator(".tv-rank th.tv-best")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
   await test.step("un membre simple voit la page, sans le bouton ; son solde est le sien", async () => {
     await kae.page.goto(`/groups/${group}/membres/taverne`);
     await expect(tab(kae.page)).toBeVisible();
