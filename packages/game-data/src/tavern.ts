@@ -14,7 +14,10 @@ export const TAVERN_WEEKLY = 1000;
 export const TAVERN_ACK_DAYS = 14;
 /** Plus haut départ d'un duel. */
 export const TAVERN_MAX_START = 1_000_000;
-/** Place que prennent TB et TC dans le bloc (octets) ; TB coupe les derniers joueurs plutôt que de dépasser. */
+/**
+ * Place que prennent TB et TC dans le bloc (octets), au plus : elles passent après toutes les autres lignes (plan des soins
+ * compris) et n'ont que la place qui reste sous MAX_SHARED_BYTES ; TB coupe les derniers joueurs plutôt que de dépasser.
+ */
 export const MAX_TAVERN_BYTES = 6_000;
 /** Longueur au-delà de laquelle une ligne DL n'écrit plus les jets mais leur nombre (`~n`). */
 const MAX_DL_BYTES = 255;
@@ -104,15 +107,18 @@ const ackId = (id: string) => id.replace(/[;|,\s]/g, "");
 
 /**
  * `TB;<saison>;<début>;<prochain versement>;<prénom>+<prénom>[?]:<solde>:<duels>,…` puis `TC;<comptés>;<refusés>;<depuis>`.
- * TB est toujours écrite (sa présence veut dire « Taverne allumée »), même sans joueur ; TC aussi, vide au besoin. TC n'est
- * jamais coupée (l'appelant la garde sous son plafond et règle `ackSince` en conséquence) ; `budget` octets au plus pour
- * l'ensemble, et TB, qui vient après TC, perd ses derniers joueurs plutôt que de dépasser.
+ * TB est écrite (sa présence veut dire « Taverne allumée ») même sans joueur ; TC aussi, vide au besoin. TC n'est jamais
+ * coupée (l'appelant la garde sous son plafond et règle `ackSince` en conséquence) ; `budget` octets au plus pour
+ * l'ensemble (TB, saut de ligne, TC), et TB, qui vient après TC, perd ses derniers joueurs plutôt que de dépasser. TB sans
+ * joueur et TC entière ne tiennent pas dans `budget` : aucune des deux (l'addon fait comme si la Taverne était coupée,
+ * plutôt que de montrer un solde faux).
  */
 export function tavernLines(t: TavernExport, budget = MAX_TAVERN_BYTES): string[] {
   const ids = (xs: string[]) => xs.map(ackId).filter(Boolean).join(",");
   const tc = `TC;${ids(t.counted)};${ids(t.refused)};${Math.round(t.ackSince)}`;
   const head = `TB;${Math.round(t.season)};${Math.round(t.seasonStart)};${Math.round(t.nextGrant)};`;
   let room = budget - bytes(tc) - 1 - bytes(head);
+  if (room < 0) return [];
   const entries: string[] = [];
   for (const p of t.players) {
     const names = [...new Set(p.names.map(tavernName).filter(Boolean))];

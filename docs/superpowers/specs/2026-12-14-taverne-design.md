@@ -196,13 +196,19 @@ Le perdant la renvoie (confie) à chaque connexion tant que l'accusé n'est pas 
 ### Côté site
 
 - Table des duels, **clé unique (groupe, identifiant du duel)** : une confirmation reçue dix fois n'est comptée
-  qu'une fois. Contrôles : guilde avec Taverne activée, les deux persos rangés dans la guilde et rattachés à deux
+  qu'une fois. Contrôles : Taverne activée dans la guilde quand le duel a fini (coupée depuis : il compte encore, il
+  appartient à la saison), les deux persos rangés dans la guilde et rattachés à deux
   joueurs différents, expéditeur = perdant (son bloc, ou relais d'officier comme `V`), mise ≥ 1, suite des jets
   cohérente (chaque jet entre 1 et le précédent, finit par 1, le perdant a fait le 1), heure dans la saison en cours,
   pas dans le futur. Sinon ignorée (notée au journal comme les relais d'inscription).
 - Le duel compte dans la saison où il a été joué ; un duel d'une saison close arrive trop tard : refusé.
 - Une confirmation **refusée** est gardée (identifiant, raison) pour être renvoyée au jeu (voir l'accusé) : sans ça,
   un duel refusé continuerait de compter en jeu pendant 14 jours (choix de Claude).
+- Une ligne refusée ne bloque jamais une confirmation qui passe tous les contrôles ensuite (revue finale du 14/12/2026 :
+  un membre pourrait sinon écrire un refus sous l'identifiant du duel d'un autre) : elle devient comptée, en une seule
+  requête (deux confirmations valables en même temps : une seule la compte) ; un refus ne déplace aucun jeton, rien
+  n'est compté deux fois. Une ligne comptée n'est jamais réécrite. En jeu, un duel « refusé » listé compté ensuite
+  passe « compté ».
 
 ### Descente vers le jeu (FRG, signé, le même pour tous)
 
@@ -216,7 +222,10 @@ Taverne est activée :
   par le site » dans les derniers duels et ne compte plus.
 
 Codes de ligne et de message : au constructeur, sans réutiliser `J`/`K` (encore lus par l'addon 1.7.8 comme quêtes de
-guilde). Taille bornée et comptée dans la limite du bloc (60 000 octets).
+guilde). Taille bornée et comptée dans la limite du bloc (60 000 octets) : TB et TC passent après tout le reste du bloc
+(plan des soins compris, la gestion de guilde d'abord) et n'ont que la place qui reste ; TB perd ses derniers joueurs, TC
+n'est jamais coupée ; si TB sans joueur et TC ne tiennent pas, aucune des deux (l'addon fait comme si la Taverne était
+coupée plutôt que de montrer un solde faux).
 
 ### Solde affiché en jeu
 
@@ -226,6 +235,8 @@ guilde). Taille bornée et comptée dans la limite du bloc (60 000 octets).
   vérifié par le jeu) pas encore dans l'accusé. Un joueur hors ligne au moment d'un duel le voit au prochain envoi des
   données de la guilde.
 - Un duel pas encore compté au bout de 14 jours est montré « pas confirmé » et n'est plus ajouté au solde.
+- Un duel fini avant le début de la saison (TB) n'est plus ajouté, ni au mien ni à celui des autres : après « Nouvelle
+  saison », tout le monde repart des 1 000 du site.
 
 ### Reprise après un /reload ou une déconnexion
 

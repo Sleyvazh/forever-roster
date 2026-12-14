@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { get, post, put } from "../api";
 import { dayMonth, placeSuffix } from "../guild";
-import { dateLocale, t, tn, tx } from "../i18n";
+import { dateLocale, getLang, t, tn, tx } from "../i18n";
 import { monthLong } from "../i18n/dates";
 import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
@@ -52,7 +52,11 @@ function whenText(iso: string, now = new Date()) {
   const gap = day(n) - day(z);
   return gap <= 0 ? hm : gap === 1 ? `${t("hier")} ${hm}` : dayMonth(iso);
 }
-const dayLong = (iso: string) => { const z = zonedParts(new Date(iso)); return `${z.day} ${monthLong(z.month)}`; };
+/** « 1er décembre », « 14 décembre » ; en anglais « 1 December » (heure de Paris). */
+const dayLong = (iso: string) => {
+  const z = zonedParts(new Date(iso));
+  return `${z.day === 1 && getLang() === "fr" ? "1er" : z.day} ${monthLong(z.month)}`;
+};
 
 function Card({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return <section className={`tv-card${className ? ` ${className}` : ""}`}><h3>{title}</h3>{children}</section>;

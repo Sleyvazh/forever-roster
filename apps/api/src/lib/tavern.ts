@@ -41,7 +41,7 @@ export async function newSeason(db: Db, groupId: string, userId: string, now = n
   return db.transaction(async tx => {
     const [g] = await tx.select({ on: groups.tavernEnabled }).from(groups).where(eq(groups.id, groupId)).for("update");
     if (!g) throw notFound(N("Guilde introuvable."));
-    if (!g.on) throw conflict(N("La Taverne est coupée : allumez-la avant de lancer une nouvelle saison."));
+    if (!g.on) throw conflict(N("La Taverne est coupée : allume-la avant de lancer une nouvelle saison."));
     const [last] = await tx.select({ number: tavernSeasons.number }).from(tavernSeasons).where(eq(tavernSeasons.groupId, groupId)).orderBy(desc(tavernSeasons.number)).limit(1);
     await tx.update(tavernSeasons).set({ endedAt: now }).where(and(eq(tavernSeasons.groupId, groupId), isOpen()));
     const number = (last?.number ?? 0) + 1;
@@ -236,14 +236,16 @@ function resolveChar(chars: GuildChar[], name: string, guid: string | null): { c
 
 /**
  * Duels confirmés par leur perdant (lignes DL, spec Taverne), envoyés par le perdant lui-même (« soi ») ou relayés par un
- * officier de la guilde. Contrôles dans l'ordre : déjà en base (rien) ; envoyeur (soi, relais, sinon ignoré sans rien
- * écrire) ; Taverne allumée ; perdant et gagnant rangés dans la guilde, deux joueurs différents ; mise, départ et jets ;
- * fin dans la saison en cours. Un refus est écrit avec sa raison, pour l'accusé. `users.game_relay` n'est pas regardé :
- * jouer en jetons vaut accord.
+ * officier de la guilde. Contrôles dans l'ordre : déjà compté (rien) ; envoyeur (soi, relais, sinon ignoré sans rien
+ * écrire) ; Taverne allumée quand le duel a fini (coupée depuis : il compte encore) ; perdant et gagnant rangés dans la
+ * guilde, deux joueurs différents ; mise, départ et jets ; fin dans la saison en cours. Un refus est écrit avec sa raison,
+ * pour l'accusé. Une ligne refusée ne bloque jamais une confirmation qui passe tous les contrôles ensuite (un membre
+ * pourrait sinon écrire un refus sous l'identifiant du duel d'un autre) : elle devient la sienne, comptée ; un refus ne
+ * déplace aucun jeton, rien n'est compté deux fois. `users.game_relay` n'est pas regardé : jouer en jetons vaut accord.
  */
 export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelReport[], now: Date): Promise<DuelsResult> {
   const res: DuelsResult = { counted: [], refused: [], ignored: [] };
-  type Ctx = { enabled: boolean; season: { id: string; startedAt: Date } | null; seasonList: { id: string; startedAt: Date; endedAt: Date | null }[]; chars: GuildChar[]; members: Set<string>; officer: boolean };
+  type Ctx = { toggles: { at: Date; enabled: boolean }[]; season: { id: string; startedAt: Date } | null; seasonList: { id: string; startedAt: Date; endedAt: Date | null }[]; chars: GuildChar[]; members: Set<string>; officer: boolean };
   const groupsSeen = new Map<string, Ctx | null>();
   const mine = await db.select({ name: characters.name, guid: characters.guid }).from(characters).where(eq(characters.userId, uploader.id));
 
@@ -251,14 +253,15 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
     if (groupsSeen.has(groupId)) return groupsSeen.get(groupId)!;
     let ctx: Ctx | null = null;
     if (UUID.test(groupId)) {
-      const [g] = await db.select({ on: groups.tavernEnabled }).from(groups).where(eq(groups.id, groupId));
+      const [g] = await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId));
       if (g) {
         const seasonList = await seasonsOf(db, groupId);
+        const toggles = await db.select({ at: tavernToggles.at, enabled: tavernToggles.enabled }).from(tavernToggles).where(eq(tavernToggles.groupId, groupId)).orderBy(asc(tavernToggles.at));
         const chars = await db.select({ id: characters.id, name: characters.name, guid: characters.guid, userId: characters.userId })
           .from(groupCharacters).innerJoin(characters, eq(characters.id, groupCharacters.characterId)).where(eq(groupCharacters.groupId, groupId));
         const members = await db.select({ userId: groupMembers.userId, role: groupMembers.role }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
         const role = members.find(m => m.userId === uploader.id)?.role;
-        ctx = { enabled: g.on, season: seasonList.at(-1) ?? null, seasonList, chars, members: new Set(members.map(m => m.userId)), officer: !!role && role !== "member" };
+        ctx = { toggles, season: seasonList.at(-1) ?? null, seasonList, chars, members: new Set(members.map(m => m.userId)), officer: !!role && role !== "member" };
       }
     }
     groupsSeen.set(groupId, ctx);
@@ -268,16 +271,16 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
   for (const d of duels) {
     const ctx = await context(d.groupId);
     if (!ctx) { res.ignored.push(d.duelId); continue; }
-    // 1. Déjà en base : rien (une confirmation reçue deux fois compte une fois)
-    const [known] = await db.select({ id: tavernDuels.id }).from(tavernDuels).where(and(eq(tavernDuels.groupId, d.groupId), eq(tavernDuels.duelId, d.duelId)));
-    if (known) continue;
+    // 1. Déjà compté : rien (une confirmation reçue deux fois compte une fois). Déjà refusé : les contrôles décident
+    const [known] = await db.select({ status: tavernDuels.status }).from(tavernDuels).where(and(eq(tavernDuels.groupId, d.groupId), eq(tavernDuels.duelId, d.duelId)));
+    if (known?.status === "counted") continue;
     // Garde défensive (le lecteur de FRC écarte déjà ces lignes) : un champ hors limites ferait échouer l'insertion et bloquerait les duels suivants
     const sane = SAFE_DUEL_ID.test(d.duelId) && Number.isInteger(d.stake) && d.stake <= MAX_DUEL_STAKE && Number.isInteger(d.start) && d.start <= 2_000_000_000
       && Number.isInteger(d.rollCount) && d.rollCount <= MAX_DUEL_ROLLS && (!d.rolls || (d.rolls.length <= MAX_DUEL_ROLLS && d.rolls.every(n => Number.isInteger(n) && n <= TAVERN_MAX_START)));
     if (!sane) { res.ignored.push(d.duelId); continue; }
     // 2. Perdant et gagnant dans la guilde, puis envoyeur : « soi » si le perdant est un perso de l'envoyeur, sinon relais par un
     // officier, sinon ignoré sans rien écrire. Jamais de refus écrit pour un perdant qui est un autre joueur que l'envoyeur, hors
-    // relais d'un officier : il bloquerait, par la clé unique (groupe, duel), la confirmation du vrai perdant.
+    // relais d'un officier : l'accusé (TC) montrerait le duel « refusé » aux deux joueurs jusqu'à la confirmation du vrai perdant.
     const loser = resolveChar(ctx.chars, d.loser, d.loserGuid), winner = resolveChar(ctx.chars, d.winner, d.winnerGuid);
     const lc = "char" in loser && ctx.members.has(loser.char.userId) ? loser.char : null, wc = "char" in winner && ctx.members.has(winner.char.userId) ? winner.char : null;
     const isMember = ctx.members.has(uploader.id);
@@ -286,14 +289,14 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
     const self = lc ? lc.userId === uploader.id : own;
     if (!self && !ctx.officer) { res.ignored.push(d.duelId); continue; }
     // Relais d'un officier qui est lui-même le gagnant : un gagnant seul ne peut rien faire compter. Ignoré sans rien écrire
-    // (une ligne de refus bloquerait, par la clé unique (groupe, duel), la confirmation du vrai perdant arrivant par ailleurs).
+    // (une ligne de refus montrerait le duel « refusé » jusqu'à la confirmation du vrai perdant arrivant par ailleurs).
     if (!self && wc && wc.userId === uploader.id) { res.ignored.push(d.duelId); continue; }
     const endedMs = d.endedAt * 1000;
     const season = ctx.seasonList.find(s => endedMs >= s.startedAt.getTime() && (!s.endedAt || endedMs < s.endedAt.getTime())) ?? null;
 
     const why = ((): string | null => {
-      // 3. Taverne allumée
-      if (!ctx.enabled) return N("taverne coupée");
+      // 3. Taverne allumée quand le duel a fini (coupée depuis : le duel appartient à la saison, il compte)
+      if (!enabledAt(ctx.toggles, new Date(endedMs))) return N("taverne coupée");
       // 4. Perdant et gagnant : persos rangés dans la guilde, deux joueurs différents
       if ("why" in loser) return loser.why;
       if ("why" in winner) return winner.why;
@@ -307,13 +310,25 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
       return null;
     })();
 
-    const [row] = await db.insert(tavernDuels).values({
-      groupId: d.groupId, seasonId: season?.id ?? null, duelId: d.duelId, status: why ? "refused" : "counted", reason: why,
+    // Déjà refusé et encore refusé : la ligne et sa raison restent
+    if (known && why) continue;
+    const fields = {
+      seasonId: season?.id ?? null, status: why ? "refused" as const : "counted" as const, reason: why,
       winnerUserId: wc?.userId ?? null, loserUserId: lc?.userId ?? null, winnerCharacterId: wc?.id ?? null, loserCharacterId: lc?.id ?? null,
       stake: d.stake, start: d.start, rolls: d.rolls, rollCount: d.rolls ? d.rolls.length : d.rollCount, endedAt: new Date(endedMs),
       relayedBy: self ? null : uploader.id, createdAt: now,
-    }).onConflictDoNothing().returning({ id: tavernDuels.id });
-    if (!row) continue; // un autre envoi l'a écrit entre-temps
+    };
+    let [row] = known ? [] : await db.insert(tavernDuels).values({ groupId: d.groupId, duelId: d.duelId, ...fields })
+      .onConflictDoNothing().returning({ id: tavernDuels.id });
+    // Ligne déjà là (lue plus haut, ou écrite entre-temps par un autre envoi) : une confirmation valable remplace un refus,
+    // en une seule requête (deux envois valables en même temps : le second ne trouve plus de ligne refusée) ; une ligne
+    // comptée n'est jamais réécrite. createdAt devient cet envoi : l'accusé (TC, 14 jours) le liste comme compté.
+    if (!row && !why) {
+      [row] = await db.update(tavernDuels).set(fields)
+        .where(and(eq(tavernDuels.groupId, d.groupId), eq(tavernDuels.duelId, d.duelId), eq(tavernDuels.status, "refused")))
+        .returning({ id: tavernDuels.id });
+    }
+    if (!row) continue; // un autre envoi l'a écrit (ou compté) entre-temps
     if (why) res.refused.push({ duelId: d.duelId, name: gameName(d.loser), why });
     else res.counted.push(d.duelId);
   }

@@ -347,7 +347,7 @@ export async function importCharacters(db: Db, user: User, blocks: CharacterExpo
       // Lignes DL (Taverne) : duels confirmés par leur perdant, avec le même sort que les lignes V
       if (parts.has("signups") && d.duels.length) {
         let note: string | null = null;
-        try { note = duelsText(await applyDuels(db, user, d.duels, now), lang); } catch (e) { out[first] = { ...(out[first] ?? base), status: "error", message: failure(e, "transmission des duels impossible", lang) }; }
+        try { note = duelsText(await applyDuels(db, user, d.duels, now), lang); } catch (e) { out[first] = { ...(out[first] ?? base), status: "error", message: failure(e, N("transmission des duels impossible"), lang) }; }
         const res = out[first];
         if (note && res) out[first] = { ...res, message: res.message ? `${res.message} · ${note}` : note };
       }

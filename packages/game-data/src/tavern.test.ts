@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { checkDuelRolls, duelLine, nextTavernGrant, tavernGrantTimes, tavernLines, type DuelReport } from "./tavern";
-import { groupAddonExport } from "./addon";
+import { checkDuelRolls, duelLine, MAX_TAVERN_BYTES, nextTavernGrant, tavernGrantTimes, tavernLines, type DuelReport, type TavernExport } from "./tavern";
+import { groupAddonExport, MAX_SHARED_BYTES, type GroupExportRaid } from "./addon";
+import { GEAR_SLOTS } from "./core";
 import { parseCharacterExport } from "./charexport";
 import { sealText } from "./seal";
 
@@ -66,12 +67,16 @@ describe("TB et TC", () => {
     expect(l[0]).not.toContain("Joueur49");
     expect(l[0]!.endsWith(",")).toBe(false);
   });
-  test("TC n'est jamais coupée : le budget ne limite que TB", () => {
+  test("TC n'est jamais coupée : le budget ne limite que TB ; TB sans joueur et TC qui ne tiennent pas : aucune ligne", () => {
     const ids = Array.from({ length: 400 }, (_, i) => `Vesper${i.toString(36)}abcdef`);
     const players = Array.from({ length: 50 }, (_, i) => ({ names: [`Joueur${i}`], balance: 1000, duels: 1 }));
-    const l = tavernLines({ season: 1, seasonStart: 5, nextGrant: 6, players, counted: ids, refused: [], ackSince: 4 }, 500);
-    expect(l[1]).toBe(`TC;${ids.join(",")};;4`);
-    expect(l[0]).toBe("TB;1;5;6;");
+    const t = { season: 1, seasonStart: 5, nextGrant: 6, players, counted: ids, refused: [], ackSince: 4 };
+    const tc = `TC;${ids.join(",")};;4`;
+    const fit = new TextEncoder().encode(tc).length + 1 + "TB;1;5;6;".length;
+    expect(tavernLines(t, fit)).toEqual(["TB;1;5;6;", tc]);
+    expect(tavernLines(t, fit + 20)).toEqual(["TB;1;5;6;Joueur0:1000:1", tc]);
+    expect(tavernLines(t, fit - 1)).toEqual([]);
+    expect(tavernLines(t, 500)).toEqual([]);
   });
 });
 
@@ -86,6 +91,61 @@ describe("bloc FRG", () => {
     expect(withT[m - 3]).toBe("U;Greta");
     expect(withT.find(x => x.startsWith("END"))).toBe(base.find(x => x.startsWith("END")));
     expect(base.some(x => x.startsWith("TB;") || x.startsWith("TC;"))).toBe(false);
+  });
+
+  // Toutes les sections à leur plafond (Y, D, W/V, plan des soins) : la Taverne passe après (gestion de guilde d'abord)
+  const enc = (s: string) => new TextEncoder().encode(s).length;
+  const raids: GroupExportRaid[] = Array.from({ length: 20 }, (_, k) => ({
+    id: `raid-${k}`, name: `Raid ${k}`, at: 100 + k * 3600, status: null, character: null, keepEmptySheets: true,
+    signups: Array.from({ length: 40 }, (_, i) => ({ name: `Inscrit${k}x${i}`, status: "present" as const, at: 1790000000 })),
+    bosses: Array.from({ length: 5 }, (_, b) => ({ name: `Boss ${b}`, encounterId: 600 + b, npcIds: [1000 + b], rows: [], strat: ["r".repeat(100), "s".repeat(100), "t".repeat(100)] })),
+    heals: { plans: [{ n: 0, boss: "", encounterId: null, npcIds: [], version: 1, lines: Array.from({ length: 24 }, (_, i) => ({
+      name: `Soigneur${i}`, tanks: ["Tank1", "Tank2"], groups: [1, 2], dispels: [], dispelOnly: false, note: "note de soin" })) }] },
+  }));
+  const bisLists = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Perso${i}`, main: true, spec: "Holy",
+    slots: GEAR_SLOTS.map((slot, j) => ({ slot, bisId: 20000 + i * 100 + j, curId: 30000 + j, got: false })) }));
+  const players = Array.from({ length: 300 }, (_, i) => ({ names: [`Joueur${i}`, `Alt${i}`], balance: 1000 + i, duels: i % 7 }));
+  const block = (bis: number, tavern?: TavernExport) => groupAddonExport(G, 1, raids, [], [], [], undefined, { members: ["Vesper"] }, [], undefined, { bisLists: bisLists(bis), tavern });
+  const kinds = (text: string, ...p: string[]) => text.split("\n").filter(l => p.some(x => l.startsWith(x)));
+  const tavernOf = (n: number): TavernExport => ({ season: 1, seasonStart: 5, nextGrant: 6, players, ackSince: 4, refused: [],
+    counted: Array.from({ length: n }, (_, i) => `Vesper${(1_000_000 + i).toString(36)}`) });
+
+  test("toutes les sections au plafond : bloc sous MAX_SHARED_BYTES, plan des soins inchangé, ni TB ni TC faute de place", () => {
+    const t = tavernOf(268); // TC de près de 3 000 octets, comme le site au plus
+    expect(enc(tavernLines(t)[1]!)).toBeGreaterThan(2900);
+    expect(enc(tavernLines(t)[1]!)).toBeLessThanOrEqual(3000);
+    const off = block(200), on = block(200, t);
+    expect(kinds(off, "W;").reduce((n, l) => n + enc(l) + 1, 0)).toBeGreaterThan(23_000); // BiS au plafond
+    expect(kinds(off, "Y;").length).toBeGreaterThan(0);
+    expect(enc(on)).toBeLessThanOrEqual(MAX_SHARED_BYTES);
+    expect(kinds(on, "G;", "A;")).toEqual(kinds(off, "G;", "A;"));
+    expect(kinds(on, "G;", "A;").length).toBeGreaterThan(0);
+    expect(kinds(on, "TB;", "TC;")).toEqual([]);
+    expect(on).toBe(off);
+  });
+
+  test("place pour TC mais pas pour tout TB : TC entière, TB coupé, plan des soins inchangé", () => {
+    const off = block(50);
+    const free = MAX_SHARED_BYTES - enc(off);
+    // réglage du cas : de la place pour TC, moins que pour TB et TC sous MAX_TAVERN_BYTES
+    expect(free).toBeGreaterThan(3500);
+    expect(free).toBeLessThan(MAX_TAVERN_BYTES - 500);
+    const t = tavernOf(268);
+    const on = block(50, t);
+    expect(enc(on)).toBeLessThanOrEqual(MAX_SHARED_BYTES);
+    expect(MAX_SHARED_BYTES - enc(on)).toBeLessThan(60); // TB coupé par la place du bloc, pas par MAX_TAVERN_BYTES
+    expect(kinds(on, "G;", "A;")).toEqual(kinds(off, "G;", "A;"));
+    const [tb, tc] = kinds(on, "TB;", "TC;");
+    expect(tc).toBe(tavernLines(t)[1]);
+    expect(tb!.startsWith("TB;1;5;6;Joueur0+Alt0:1000:0")).toBe(true);
+    expect(tb!.split(";")[4]!.split(",").length).toBeLessThan(players.length);
+  });
+
+  test("assez de place : TB et TC comme tavernLines, le reste du bloc inchangé", () => {
+    const t = tavernOf(20);
+    const off = block(0), on = block(0, t);
+    expect(kinds(on, "TB;", "TC;")).toEqual(tavernLines(t));
+    expect(on.split("\n").filter(l => !l.startsWith("TB;") && !l.startsWith("TC;"))).toEqual(off.split("\n"));
   });
 });
 

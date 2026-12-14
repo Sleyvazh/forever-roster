@@ -357,7 +357,7 @@ describe("duels confirmés", () => {
     expect(await bal(g.id, w)).toBe(2000);
   });
 
-  it("Taverne coupée : refusé « taverne coupée » ; duel d'une saison close : « hors saison » ; futur : « hors saison »", async () => {
+  it("Taverne coupée quand le duel a fini : « taverne coupée » ; jouée allumée puis envoyée coupée : comptée ; saison close ou futur : « hors saison »", async () => {
     const { g, owner, players } = await tavernGuild("Saison");
     const [l, w] = players as [Player, Player];
     const old = report(g.id, l, w, { endedAt: Math.floor(D("2027-03-22T20:00:00Z").getTime() / 1000) });
@@ -367,9 +367,69 @@ describe("duels confirmés", () => {
     const r = await applyDuels(db(), { id: l.id }, [old, future, soon], NOW);
     expect(r.refused.map(x => [x.duelId, x.why])).toEqual([[old.duelId, "hors saison"], [future.duelId, "hors saison"]]);
     expect(r.counted).toEqual([soon.duelId]);
+    // Coupée à 13 h : le duel fini à 11 h 59 (Taverne allumée) compte encore, celui fini à 13 h 02 non
     await setTavern(db(), g.id, owner.id, false, D("2027-03-24T13:00:00Z"));
-    const off = report(g.id, l, w);
-    expect((await applyDuels(db(), { id: l.id }, [off], D("2027-03-24T13:05:00Z"))).refused).toEqual([{ duelId: off.duelId, name: l.char.name, why: "taverne coupée" }]);
+    const played = report(g.id, l, w), off = report(g.id, l, w, { endedAt: Math.floor(D("2027-03-24T13:02:00Z").getTime() / 1000) });
+    const r2 = await applyDuels(db(), { id: l.id }, [played, off], D("2027-03-24T13:05:00Z"));
+    expect(r2.counted).toEqual([played.duelId]);
+    expect(r2.refused).toEqual([{ duelId: off.duelId, name: l.char.name, why: "taverne coupée" }]);
+    expect((await balances(db(), g.id, D("2027-03-24T13:05:00Z"))).get(l.id)!.balance).toBe(2000 - 200 - 200);
+  });
+
+  it("duel fini avant le premier allumage : « taverne coupée »", async () => {
+    const { g, players } = await tavernGuild("Avant");
+    const [l, w] = players as [Player, Player];
+    const early = report(g.id, l, w, { endedAt: Math.floor(D("2027-03-22T09:59:00Z").getTime() / 1000) });
+    expect((await applyDuels(db(), { id: l.id }, [early], NOW)).refused).toEqual([{ duelId: early.duelId, name: l.char.name, why: "taverne coupée" }]);
+  });
+
+  it("un refus écrit sous l'identifiant du duel d'un autre ne bloque pas sa confirmation : comptée ensuite, une fois", async () => {
+    const { g, owner, players } = await tavernGuild("Bloque", 3);
+    const [l, w, m] = players as [Player, Player, Player];
+    const d = report(g.id, l, w);
+    // m reprend l'identifiant du duel de l contre w, lui-même perdant et gagnant : refus « même joueur » écrit sous cet identifiant
+    const fake = report(g.id, m, m, { duelId: d.duelId, stake: 5000 });
+    expect(await applyDuels(db(), { id: m.id }, [fake], NOW)).toEqual({ counted: [], refused: [{ duelId: d.duelId, name: m.char.name, why: "même joueur" }], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "refused", reason: "même joueur" });
+    // le vrai perdant confirme : la ligne refusée devient la sienne, comptée (heure d'enregistrement : cet envoi, pour l'accusé)
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(await applyDuels(db(), { id: l.id }, [d], later)).toEqual({ counted: [d.duelId], refused: [], ignored: [] });
+    const r = await rows(g.id);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ status: "counted", reason: null, loserUserId: l.id, winnerUserId: w.id, loserCharacterId: l.char.id,
+      winnerCharacterId: w.char.id, stake: 200, rollCount: 6, relayedBy: null });
+    expect(r[0]!.createdAt).toEqual(later);
+    expect([await bal(g.id, l), await bal(g.id, w), await bal(g.id, m)]).toEqual([1800, 2200, 2000]);
+    const t = (await tavernExport(db(), g.id, later))!;
+    expect([t.counted, t.refused]).toEqual([[d.duelId], []]);
+    // ensuite : un relais, un nouveau refus, la même confirmation : rien ne change
+    expect(await applyDuels(db(), { id: owner.id }, [d], later)).toEqual({ counted: [], refused: [], ignored: [] });
+    expect(await applyDuels(db(), { id: m.id }, [fake], later)).toEqual({ counted: [], refused: [], ignored: [] });
+    expect(await applyDuels(db(), { id: l.id }, [d], later)).toEqual({ counted: [], refused: [], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "counted", stake: 200, loserUserId: l.id });
+    expect(await bal(g.id, w)).toBe(2200);
+  });
+
+  it("refus puis deux confirmations valables en même temps : une seule la compte", async () => {
+    const { g, owner, players } = await tavernGuild("Course", 3);
+    const [l, w, m] = players as [Player, Player, Player];
+    const d = report(g.id, l, w);
+    await applyDuels(db(), { id: m.id }, [report(g.id, m, m, { duelId: d.duelId })], NOW);
+    const [a, b] = await Promise.all([applyDuels(db(), { id: l.id }, [d], NOW), applyDuels(db(), { id: owner.id }, [d], NOW)]);
+    expect(a.counted.length + b.counted.length).toBe(1);
+    expect([...a.refused, ...b.refused]).toEqual([]);
+    expect(await rows(g.id)).toHaveLength(1);
+    expect(await bal(g.id, w)).toBe(2200);
+  });
+
+  it("un refus suivi d'une confirmation encore refusée : la ligne et sa raison restent", async () => {
+    const { g, players } = await tavernGuild("Rerefus", 3);
+    const [l, w, m] = players as [Player, Player, Player];
+    const d = report(g.id, l, w, { rolls: [3, 2], rollCount: 2 });
+    await applyDuels(db(), { id: m.id }, [report(g.id, m, m, { duelId: d.duelId })], NOW);
+    expect(await applyDuels(db(), { id: l.id }, [d], NOW)).toEqual({ counted: [], refused: [], ignored: [] });
+    expect(await rows(g.id)).toHaveLength(1);
+    expect((await rows(g.id))[0]).toMatchObject({ status: "refused", reason: "même joueur" });
   });
 
   it("jets incohérents refusés ; ~12 accepté sans vérification de la suite", async () => {

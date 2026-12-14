@@ -161,6 +161,13 @@ test("Taverne : allumer, jetons, classement, chiffres, nouvelle saison", async (
     await expect(page.locator(".tv-rank tbody tr")).toHaveCount(2);
   });
 
+  await test.step("saison commencée le 1er du mois : « depuis le 1er »", async () => {
+    await db.query("UPDATE tavern_seasons SET started_at = (date_trunc('month', now() AT TIME ZONE 'Europe/Paris') + interval '10 hours') AT TIME ZONE 'Europe/Paris' WHERE group_id = $1 AND number = 2", [group]);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /saison 2/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Classement · depuis le 1er \S+$/ })).toBeVisible();
+  });
+
   await test.step("coupée par l'officier : l'onglet disparaît", async () => {
     await page.goto(`/groups/${group}/admin?section=addon`);
     await page.getByRole("radio", { name: /^Coupée/ }).click();

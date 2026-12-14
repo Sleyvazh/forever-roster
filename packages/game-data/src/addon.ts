@@ -4,7 +4,7 @@ import { placesText, type OutingPlaces } from "./outings";
 import { PREP_LIMITS, sheetHasContent, type BossSheet, type ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
 import { DISPEL_LETTER, DISPELS, type Dispel } from "./heals";
-import { tavernLines, type TavernExport } from "./tavern";
+import { MAX_TAVERN_BYTES, tavernLines, type TavernExport } from "./tavern";
 
 /**
  * Export d'un raid pour un addon WoW (format « FRR », version 1) et macros d'invitation.
@@ -322,11 +322,17 @@ export function bankLines(bank: GroupExportBank): string[] {
 export const MAX_SHARED_BYTES = 59_000;
 
 export function groupAddonExport(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[] = [], council: string[] = [], counts?: GroupExportCounts, share: GroupExportShare = {}, outings: GroupExportOuting[] = [], bank?: GroupExportBank, extras: GroupExportExtras = {}): string {
-  // Plan des soins : il ne prend que la place qui reste sous MAX_SHARED_BYTES (un bloc trop gros ne se partage plus du tout)
-  const build = (heals: string[]) => assemble(group, generatedAt, raids, patterns, bis, council, counts, share, outings, bank, extras, heals);
+  // Un bloc trop gros ne se partage plus du tout : le plan des soins ne prend que la place qui reste sous MAX_SHARED_BYTES
+  // une fois les autres lignes écrites, et la Taverne ce qui reste ensuite (la gestion de guilde passe avant les jetons :
+  // allumer la Taverne ne retire rien au reste du bloc). TB et TC coûtent un saut de ligne chacun, tavernLines n'en compte
+  // qu'un (entre les deux) : 1 octet de moins pour elle.
+  const build = (heals: string[], tavern: string[]) => assemble(group, generatedAt, raids, patterns, bis, council, counts, share, outings, bank, extras, heals, tavern);
   const bytes = (l: string[]) => l.reduce((n, x) => n + new TextEncoder().encode(x).length + 1, 0);
-  const rest = bytes(build([]).all);
-  const { all, counted } = build(healLines(raids, Math.max(0, Math.min(MAX_HEAL_BYTES, MAX_SHARED_BYTES - rest))));
+  const rest = bytes(build([], []).all);
+  const heals = healLines(raids, Math.max(0, Math.min(MAX_HEAL_BYTES, MAX_SHARED_BYTES - rest)));
+  const used = bytes(build(heals, []).all);
+  const tavern = extras.tavern ? tavernLines(extras.tavern, Math.min(MAX_TAVERN_BYTES, MAX_SHARED_BYTES - used - 1)) : [];
+  const { all, counted } = build(heals, tavern);
   return sealGroupBlock("FRG", all, counted, share.sign);
 }
 /** Lignes du bloc (en-tête compris) et nombre de lignes comptées par END. */
@@ -359,7 +365,7 @@ function stratBudget(raids: GroupExportRaid[], now: number, budget = MAX_STRAT_B
   }
   return out;
 }
-function assemble(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[], council: string[], counts: GroupExportCounts | undefined, share: GroupExportShare, outings: GroupExportOuting[], bank: GroupExportBank | undefined, extras: GroupExportExtras, heals: string[]): { all: string[]; counted: number } {
+function assemble(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[], council: string[], counts: GroupExportCounts | undefined, share: GroupExportShare, outings: GroupExportOuting[], bank: GroupExportBank | undefined, extras: GroupExportExtras, heals: string[], tavern: string[]): { all: string[]; counted: number } {
   const stratAllowed = stratBudget(raids, generatedAt);
   const lines = [
     ...raids.map(r => ["R", r.id, r.at, clean(r.name), r.status ?? "", r.character ? gameName(r.character) : "", r.lootMode ?? ""].join(";")),
@@ -403,8 +409,9 @@ function assemble(group: { id: string; name: string }, generatedAt: number, raid
     // Suivi des consommables (addon 1.7.9) : U, les persos des joueurs qui l'acceptent ; seulement quand il est allumé dans la
     // guilde, même vide ; après W et V, avant M ; signée, hors de END. L'addon ne compte et ne nomme en raid que ceux-là
     ...(extras.consumableSharers ? [`U;${list(extras.consumableSharers)}`] : []),
-    // Taverne (addon 1.10.0) : TB soldes et TC accusé, après U, avant M ; signées, hors de END ; MAX_TAVERN_BYTES au plus
-    ...(extras.tavern ? tavernLines(extras.tavern) : []),
+    // Taverne (addon 1.10.0) : TB soldes et TC accusé, après U, avant M ; signées, hors de END ; MAX_TAVERN_BYTES au plus,
+    // et la place qui reste sous MAX_SHARED_BYTES (groupAddonExport) : TB coupé, ou ni TB ni TC
+    ...tavern,
     // Partage entre joueurs : M (persos du groupe, prénoms comme la ligne O) toujours, en dernier ; Z ajoutée par sealGroupBlock
     `M;${list(share.members ?? [])}`,
   ];
