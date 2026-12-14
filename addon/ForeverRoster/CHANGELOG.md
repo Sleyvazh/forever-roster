@@ -2,6 +2,22 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.10.0
+
+- **Tavern (death roll)**: a new "Tavern" tab for animated death rolls against anyone. Start a duel with `/dr [name]`, right-click a player then "Challenge to a death roll", or the "Challenge my target" button. Pick the start (1000 by default, 2 to 1,000,000) and the stake: **tokens**, **gold** or **nothing**. The roll is the game's real `/roll`, clicked by you; the addon reads the result from the chat. An opponent without the addon just types `/roll`, and "Warn" opens the chat box with the message ready (you press Enter).
+- **Guild tokens**: 1,000 to start, **+1,000 every Wednesday at 5:00 (Paris time)**, no cap, with seasons. The website keeps the balances. A duel counts once the loser confirms it, by their Companion app or an officer, and the balance in game stays right in the meantime.
+- **Gold**: the addon never moves any. The loser gets "You owe X g" with **Pay** (opens the trade) or **Later**; the ledger in the tab keeps who owes what.
+- **`/dr essai`**: try a duel alone against a fictional opponent. Options › Tavern: receive challenges, show the guild's duels beside you, sounds, and the right-click fallback.
+- **Website**: new "Tavern" page (Members › Tavern): your balance, the season's ranking (top 10 and your place), figures and latest duels. Off by default: guild owner and officers turn it on in Administration › Addon.
+
+Français :
+
+- **Taverne (death roll)** : un nouvel onglet « Taverne » pour des death rolls animés contre n'importe qui. Lance un duel avec `/dr [nom]`, par clic droit sur un joueur puis « Défier au death roll », ou avec le bouton « Défier ma cible ». Choisis le départ (1000 par défaut, de 2 à 1 000 000) et l'enjeu : **jetons**, **or** ou **pour rien**. Le jet est le vrai `/roll` du jeu, cliqué par toi ; l'addon lit le résultat dans le chat. Un adversaire sans l'addon tape simplement `/roll`, et « Prévenir » ouvre la zone de saisie du chat avec le message prêt (tu appuies sur Entrée).
+- **Jetons de guilde** : 1 000 au départ, **+1 000 chaque mercredi à 5 h (heure de Paris)**, sans plafond, avec des saisons. Le site tient les soldes. Un duel compte quand le perdant le confirme, par son appli Companion ou un officier, et le solde en jeu reste juste en attendant.
+- **Or** : l'addon n'en déplace jamais. Le perdant voit « Tu dois X po à … » avec **Payer** (ouvre l'échange) ou **Plus tard** ; le carnet de l'onglet garde qui doit quoi.
+- **`/dr essai`** : essaie un duel seul contre un adversaire fictif. Options › Taverne : recevoir les défis, voir les duels de la guilde à côté, sons, et le clic droit par l'ancienne méthode.
+- **Site** : nouvelle page « Taverne » (Membres › Taverne) : ton solde, le classement de la saison (10 premiers et ta place), les chiffres et les derniers duels. Coupée par défaut : le propriétaire et les officiers de la guilde l'activent dans Administration › Addon.
+
 ## 1.9.0
 
 - **Strategy notes**: boss sheets (website, raid page, "Preparation" tab) get a **rotation** (tick "In order (rotation)": characters are numbered 1, 2, 3, for kicks for example) and a **strategy reminder** of up to 3 short lines, seen by the whole raid. A sheet can have only the reminder.
