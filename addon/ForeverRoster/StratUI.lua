@@ -261,7 +261,15 @@ function SU.BuildTab(p)
   if sf.HookScript then sf:HookScript("OnSizeChanged", function() if p:IsVisible() then SU.RefreshTab(p) end end) end
 end
 
+local waiting = setmetatable({}, { __mode = "k" }) -- onglets dont le redessin attend la fin d'une saisie
 function SU.RefreshTab(p)
+  -- Un champ en cours de saisie : le cacher lui ferait perdre la saisie (et enregistrer un texte à moitié tapé) ; le
+  -- redessin attend que le joueur quitte le champ
+  for i = 1, (p.pool.edits.used or 0) do
+    local e = p.pool.edits[i]
+    if e:IsShown() and e.HasFocus and e:HasFocus() then waiting[p] = true return end
+  end
+  waiting[p] = nil
   release(p)
   local m = SU.TabModel()
   local body = p.body
@@ -310,6 +318,7 @@ function SU.RefreshTab(p)
       if canceled[self] then canceled[self] = nil self:SetText(value) return end
       local v = self:GetText() or ""
       if v ~= value then commit(v) end
+      if waiting[p] then SU.RefreshTab(p) end
     end)
     return e
   end

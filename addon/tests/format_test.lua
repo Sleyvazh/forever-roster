@@ -87,6 +87,10 @@ local acc = F.ParseFRG("FRG;1;g;1;G\nF;r1;1;672;11502;Ragnaros\nD;r1;1;" .. stri
 check(acc and acc[1].bosses.r1[1].strat[1] == string.rep("é", 100), "rappel accentué : 100 lettres entières")
 local row = F.TaskRow({ "T", "r1", "1", "Kick", "Vesper,Gorrak", "Une consigne", "o" }, 4)
 check(row and row.label == "Kick" and row.names[2] == "Gorrak" and row.text == "Une consigne" and row.ordered == true, "TaskRow : intitulé, persos, consigne, ordre")
+-- Intitulé de 40 lettres et consigne de 120 lettres accentués (comptés en lettres par le site et en jeu) : entiers
+local label40, text120 = "Kick du prêtre : groupe 2 puis groupe ét", string.rep("é", 120)
+local accRow = F.TaskRow({ "T", "r1", "1", label40, "Vesper", text120, "" }, 4)
+check(accRow.label == label40 and accRow.text == text120, "TaskRow : intitulé et consigne accentués entiers (lettres, pas octets)")
 -- Partage entre joueurs : lignes M (persos du groupe, prénoms) et Z (signature du site) avant END, hors du compte ; un
 -- bloc signé garde son texte (lignes de l'en-tête à END) pour être relayé ; un bloc sans Z (soft reserve cachée, ancien
 -- site) n'en garde pas : il ne se partage pas

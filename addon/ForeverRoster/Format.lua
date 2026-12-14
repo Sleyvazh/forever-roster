@@ -215,7 +215,8 @@ local DISPEL_OF = { m = "magic", c = "curse", p = "poison", d = "disease" }
 -- Tâche d'une fiche de boss, champs à partir de i : intitulé, persos (dans l'ordre), consigne, « o » si dans l'ordre (1.9.0).
 -- Sert au bloc FRG (lignes T) et aux retouches de la strat (Strat.lua).
 function F.TaskRow(f, i)
-  return { label = txt(f[i], 40), names = names(f[i + 1], 10), text = txt(f[i + 2], 120), ordered = f[i + 3] == "o" }
+  -- Intitulé et consigne coupés en lettres (UTF-8), comme le site et la saisie en jeu
+  return { label = cut(f[i], 40), names = names(f[i + 1], 10), text = cut(f[i + 2], 120), ordered = f[i + 3] == "o" }
 end
 function F.HealLine(f, first)
   local name = txt(f[first], 40)

@@ -158,7 +158,9 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
   const evening = (r: { scheduledAt: Date | null }) => !!r.scheduledAt && r.scheduledAt.getTime() >= now - HEAL_EXPORT_BEFORE_MS && r.scheduledAt.getTime() <= now + HEAL_EXPORT_AFTER_MS;
   const sheetsFor = (r: (typeof raidRows)[number]) => {
     const soon = evening(r);
-    const mine = r.prep.bosses.map(({ strat, ...b }) => ({ ...b, ...(soon && strat ? { strat } : {}),
+    // Rappel de strat pour tous les raids (MAX_STRAT_BYTES, le plus proche d'abord) : un chef dont les données ont été prises
+    // avant la fenêtre l'effacerait sinon en retouchant la fiche en jeu ; boss vides seulement pour la soirée
+    const mine = r.prep.bosses.map(b => ({ ...b,
       rows: b.rows.map(row => ({ label: row.label, text: row.text, names: row.characterIds.flatMap(id => byId.get(id) ?? []), ...(row.ordered ? { ordered: true } : {}) })) }));
     const empty = soon ? knownBosses(r.prep.instance).filter(k => !mine.some(b => bossKey(b.name) === bossKey(k.name))).map(k => ({ ...k, rows: [] })) : [];
     return { bosses: [...mine, ...empty], keepEmptySheets: soon };
@@ -170,7 +172,7 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
         signups: listed.get(r.id) ?? [],
         lootMode: r.lootMode, reserves: reservesOf.get(r.id),
         consumables: r.prep.consumables,
-        // Notes de strat (addon 1.9.0) : rappel et boss vides de l'instance (à remplir en jeu) pour les raids de la soirée
+        // Notes de strat (addon 1.9.0) : rappel (tous les raids) et boss vides de l'instance (raids de la soirée)
         ...sheetsFor(r),
         council: r.lootMode === "council" && r.council ? r.council.flatMap(u => byUser.get(u) ?? []) : null,
         roster: coming.filter(c => c.raidId === r.id).map(c => ({ name: c.name, role: specDef(c.cls, c.spec)?.role ?? null, dps: dpsType(c.cls, c.spec) })),

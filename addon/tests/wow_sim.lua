@@ -6254,6 +6254,25 @@ local function stratUISim()
   rawget(label, "scripts").OnEditFocusLost(label)
   assert(S.Working(SU.TabModel().entry.n).rows[1].label == "Interruptions", "intitulé changé en jeu")
   S.Discard()
+  -- Un champ en cours de saisie : un redessin (joueur qui rejoint, message du raid) attend la fin de la saisie
+  SU.RefreshTab(page)
+  local typing
+  for _, e in ipairs(page.pool.edits) do if e:IsShown() and rawget(e, "text") == "Kick" then typing = e end end
+  -- Comme le jeu : un champ caché perd la saisie (OnEditFocusLost)
+  local focused = true
+  typing.HasFocus = function() return focused end
+  typing.Hide = function(self)
+    rawset(self, "shown", false)
+    if focused then focused = false rawget(self, "scripts").OnEditFocusLost(self) end
+  end
+  typing:SetText("Kick en cours")
+  SU.RefreshTab(page)
+  assert(typing:IsShown() and rawget(typing, "text") == "Kick en cours" and S.Pending() == 0, "redessin repoussé pendant la saisie")
+  focused = false
+  typing.HasFocus, typing.Hide = nil, nil
+  rawget(typing, "scripts").OnEditFocusLost(typing)
+  assert(S.Working(SU.TabModel().entry.n).rows[1].label == "Kick en cours", "saisie enregistrée en quittant le champ")
+  S.Discard()
   -- Fenêtre étroite : les persos d'une ligne passent à la ligne sans déborder
   for _, width in ipairs({ 430, 556 }) do
     local widths = {}

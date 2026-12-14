@@ -129,12 +129,13 @@ describe("préparation du raid (lot G)", () => {
     expect(lines).toContain(`D;${r};${n};Reculer avant le knockback`);
     expect(lines.filter(l => l.startsWith(`F;${r};`))).toHaveLength(10);
     expect(lines.some(l => l.startsWith(`F;${r};`) && l.endsWith(";Lucifron"))).toBe(true);
-    // Raid dans 3 jours : ni rappel ni boss vides
+    // Raid dans 3 jours : pas de boss vides, mais le rappel part (sinon une retouche en jeu d'un chef aux données d'avant
+    // la fenêtre l'effacerait pour la soirée ; MAX_STRAT_BYTES, le raid le plus proche d'abord, borne la place)
     const later = await newRaid(gm.c, g, "Molten Core", 3);
     await gm.c.put(`/api/groups/${g.id}/raids/${later}/prep`, { instance: "mc", consumables: [], bosses: [raggy(["Rappel lointain"])] });
     const far: string[] = (await p.c.get(`/api/groups/${g.id}/addon-export`)).json().text.split("\n");
     expect(far.filter(l => l.startsWith(`F;${later};`))).toHaveLength(1);
-    expect(far.some(l => l.startsWith(`D;${later};`))).toBe(false);
+    expect(far).toContain(`D;${later};1;Rappel lointain`);
     expect(far.some(l => l.startsWith(`T;${later};`) && l.endsWith(";o"))).toBe(true);
     // Le raid suivant du même nom reprend rappel et version
     const next = await newRaid(gm.c, g, "Molten Core", 10);
