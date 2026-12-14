@@ -150,7 +150,7 @@ export async function groupRoutes(app: FastifyInstance) {
     };
     // Sondages ouverts, et ceux où il n'a pas répondu (pastille de l'onglet Sondages)
     const pollsInfo = await pollCounts(db, g!.id, u.id);
-    return { group: { id: g!.id, name: g!.name, game: g!.game, lang: g!.lang, site: { name: site.name, origin: site.origin }, ...channels, creators, polls: pollsInfo }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
+    return { group: { id: g!.id, name: g!.name, game: g!.game, lang: g!.lang, site: { name: site.name, origin: site.origin }, ...channels, creators, polls: pollsInfo, tavernEnabled: g!.tavernEnabled }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
   });
 
   /** Langue du bot Discord pour la guilde (annonces, réponses, messages privés des joueurs sans langue choisie). */

@@ -90,7 +90,7 @@ test("consommables : activer, accepter, Préparation, Compte, couper", async ({ 
   await test.step("Administration › Addon : l'officier active le suivi", async () => {
     await page.goto(`/groups/${group}/admin?section=addon`);
     await expect(page.getByRole("heading", { name: "Suivi des consommables par l'addon" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /^Coupé/ })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /^Coupé / })).toBeChecked();
     // Case contrôlée : elle se coche quand le site a répondu
     await page.getByRole("radio", { name: /^Activé, avec l'accord de chacun/ }).click();
     await expect(page.getByRole("radio", { name: /^Activé, avec l'accord de chacun/ })).toBeChecked();
@@ -141,8 +141,8 @@ test("consommables : activer, accepter, Préparation, Compte, couper", async ({ 
 
   await test.step("l'officier coupe : la phrase remplace le tableau ; Compte dit « suivi coupé par la guilde »", async () => {
     await page.goto(`/groups/${group}/admin?section=addon`);
-    await page.getByRole("radio", { name: /^Coupé/ }).click();
-    await expect(page.getByRole("radio", { name: /^Coupé/ })).toBeChecked();
+    await page.getByRole("radio", { name: /^Coupé / }).click();
+    await expect(page.getByRole("radio", { name: /^Coupé / })).toBeChecked();
     await expect(page.locator(".cs-counts")).toHaveCount(0);
     await page.goto(`/groups/${group}/raids/${raid}/preparation`);
     await expect(page.getByText(/Suivi des consommables coupé par la guilde/)).toBeVisible();

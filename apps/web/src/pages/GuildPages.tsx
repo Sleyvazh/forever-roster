@@ -18,6 +18,7 @@ import { GroupFeedback } from "../components/GroupFeedback";
 import { PollsTab } from "../components/Polls";
 import { LootSettingsPanel } from "../components/Loot";
 import { ConsumablesSettings, useConsumables } from "../components/ConsumablesSettings";
+import { TavernPage, TavernSettings } from "../components/Tavern";
 import { factionOf } from "../components/GroupRoster";
 import { NumberField } from "../components/NumberField";
 import {
@@ -63,7 +64,7 @@ export function GroupRoute({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub
   else if (tab === "raids") page = <RaidsPage groupId={groupId} d={d} view={sub === "passes" ? "past" : sub === "presence" ? "presence" : "next"} guard={guard} />;
   // Course au 60 retirée (08/12/2026) : son ancienne adresse (annonces Discord, favoris) mène à Membres
   else if (tab === "membres" && sub === "course") return <Navigate to={`${base}/membres`} replace />;
-  else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
+  else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique", "taverne"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
   else if (tab === "admin" && d.role !== "member") page = <AdminPage groupId={groupId} d={d} guard={guard} />;
   else return <Navigate to={base} replace />;
   return <>{err}{page}</>;
@@ -131,11 +132,14 @@ function RaidsPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
 
 /* ---------- Guilde : Membres · Artisans · Sondages · Banque · Historique ---------- */
 
-type GuildPageView = GuildView | "artisans" | "banque" | "sondages";
+type GuildPageView = GuildView | "artisans" | "banque" | "sondages" | "taverne";
 const GUILD_TABS: [GuildPageView, ReactNode, string][] = [
   ["membres", N("Membres"), ""], ["artisans", N("Artisans"), "/artisans"],
   ["sondages", N("Sondages"), "/sondages"], ["banque", N("Banque"), "/banque"], ["historique", N("Historique"), "/historique"],
+  ["taverne", N("Taverne"), "/taverne"],
 ];
+/** « Nouveau » sur l'onglet Taverne pendant un mois après la Nouveauté n°97. */
+const TAVERN_NEW_UNTIL = Date.parse("2027-01-14T00:00:00Z");
 const tabLabel = (l: ReactNode) => (typeof l === "string" ? t(l) : l);
 
 function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetail; view: GuildPageView; guard: Guard }) {
@@ -167,12 +171,14 @@ function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
       <GuildHead groupId={groupId} name={group.name} title={t("Guilde")} meta={meta} actions={actions} />
       <div className="panel lift">
         <div className="tabs bk-five bk-six" role="tablist">
-          {GUILD_TABS.map(([k, l, path]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tabOn === k} onClick={() => nav(`/groups/${groupId}/membres${path}`)}>{tabLabel(l)}
+          {GUILD_TABS.filter(([k]) => k !== "taverne" || group.tavernEnabled).map(([k, l, path]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tabOn === k} onClick={() => nav(`/groups/${groupId}/membres${path}`)}>{tabLabel(l)}
+            {k === "taverne" && Date.now() < TAVERN_NEW_UNTIL && <span className="tv-new">{t("Nouveau")}</span>}
             {k === "sondages" && !!group.polls.toAnswer && <span className="av-badge" aria-label={tn(group.polls.toAnswer, "{n} sondage où tu n'as pas répondu", "{n} sondages où tu n'as pas répondu")}>{group.polls.toAnswer}</span>}</button>)}
         </div>
         <div className="pane">
           {view === "artisans" ? <Crafters groupId={groupId} myId={myId} />
             : view === "sondages" ? <PollsTab groupId={groupId} guard={guard} />
+            : view === "taverne" ? <TavernPage groupId={groupId} enabled={group.tavernEnabled} myId={myId} guard={guard} />
             : view === "banque" ? <GuildBank groupId={groupId} officer={officer} onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />
             : <GuildMembersTab groupId={groupId} groupName={group.name} view={view} members={members} myRole={role} myId={myId} guard={guard}
                 onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />}
@@ -253,7 +259,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
       <BotLanguage groupId={groupId} lang={group.lang} guard={guard} />
     </>,
     butin: <LootSettingsPanel groupId={groupId} />,
-    addon: <ConsumablesSettings groupId={groupId} guard={guard} />,
+    addon: <><ConsumablesSettings groupId={groupId} guard={guard} /><TavernSettings groupId={groupId} guard={guard} /></>,
     avis: <GroupFeedback groupId={groupId} groupName={group.name} focus={avis ?? null} />,
     journal: <section className="stack admin-sec"><h3>{t("Journal de la guilde")}</h3><Journal groupId={groupId} /></section>,
   };

@@ -481,6 +481,11 @@ function PrivacyFr() {
             nombre d'objets), sans rien écrire dans le chat de guilde. Tu peux couper ce partage dans les options de l'addon, et
             l'annonce de BiS complète à part.
           </li>
+          <li>
+            <b>La Taverne</b> : si la guilde l'a activée, jouer un death roll en jetons envoie le résultat du duel (les deux prénoms, la mise
+            et les jets) au site de la guilde, par ton appli Roster Companion ou par un officier qui l'a vu en jeu. Les membres de la
+            guilde en voient le classement et les derniers duels. Les duels pour l'or ou pour rien ne sont pas envoyés.
+          </li>
           <li><b>GitHub</b> : Roster Companion y cherche ses mises à jour, sans y envoyer de données du site.</li>
         </ul>
         <p>

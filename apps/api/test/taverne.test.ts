@@ -93,6 +93,18 @@ describe("réglage et saisons", () => {
   });
 });
 
+describe("détail de la guilde", () => {
+  it("tavernEnabled suit le réglage (onglet Taverne du site)", async () => {
+    const { g, owner, players } = await guild("Detail", 1);
+    const detail = async (p: { c: Client }) => (await p.c.get(`/api/groups/${g.id}`)).json().group.tavernEnabled;
+    expect(await detail(players[0]!)).toBe(false);
+    await setTavern(db(), g.id, owner.id, true, new Date());
+    expect(await detail(players[0]!)).toBe(true);
+    await setTavern(db(), g.id, owner.id, false, new Date(Date.now() + 1000));
+    expect(await detail(owner)).toBe(false);
+  });
+});
+
 describe("soldes", () => {
   it("1 000 au départ, +1 000 par mercredi 5 h, rien pendant une période coupée", async () => {
     const { g, owner, players } = await guild("Soldes");

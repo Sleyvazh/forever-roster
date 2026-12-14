@@ -168,6 +168,8 @@ export interface GroupDetail {
     creators: { raids: Creators; outings: Creators; polls: Creators; canCreateRaid: boolean; canCreateOuting: boolean; canCreatePoll: boolean };
     /** Sondages ouverts, et ceux où je n'ai pas répondu (pastille de l'onglet Sondages). */
     polls: { open: number; toAnswer: number };
+    /** La Taverne (death rolls et jetons) est allumée : l'onglet Membres › Taverne paraît. */
+    tavernEnabled: boolean;
   };
   role: GroupRole;
   /** Je suis banquier (Forever) : je traite les demandes de retrait à la banque, comme les officiers. */

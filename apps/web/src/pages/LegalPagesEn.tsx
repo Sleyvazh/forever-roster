@@ -451,6 +451,11 @@ export function PrivacyEn() {
             guildmates who have it (your in-game first name, your spec, the number of items), without writing anything in guild
             chat. You can turn this sharing off in the addon's options, and the BiS complete announcement separately.
           </li>
+          <li>
+            <b>The Tavern</b>: if the guild has turned it on, playing a death roll for tokens sends the result of the duel (both
+            first names, the stake and the rolls) to the guild's website, through your Roster Companion app or through an officer who
+            saw it in game. Guild members see the ranking and the latest duels. Duels for gold or for nothing are not sent.
+          </li>
           <li><b>GitHub</b>: Roster Companion checks for its updates there, without sending any website data.</li>
         </ul>
         <p>
