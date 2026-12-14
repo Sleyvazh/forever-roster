@@ -5318,8 +5318,9 @@ if helper and helper ~= "" then
   os.remove(sv)
   assert(os.execute("rm -rf '" .. dir .. "'") == 0)
   ForeverRosterData = nil
-  print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
-  print("aller-retour avec Roster Companion : bon")
+  -- Écrit directement sur la sortie (lue par le test Rust) : print reste celui qui note les lignes de l'addon, que les
+  -- sections suivantes comptent (Taverne, 1.10.0)
+  io.stdout:write("aller-retour avec Roster Companion : bon\n")
 end
 
 if failures > 0 then os.exit(1) end
