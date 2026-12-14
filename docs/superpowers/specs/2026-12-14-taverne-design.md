@@ -35,8 +35,8 @@ nickel ».
   « Prévenir » ne fait qu'ouvrir la zone de saisie du chat avec le texte prêt, c'est le joueur qui appuie sur Entrée.
   Forever interdit aux addons d'écrire sur un canal ; tout le reste passe par des messages d'addon cachés.
 - **Bouger des jetons sans l'accord du perdant**, en compter un deux fois, ou en perdre un en route.
-- **Tainter l'interface de Blizzard** (« ForeverRoster has been blocked », 1.5.3) : pas d'écriture dans `UnitPopup*`,
-  `StaticPopupDialogs`, `UISpecialFrames` ; la garde anti-taint de `wow_sim.lua` doit rester verte.
+- **Tainter l'interface de Blizzard** (« ForeverRoster has been blocked », 1.5.3) : pas d'écriture dans les tables
+  `UnitPopup*`, `StaticPopupDialogs`, `UISpecialFrames` (accroches seulement) ; la garde anti-taint de `wow_sim.lua` doit rester verte.
 - **Gêner en combat** : aucune fenêtre ne s'ouvre en combat ; pas de duel pendant une rencontre de boss.
 - **Toucher au butin** (conseil, SR, +1, DKP) ou faire déborder le bloc signé (60 000 octets décompressés).
 - **Nommer le bas du classement** sur le site (même esprit « que du positif » que le résumé de raid).
@@ -52,7 +52,7 @@ nickel ».
 | Où | **Onglet de Forever Roster** (approche B) |
 | Animation | **Variante B, Aiguille** |
 | Synchro | Numéro unique par duel ; compté seulement quand le perdant confirme ; gardé jusqu'à l'accusé du site ; solde en jeu = site + duels pas encore comptés ; duel annulé sans perte si un jet n'est pas vu |
-| Lancement | Clic droit « Défier au death roll » si le jeu le permet, plus toujours : bouton de l'onglet, `/dr`, raccourci |
+| Lancement | Clic droit « Défier au death roll » (nouveau menu, sinon ancienne méthode qui se coupe d'elle-même en cas d'erreur), plus toujours : bouton de l'onglet, `/dr`, raccourci |
 | Point 3 (sans l'addon) | Plus épuré (une ligne grise, jet non valable barré) + bouton « Prévenir » |
 | Relais | **Jouer = accepter** : jouer en jetons, c'est accepter que le résultat parte au site par l'appli ou un officier ; le réglage « relais » du site ne concerne que les inscriptions |
 
@@ -72,8 +72,13 @@ nickel ».
 - **Clic droit** sur un joueur (cadre de cible, groupe, raid, nom dans le chat) : ligne « Défier au death roll », par
   `Menu.ModifyMenu` (nouveau système de menus de Blizzard ; l'addon ForeverBlacklisted le fait sur Forever). Pièges
   relevés chez lui : des champs de `contextData` peuvent être cachés (valeurs « secrètes »), et `Menu.ModifyMenu`
-  peut n'exister qu'après `PLAYER_LOGIN` (réessayer). Si `Menu`/`Menu.ModifyMenu` n'existe pas : **pas** de repli par
-  `UnitPopup` (taint) ; la ligne n'apparaît simplement pas. À vérifier par Flo :
+  peut n'exister qu'après `PLAYER_LOGIN` (réessayer). Si `Menu.ModifyMenu` n'existe pas : **repli par l'ancienne
+  méthode** (choix de Flo), comme ForeverBlacklisted, sans jamais écrire dans les tables de Blizzard
+  (`UnitPopupButtons`, `UnitPopupMenus`) : accroche `hooksecurefunc` sur l'ouverture du menu, puis ajout de la ligne
+  au menu déjà construit. **Garde-fou** (choix de Flo : « on garde le repli A en cas d'erreur ») : si l'ajout lève
+  une erreur, ou si le jeu signale une action bloquée au nom de Forever Roster (`ADDON_ACTION_BLOCKED`,
+  `ADDON_ACTION_FORBIDDEN`), le repli se coupe pour de bon (mémorisé, une ligne dans le chat de l'addon, rétablissable
+  dans Options › Taverne) et il reste le bouton, `/dr` et le raccourci. À vérifier par Flo :
   `/run print(Menu and Menu.ModifyMenu and "oui" or "non")`.
 - **Toujours** : bouton « Défier ma cible » de l'onglet Taverne, `/dr [nom]`, et un raccourci (Bindings.xml).
 - Fenêtre « Défier <nom> » : départ (1000 par défaut, 2 à 1 000 000), enjeu : jetons (montant), or (en po), pour rien.
@@ -124,7 +129,8 @@ rien seulement. L'addon reconnaît qu'il n'a pas l'addon quand le défi reste sa
 Nouvel onglet de la fenêtre principale (après BiS, badge « NOUVEAU » pour la 1re version) : tes jetons (« +1 000 à
 chaque reset du mercredi, sans plafond », saison), « Défier ma cible » et valeurs proposées, derniers duels, carnet de
 l'or, classement de la guilde (10 premiers + ta place), duels pas encore envoyés au site (avec le bouton Synchro).
-Options › Taverne : recevoir les défis, voir les duels de la guilde à côté (spectateur), sons. Taverne coupée par la
+Options › Taverne : recevoir les défis, voir les duels de la guilde à côté (spectateur), sons, et « Clic droit par
+l'ancienne méthode » (visible seulement quand le jeu n'a pas le nouveau menu ; coché, sauf après un arrêt du garde-fou). Taverne coupée par la
 guilde : l'onglet garde or et pour rien, le carnet et les derniers duels ; pas de jetons ni de classement.
 
 ### Spectateur
@@ -262,7 +268,9 @@ le duel reprend ; sinon (jet manqué pendant le chargement) il est **annulé san
   tous ; Taverne coupée → aucune ligne.
 - e2e : page Taverne (classement 10 + ma place), Administration › Addon, nouvelle saison.
 
-## Choix de Claude (à vérifier par Flo)
+## Choix validés un par un par Flo (14/12)
+
+Proposés par Claude, confirmés par Flo question par question :
 
 - Versement le mercredi à 5 h (heure de Paris).
 - Semaines où la Taverne est coupée : rien n'est versé ; saison et soldes gardés.
@@ -270,7 +278,8 @@ le duel reprend ; sinon (jet manqué pendant le chargement) il est **annulé san
 - Confirmations refusées par le site renvoyées au jeu dans l'accusé.
 - Classement : seulement les joueurs qui ont joué au moins un duel en jetons dans la saison (en jeu comme sur le site).
 - Départ et retour d'un joueur : le solde le suit, les mercredis comptent pendant qu'il est membre.
-- Pas de repli par `UnitPopup` pour le clic droit (risque de taint) : sans `Menu.ModifyMenu`, pas de ligne au menu.
+- Clic droit sans `Menu.ModifyMenu` : **changé par Flo** : repli par l'ancienne méthode (accroches seulement), qui se
+  coupe d'elle-même en cas d'erreur ou d'action bloquée ; bouton, `/dr` et raccourci toujours là.
 
 ## Laissé au constructeur
 
