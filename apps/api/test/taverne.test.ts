@@ -41,7 +41,7 @@ interface Player { c: Client; id: string; char: { id: string; name: string } }
 async function guild(name: string, n = 2) {
   const gm = await signedIn(env, `${name}Chef`);
   const g = (await gm.c.post("/api/groups", { name })).json().group as { id: string };
-  const inv = (await gm.c.post(`/api/groups/${g.id}/invites`, { maxUses: 30, expiresInHours: 24 })).json().invite;
+  const inv = (await gm.c.post(`/api/groups/${g.id}/invites`, { maxUses: 100, expiresInHours: 24 })).json().invite;
   const mk = async (who: { c: Client; user: { id: string } }, cname: string, cls: string): Promise<Player> => {
     const r = await who.c.post("/api/characters", { name: cname, race: "Undead", cls, spec1: SPEC[cls]!, professions: PROFS });
     if (r.statusCode !== 200 && r.statusCode !== 201) throw new Error(r.body);
@@ -53,7 +53,7 @@ async function guild(name: string, n = 2) {
   const players: Player[] = [];
   for (let i = 0; i < n; i++) {
     const p = await signedIn(env, `${name}Joueur${i}`);
-    await p.c.post("/api/groups/invites/accept", { token: tokenFrom(inv.url) });
+    expect((await p.c.post("/api/groups/invites/accept", { token: tokenFrom(inv.url) })).statusCode).toBe(200);
     players.push(await mk(p, `Perso${i}${name}`, i % 2 ? "Rogue" : "Priest"));
   }
   return { g, owner, players };
@@ -271,6 +271,33 @@ describe("duels confirmés", () => {
     expect(await rows(g.id)).toHaveLength(0);
     expect(await applyDuels(db(), { id: l.id }, [d], NOW)).toEqual({ counted: [d.duelId], refused: [], ignored: [] });
     expect((await rows(g.id))[0]).toMatchObject({ status: "counted", relayedBy: null, winnerUserId: owner.id });
+  });
+
+  it("homonyme non rangé chez l'envoyeur : un officier relaie (compté), un membre simple est ignoré, aucun refus écrit", async () => {
+    const { g, owner, players } = await tavernGuild("Homonyme", 3);
+    const [l, w, m] = players as [Player, Player, Player];
+    for (const who of [owner, m]) await who.c.post("/api/characters", { name: l.char.name, race: "Undead", cls: "Mage", spec1: "Frost", professions: PROFS });
+    const d1 = report(g.id, l, w);
+    expect(await applyDuels(db(), { id: m.id }, [d1], NOW)).toEqual({ counted: [], refused: [], ignored: [d1.duelId] });
+    expect(await rows(g.id)).toHaveLength(0);
+    expect(await applyDuels(db(), { id: owner.id }, [d1], NOW)).toEqual({ counted: [d1.duelId], refused: [], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "counted", relayedBy: owner.id, loserUserId: l.id });
+    // le vrai perdant renvoie le même duel : rien de plus
+    expect(await applyDuels(db(), { id: l.id }, [d1], NOW)).toEqual({ counted: [], refused: [], ignored: [] });
+  });
+
+  it("champs hors limites : ignorés sans rien écrire, les duels suivants sont traités", async () => {
+    const { g, players } = await tavernGuild("Limites");
+    const [l, w] = players as [Player, Player];
+    const bad = [
+      report(g.id, l, w, { stake: 5_000_000_000 }), report(g.id, l, w, { rolls: null, rollCount: 3_000_000_000 }),
+      report(g.id, l, w, { rolls: [2_176_782_335, 1], rollCount: 2 }), report(g.id, l, w, { duelId: "a,b" }), report(g.id, l, w, { duelId: "x".repeat(41) }),
+    ];
+    const ok = report(g.id, l, w);
+    const r = await applyDuels(db(), { id: l.id }, [...bad, ok], NOW);
+    expect(r.ignored).toEqual(bad.map(x => x.duelId));
+    expect(r.counted).toEqual([ok.duelId]);
+    expect(await rows(g.id)).toHaveLength(1);
   });
 
   it("groupe inconnu ou non-membre : ignoré, rien en base", async () => {
@@ -505,7 +532,7 @@ describe("bloc FRG : TB et TC", () => {
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(MAX_SHARED_BYTES);
     expect(verified(text)).toBe(true);
     const tb = text.split("\n").find(x => x.startsWith("TB;"))!, tc = text.split("\n").find(x => x.startsWith("TC;"))!;
-    expect(tb.split(",").length).toBeGreaterThan(30);
+    expect(tb.split(";")[4]!.split(",")).toHaveLength(60);
     expect(new TextEncoder().encode(tc).length).toBeLessThanOrEqual(3000);
     expect(tc.split(";")[1]!.split(",").length).toBeGreaterThan(50);
   });

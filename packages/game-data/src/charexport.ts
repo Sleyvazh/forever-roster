@@ -84,6 +84,8 @@ const relayKey = (name: string, raidId: string) => `${name.normalize("NFC").toLo
 
 /** Duels de la Taverne (ligne DL) gardés par bloc. */
 const MAX_DUELS = 50;
+/** Identifiant de duel : lettres, chiffres, « - » et « _ », 40 au plus (l'addon n'écrit que [A-Za-z0-9]). */
+const DUEL_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const posInt = (s: string | undefined) => (/^\d{1,12}$/.test(s ?? "") ? Number(s) : 0);
 /**
  * Ligne DL : groupe, duel, perdant, GUID, gagnant, GUID, l|w, mise, départ, jets (base 36 séparés par « , » ou « ~n »), fin.
@@ -92,20 +94,21 @@ const posInt = (s: string | undefined) => (/^\d{1,12}$/.test(s ?? "") ? Number(s
 function parseDuelLine(f: string[]): DuelReport | null {
   const [, groupId = "", duelId = "", loser = "", loserGuid = "", winner = "", winnerGuid = "", challenger = "", stakeRaw, startRaw, rollsRaw = "", endRaw] = f;
   const stake = posInt(stakeRaw), start = posInt(startRaw), endedAt = posInt(endRaw);
-  if (!groupId || !duelId || !loser.trim() || !winner.trim() || loser.length > 40 || winner.length > 40) return null;
+  if (!groupId || !DUEL_ID.test(duelId) || !loser.trim() || !winner.trim() || loser.length > 40 || winner.length > 40) return null;
   if (challenger !== "l" && challenger !== "w") return null;
-  if (stake < 1 || start < 2 || start > 1_000_000 || endedAt < 1) return null;
+  if (stake < 1 || stake > 1_000_000_000 || start < 2 || start > 1_000_000 || endedAt < 1) return null;
   let rolls: number[] | null, rollCount: number;
   if (rollsRaw.startsWith("~")) {
     rollCount = posInt(rollsRaw.slice(1));
     rolls = null;
-    if (rollCount < 1) return null;
+    if (rollCount < 1 || rollCount > 200) return null;
   } else {
     const parts = rollsRaw.split(",");
     if (!parts.every(p => /^[0-9a-z]{1,6}$/i.test(p))) return null;
     rolls = parts.map(p => Number.parseInt(p, 36));
-    if (rolls.some(n => n < 1)) return null;
+    if (rolls.some(n => n < 1 || n > start)) return null;
     rollCount = rolls.length;
+    if (rollCount > 200) return null;
   }
   return { groupId, duelId, loser: loser.trim(), loserGuid: normalizeGuid(loserGuid), winner: winner.trim(), winnerGuid: normalizeGuid(winnerGuid),
     challenger, stake, start, rolls, rollCount, endedAt };

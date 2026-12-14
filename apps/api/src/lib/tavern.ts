@@ -200,6 +200,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Un duel peut finir au plus 5 minutes « dans le futur » (horloges des joueurs). */
 const DUEL_AHEAD_MS = 5 * 60_000;
 const MAX_DUEL_ROLLS = 200;
+/** Mise la plus haute acceptée (le lecteur de FRC applique la même borne ; la colonne est un entier 32 bits). */
+const MAX_DUEL_STAKE = 1_000_000_000;
+const SAFE_DUEL_ID = /^[A-Za-z0-9_-]{1,40}$/;
 type GuildChar = { id: string; name: string; guid: string | null; userId: string };
 
 export interface DuelsResult {
@@ -268,12 +271,20 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
     // 1. Déjà en base : rien (une confirmation reçue deux fois compte une fois)
     const [known] = await db.select({ id: tavernDuels.id }).from(tavernDuels).where(and(eq(tavernDuels.groupId, d.groupId), eq(tavernDuels.duelId, d.duelId)));
     if (known) continue;
-    // 2. Envoyeur : « soi » (le perdant est un perso de l'envoyeur, rangé ou non dans la guilde), sinon relais par un officier
-    const self = ctx.members.has(uploader.id) && mine.some(c => sameCharacter(d.loser, c.name) && (!d.loserGuid || !c.guid || c.guid === d.loserGuid));
-    if (!self && !ctx.officer) { res.ignored.push(d.duelId); continue; }
-
+    // Garde défensive (le lecteur de FRC écarte déjà ces lignes) : un champ hors limites ferait échouer l'insertion et bloquerait les duels suivants
+    const sane = SAFE_DUEL_ID.test(d.duelId) && Number.isInteger(d.stake) && d.stake <= MAX_DUEL_STAKE && Number.isInteger(d.start) && d.start <= 2_000_000_000
+      && Number.isInteger(d.rollCount) && d.rollCount <= MAX_DUEL_ROLLS && (!d.rolls || (d.rolls.length <= MAX_DUEL_ROLLS && d.rolls.every(n => Number.isInteger(n) && n <= TAVERN_MAX_START)));
+    if (!sane) { res.ignored.push(d.duelId); continue; }
+    // 2. Perdant et gagnant dans la guilde, puis envoyeur : « soi » si le perdant est un perso de l'envoyeur, sinon relais par un
+    // officier, sinon ignoré sans rien écrire. Jamais de refus écrit pour un perdant qui est un autre joueur que l'envoyeur, hors
+    // relais d'un officier : il bloquerait, par la clé unique (groupe, duel), la confirmation du vrai perdant.
     const loser = resolveChar(ctx.chars, d.loser, d.loserGuid), winner = resolveChar(ctx.chars, d.winner, d.winnerGuid);
     const lc = "char" in loser && ctx.members.has(loser.char.userId) ? loser.char : null, wc = "char" in winner && ctx.members.has(winner.char.userId) ? winner.char : null;
+    const isMember = ctx.members.has(uploader.id);
+    const own = isMember && mine.some(c => sameCharacter(d.loser, c.name) && (!d.loserGuid || !c.guid || c.guid === d.loserGuid));
+    // Perdant résolu : à l'envoyeur (soi) ou à un autre (relais). Non résolu : soi si l'envoyeur a un perso de ce prénom (refus écrit, ex. perso hors guilde, prénom en double).
+    const self = lc ? lc.userId === uploader.id : own;
+    if (!self && !ctx.officer) { res.ignored.push(d.duelId); continue; }
     // Relais d'un officier qui est lui-même le gagnant : un gagnant seul ne peut rien faire compter. Ignoré sans rien écrire
     // (une ligne de refus bloquerait, par la clé unique (groupe, duel), la confirmation du vrai perdant arrivant par ailleurs).
     if (!self && wc && wc.userId === uploader.id) { res.ignored.push(d.duelId); continue; }
@@ -288,10 +299,9 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
       if ("why" in winner) return winner.why;
       if (!lc || !wc) return N("pas membre");
       if (lc.userId === wc.userId) return N("même joueur");
-      if (self && lc.userId !== uploader.id) return N("perso d'un autre joueur");
       // 5. Mise, départ, jets
-      if (!(d.stake >= 1) || d.start < 2 || d.start > TAVERN_MAX_START || !(d.rollCount >= 1) || d.rollCount > MAX_DUEL_ROLLS) return N("jets");
-      if (d.rolls && (d.rolls.length > MAX_DUEL_ROLLS || !checkDuelRolls(d.start, d.rolls, d.challenger))) return N("jets");
+      if (!(d.stake >= 1) || d.start < 2 || d.start > TAVERN_MAX_START || !(d.rollCount >= 1)) return N("jets");
+      if (d.rolls && (!checkDuelRolls(d.start, d.rolls, d.challenger))) return N("jets");
       // 6. Fini dans la saison en cours, pas plus de 5 minutes dans le futur
       if (endedMs > now.getTime() + DUEL_AHEAD_MS || !ctx.season || !season || season.id !== ctx.season.id) return N("hors saison");
       return null;

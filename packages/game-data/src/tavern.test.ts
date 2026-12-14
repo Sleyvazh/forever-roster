@@ -105,8 +105,17 @@ describe("lecture de DL (FRC)", () => {
       good.replace("Gorrak", ""), good.replace("Vesper;;w", ";;w"), good.replace(";w;", ";x;"),
       good.replace("ej,2f,c,9,4,1", "~0"), good.replace("ej,2f,c,9,4,1", "ej,0"), good.replace("ej,2f,c,9,4,1", "e!"),
       good.replace("1790000000", "0"), good.replace("1790000000", "abc"),
+      good.replace("Vesper1a2b3", "Ves,per"), good.replace("Vesper1a2b3", "Ves per"), good.replace("Vesper1a2b3", "V".repeat(41)),
+      good.replace(";200;", ";1000000001;"), good.replace(";200;", ";99999999999;"),
+      good.replace("ej,2f,c,9,4,1", "~201"), good.replace("ej,2f,c,9,4,1", "ej,zzzzzz,1"), good.replace("ej,2f,c,9,4,1", "ej,rt,1"),
     ];
     for (const b of bad) expect(frc(b)).toEqual([]);
+  });
+  test("bornes : mise 1 000 000 000, identifiant de 40 signes, ~200, jet égal au départ", () => {
+    expect(frc(good.replace(";200;", ";1000000000;"))).toHaveLength(1);
+    expect(frc(good.replace("Vesper1a2b3", "a-B_9".repeat(8)))).toHaveLength(1);
+    expect(frc(good.replace("ej,2f,c,9,4,1", "~200"))).toHaveLength(1);
+    expect(frc(good.replace("ej,2f,c,9,4,1", "rs,1"))).toHaveLength(1); // 1000 = « rs »
   });
   test("~n : jets inconnus, GUID lu, doublon écarté", () => {
     const d = frc("DL;g;d1;Gorrak;Player-4453-0A1B2C3D;Vesper;;l;50;1000;~7;1790000000", "DL;g;d1;Gorrak;;Vesper;;l;50;1000;~7;1790000000");
