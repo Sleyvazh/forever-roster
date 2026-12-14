@@ -30,6 +30,7 @@ UI.lua
 Raid.lua
 RaidUI.lua
 NoteFrame.lua
+RaidDocs.lua
 Heals.lua
 HealsUI.lua
 Bis.lua

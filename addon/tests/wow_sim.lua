@@ -5448,6 +5448,69 @@ local function healsSim()
   RA.Current = function() return data end
   ForeverRosterDB.healEdits = nil
   H.ResetSession()
+  -- Garde des briques communes (1.9.0, RaidDocs.lua) : messages des soins identiques à ceux de 1.8.1 (un addon 1.8.1 et un
+  -- addon 1.9.0 dans le même raid s'échangent les retouches)
+  do
+    local _, plans = H.Plans()
+    local msgs = H.Pack(R8, 1765000000, { [0] = plans[0], [1] = plans[1] })
+    local FROZEN = table.concat({ "HR;9c1e43ea;1765000000;1;1;G;0;;;", "A;0;Tournicoti;Gorrak;1;c;;Innervation pour Lysia",
+      "A;0;Lysia;Gorrak;2;md;;Bouclier sur Gorrak", "A;0;Dorine;;2;c;;", "A;0;Kaelis;;;c;d;Décurse le groupe 2", "G;1;Ragnaros;672;11502",
+      "A;1;Tournicoti;;3,4;;;", "A;1;Dorine;Gorrak;;;;" }, "\n")
+    assert(#msgs == 1 and msgs[1] == FROZEN, "messages HR identiques à 1.8.1")
+    local h0 = #hsent
+    H.SetLeaderPick(0) advance(1)
+    H.SetLeaderPick(1) advance(1)
+    H.SetLeaderPick(nil) advance(1)
+    local picks = {}
+    for i = h0 + 1, #hsent do picks[#picks + 1] = hsent[i].msg end
+    assert(table.concat(picks, "|") == "HB;" .. R8 .. ";b;|HB;" .. R8 .. ";p;Ragnaros|HB;" .. R8 .. ";;", "messages HB identiques à 1.8.1 : " .. table.concat(picks, "|"))
+    local q0 = #hsent
+    assert(H.AskEdits(), "demande des retouches")
+    advance(1)
+    assert(hsent[q0 + 1] and hsent[q0 + 1].msg == "HQ;" .. R8 .. ";0" and hsent[q0 + 1].dist == "RAID", "message HQ identique à 1.8.1")
+    H.ResetSession()
+  end
+  -- Deux types de documents (soins et un autre) ne se mélangent pas : retouches, sauvegarde et choix du chef séparés
+  do
+    local RD = ns.RaidDocs
+    assert(RD and RD.New, "module RaidDocs chargé")
+    local zsite = { [1] = { name = "Ragnaros", encounterId = 672, npcIds = { 11502 }, text = "site", version = 100 } }
+    local Z = RD.New({ label = "z", codes = { edit = "ZR", pick = "ZB", ask = "ZQ" }, store = "zEdits",
+      site = function() return RID, zsite, clock + 600 end,
+      keyOf = function(d) return RD.norm(d.name) end,
+      bossOf = function(_, d) return d end,
+      fallback = function() return nil end,
+      encode = function(docs)
+        local out = {}
+        for n, d in pairs(docs) do out[#out + 1] = table.concat({ "Z", n, d.name, d.encounterId or "", d.text }, ";") end
+        table.sort(out)
+        return table.concat(out, "\n")
+      end,
+      decode = function(text)
+        local out = {}
+        for line in text:gmatch("[^\n]+") do
+          local f = ns.Format.split(line)
+          if f[1] == "Z" then out[tonumber(f[2])] = { name = f[3], encounterId = tonumber(f[4]), npcIds = {}, text = f[5] } end
+        end
+        return out
+      end,
+      tooLong = "trop long" })
+    for _, m in ipairs(Z.Pack(R8, clock + 5, { [1] = { name = "Ragnaros", encounterId = 672, npcIds = {}, text = "retouche" } })) do
+      fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia")
+    end
+    local _, zd = Z.Docs()
+    assert(zd[1].text == "retouche", "retouche de l'autre type reçue")
+    assert(ForeverRosterDB.healEdits == nil or next(ForeverRosterDB.healEdits) == nil, "les soins n'ont rien reçu")
+    local _, plans = H.Plans()
+    for _, m in ipairs(H.Pack(R8, clock + 6, { [1] = plans[1] })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+    local _, zd2 = Z.Docs()
+    assert(zd2[1].text == "retouche" and ForeverRosterDB.zEdits and ForeverRosterDB.healEdits, "chacun sa sauvegarde")
+    fire("CHAT_MSG_ADDON", "FRoster", "ZB;" .. R8 .. ";p;Ragnaros", "RAID", "Lysia")
+    local zn, zsrc = Z.Shown()
+    assert(zn == 1 and zsrc == "leader" and select(2, H.Shown("auto")) == "base", "choix du chef : chacun le sien")
+    ForeverRosterDB.zEdits, ForeverRosterDB.healEdits = nil, nil
+    H.ResetSession() Z.ResetSession()
+  end
   local function shown() local n, src = H.Shown("auto") return n, src end
   -- a. Plan affiché
   local n, src = shown()
