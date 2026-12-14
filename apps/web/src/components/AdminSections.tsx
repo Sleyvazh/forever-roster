@@ -53,6 +53,8 @@ export const EVENT_LABEL: Record<string, string> = {
   poll_created: N("a posé un sondage"), poll_closed: N("a clos un sondage"), poll_deleted: N("a effacé un sondage"), poll_end_changed: N("a changé la fin d'un sondage"),
   // Suivi des consommables (allègement du 08/12/2026) : réglage de la guilde ; la réponse d'un membre n'est que dans son journal
   group_consumables: N("a changé le suivi des consommables"),
+  // Taverne (14/12/2026) : réglage de la guilde, nouvelle saison
+  group_tavern: N("a changé le réglage de la Taverne"), tavern_season: N("a lancé une nouvelle saison de la Taverne"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */
@@ -69,6 +71,8 @@ export function eventDetail(e: GroupEvent) {
   if (e.type === "guild_linked") return ` · ${str("guild") ?? "?"}${m.auto === true ? t(" (à son premier relevé)") : ""}${str("replaced") ? t(", à la place de {name}", { name: str("replaced")! }) : ""}`;
   if (e.type === "guild_unlinked") return ` · ${str("guild") ?? "?"}`;
   if (e.type === "group_consumables") return ` · ${m.tracking === true ? t("activé") : t("coupé")}`;
+  if (e.type === "group_tavern") return ` · ${m.enabled === true ? t("activé") : t("coupé")}`;
+  if (e.type === "tavern_season" && typeof m.number === "number") return ` · ${t("saison {n}", { n: m.number })}`;
   if (e.type === "group_raid_channels") return ` · ${m.each === true ? t("un salon pour chaque raid") : t("tous dans le salon des raids")}`;
   if (e.type === "group_lang") { const l = str("lang"); return ` · ${l === "fr" || l === "en" ? BOT_LANG[l] : l ?? "?"}`; }
   if (e.type === "guild_announces") { const a = ANNOUNCE_LABEL[str("announce") ?? ""]; return ` · ${a ? t(a) : str("announce") ?? ""}`; }

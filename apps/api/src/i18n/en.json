@@ -89,6 +89,8 @@
  "Bloc ignoré : {x}": "Block skipped: {x}",
  "Relevé de guilde ignoré : {x}": "Guild scan skipped: {x}",
  "Guilde introuvable.": "Guild not found.",
+ "La Taverne est coupée : allumez-la avant de lancer une nouvelle saison.": "The Tavern is off: turn it on before starting a new season.",
+ "Saison introuvable.": "Season not found.",
  "La banque de la guilde n'a pas encore été relevée.": "The guild bank hasn't been read yet.",
  "Cet objet n'est pas dans la banque.": "This item isn't in the bank.",
  "Il n'y a que {total} {v} dans la banque.": "There are only {total} {v} in the bank.",

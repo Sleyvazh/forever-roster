@@ -214,6 +214,8 @@ export const groups = pgTable("groups", {
    * des membres qui l'acceptent (group_members.consumables_consent).
    */
   consumablesTracking: boolean("consumables_tracking").notNull().default(false),
+  /** Taverne (14/12/2026) : allumée par un officier, coupée d'office ; copie de l'état courant de tavern_toggles. */
+  tavernEnabled: boolean("tavern_enabled").notNull().default(false),
   /** Relance en MP des membres sans réponse : 24, 48 ou 72 h avant le raid (null : pas de relance automatique). */
   nudgeHours: smallint("nudge_hours").default(48),
   /** La liste des sans-réponse est aussi envoyée en MP aux officiers, au moment de la relance automatique. */
@@ -401,6 +403,54 @@ export const healTemplates = pgTable("heal_templates", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [uniqueIndex("heal_templates_group_name_uq").on(t.groupId, t.name)]);
+
+/** Saisons de la Taverne (jetons) : chacune repart de 1 000 jetons ; une seule est ouverte (sans ended_at) par guilde. */
+export const tavernSeasons = pgTable("tavern_seasons", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  number: integer("number").notNull(),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  endedAt: ts("ended_at"),
+  startedBy: uuid("started_by").references(() => users.id, { onDelete: "set null" }),
+}, t => [uniqueIndex("tavern_seasons_group_number_uq").on(t.groupId, t.number)]);
+
+/** Un changement du réglage de la Taverne (allumée ou coupée) : les versements ne tombent que pendant les périodes allumées. */
+export const tavernToggles = pgTable("tavern_toggles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull(),
+  at: ts("at").notNull().defaultNow(),
+  by: uuid("by").references(() => users.id, { onDelete: "set null" }),
+}, t => [index("tavern_toggles_group_at_idx").on(t.groupId, t.at)]);
+
+/**
+ * Duels de la Taverne reçus (confirmés par le perdant) : `counted` entre dans les soldes de la saison, `refused` est
+ * gardé avec sa raison pour l'accusé. Un duel n'est enregistré qu'une fois (group_id, duel_id).
+ */
+export const tavernDuels = pgTable("tavern_duels", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  seasonId: uuid("season_id").references(() => tavernSeasons.id, { onDelete: "set null" }),
+  duelId: text("duel_id").notNull(),
+  status: text("status", { enum: ["counted", "refused"] }).notNull(),
+  reason: text("reason"),
+  winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+  loserUserId: uuid("loser_user_id").references(() => users.id, { onDelete: "set null" }),
+  winnerCharacterId: uuid("winner_character_id").references(() => characters.id, { onDelete: "set null" }),
+  loserCharacterId: uuid("loser_character_id").references(() => characters.id, { onDelete: "set null" }),
+  stake: integer("stake").notNull(),
+  start: integer("start").notNull(),
+  /** Les jets dans l'ordre ; null quand la liste était trop longue pour la ligne (seul roll_count est connu). */
+  rolls: integer("rolls").array(),
+  rollCount: integer("roll_count").notNull(),
+  endedAt: ts("ended_at").notNull(),
+  relayedBy: uuid("relayed_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  uniqueIndex("tavern_duels_group_duel_uq").on(t.groupId, t.duelId),
+  index("tavern_duels_season_idx").on(t.seasonId, t.endedAt),
+  check("tavern_duels_status", sql`${t.status} IN ('counted', 'refused')`),
+]);
 
 export const raidTemplates = pgTable("raid_templates", {
   id: uuid("id").primaryKey().defaultRandom(),

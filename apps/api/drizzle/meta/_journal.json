@@ -407,6 +407,13 @@
       "when": 1797032779537,
       "tag": "0057_plan_des_soins",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797260001444,
+      "tag": "0058_taverne",
+      "breakpoints": true
     }
   ]
 }

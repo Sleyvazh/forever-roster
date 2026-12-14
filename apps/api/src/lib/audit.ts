@@ -30,7 +30,9 @@ export type AuditType =
   | "game_contributor_set" | "game_contributor_unset"
   | "poll_created" | "poll_closed" | "poll_deleted"
   // Suivi des consommables (08/12/2026) : réglage de la guilde, accord d'un membre
-  | "group_consumables" | "consumables_consent";
+  | "group_consumables" | "consumables_consent"
+  // Taverne (14/12/2026) : réglage de la guilde, nouvelle saison
+  | "group_tavern" | "tavern_season";
 
 export async function audit(
   db: Db, req: FastifyRequest | null, type: AuditType,
