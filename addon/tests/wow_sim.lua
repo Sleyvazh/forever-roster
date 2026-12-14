@@ -22,6 +22,14 @@ local function frame()
     if k == "GetText" then return function(self) return self.text end end
     if k == "SetScript" then return function(self, n, fn) rawget(self, "scripts")[n] = fn end end
     if k == "GetStringHeight" then return function() return 100 end end
+    -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
+    if k == "SetAttribute" then return function(self, a, v)
+      if InCombatLockdown and InCombatLockdown() then error("SetAttribute en combat (" .. tostring(a) .. ")") end
+      local at = rawget(self, "attrs") or {}
+      rawset(self, "attrs", at)
+      at[a] = v
+    end end
+    if k == "GetAttribute" then return function(self, a) local at = rawget(self, "attrs") return at and at[a] end end
     if k:match("^Create") then return function() return frame() end end
     return function() end
   end })
@@ -112,7 +120,9 @@ function IsShiftKeyDown() return false end
 
 -- Variables de l'interface de Blizzard : l'addon ne doit jamais les réassigner, même à l'identique (sinon il
 -- « contamine » l'interface du jeu : le jeu bloque alors des actions de Blizzard au nom de l'addon)
-local BLIZZARD = { StaticPopupDialogs = {}, UISpecialFrames = UISpecialFrames, UIPanelWindows = {}, GameTooltip = GameTooltip, UIParent = UIParent, Minimap = Minimap }
+-- Menus des unités (Taverne, clic droit) : l'addon n'y écrit jamais, il s'accroche (vérifié à la section 17)
+local BLIZZARD = { StaticPopupDialogs = {}, UISpecialFrames = UISpecialFrames, UIPanelWindows = {}, GameTooltip = GameTooltip, UIParent = UIParent, Minimap = Minimap,
+  UnitPopupButtons = {}, UnitPopupMenus = {} }
 for k in pairs(BLIZZARD) do rawset(_G, k, nil) end
 local reassigned = {}
 setmetatable(_G, { __index = BLIZZARD, __newindex = function(t, k, v)
@@ -6319,9 +6329,14 @@ local function tavernSim()
   local GLOBALS = { "time", "GetTime", "GetServerTime", "C_Timer", "C_ChatInfo", "IsInGuild", "InCombatLockdown", "UnitAffectingCombat", "UnitGUID",
     "UnitName", "GetGuildInfo", "UnitIsPlayer", "InitiateTrade", "SetTradeMoney", "GetPlayerTradeMoney", "GetTargetTradeMoney", "GetMoney",
     "ERR_TRADE_COMPLETE", "RANDOM_ROLL_RESULT", "ChatFrame_SendTell", "ChatFrame_OpenChat", "ChatEdit_GetActiveWindow", "ChatFrameUtil", "issecretvalue",
-    "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetNumSubgroupMembers", "ForeverRosterData", "IsEncounterInProgress" }
+    "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetNumSubgroupMembers", "ForeverRosterData", "IsEncounterInProgress",
+    "Menu", "hooksecurefunc", "UnitPopup_ShowMenu", "UIDropDownMenu_AddButton", "UIDropDownMenu_CreateInfo", "UIDROPDOWNMENU_MENU_LEVEL", "UnitClass",
+    "PlaySound", "SOUNDKIT", "SetPortraitTexture" }
   local keep = {}
   for _, k in ipairs(GLOBALS) do keep[k] = _G[k] end
+  -- Fenêtres de la Taverne (TavernUI.lua) : habillage du site, comme dans le jeu (1.7)
+  local keepSite = ns.siteOnly
+  ns.siteOnly = true
   local DBKEYS = { "chars", "groups", "guilds", "companion", "tavern", "outbox", "relayed", "lastLoad", "confide", "relaying" }
   local keepDB = {}
   for _, k in ipairs(DBKEYS) do keepDB[k] = ForeverRosterDB[k] end
@@ -6455,6 +6470,7 @@ local function tavernSim()
     RANDOM_ROLL_RESULT = "%s obtient un %d (%d-%d)."
     gorrak, toGorrak, toMe = nil, {}, {}
     T.Reset()
+    if ns.TavernUI and ns.TavernUI.Reset then ns.TavernUI.Reset() end
     ForeverRosterDB.companion = { seen = o.app and clock or nil }
     advance(120) -- délais de la session écoulés, messages en file partis
     advance(math.ceil(clock) - clock) -- heure ronde : les heures écrites dans les messages simulés sont des secondes entières
@@ -6982,6 +6998,368 @@ local function tavernSim()
     ForeverRosterDB.chars["Brindille-Forever EU"] = { recipes = {} }
   end)
 
+  ------------------------------------------------------------------------------------------------------------------
+  -- Taverne, fenêtres (1.10.0, TavernUI.lua) : défi, défi reçu, duel animé (aiguille), spectateur, combat, adversaire sans
+  -- l'addon, onglet, clic droit, duel d'essai. Mêmes Gorrak, horloge et réseau que plus haut ; l'animation avance par le
+  -- script OnUpdate de la fenêtre (animate).
+  ------------------------------------------------------------------------------------------------------------------
+  local TU = ns.TavernUI
+  local W = TU and TU.W or {}
+  local function click(b, ...) assert(b, "bouton absent") rawget(b, "scripts").OnClick(b, ...) end
+  local function animate(f, secs) local h = rawget(f, "scripts").OnUpdate for _ = 1, math.ceil((secs or 3) / 0.05) do h(f, 0.05) end end
+  local function dr(msg) SlashCmdList.FOREVERROSTERDR(msg) end
+  -- Texte affiché en ce moment par le dernier cadre qui l'a montré
+  local function showing(text) local f = TEXTS[text] return f ~= nil and f:GetText() == text end
+  local function optionRows()
+    local rows = {}
+    TU.FillOptions({ Header = function(t) rows[#rows + 1] = { text = t, buttons = {} } end, Add = function(t, b) rows[#rows + 1] = { text = t or "", buttons = b or {} } end })
+    return rows
+  end
+  local function optRow(rows, text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return r end end end
+  local function has(list, ...)
+    for _, s in ipairs(list or {}) do
+      local text, ok = type(s) == "table" and s.text or s, true
+      for _, part in ipairs({ ... }) do if not tostring(text):find(part, 1, true) then ok = false end end
+      if ok then return s end
+    end
+  end
+
+  case("fenêtres : /dr Gorrak ouvre « Défier Gorrak » (départ 1000, Jetons / Or / Pour rien) ; Jetons grisé sans TB ; premier défi en jetons : la ligne du site", function()
+    assert(TU and TU.OpenChallenge and SlashCmdList.FOREVERROSTERDR, "module TavernUI et /dr")
+    fresh()
+    dr("Gorrak")
+    local cw = W.challenge
+    assert(cw and cw:IsShown() and cw.titleText:GetText() == "Défier Gorrak", "fenêtre « Défier Gorrak »")
+    assert(cw.name == "Gorrak Martel", "nom du jeu (liste de guilde) : " .. tostring(cw.name))
+    assert(cw.start:GetText() == "1000" and cw.kinds.j.label:GetText() == "Jetons" and cw.kinds.o.label:GetText() == "Or" and cw.kinds.r.label:GetText() == "Pour rien", "départ 1000 ; Jetons, Or, Pour rien")
+    assert(cw.kind == "j" and not cw.kinds.j.off and cw.balances:GetText() == "toi : 1 000 · Gorrak : 1 000", "jetons possibles, les deux soldes : " .. tostring(cw.balances:GetText()))
+    assert(cw.notice:IsShown() and cw.notice:GetText() == "Le résultat part au site de la guilde, par ton appli ou un officier.", "premier duel en jetons : la ligne du site")
+    -- Prénom tapé en minuscules : retrouvé ; inconnu : une ligne dans le chat, pas de fenêtre
+    cw:Hide()
+    dr("gorrak")
+    assert(cw:IsShown() and cw.name == "Gorrak Martel", "prénom en minuscules : Gorrak Martel")
+    cw:Hide()
+    local n = #printed
+    dr("Inconnu")
+    assert(not cw:IsShown() and #printed == n + 1 and printed[#printed]:find("Joueur introuvable : cible-le d'abord.", 1, true), "inconnu : une ligne, rien d'autre")
+    -- /dr seul et le raccourci : ma cible (nom donné par le jeu)
+    S.target, S.targetSurname = "Gorrak", "Martel"
+    UnitIsPlayer = function(u) return u == "target" end
+    dr("")
+    assert(cw:IsShown() and cw.name == "Gorrak-Martel", "/dr seul : ma cible")
+    cw:Hide()
+    local xml = io.open("addon/ForeverRoster/Bindings.xml"):read("*a")
+    assert(xml:find('name="FOREVERROSTER_DEATHROLL"', 1, true) and xml:find("ForeverRoster_DeathRoll()", 1, true) and BINDING_NAME_FOREVERROSTER_DEATHROLL == "Défier ma cible au death roll", "raccourci déclaré")
+    ForeverRoster_DeathRoll()
+    assert(cw:IsShown() and cw.name == "Gorrak-Martel", "raccourci : défier ma cible")
+    S.target, S.targetSurname = nil, nil
+    -- Défi en jetons envoyé (au nom complet) : la fenêtre du duel s'ouvre ; la ligne du site ne revient plus
+    dr("Gorrak")
+    cw.stake:SetText("100")
+    local s0 = #sent
+    click(cw.go)
+    local tvi = since(s0, "^TVI;")
+    assert(#tvi == 1 and tvi[1].msg:find(";1000;j;100$") and tvi[1].target == "Gorrak-Martel", "TVI au nom complet : " .. tostring(tvi[1] and tvi[1].target))
+    assert(not cw:IsShown() and W.duel and W.duel:IsShown(), "fenêtre du duel ouverte")
+    T.Engine():Cancel("cancel")
+    pump()
+    dr("Gorrak")
+    assert(cw.kind == "j" and cw.stake:GetText() == "100" and not cw.notice:IsShown(), "ligne du site : une fois seulement ; enjeu gardé")
+    -- Sans TB : Jetons grisé, pas choisi
+    fresh({ off = true })
+    dr("Gorrak")
+    assert(cw.kinds.j.off and cw.kind == "r", "sans TB : Jetons grisé")
+    click(cw.kinds.j)
+    assert(cw.kind == "r", "Jetons grisé : pas choisi")
+    -- Gorrak sans solde (prénom en double) : grisé aussi
+    fresh({ gorrak = "Gorrak?" })
+    dr("Gorrak")
+    assert(cw.kinds.j.off and cw.kind == "r" and cw.balances:GetText() == "Pas de jetons avec Gorrak.", "adversaire sans jetons : grisé")
+  end)
+
+  case("fenêtres : duel animé (aiguille, tête de mort, cadre tendu sous 20), puis « Revanche » rouvre le même défi", function()
+    fresh()
+    dr("Gorrak")
+    local cw = W.challenge
+    cw.stake:SetText("100")
+    click(cw.go)
+    pump()
+    assert(gorrak.e:Accept(), "Gorrak accepte")
+    pump()
+    local w = W.duel
+    assert(w:IsShown() and w.tag:GetText() == "enjeu : 100 jetons" and w.oppName:GetText() == "Gorrak", "enjeu : 100 jetons, contre Gorrak")
+    assert(w.roll:IsShown() and w.roll:GetAttribute("type") == "macro" and w.roll:GetAttribute("macrotext") == "/roll 1 1000", "Lancer : bouton sécurisé, /roll 1 1000")
+    assert(w.rollVis.label:GetText() == "Lancer (1-1000)" and w.msg:GetText() == "À toi de lancer.", "à toi de lancer")
+    roll("Tournicoti", 523, 1000)
+    assert(not w.roll:IsShown(), "pendant l'aiguille : Lancer caché")
+    animate(w, 0.5)
+    assert(w.dial.big:GetText() == "?" and w.msg:GetText() == "Tu lances /roll 1-1000…", "l'aiguille balaie : « ? »")
+    animate(w, 1.2)
+    assert(w.dial.big:GetText() == "523" and w.dial.who:GetText() == "Tu obtiens 523 (1-1000)", "posée sur 523")
+    animate(w, 1)
+    assert(w.dial.hi:GetText() == "523" and w.dial.trail:GetText() == "départ 1000 > 523", "fourchette remise à 1 – 523 : " .. tostring(w.dial.trail:GetText()))
+    assert(not w.roll:IsShown() and w.msg:GetText() == "Au tour de Gorrak…", "au tour de Gorrak")
+    roll("Gorrak Martel", 87, 523)
+    animate(w, 3)
+    assert(w.roll:IsShown() and w.roll:GetAttribute("macrotext") == "/roll 1 87" and w.dial.who:GetText() == "Gorrak obtient 87 (1-523)", "à moi : /roll 1 87")
+    roll("Tournicoti", 12, 87)
+    animate(w, 3)
+    assert(w.tense and w.dial.big:GetText() == "12", "sous 20 : le cadre se tend")
+    roll("Gorrak Martel", 1, 12)
+    animate(w, 1)
+    assert(w.dial.big:GetText() == "?", "sous 20 : l'aiguille tourne plus longtemps (2 s)")
+    animate(w, 3)
+    assert(w.dial.skull:IsShown() and not w.dial.big:IsShown() and w.msg:GetText() == "Gorrak a fait 1 ! Tu gagnes 100 jetons.", "tête de mort, message du gagnant : " .. tostring(w.msg:GetText()))
+    assert(not w.tense and not w.roll:IsShown() and w.primary:IsShown() and w.primary.label:GetText() == "Revanche", "fin : Revanche")
+    click(w.primary)
+    assert(cw:IsShown() and cw.titleText:GetText() == "Défier Gorrak" and cw.start:GetText() == "1000" and cw.kind == "j" and cw.stake:GetText() == "100", "Revanche : le même défi")
+  end)
+
+  case("fenêtres : spectateur : TVD d'un membre puis ses jets vus dans le chat → « Death roll · à côté » ; option coupée ou combat : rien", function()
+    fresh()
+    hear("Greta", "TVD;Greta0sp1;Greta;Brakka;j;200;240")
+    assert(not (W.spectator and W.spectator:IsShown()), "rien avant un jet vu")
+    fire("CHAT_MSG_SYSTEM", "Greta Coulé obtient un 37 (1-240).")
+    local sw = W.spectator
+    assert(sw and sw:IsShown() and sw.titleText:GetText() == "Death roll · à côté" and sw.tag:GetText() == "200 jetons", "petite fenêtre « Death roll · à côté »")
+    animate(sw, 3)
+    assert(sw.dial.big:GetText() == "37" and sw.dial.who:GetText() == "Greta obtient 37 (1-240)", "Greta obtient 37 (1-240)")
+    sw:Hide()
+    T.SetOpt("spectate", false)
+    hear("Greta", "TVD;Greta0sp2;Greta;Brakka;r;0;300")
+    fire("CHAT_MSG_SYSTEM", "Greta Coulé obtient un 50 (1-300).")
+    assert(not sw:IsShown(), "option coupée : rien")
+    T.SetOpt("spectate", nil)
+    InCombatLockdown = function() return true end
+    hear("Greta", "TVD;Greta0sp3;Greta;Brakka;r;0;400")
+    fire("CHAT_MSG_SYSTEM", "Greta Coulé obtient un 50 (1-400).")
+    assert(not sw:IsShown(), "en combat : rien")
+  end)
+
+  case("fenêtres : défi reçu en combat : refusé tout seul, aucune fenêtre ; hors combat : « Gorrak te défie »", function()
+    fresh()
+    InCombatLockdown = function() return true end
+    assert(gorrak.e:Challenge("Tournicoti", 1000, "r"), "défi de Gorrak")
+    pump()
+    assert(gorrak.e:Current().state == "cancelled" and gorrak.e:Current().reason == "combat", "refusé tout seul (combat)")
+    assert(not (W.incoming and W.incoming:IsShown()) and not (W.duel and W.duel:IsShown()), "aucune fenêtre")
+    InCombatLockdown = function() return false end
+    advance(61)
+    assert(gorrak.e:Challenge("Tournicoti", 1000, "j", 200), "défi de Gorrak en jetons")
+    pump()
+    local iw = W.incoming
+    assert(iw and iw:IsShown() and iw.who:GetText() == "Gorrak" and iw.sub:GetText() == "te défie", "Gorrak te défie")
+    assert(iw.what:GetText() == "Départ 1000, enjeu 200 jetons." and iw.bal:GetText() == "Ton solde : 1 000 jetons." and iw.left:GetText() == "tombe dans 60 s", "départ, enjeu, mon solde, délai")
+    click(iw.accept)
+    pump()
+    assert(not iw:IsShown() and W.duel:IsShown() and T.Engine():Current().state == "rolling", "accepté : fenêtre du duel")
+    assert(not W.duel.roll:IsShown() and W.duel.msg:GetText() == "Au tour de Gorrak…", "Gorrak lance le premier")
+  end)
+
+  -- Review Focus 2 : le bouton sécurisé ne change jamais en combat (le stub de SetAttribute échoue en combat)
+  case("fenêtres : combat en plein duel : aucun SetAttribute en combat, « Lancer » grisé et fenêtre cachée, rétablis à PLAYER_REGEN_ENABLED", function()
+    fresh()
+    local e0 = errors()
+    local d = duel("r", 0, { 523 })
+    local w = W.duel
+    assert(w and w:IsShown() and w.roll:GetAttribute("macrotext") == "/roll 1 1000", "duel en cours")
+    fire("PLAYER_REGEN_DISABLED") -- le jeu prévient juste avant le verrouillage du combat
+    InCombatLockdown = function() return true end
+    assert(not w:IsShown() and w.greyed, "combat : fenêtre cachée, Lancer grisé")
+    roll("Gorrak Martel", 87, 523)
+    TU.ShowDuel(d)
+    assert(not w:IsShown() and w.roll:GetAttribute("macrotext") == "/roll 1 1000" and errors() == e0, "en combat : rien d'ouvert, aucun SetAttribute")
+    InCombatLockdown = function() return false end
+    fire("PLAYER_REGEN_ENABLED")
+    assert(w:IsShown() and not w.greyed and w.roll:IsShown() and w.roll:GetAttribute("macrotext") == "/roll 1 87" and errors() == e0, "après le combat : rétabli, /roll 1 87")
+    -- Verrouillage déjà là quand le jeu prévient (la fenêtre n'a pas pu se cacher) : l'aiguille finit son tour en combat,
+    -- le bouton sécurisé n'est pas touché ; il l'est après le combat
+    roll("Tournicoti", 12, 87)
+    roll("Gorrak Martel", 5, 12)
+    InCombatLockdown = function() return true end
+    fire("PLAYER_REGEN_DISABLED")
+    assert(w:IsShown(), "verrouillage déjà là : fenêtre restée ouverte")
+    animate(w, 8)
+    assert(w.msg:GetText() == "À toi de lancer." and w.roll:GetAttribute("macrotext") == "/roll 1 87" and errors() == e0, "aiguille finie en combat : aucun SetAttribute")
+    InCombatLockdown = function() return false end
+    fire("PLAYER_REGEN_ENABLED")
+    assert(w.roll:IsShown() and w.roll:GetAttribute("macrotext") == "/roll 1 5" and errors() == e0, "après le combat : /roll 1 5")
+    -- Fenêtre jamais construite (duel commencé pendant le combat) : elle s'ouvre après le combat, réglée hors combat
+    W.duel = nil
+    InCombatLockdown = function() return true end
+    TU.ShowDuel(d)
+    assert(W.duel == nil and errors() == e0, "en combat : la fenêtre n'est pas construite")
+    InCombatLockdown = function() return false end
+    fire("PLAYER_REGEN_ENABLED")
+    assert(W.duel and W.duel:IsShown() and W.duel.d == d and W.duel.roll:GetAttribute("type") == "macro" and W.duel.roll:GetAttribute("macrotext") == "/roll 1 5",
+      "après le combat : fenêtre construite et ouverte")
+    -- Un défi reçu ne s'ouvre jamais en combat, même appelé directement
+    InCombatLockdown = function() return true end
+    assert(TU.ShowIncoming({ id = "Gorrak0x9", state = "invited", opp = "Gorrak", start = 1000, kind = "r", stake = 0, rolls = {} }) == nil
+      and not (W.incoming and W.incoming:IsShown()), "défi reçu : pas de fenêtre en combat")
+    InCombatLockdown = function() return false end
+    T.Engine():Cancel("cancel")
+  end)
+
+  case("fenêtres : adversaire sans l'addon : ligne grise, jet non valable barré, « Prévenir Gorrak » ouvre la saisie (jamais SendChatMessage)", function()
+    fresh()
+    gorrak = nil
+    local tells, inserted = {}, {}
+    ChatFrame_SendTell = function(name) tells[#tells + 1] = name end
+    ChatEdit_GetActiveWindow = function() return { Insert = function(_, text) inserted[#inserted + 1] = text end } end
+    local said0 = #said
+    dr("Gorrak")
+    local cw = W.challenge
+    click(cw.kinds.o)
+    cw.gold:SetText("50")
+    click(cw.go)
+    advance(3)
+    local w, d = W.duel, T.Engine():Current()
+    assert(d.state == "rolling" and d.oppAddon == false, "parti sans l'addon")
+    assert(w.noaddon:IsShown() and w.noaddon:GetText() == "Gorrak n'a pas l'addon : ton addon suit ses /roll." and w.tag:GetText() == "enjeu : 50 po", "ligne grise, enjeu 50 po")
+    assert(w.warn:IsShown() and w.warn.label:GetText() == "Prévenir Gorrak", "bouton « Prévenir Gorrak »")
+    click(w.warn)
+    assert(tells[1] == "Gorrak-Martel" and inserted[1] == "Death roll ! /roll 1000 (enjeu 50 po)", "avant le premier jet : " .. tostring(inserted[1]))
+    roll("Tournicoti", 523, 1000)
+    animate(w, 3)
+    assert(w.msg:GetText() == "En attente du /roll 1-523 de Gorrak…", "en attente de son /roll")
+    click(w.warn)
+    assert(inserted[2] == "Death roll ! À toi : /roll 523 (enjeu 50 po)", "à lui : " .. tostring(inserted[2]))
+    fire("CHAT_MSG_SYSTEM", "Gorrak Martel obtient un 100 (1-1000).")
+    assert(w.dial.strike:IsShown() and w.dial.struck:GetText() == "100", "jet non valable barré : " .. tostring(w.dial.struck:GetText()))
+    assert(#said == said0, "rien d'envoyé dans le chat")
+    T.Engine():Cancel("cancel")
+  end)
+
+  case("fenêtres : onglet Taverne : solde, « +1 000 à chaque reset du mercredi, sans plafond », derniers duels, carnet, classement 10 + ma place, duels pas encore envoyés", function()
+    local tb = { "Tournicoti+Brindille:1000:0", "Gorrak:1000:0", "Greta:800:2", "Brakka:1500:4" }
+    for i, n in ipairs({ "Kaelis", "Lysia", "Vesper", "Thurgrim", "Nyx", "Orla", "Pip", "Quinn", "Rook", "Sova" }) do tb[#tb + 1] = n .. ":" .. (5000 - i * 100) .. ":3" end
+    fresh({ tb = table.concat(tb, ",") })
+    ns.UI.Show("accueil")
+    local badge = "|cffe3b54bNOUVEAU|r"
+    assert(showing(badge), "badge « NOUVEAU » sur l'onglet")
+    duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    advance(61)
+    duel("o", 50, { 523, 87, 1 })
+    advance(3)
+    run("taverne")
+    assert(ForeverRosterDB.tab == "taverne" and not showing(badge) and T.Store().opts.seenTab, "onglet ouvert : badge retiré")
+    local m = TU.TabModel()
+    assert(m.balance == 900 and m.grant == "+1 000 à chaque reset du mercredi, sans plafond" and m.season:find("Saison 1, depuis le ", 1, true), "mes jetons : " .. tostring(m.balance))
+    local p = ns.UI.pages.taverne
+    assert(p.balance:GetText() == "900" and showing("+1 000 à chaque reset du mercredi, sans plafond"), "carte « Tes jetons »")
+    assert(has(m.duels, "Perdu", "contre Gorrak · 100 jetons · 3 jets", "en attente d'un officier ou de ton export") and has(m.duels, "Perdu", "contre Gorrak · 50 po"), "derniers duels :\n" .. table.concat(m.duels, "\n"))
+    local debt = has(m.debts, "Tu dois ", "50 po", " à Gorrak")
+    assert(debt and debt.buttons[1][1] == "Payer" and debt.buttons[2][1] == "Payé", "carnet : Tu dois 50 po à Gorrak, Payer, Payé")
+    assert(m.rankTitle == "Classement de la guilde · saison 1" and #m.ranking == 12, "classement : 10 premiers, « … », ma place (" .. #m.ranking .. ")")
+    assert(m.ranking[1]:find("1. Kaelis", 1, true) and m.ranking[10]:find("10. Sova", 1, true) and m.ranking[11] == "|cffece7d8…|r" and m.ranking[12]:find("13. Tournicoti", 1, true) and m.ranking[12]:find("(toi)", 1, true) and m.ranking[12]:find("900", 1, true), "10 premiers + ma place (13e) :\n" .. table.concat(m.ranking, "\n"))
+    assert(not has(m.ranking, "Brakka") and not has(m.ranking, "Gorrak"), "personne d'autre après le 10e")
+    assert(m.pending and m.pending.text == "1 duel pas encore envoyé au site : il part avec ton export, ou par un officier qui a l'appli." and m.pending.buttons[1][1] == "Synchro", "duels pas encore envoyés")
+    assert(showing(m.pending.text) and p.list.Button("Synchro") and p.list.Button("Payer"), "rendu dans la liste")
+    -- Payer sans cible : la consigne
+    local n = #printed
+    click(p.list.Button("Payer"))
+    assert(#printed == n + 1 and printed[#printed]:find("Cible Gorrak pour ouvrir l'échange.", 1, true), "Payer sans cible")
+    -- Défier ma cible
+    S.target, S.targetSurname = "Gorrak", "Martel"
+    UnitIsPlayer = function(u) return u == "target" end
+    click(p.challenge)
+    assert(W.challenge:IsShown() and W.challenge.name == "Gorrak-Martel", "Défier ma cible")
+    -- Taverne coupée : pas de jetons ni de classement, l'or reste
+    fresh({ off = true })
+    m = TU.TabModel()
+    assert(m.balance == nil and m.off and m.rankTitle == nil and #m.ranking == 0, "Taverne coupée : ni jetons ni classement")
+  end)
+
+  case("fenêtres : clic droit : Menu.ModifyMenu → « Défier au death roll » ; sans lui, UnitPopup_ShowMenu et réglage ; action bloquée → repli coupé, une ligne", function()
+    fresh()
+    local mods, made = {}, {}
+    Menu = { ModifyMenu = function(tag, fn) mods[tag] = fn end }
+    fire("PLAYER_LOGIN")
+    for _, tag in ipairs({ "MENU_UNIT_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", "MENU_UNIT_FRIEND", "MENU_UNIT_CHAT_ROSTER" }) do
+      assert(mods[tag], "Menu.ModifyMenu : " .. tag)
+    end
+    local root = { CreateDivider = function() end, CreateButton = function(_, text, fn) made[#made + 1] = { text = text, fn = fn } return {} end }
+    mods.MENU_UNIT_CHAT_ROSTER(nil, root, { name = "Gorrak", server = "Martel" })
+    assert(#made == 1 and made[1].text == "Défier au death roll", "ligne « Défier au death roll »")
+    made[1].fn()
+    assert(W.challenge:IsShown() and W.challenge.name == "Gorrak-Martel", "défi ouvert pour Gorrak-Martel")
+    local SECRET = {}
+    issecretvalue = function(v) return v == SECRET end
+    mods.MENU_UNIT_PLAYER(nil, root, { name = SECRET })
+    mods.MENU_UNIT_PLAYER(nil, root, { name = 42 })
+    mods.MENU_UNIT_PLAYER(nil, root, { name = "Tournicoti" })
+    issecretvalue = nil
+    assert(#made == 1, "nom caché, pas une chaîne, ou moi : pas de ligne")
+    local opts = optionRows()
+    assert(optRow(opts, "Taverne") and optRow(opts, "Recevoir les défis") and optRow(opts, "Voir les duels de la guilde à côté") and optRow(opts, "Sons du duel"), "Options › Taverne")
+    assert(not optRow(opts, "Clic droit par l'ancienne méthode"), "nouveau menu : pas de réglage « ancienne méthode »")
+    -- Sans Menu.ModifyMenu : accroche sur UnitPopup_ShowMenu, ligne ajoutée au menu déjà construit
+    Menu = nil
+    TU.Reset()
+    local hooks, added = {}, {}
+    hooksecurefunc = function(name, fn) hooks[name] = fn end
+    UnitPopup_ShowMenu = function() end
+    UIDropDownMenu_CreateInfo = function() return {} end
+    UIDropDownMenu_AddButton = function(info) added[#added + 1] = info end
+    fire("PLAYER_LOGIN")
+    assert(hooks.UnitPopup_ShowMenu, "accroche sur UnitPopup_ShowMenu")
+    hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
+    assert(#added == 1 and added[1].text == "Défier au death roll" and added[1].notCheckable, "ligne ajoutée au menu")
+    added[1].func()
+    assert(W.challenge:IsShown() and W.challenge.name == "Gorrak", "défi ouvert")
+    hooks.UnitPopup_ShowMenu({}, "SELF", "player")
+    assert(#added == 1, "mon menu : rien")
+    opts = optionRows()
+    local r = optRow(opts, "Clic droit par l'ancienne méthode")
+    assert(r and r.buttons[1][1] == "Activé", "réglage visible, activé")
+    -- Action bloquée au nom de l'addon : repli coupé pour de bon, une ligne
+    local n = #printed
+    fire("ADDON_ACTION_BLOCKED", "AutreAddon", "CastSpellByName")
+    assert(T.Opt("oldMenu") == true and #printed == n, "action bloquée d'un autre addon : rien")
+    fire("ADDON_ACTION_BLOCKED", "ForeverRoster", "UIDropDownMenu_AddButton")
+    fire("ADDON_ACTION_FORBIDDEN", "ForeverRoster", "FocusUnit")
+    assert(T.Opt("oldMenu") == false and #printed == n + 1 and printed[#printed]:find("Défier au death roll", 1, true), "bloqué : repli coupé, une ligne")
+    hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
+    assert(#added == 1, "coupé : plus de ligne")
+    r = optRow(optionRows(), "Clic droit par l'ancienne méthode")
+    assert(r and r.buttons[1][1] == "Coupé", "réglage décoché")
+    -- Rétabli dans les Options ; une erreur à l'ajout le coupe aussi
+    r.buttons[1][3]()
+    assert(T.Opt("oldMenu") == true, "rétabli dans les Options")
+    TU.Reset()
+    UIDropDownMenu_AddButton = function() error("action bloquée") end
+    n = #printed
+    hooks.UnitPopup_ShowMenu({}, "PLAYER", nil, "Gorrak")
+    assert(T.Opt("oldMenu") == false and #printed == n + 1, "erreur à l'ajout : coupé, une ligne")
+  end)
+
+  case("garde anti-taint : UnitPopupButtons et UnitPopupMenus surveillés, jamais touchés", function()
+    assert(rawget(_G, "UnitPopupButtons") == nil and type(UnitPopupButtons) == "table" and type(UnitPopupMenus) == "table", "tables du jeu surveillées par la garde")
+    assert(next(UnitPopupButtons) == nil and next(UnitPopupMenus) == nil and #reassigned == 0, "jamais écrites ni réassignées")
+  end)
+
+  case("fenêtres : /dr essai : duel animé complet contre Mannequin ; aucune ligne DL, aucun message d'addon, rien au registre", function()
+    fresh()
+    local s0, l0 = #sent, #T.Store().ledger
+    local keepRnd = math.random
+    math.random = function(a, b) return math.max(a, math.floor(b / 4)) end
+    local ok, err = pcall(function()
+      dr("essai")
+      local w = W.duel
+      assert(w and w:IsShown() and w.oppName:GetText() == "Mannequin" and w.tag:GetText() == "essai", "fenêtre d'essai contre Mannequin")
+      assert(not w.roll:IsShown() and w.rollVis:IsShown() and w.rollVis.label:GetText() == "Lancer (1-1000)", "essai : Lancer sans /roll")
+      for _ = 1, 3 do click(w.rollVis) animate(w, 7) end -- 250, 62 ; 15, 3 ; 1
+      assert(w.dial.skull:IsShown() and w.msg:GetText() == "Tu as fait 1 ! Mannequin gagne.", "fin de l'essai : " .. tostring(w.msg:GetText()))
+      assert(w.dial.trail:GetText() == "départ 1000 > 250 > 62 > 15 > 3 > 1", "les jets : " .. tostring(w.dial.trail:GetText()))
+    end)
+    math.random = keepRnd
+    assert(ok, err)
+    assert(#sent == s0 and #T.Store().ledger == l0 and T.Engine():Current() == nil, "aucun message d'addon, rien au registre")
+    assert(#T.Lines() == 0 and not E.Build({ all = true }):find("\nDL;", 1, true), "aucune ligne DL")
+  end)
+
   -- Remise en place : files de messages vidées, minuteurs du jeu rendus
   T.Reset()
   gorrak = nil
@@ -6992,6 +7370,8 @@ local function tavernSim()
   Sh.random = keepRandom
   Sh.Reset()
   T.Reset()
+  if ns.TavernUI and ns.TavernUI.Reset then ns.TavernUI.Reset() end
+  ns.siteOnly = keepSite
   assert(#failed == 0, "section 17 (Taverne) :\n  " .. table.concat(failed, "\n  "))
   local errs = {}
   for _, l in ipairs(printed) do if l:find("erreur") then errs[#errs + 1] = l end end

@@ -11,4 +11,7 @@
 	<Binding name="FOREVERROSTER_RELOAD" category="ADDONS">
 		ForeverRoster_Reload()
 	</Binding>
+	<Binding name="FOREVERROSTER_DEATHROLL" category="ADDONS">
+		ForeverRoster_DeathRoll()
+	</Binding>
 </Bindings>

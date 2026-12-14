@@ -128,7 +128,7 @@ ns.on("ADDON_LOADED", function(name)
   ForeverRosterDB.debug = nil
   -- Contrôle de chargement : chaque module doit avoir défini ses fonctions
   local missing = {}
-  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create", Tavern = "Engine" }) do
+  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create", Tavern = "Engine", TavernUI = "OpenChallenge" }) do
     if not (ns[mod] and ns[mod][fn]) then missing[#missing + 1] = mod end
   end
   if #missing > 0 then ns.print("|cffff6060" .. L("modules non chargés : %s|r (fais /console scriptErrors 1 puis /reload pour voir l'erreur)", table.concat(missing, ", "))) end
@@ -141,6 +141,7 @@ local HELP = {
   N("/fr butin : fenêtre du maître du butin (jets SR, MS / OS, libre, conseil) ; /fr butin <lien> pour un objet déjà dans tes sacs"),
   N("/fr boss : fiche du boss ciblé (sinon la première du raid) ; /fr conso : appel aux consommables"),
   N("/fr test : raid d'essai (9 joueurs fictifs) pour tout essayer seul : butin, conseil, fiches de boss, consommables"),
+  N("/dr [nom] : défier au death roll ta cible ou ce joueur (onglet Taverne) ; /dr essai : duel d'essai contre un mannequin"),
   N("Synchro rapide : ta touche (Échap > Options > Raccourcis > AddOns > Forever Roster) ou clic droit sur le bouton de la minicarte"),
   N("/fr cherche <lien> : marquer un patron recherché (Maj+clic sur l'objet pour mettre son lien), ou l'en retirer"),
   N("/fr objet <lien> : ce que le jeu répond pour un objet (si un nom reste « objet 12345 »)"),
@@ -172,7 +173,7 @@ end
 -- Onglets de /fr : mots français, et leurs équivalents anglais
 local TABS = { accueil = "accueil", home = "accueil", synchro = "synchro", sync = "synchro", export = "synchro", raids = "raids", groupe = "raids", enraid = "enraid", raid = "enraid", inraid = "enraid",
   compo = "compo", comp = "compo", patrons = "patrons", patterns = "patrons", recipes = "patrons", options = "options", sorties = "sorties", sortie = "sorties", runs = "sorties",
-  soins = "soins", heals = "soins", healing = "soins" }
+  soins = "soins", heals = "soins", healing = "soins", taverne = "taverne", tavern = "taverne" }
 -- /fr langue : fr, en, ou la langue du jeu (false)
 local LANGS = { fr = "fr", french = "fr", francais = "fr", ["français"] = "fr", en = "en", english = "en", anglais = "en", -- nolocale
   jeu = false, game = false, client = false, auto = false }
@@ -185,11 +186,13 @@ function ns.SetBindingNames()
   BINDING_NAME_FOREVERROSTER_TOGGLE = L["Ouvrir ou fermer la fenêtre"]
   BINDING_NAME_FOREVERROSTER_REFRESH = L["Charger les nouveautés (Roster Companion)"]
   BINDING_NAME_FOREVERROSTER_RELOAD = L["Synchroniser (Roster Companion, recharge l'interface)"]
+  BINDING_NAME_FOREVERROSTER_DEATHROLL = L["Défier ma cible au death roll"]
 end
 function ForeverRoster_Sync() ns.safe(N("raccourci"), ns.UI.Quick) end
 function ForeverRoster_Toggle() ns.safe(N("raccourci"), ns.UI.Toggle) end
 function ForeverRoster_Refresh() ns.safe(N("raccourci"), ns.Companion.RefreshCommand) end
 function ForeverRoster_Reload() ns.safe(N("raccourci"), ns.Companion.Reload) end
+function ForeverRoster_DeathRoll() ns.safe(N("raccourci"), function() ns.TavernUI.OpenChallenge() end) end
 
 local function run(msg)
   local raw = strtrim(msg or "")
@@ -250,3 +253,6 @@ local function run(msg)
   end
 end
 SlashCmdList.FOREVERROSTER = function(msg) ns.safe("/fr " .. (msg or ""), run, msg) end
+-- Taverne (1.10.0) : /dr (défier ma cible), /dr <nom> (prénom retrouvé dans le jeu), /dr essai (duel d'essai)
+SLASH_FOREVERROSTERDR1 = "/dr"
+SlashCmdList.FOREVERROSTERDR = function(msg) ns.safe("/dr " .. (msg or ""), ns.TavernUI.Command, msg) end

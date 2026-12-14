@@ -45,3 +45,4 @@ Relay.lua
 TavernCore.lua
 Tavern.lua
 Minimap.lua
+TavernUI.lua

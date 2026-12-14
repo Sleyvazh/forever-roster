@@ -42,6 +42,7 @@ local TABS = {
   { key = "strat", label = N("Strat"), icon = "Interface\\Icons\\INV_Misc_Note_01", sub = true }, -- notes de strat (1.9.0)
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
   { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
+  { key = "taverne", label = N("Taverne"), icon = "Interface\\Icons\\INV_Misc_Dice_02" }, -- death roll et jetons (1.10.0)
   { key = "synchro", label = N("Synchro"), icon = "Interface\\Icons\\INV_Letter_15" },
   { key = "patrons", label = N("Patrons"), icon = "Interface\\Icons\\INV_Scroll_03" },
   { key = "options", label = N("Options"), icon = "Interface\\Icons\\INV_Misc_Gear_01", bottom = true },
@@ -528,6 +529,7 @@ local BINDINGS = {
   { action = "FOREVERROSTER_TOGGLE", label = N("Ouvrir ou fermer la fenêtre") },
   { action = "FOREVERROSTER_REFRESH", label = N("Charger les nouveautés (Roster Companion)") },
   { action = "FOREVERROSTER_RELOAD", label = N("Synchroniser (Roster Companion, recharge l'interface)") },
+  { action = "FOREVERROSTER_DEATHROLL", label = N("Défier ma cible au death roll") },
 }
 local function keyText(key)
   return (GetBindingText and GetBindingText(key)) or key
@@ -676,6 +678,8 @@ refreshers.options = function(p)
   if ns.HealsUI then ns.HealsUI.FillOptions(rows) end
   -- Notes de strat (1.9.0) : le cadre « Strat », son contenu et son apparence
   if ns.StratUI then ns.StratUI.FillOptions(rows) end
+  -- Taverne (1.10.0) : défis reçus, spectateur, sons, clic droit par l'ancienne méthode
+  if ns.TavernUI then ns.TavernUI.FillOptions(rows) end
   rows.Done()
 end
 
@@ -796,8 +800,16 @@ end
 refreshers.strat = function(p)
   if ns.StratUI then ns.StratUI.RefreshTab(p) end
 end
+-- Onglet « Taverne » (1.10.0, TavernUI.lua) : mes jetons, défier, derniers duels, carnet de l'or, classement, envoi au site
+local function buildTaverne(p)
+  pageHint(p, L["Death roll entre joueurs. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin."])
+  if ns.TavernUI then ns.TavernUI.BuildTab(p) end
+end
+refreshers.taverne = function(p)
+  if ns.TavernUI then ns.TavernUI.RefreshTab(p) end
+end
 local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins, strat = buildStrat,
-  patrons = buildPatrons, options = buildOptions, bis = buildBis }
+  patrons = buildPatrons, options = buildOptions, bis = buildBis, taverne = buildTaverne }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
 -- officiers d'un groupe, ou quand une compo est chargée
@@ -870,6 +882,8 @@ local function layoutNav()
     if ns.Bis then h, t = ns.Bis.Count() end
     main.tabs.bis:SetBadge(t > 0 and (INK .. h .. "/" .. t .. "|r") or "")
   end
+  -- Taverne (1.10.x) : « NOUVEAU » jusqu'à la première ouverture de l'onglet
+  if main.tabs.taverne then main.tabs.taverne:SetBadge((ns.TavernUI and ns.TavernUI.IsNew()) and (GOLD .. L["NOUVEAU"] .. "|r") or "") end
   local last = ForeverRosterDB.lastLoad
   local ago
   if last and last.at then
@@ -930,6 +944,7 @@ function U.Show(tab)
   if not asked and not U.NavVisible(tab) then tab = "raids" end
   ForeverRosterDB.tab = tab
   if tab == "synchro" then pages.synchro.sent = false end
+  if tab == "taverne" and ns.TavernUI then ns.TavernUI.Seen() end
   for _, t in ipairs(TABS) do
     local on = t.key == tab
     if on then pages[t.key]:Show() main:SetWindowTitle("Forever Roster  ·  " .. L[t.label]) else pages[t.key]:Hide() end
@@ -955,6 +970,11 @@ end
 function U.RefreshStrat()
   if not main or not main:IsShown() or ForeverRosterDB.tab ~= "strat" or not pages.strat then return end -- nolocale
   ns.safe(N("affichage"), refreshers.strat, pages.strat)
+end
+-- Taverne : duel fini, registre, carnet, données du site : l'onglet « Taverne » se redessine s'il est affiché
+function U.RefreshTaverne()
+  if not main or not main:IsShown() or ForeverRosterDB.tab ~= "taverne" or not pages.taverne then return end -- nolocale
+  ns.safe(N("affichage"), refreshers.taverne, pages.taverne)
 end
 U.RefreshGroup = U.Refresh
 
