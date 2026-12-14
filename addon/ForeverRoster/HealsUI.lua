@@ -125,11 +125,6 @@ ns.on("PLAYER_ENTERING_WORLD", function() HU.Update() end)
 --------------------------------------------------------------------------------------------------------------------
 local function pick(label, width, selected, fn) return { label, width, fn, { color = GOLDC, selected = selected } } end
 local function set(field, value) return function() cfg()[field] = value HU.Update() if ns.UI then ns.UI.Refresh() end end end
-local function lookSet(field, value) return function() NF.Set(KEY, field, value) HU.Update() ns.UI.Refresh() end end
-local function step(field, dir) return function() NF.Step(KEY, field, dir) HU.Update() ns.UI.Refresh() end end
-local function color(field) return function()
-  NF.PickColor(NF.Look(KEY)[field], function(c) NF.Set(KEY, field, c) HU.Update() end)
-end end
 function HU.FillOptions(rows)
   local c = cfg()
   rows.Header(L["Plan des soins"])
@@ -145,46 +140,8 @@ function HU.FillOptions(rows)
   rows.Add(L["Seulement en raid"], { ns.UI.switch(not c.anywhere, function() c.anywhere = not c.anywhere or nil HU.Update() ns.UI.Refresh() end) })
   HU.FillLook(rows)
 end
-local function pct(v) return math.floor(v * 100 + 0.5) end
-function HU.FillLook(rows)
-  local look = NF.Look(KEY)
-  rows.Header(L["Apparence du plan des soins"])
-  rows.Add(INK .. L["Le cadre s'affiche à côté de la fenêtre tant que les Options sont ouvertes : chaque réglage s'y voit tout de suite."] .. "|r")
-  local themes = { pick(L["Forever (site)"], 120, look.theme == "forever", function() NF.ApplyTheme(KEY, "forever") HU.Update() ns.UI.Refresh() end),
-    pick(L["Épuré"], 90, look.theme == "epure", function() NF.ApplyTheme(KEY, "epure") HU.Update() ns.UI.Refresh() end) }
-  if IsAddOnLoaded and (IsAddOnLoaded("EllesmereUI") or (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("EllesmereUI"))) then
-    themes[#themes + 1] = pick("EllesmereUI", 110, look.theme == "ellesmere", function() NF.ApplyTheme(KEY, "ellesmere") HU.Update() ns.UI.Refresh() end) -- nolocale
-  end
-  themes[#themes + 1] = pick(L["Personnalisé"], 120, look.theme == "custom", function() end)
-  rows.Add(L["Thème (point de départ)"], themes)
-  rows.Add(L["Couleur du fond"], { { L["Choisir…"], 100, color("bg") } })
-  rows.Add(L("Opacité du fond : %d %%", pct(look.bgAlpha)), { { "−", 40, step("bgAlpha", -1) }, { "+", 40, step("bgAlpha", 1) } })
-  rows.Add(L("Opacité hors combat : %d %%", pct(look.outAlpha)), { { "−", 40, step("outAlpha", -1) }, { "+", 40, step("outAlpha", 1) } })
-  rows.Add(L["Bordure"], { pick(L["Aucune"], 90, look.border == "none", lookSet("border", "none")), pick(L["Fine"], 80, look.border == "fine", lookSet("border", "fine")),
-    pick(L["Cadre doré"], 110, look.border == "gold", lookSet("border", "gold")), pick(L["Ombre"], 90, look.border == "shadow", lookSet("border", "shadow")) })
-  rows.Add(L["Couleur de la bordure"], { { L["Choisir…"], 100, color("borderColor") } })
-  rows.Add(L("Épaisseur de la bordure : %d px", look.thickness), { { "−", 40, step("thickness", -1) }, { "+", 40, step("thickness", 1) } })
-  rows.Add(L["Coins"], { pick(L["Carrés"], 90, look.corners == "square", lookSet("corners", "square")),
-    pick(L["Légèrement arrondis"], 170, look.corners == "soft", lookSet("corners", "soft")), pick(L["Arrondis"], 100, look.corners == "round", lookSet("corners", "round")) })
-  local fonts, fi = NF.Fonts(), 1
-  for i, f in ipairs(fonts) do if f.key == look.font then fi = i end end
-  local function font(d) return function() local f = fonts[(fi - 1 + d) % #fonts + 1] NF.Set(KEY, "font", f.key) HU.Update() ns.UI.Refresh() end end
-  rows.Add(L("Police : %s", NF.FontOf(look.font).label), { { "◀", 40, font(-1) }, { "▶", 40, font(1) } })
-  rows.Add(L("Taille du texte : %d", look.size), { { "−", 40, step("size", -1) }, { "+", 40, step("size", 1) } })
-  rows.Add(L["Contour du texte"], { pick(L["Aucun"], 90, look.outline == "none", lookSet("outline", "none")), pick(L["Fin"], 80, look.outline == "thin", lookSet("outline", "thin")),
-    pick(L["Épais"], 90, look.outline == "thick", lookSet("outline", "thick")) })
-  rows.Add(L["Couleur du titre"], { { L["Choisir…"], 100, color("titleColor") } })
-  rows.Add(L["Couleur du texte"], { { L["Choisir…"], 100, color("textColor") } })
-  rows.Add(L["Noms"], { pick(L["Couleur de classe"], 150, look.classNames, lookSet("classNames", true)), pick(L["Couleur du texte"], 150, not look.classNames, lookSet("classNames", false)) })
-  rows.Add(L("Échelle : %d %%", pct(look.scale)), { { "−", 40, step("scale", -1) }, { "+", 40, step("scale", 1) } })
-  rows.Add(L["Espacement"], { pick(L["Serré"], 90, look.spacing == "tight", lookSet("spacing", "tight")), pick(L["Normal"], 90, look.spacing == "normal", lookSet("spacing", "normal")),
-    pick(L["Large"], 90, look.spacing == "wide", lookSet("spacing", "wide")) })
-  rows.Add(L("Largeur : %d", look.width), { { "−", 40, step("width", -1) }, { "+", 40, step("width", 1) } })
-  rows.Add(L["Titre du cadre"], { pick(L["Affiché"], 100, look.title, lookSet("title", true)), pick(L["Masqué"], 100, not look.title, lookSet("title", false)) })
-  rows.Add(L["Position"], { pick(L["Verrouillée"], 110, look.locked, lookSet("locked", true)), pick(L["Déplaçable"], 110, not look.locked, lookSet("locked", false)),
-    { L["Remettre au centre"], 150, function() NF.Set(KEY, "pos", nil) noteFrame():Place() HU.Update() end } })
-  rows.Add("", { { L["Réinitialiser l'apparence"], 200, function() NF.Reset(KEY) HU.Update() ns.UI.Refresh() end } })
-end
+-- Apparence du cadre (NoteFrame.lua, commune avec les notes de strat)
+function HU.FillLook(rows) NF.FillLook(rows, KEY, { title = L["Apparence du plan des soins"], update = HU.Update, note = noteFrame }) end
 
 --------------------------------------------------------------------------------------------------------------------
 -- Sous-onglet « Soins » : retouche (chef et assistants), annonce et chuchotements

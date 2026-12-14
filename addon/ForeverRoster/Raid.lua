@@ -661,6 +661,8 @@ ns.on("PLAYER_TARGET_CHANGED", function()
   local s = RA.SheetFor("target")
   if not s then return end
   if RA.dismissed[s.name] and time() - RA.dismissed[s.name] < 300 then return end
+  -- Cadre « Strat » activé (1.9.0) : il montre déjà la tâche, pas de bandeau en plus
+  if ns.StratUI and ns.StratUI.Config().shown then return end
   if RA.ShowSheet then RA.ShowSheet(s) end
 end)
 -- Début du combat : la fiche se ferme ; le boss (PNJ, nom dans la langue du client) est retenu pour la suite

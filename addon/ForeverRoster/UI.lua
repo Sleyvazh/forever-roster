@@ -39,6 +39,7 @@ local TABS = {
   { key = "enraid", label = N("En raid"), icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", sub = true },
   { key = "compo", label = N("Compo"), icon = "Interface\\Icons\\Ability_Warrior_RallyingCry", sub = true },
   { key = "soins", label = N("Soins"), icon = "Interface\\Icons\\Spell_Holy_FlashHeal", sub = true }, -- plan des soins (1.8.0)
+  { key = "strat", label = N("Strat"), icon = "Interface\\Icons\\INV_Misc_Note_01", sub = true }, -- notes de strat (1.9.0)
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
   { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
   { key = "synchro", label = N("Synchro"), icon = "Interface\\Icons\\INV_Letter_15" },
@@ -673,6 +674,8 @@ refreshers.options = function(p)
     { switch(relaying, function() if relaying then ForeverRosterDB.relaying = false else ForeverRosterDB.relaying = nil end U.Refresh() end) })
   -- Plan des soins (1.8.0) : le cadre, son contenu et son apparence
   if ns.HealsUI then ns.HealsUI.FillOptions(rows) end
+  -- Notes de strat (1.9.0) : le cadre « Strat », son contenu et son apparence
+  if ns.StratUI then ns.StratUI.FillOptions(rows) end
   rows.Done()
 end
 
@@ -785,7 +788,15 @@ end
 refreshers.soins = function(p)
   if ns.HealsUI then ns.HealsUI.RefreshTab(p) end
 end
-local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins,
+-- Sous-onglet « Strat » (1.9.0) : les fiches de boss du raid, retouchées par le chef et ses assistants
+local function buildStrat(p)
+  pageHint(p, L["Les fiches de boss du raid, préparées sur le site. Le chef et ses assistants les retouchent ici ; « Envoyer au raid » met à jour le cadre « Strat » de chacun."])
+  if ns.StratUI then ns.StratUI.BuildTab(p) end
+end
+refreshers.strat = function(p)
+  if ns.StratUI then ns.StratUI.RefreshTab(p) end
+end
+local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins, strat = buildStrat,
   patrons = buildPatrons, options = buildOptions, bis = buildBis }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
@@ -793,6 +804,11 @@ local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = build
 local function visible(t)
   if t.key == "enraid" then return IsInRaid and IsInRaid() or false end
   if t.key == "soins" then return (((IsInRaid and IsInRaid()) or (ns.Raid and ns.Raid.test ~= nil)) and ns.Heals and ns.Heals.Plans() ~= nil) or false end
+  if t.key == "strat" then
+    local inRaid = (IsInRaid and IsInRaid()) or (ns.Raid and ns.Raid.test ~= nil)
+    local docs = inRaid and ns.Strat and select(2, ns.Strat.Docs())
+    return (docs and next(docs) ~= nil) or false
+  end
   if t.key == "compo" then
     local lead = (IsInGroup and IsInGroup()) and ((UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")))
     return lead or amOfficer() or (ns.Compo and ns.Compo.Get() ~= nil) or false
@@ -886,7 +902,10 @@ local function buildMain()
   K.resizable(main, "main", MIN_W, MIN_H, MAX_W, MAX_H, function() U.Refresh() end)
   main:SetScript("OnShow", function() ns.safe("Roster Companion", ns.Companion.AutoRefresh, "window") U.Refresh() end)
   -- Fenêtre fermée : plus d'aperçu du cadre du plan des soins
-  main:HookScript("OnHide", function() if ns.HealsUI then ns.safe(N("affichage"), ns.HealsUI.Preview, false) end end)
+  main:HookScript("OnHide", function()
+    if ns.HealsUI then ns.safe(N("affichage"), ns.HealsUI.Preview, false) end
+    if ns.StratUI then ns.safe(N("affichage"), ns.StratUI.Preview, false) end
+  end)
   layoutNav()
 end
 
@@ -898,6 +917,7 @@ function U.Refresh()
   if fn then ns.safe(N("affichage"), fn, pages[tab]) end
   -- Plan des soins : aperçu du cadre tant que les Options sont ouvertes
   if ns.HealsUI then ns.safe(N("affichage"), ns.HealsUI.Preview, tab == "options") end
+  if ns.StratUI then ns.safe(N("affichage"), ns.StratUI.Preview, tab == "options") end
 end
 
 -- Ouvre la fenêtre sur une page : celle demandée (barre latérale, /fr enraid…), sinon En raid dans un groupe de raid, sinon la
@@ -913,7 +933,7 @@ function U.Show(tab)
   for _, t in ipairs(TABS) do
     local on = t.key == tab
     if on then pages[t.key]:Show() main:SetWindowTitle("Forever Roster  ·  " .. L[t.label]) else pages[t.key]:Hide() end
-    main.tabs[t.key]:SetOn(on or (t.key == "raids" and (tab == "enraid" or tab == "compo" or tab == "soins")))
+    main.tabs[t.key]:SetOn(on or (t.key == "raids" and (tab == "enraid" or tab == "compo" or tab == "soins" or tab == "strat")))
   end
   front(main)
   if main:IsShown() then U.Refresh() else main:Show() end
@@ -930,6 +950,11 @@ U.RefreshCompo = U.Refresh
 function U.RefreshSoins()
   if not main or not main:IsShown() or ForeverRosterDB.tab ~= "soins" or not pages.soins then return end -- nolocale
   ns.safe(N("affichage"), refreshers.soins, pages.soins)
+end
+-- Fiches de strat changées : l'onglet « Strat » se redessine s'il est affiché
+function U.RefreshStrat()
+  if not main or not main:IsShown() or ForeverRosterDB.tab ~= "strat" or not pages.strat then return end -- nolocale
+  ns.safe(N("affichage"), refreshers.strat, pages.strat)
 end
 U.RefreshGroup = U.Refresh
 

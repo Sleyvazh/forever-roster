@@ -209,7 +209,8 @@ function RA.StartTest()
     { label = L["Fils de la flamme"], names = { "Brakka", m }, text = "" },
     { label = L["Soins des tanks"], names = { "Nyssaël", "Mirelle" }, text = "" }, -- nolocale
     { label = L["Placement"], names = {}, text = L["distance et soigneurs à 30 m derrière le boss"] },
-  } }
+    { label = "Kick", names = { "Gorrak", m, "Brakka" }, text = "", ordered = true }, -- nolocale (notes de strat, 1.9.0)
+  }, strat = { L["Fils de la flamme à la submersion : tout le monde dessus"], L["Corps à corps : reculer avant le knockback"] } }
   local domo = { name = "Majordomo Executus", encounterId = 671, npcIds = { 12018 }, rows = {
     { label = "Tanks", names = { "Gorrak", "Brakka" }, text = "" },
     { label = L["Moutons"], names = { "Sylvaë", "Ilyra" }, text = "" }, -- nolocale

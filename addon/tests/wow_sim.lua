@@ -6113,12 +6113,187 @@ local function stratSim()
   S.ResetSession()
 end
 stratSim()
+-- 16. Notes de strat (1.9.0, StratUI.lua) : cadre « Strat », Options, sous-onglet de retouche, raid d'essai
+local function stratUISim()
+  local RA, S, SU, NF = ns.Raid, ns.Strat, ns.StratUI, ns.NoteFrame
+  assert(SU, "module StratUI chargé")
+  local keep = { IsInRaid = IsInRaid, IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, C_ChatInfo = C_ChatInfo,
+    UnitName = UnitName, UnitGUID = UnitGUID, Current = RA.Current, InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat,
+    UnitIsDead = UnitIsDead, UnitIsGroupLeader = UnitIsGroupLeader, UnitIsGroupAssistant = UnitIsGroupAssistant, versions = RA.versions }
+  InCombatLockdown, UnitAffectingCombat, UnitIsDead, IsInRaid, IsInGroup = function() return false end, function() return false end, function() return false end, function() return true end, function() return true end
+  local roster = { { "Tournicoti", 2, 1 }, { "Gorrak", 0, 1 }, { "Lysia", 1, 2 }, { "Vesper", 0, 2 }, { "Kaelis", 0, 3 }, { "Brakka", 0, 3 } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, nil end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function() return 0 end }
+  local TGT
+  UnitName = function(u) if u == "target" then return TGT end return keep.UnitName(u) end
+  UnitGUID = function(u) if u == "target" and TGT == "Ragnaros" then return "Creature-0-4372-409-2817-11502-00004A1B2C" end return nil end
+  local RID = "7a1e43ea-54e8-4b49-888f-5e19b5754f65"
+  local gs = assert(ns.Format.ParseFRG(table.concat({ "FRG;1;gu;1;StratUI", "R;" .. RID .. ";" .. (time() + 600) .. ";Molten Core;;",
+    "F;" .. RID .. ";1;672;11502;Ragnaros;100", "T;" .. RID .. ";1;Kick;Gorrak,Tournicoti,Dorine;;o", "T;" .. RID .. ";1;Tank principal;Gorrak;",
+    "D;" .. RID .. ";1;Fils à la submersion", "D;" .. RID .. ";1;Reculer avant le knockback",
+    "F;" .. RID .. ";2;666;12057;Garr;100", "D;" .. RID .. ";2;Bannir les adds",
+    "F;" .. RID .. ";3;;;Bandalar;100", "T;" .. RID .. ";3;Décurse;Vesper;", "D;" .. RID .. ";3;Rester groupés",
+    "F;" .. RID .. ";4;663;12118;Lucifron", "END;1" }, "\n")))
+  local data = { entry = { raid = { id = RID, time = time() + 600, name = "Molten Core" }, group = gs[1] }, bosses = gs[1].bosses[RID] }
+  RA.Current = function() return data end
+  ForeverRosterDB.stratEdits, ForeverRosterDB.strat = nil, nil
+  S.ResetSession()
+  local function nOf(name) local _, docs = S.Docs() for n, d in pairs(docs) do if d.name == name then return n end end end
+  local function rowsText(rows) local t = {} for _, r in ipairs(rows) do t[#t + 1] = (r.label or "") .. "=" .. (r.value or "") end return table.concat(t, "\n") end
+  -- Cadre masqué par défaut, même avec une fiche
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  SU.Update()
+  assert(not SU.Note():IsShown(), "cadre « Strat » masqué par défaut")
+  SU.Config().shown = true
+  SU.Update()
+  assert(SU.Note():IsShown() and SU.Note().frame.title:GetText() == "Strat · Ragnaros", "cadre activé : Strat · Ragnaros")
+  local title, source, rows = SU.Content()
+  assert(source == "boss ciblé", "source : boss ciblé")
+  local txt = rowsText(rows)
+  assert(rows[1].label == "Ta tâche" and rows[1].value:find("Kick : 2e (après Gorrak, puis Dorine)", 1, true) and txt:find("Fils à la submersion", 1, true) and txt:find("Reculer avant le knockback", 1, true), "ma tâche puis le rappel :\n" .. txt)
+  -- Sans tâche : une phrase, puis le rappel ; fiche qui n'a que le rappel : le rappel seul
+  TGT = "Bandalar"
+  fire("PLAYER_TARGET_CHANGED")
+  title, source, rows = SU.Content()
+  assert(title == "Strat · Bandalar" and rows[1].value:find("Pas de tâche pour toi sur ce boss.", 1, true) and rowsText(rows):find("Rester groupés", 1, true), "sans tâche : la phrase puis le rappel")
+  S.SetLeaderPick(nOf("Garr"))
+  title, source, rows = SU.Content()
+  assert(title == "Strat · Garr" and source == "choix du chef" and #rows == 1 and rows[1].value:find("Bannir les adds", 1, true), "fiche avec seulement un rappel : le rappel seul")
+  -- Fiche entière : rotation numérotée, mon nom surligné
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  SU.Config().content = "all"
+  title, source, rows = SU.Content()
+  txt = rowsText(rows)
+  assert(txt:find("Kick=1 Gorrak, 2 ", 1, true) and txt:find(ns.Kit.GOLD .. "Tournicoti|r", 1, true) and txt:find("Tank principal=Gorrak", 1, true), "fiche entière :\n" .. txt)
+  SU.Config().content = nil
+  -- Combat : gardé affiché par défaut ; caché si le joueur l'a choisi, puis réaffiché
+  fire("PLAYER_REGEN_DISABLED")
+  assert(SU.Note():IsShown(), "pendant le combat : gardé affiché")
+  fire("PLAYER_REGEN_ENABLED")
+  SU.Config().combat = false
+  fire("PLAYER_REGEN_DISABLED")
+  assert(not SU.Note():IsShown(), "pendant le combat : caché au choix du joueur")
+  fire("PLAYER_REGEN_ENABLED")
+  assert(SU.Note():IsShown(), "après le combat : réaffiché")
+  SU.Config().combat = nil
+  -- Cadre activé : pas de bandeau « Ta tâche » au ciblage ; /fr boss montre toujours la fiche entière
+  if RA.sheetWindow() then RA.HideSheet() end
+  TGT = nil fire("PLAYER_TARGET_CHANGED") TGT = "Ragnaros" fire("PLAYER_TARGET_CHANGED")
+  assert(not (RA.sheetWindow() and RA.sheetWindow():IsShown()), "cadre activé : pas de bandeau au ciblage")
+  RA.ShowSheetCommand()
+  assert(RA.sheetWindow() and RA.sheetWindow():IsShown() and RA.sheetWindow().full, "/fr boss : la fiche entière")
+  RA.HideSheet()
+  -- Options et aperçu
+  local opts = {}
+  SU.FillOptions({ Header = function(t) opts[#opts + 1] = { text = t, buttons = {} } end, Add = function(t, b) opts[#opts + 1] = { text = t or "", buttons = b or {} } end })
+  local function optRow(text) for _, r in ipairs(opts) do if r.text:find(text, 1, true) then return r end end end
+  local function optButton(label) for _, r in ipairs(opts) do for _, b in ipairs(r.buttons) do if b[1] == label then return b end end end end
+  assert(optRow("Notes de strat") and optRow("Afficher le cadre « Strat » en raid") and optButton("Ma tâche et le rappel") and optButton("Fiche entière")
+    and optRow("Pendant le combat : le garder affiché") and optRow("Apparence des notes de strat") and optButton("Réinitialiser l'apparence"), "Options des notes de strat")
+  SU.Config().shown = nil
+  SU.Update()
+  SU.Preview(true)
+  assert(SU.Note():IsShown(), "aperçu pendant les Options")
+  SU.Preview(false)
+  assert(not SU.Note():IsShown(), "aperçu arrêté")
+  -- Sous-onglet : modèle
+  local m = SU.TabModel()
+  local labels = {}
+  for _, e in ipairs(m.entries) do labels[#labels + 1] = e.label end
+  assert(table.concat(labels, "|") == "Ragnaros|Garr|Bandalar|Lucifron", "fiches proposées : " .. table.concat(labels, "|"))
+  assert(m.title == "Ragnaros" and m.canEdit and m.canShowToAll, "fiche affichée, retouche permise")
+  assert(m.rows[1].label == "Kick" and m.rows[1].ordered and m.rows[1].names[3].name == "Dorine" and m.rows[1].names[3].absent and not m.rows[1].names[1].absent, "ligne : persos, absent repéré")
+  assert(m.absents[1] == "Dorine" and #m.strat == 3 and m.strat[1].text == "Fils à la submersion" and m.strat[3].text == "", "absents et rappel")
+  S.Move(m.entry.n, 1, "Tournicoti", -1)
+  m = SU.TabModel()
+  assert(m.rows[1].changed.names and m.pending == 1 and m.rows[1].names[1].name == "Tournicoti", "changement repéré")
+  S.Discard()
+  SU.SelectSheet(4)
+  m = SU.TabModel()
+  assert(m.title == "Lucifron" and not m.canShowToAll and #m.rows == 0, "boss vide : pas d'affichage chez tous")
+  SU.SelectSheet(1)
+  -- Sous-onglet : dessin, listes, champs de saisie
+  local page = CreateFrame("Frame")
+  SU.BuildTab(page)
+  SU.RefreshTab(page)
+  assert(anyText("Fiche :") and anyText("Montrer cette fiche à tout le raid") and anyText("Rappel de strat") and anyText("+ Ajouter une ligne")
+    and anyText("Envoyer au raid") and anyText("Annoncer au raid") and anyText("Leur chuchoter leur tâche"), "sous-onglet dessiné")
+  local realChoices, lastMenu = ns.Kit.choices, nil
+  ns.Kit.choices = function(a, items) lastMenu = realChoices(a, items) return lastMenu end
+  rawget(page.planBtn, "scripts").OnClick(page.planBtn)
+  rawget(lastMenu.buttons[3], "scripts").OnClick()
+  assert(SU.TabModel().title == "Bandalar", "fiche choisie dans la liste")
+  SU.SelectSheet(1)
+  SU.RefreshTab(page)
+  local function button(label) for _, b in ipairs(page.pool.buttons) do if b:IsShown() and rawget(b.label, "text") == label then return b end end end
+  lastMenu = nil
+  local add = button("+ perso")
+  rawget(add, "scripts").OnClick(add)
+  assert(lastMenu, "liste des joueurs du raid ouverte")
+  rawget(lastMenu.buttons[1], "scripts").OnClick()
+  assert(S.Pending() == 1, "perso ajouté depuis la liste")
+  S.Discard()
+  SU.RefreshTab(page)
+  lastMenu = nil
+  local rep = button("Remplacer par…")
+  rawget(rep, "scripts").OnClick(rep)
+  rawget(lastMenu.buttons[1], "scripts").OnClick()
+  assert(not SU.TabModel().absents[1], "absent remplacé")
+  S.Discard()
+  ns.Kit.choices = realChoices
+  SU.RefreshTab(page)
+  local label
+  for _, e in ipairs(page.pool.edits) do if e:IsShown() and rawget(e, "text") == "Kick" then label = e end end
+  assert(label, "champ de l'intitulé")
+  label:SetText("Interruptions")
+  rawget(label, "scripts").OnEditFocusLost(label)
+  assert(S.Working(SU.TabModel().entry.n).rows[1].label == "Interruptions", "intitulé changé en jeu")
+  S.Discard()
+  -- Fenêtre étroite : les persos d'une ligne passent à la ligne sans déborder
+  for _, width in ipairs({ 430, 556 }) do
+    local widths = {}
+    for i = 1, 10 do widths[i] = 132 end
+    for _, pos in ipairs(SU.Flow(width, 166, widths)) do assert(pos.x + 132 <= width, ("persos dans %d px"):format(width)) end
+  end
+  -- Sans droit : lecture seule (pas de champ, pas d'envoi)
+  roster[1][2] = 0
+  m = SU.TabModel()
+  assert(not m.canEdit, "sans droit : lecture seule")
+  SU.RefreshTab(page)
+  local editsShown = 0
+  for _, e in ipairs(page.pool.edits) do if e:IsShown() then editsShown = editsShown + 1 end end
+  assert(editsShown == 0 and not button("Envoyer au raid"), "sans droit : ni champ ni envoi")
+  roster[1][2] = 2
+  for name, v in pairs(keep) do
+    if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
+  end
+  ForeverRosterDB.stratEdits, ForeverRosterDB.strat = nil, nil
+  S.ResetSession()
+  -- Raid d'essai : la fiche de Ragnaros a une rotation de kicks (avec moi) et un rappel
+  local keepG, keepR = IsInGroup, IsInRaid
+  IsInGroup, IsInRaid = function() return false end, function() return false end
+  assert(RA.StartTest(), "raid d'essai lancé")
+  local rag
+  for _, x in ipairs(S.Sheets()) do if x.name == "Ragnaros" then rag = x end end
+  local kick
+  for _, r in ipairs(rag and rag.rows or {}) do if r.ordered then kick = r end end
+  assert(kick and #S.Tasks(rag) >= 1 and #(rag.strat or {}) == 2, "raid d'essai : rotation avec moi et rappel")
+  assert(ns.UI.NavVisible("strat"), "onglet Strat visible pendant le raid d'essai")
+  RA.StopTest()
+  IsInGroup, IsInRaid = keepG, keepR
+end
+stratUISim()
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",
   "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière", "Innervation pour Lysia", "Bouclier sur Gorrak",
-  "Décurse le groupe 2", "Décurse" }
+  "Décurse le groupe 2", "Décurse", "Fils à la submersion", "Bannir les adds", "Reculer avant le knockback", "Rester groupés" }
 LOCALE_AUDIT.check("ForeverRoster", FIXTURES)
 print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
 print("wow_sim : tout est bon ; partage : vraie signature du site vérifiée (" .. shareChecks .. " fois)")
