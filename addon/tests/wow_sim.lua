@@ -6371,8 +6371,8 @@ local function tavernSim()
   local baseName = keep.UnitName
   UnitName = function(u)
     if u == "player" then return S.player end
-    if u == "target" then return S.target end
-    if u == "NPC" then return S.npc end
+    if u == "target" then return S.target, S.targetSurname end
+    if u == "NPC" then return S.npc, S.npcSurname end
     return baseName(u)
   end
 
@@ -6403,6 +6403,8 @@ local function tavernSim()
     return g
   end
   local function hear(from, msg, dist) fire("CHAT_MSG_ADDON", "FRoster", msg, dist or "GUILD", from .. "-Forever EU") end
+  -- Expéditeur tel que le jeu le donne sur Forever : « Prénom-Nom »
+  local function hearRaw(sender, msg, dist) fire("CHAT_MSG_ADDON", "FRoster", msg, dist or "GUILD", sender) end
   local function esc(v) return (tostring(v):gsub("%p", "%%%0")) end
   local function since(n, pattern)
     local out = {}
@@ -6449,7 +6451,7 @@ local function tavernSim()
       { name = "Brakka", key = "brakka", guid = GUID.brakka }, { name = "Tournicoti Tournicoton", key = "tournicoti", guid = GUID.me } } } } }
     c.guild, c.signups = GK, {}
     InCombatLockdown, UnitAffectingCombat, issecretvalue = function() return false end, function() return false end, nil
-    S.target, S.npc, S.player = nil, nil, "Tournicoti"
+    S.target, S.npc, S.player, S.targetSurname, S.npcSurname = nil, nil, "Tournicoti", nil, nil
     RANDOM_ROLL_RESULT = "%s obtient un %d (%d-%d)."
     gorrak, toGorrak, toMe = nil, {}, {}
     T.Reset()
@@ -6465,8 +6467,8 @@ local function tavernSim()
   end
   local function entry(id) for _, e in ipairs(T.Engine():Ledger()) do if e.id == id then return e end end end
   -- Un duel contre Gorrak (il accepte) ; jets à tour de rôle depuis 1000, moi d'abord
-  local function duel(kind, stake, rolls)
-    local d, why = T.Engine():Challenge("Gorrak", 1000, kind, stake)
+  local function duel(kind, stake, rolls, opp)
+    local d, why = T.Engine():Challenge(opp or "Gorrak", 1000, kind, stake)
     assert(d, "défi lancé : " .. tostring(why))
     pump()
     assert(gorrak.e:Accept(), "Gorrak accepte")
@@ -6667,6 +6669,63 @@ local function tavernSim()
     assert(#since(n, "^TVK;") == 0 and not E.Build({ all = true }):find("Greta0abc2", 1, true), "sans l'appli : pas de relais")
   end)
 
+  -- Homonymes (Forever : deux persos peuvent porter le même prénom). Le jeu donne le nom complet de l'expéditeur
+  -- (« Greta-Martel ») : un membre de ce prénom dans la liste de guilde (Greta Coulé), mais pas lui → TVL refusé, rien au
+  -- site sous le GUID d'un autre ; Greta-Coulé : son GUID. Et ma propre perte contre « Gorrak Martel » : GUID du gagnant pris
+  -- au membre de ce nom complet, vide si la liste n'a qu'un autre Gorrak.
+  case("homonyme : TVL de Greta-Martel (la liste n'a que Greta Coulé) refusé ; GUID du gagnant d'après son nom complet", function()
+    fresh({ app = true, officers = "Tournicoti,Brakka" })
+    local ended = clock - 30
+    local n = #sent
+    hearRaw("Greta-Martel", "TVL;Greta0hom1;Gorrak;l;100;1000;ej,2f,1;" .. ended)
+    advance(1)
+    assert(#since(n, "^TVK;") == 0 and not E.Build({ all = true }):find("Greta0hom1", 1, true), "homonyme : ni TVK ni ligne DL")
+    assert(journalHas("TVL de Greta ignoré", "GUID d'un autre membre de la guilde"), "journal : homonyme refusé")
+    hearRaw("Greta-Coulé", "TVL;Greta0hom2;Gorrak;l;100;1000;ej,2f,1;" .. ended)
+    advance(1)
+    local k = since(n, "^TVK;")
+    assert(#k == 1 and k[1].target == "Greta-Coulé", "Greta Coulé : TVK à Greta-Coulé")
+    assert(E.Build({ all = true }):find("\n" .. dl("Greta0hom2") .. "Greta;" .. GUID.greta .. ";Gorrak;", 1, true), "Greta Coulé : son GUID")
+    -- Ma perte contre « Gorrak Martel » : son GUID (membre de ce nom) ; la liste n'a qu'un Gorrak Coulé : GUID vide
+    ForeverRosterDB.companion.seen = nil
+    local d = duel("j", 100, { 523, 87, 1 }, "Gorrak Martel")
+    advance(3)
+    local first
+    for _, l in ipairs(T.Lines()) do if l[3] == d.id then first = table.concat(l, ";") end end
+    assert(first and first:find(dl(d.id) .. "Tournicoti;" .. GUID.me .. ";Gorrak;" .. GUID.gorrak .. ";", 1, true), "gagnant Gorrak Martel : son GUID : " .. tostring(first))
+    ForeverRosterDB.guilds[GK].roster.members[2].name = "Gorrak Coulé"
+    advance(61)
+    local d2 = duel("j", 100, { 523, 87, 1 }, "Gorrak Martel")
+    advance(3)
+    local line
+    for _, l in ipairs(T.Lines()) do if l[3] == d2.id then line = table.concat(l, ";") end end
+    assert(line and line:find(dl(d2.id) .. "Tournicoti;" .. GUID.me .. ";Gorrak;;", 1, true), "la liste n'a qu'un autre Gorrak : GUID du gagnant vide : " .. tostring(line))
+  end)
+
+  -- Compte avec deux guildes à Taverne : le solde de l'une ne compte pas les duels joués dans l'autre
+  case("deux guildes à Taverne : mon solde ne compte que les duels de mon groupe", function()
+    fresh()
+    local GB = "7b2e4f10-0000-4000-8000-0000000000d0"
+    assert(G.Load(table.concat({ "FRG;1;" .. GB .. ";" .. clock .. ";Les Autres", "O;Brakka",
+      "TB;1;" .. (clock - 30 * 86400) .. ";" .. Core.NextGrant(clock) .. ";Brindille:1000:0,Ulric:1000:0",
+      "TC;;;" .. (clock - 14 * 86400), "M;Brindille,Ulric", "END;0" }, "\n"), false, true), "seconde guilde chargée")
+    duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    assert(T.Group().id == GA and T.Tokens() == 900, "groupe des Veilleurs : 900")
+    -- Une perte de Brindille dans l'autre guilde (registre commun au compte)
+    local L0 = T.Store().ledger
+    L0[#L0 + 1] = { id = "Brindille0x1", kind = "j", a = "Brindille", b = "Ulric", opp = "Ulric", start = 1000, stake = 300, rolls = { 523, 87, 1 },
+      n = 3, loser = "Brindille", winner = "Ulric", lw = "l", ended = time(), state = "lost", group = GB }
+    assert(T.Tokens() == 900, "perte de Brindille chez Les Autres : pas dans mon solde des Veilleurs (" .. tostring(T.Tokens()) .. ")")
+    local _, mine = T.Ranking()
+    assert(mine and mine.balance == 900, "classement des Veilleurs : 900")
+    -- Un gain confirmé par le TVL du perdant (sans duel en cours chez moi) : rangé dans mon groupe
+    hear("Gorrak", "TVL;Gorrak0won1;Tournicoti;w;50;1000;ej,1;" .. (time() - 5))
+    advance(1)
+    local won = entry("Gorrak0won1")
+    assert(won and won.state == "won" and won.group == GA and T.Tokens() == 950, "gain entendu : rangé dans mon groupe, compté")
+  end)
+
   -- Review Focus 3 : prénom en double dans la guilde
   case("TB où Gorrak est « Gorrak? » : pas de duel en jetons avec lui, l'or reste possible", function()
     fresh({ gorrak = "Gorrak?" })
@@ -6769,9 +6828,19 @@ local function tavernSim()
     fire("TRADE_CLOSED")
     advance(2)
     assert(not debt.paid, "moins que la somme : pas payé")
-    -- Avec un autre joueur, même avec la somme : pas payé
-    S.npc = "Greta"
+    -- Annulé avec la somme posée, sans message de fin, or inchangé : pas payé
     fire("TRADE_SHOW")
+    PM = 500000
+    fire("TRADE_MONEY_CHANGED")
+    fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(not debt.paid, "échange annulé avec la somme posée, or inchangé : pas payé")
+    -- Avec un autre joueur, même avec la somme : pas payé, et la somme n'est pas posée chez lui
+    S.npc = "Greta"
+    local posed = #money
+    fire("TRADE_SHOW")
+    assert(#money == posed, "TRADE_SHOW avec un autre joueur : pas de SetTradeMoney")
     PM = 500000
     fire("TRADE_ACCEPT_UPDATE", 1, 1)
     fire("TRADE_CLOSED")
@@ -6808,6 +6877,38 @@ local function tavernSim()
     local third
     for _, x in ipairs(T.Debts()) do if x.id == d3.id then third = x end end
     assert(third and not third.paid and T.MarkPaid(third) and third.paid, "« Payé » à la main")
+    -- Défié par son nom complet (« Gorrak Martel ») : un homonyme (Gorrak Coulé) n'est ni la cible de « Payer », ni payé
+    advance(61)
+    local d4 = duel("o", 30, { 523, 87, 1 }, "Gorrak Martel")
+    advance(3)
+    local fourth
+    for _, x in ipairs(T.Debts()) do if x.id == d4.id then fourth = x end end
+    assert(fourth and fourth.owe and fourth.to == "Gorrak Martel", "dette envers Gorrak Martel")
+    S.target, S.targetSurname = "Gorrak", "Coulé"
+    local tradedBefore = #traded
+    local okH, whyH = T.Pay(fourth)
+    assert(not okH and whyH == "target" and #traded == tradedBefore, "cible : un homonyme (Gorrak Coulé) : pas d'échange")
+    S.targetSurname = "Martel"
+    assert(T.Pay(fourth) and traded[#traded] == "target", "cible : Gorrak Martel : échange ouvert")
+    S.npc, S.npcSurname = "Gorrak", "Coulé"
+    local posed2 = #money
+    fire("TRADE_SHOW")
+    assert(#money == posed2, "échange avec l'homonyme : somme pas posée")
+    PM, TM = 300000, 0
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE)
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(not fourth.paid, "échange fini avec l'homonyme : pas payé")
+    S.npcSurname = "Martel"
+    fire("TRADE_SHOW")
+    assert(money[#money] == 300000 and #money == posed2 + 1, "échange avec Gorrak Martel : somme posée")
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE)
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(fourth.paid, "échange fini avec Gorrak Martel : payé")
+    S.target, S.targetSurname, S.npc, S.npcSurname = nil, nil, nil, nil
     assert(#since(n0, "^TVL;") == 0 and #T.Lines() == 0, "un duel en or ne part jamais au site")
   end)
 

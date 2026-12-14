@@ -405,8 +405,9 @@ end
 -- le moteur : expéditeur = perdant donné par le jeu, jets cohérents, gagnant différent ; Tavern.HeardLoss) est gardée et
 -- écrite dans le bloc FRC du perso connecté (ligne DL) si je relaie (Eligible), que je suis officier d'un groupe à Taverne
 -- allumée (ligne TB) dont le perdant et le gagnant sont membres (ligne M), qu'aucun des deux n'est un de mes persos (un
--- officier gagnant ne relaie pas sa propre victoire : le site l'ignorerait) ; GUID du perdant et du gagnant d'après la liste
--- de guilde (checkGuid). Réponse : TVK;<duel> chuchoté au nom complet du perdant (« confié à … » chez lui), à chaque TVL
+-- officier gagnant ne relaie pas sa propre victoire : le site l'ignorerait) ; GUID du perdant d'après la liste de guilde et
+-- son nom complet (duelGuid : un homonyme absent de la liste est refusé), du gagnant d'après son prénom (checkGuid).
+-- Réponse : TVK;<duel> chuchoté au nom complet du perdant (« confié à … » chez lui), à chaque TVL
 -- redit. Le réglage « relais » du site ne s'applique pas aux duels (jouer en jetons, c'est accepter). Gardées dans
 -- ForeverRosterDB.tavern.relayed[duel] = { group, line, name, from, got } jusqu'à l'accusé du site (TC de ce groupe) ou
 -- 14 jours ; jamais oubliées au Ctrl+C ni à l'accusé de l'appli (comme les miennes) ; 100 au plus.
@@ -420,6 +421,27 @@ local DUEL_REFUSE = {
 local function display(name) return (ns.text(name):gsub("^%s+", ""):match("^[^%-%s]+")) or "" end
 local function refuseDuel(name, code) note(N("TVL de %s ignoré : %s."), display(name), L[DUEL_REFUSE[code]]) end
 local function duelStore() return ns.Tavern.Store().relayed end
+-- GUID du perdant d'un TVL d'après la liste de guilde relevée. Le TVL ne porte pas de GUID : le contrôle se fait sur le nom
+-- complet de l'expéditeur, que le jeu donne sur Forever (« Greta-Martel ») : le membre de ce prénom et de ce nom de famille
+-- → son GUID ; des membres de ce prénom, tous d'un autre nom de famille → refusé (guidOther : un homonyme pas encore dans
+-- la liste ne fait pas compter sa perte sous le GUID d'un autre). Expéditeur sans nom de famille (ou liste sans nom de
+-- famille) : comme pour SUP sans GUID, celui du seul membre à ce prénom, sinon vide. Renvoie le GUID (ou "") ou nil et le refus.
+local function duelGuid(name, raw)
+  local full = ns.Raid.WhisperForm and ns.Raid.WhisperForm(raw)
+  if full then
+    local g = ns.Guild and ns.Guild.Current and ns.Guild.Current()
+    local key, other = first(name), false
+    for _, m in ipairs(g and g.roster and g.roster.members or {}) do
+      if m.key == key then
+        local mf = ns.Raid.WhisperForm(m.name)
+        if mf and mf:lower() == full:lower() then return cleanGuid(m.guid) end
+        if mf then other = true end
+      end
+    end
+    if other then return nil, "guidOther" end
+  end
+  return checkGuid(name, "")
+end
 local function memberOf(g, key)
   for _, m in ipairs(g.members or {}) do if first(m) == key then return true end end
   return false
@@ -461,8 +483,9 @@ function R.DuelLoss(name, f, dist, raw)
     end
   end
   if not g then return refuseDuel(name, officer and "member" or "group") end
-  local guid, why = checkGuid(name, "")
+  local guid, why = duelGuid(name, raw)
   if not guid then return refuseDuel(name, why) end
+  -- Gagnant : le TVL ne donne que son prénom, GUID du seul membre à ce prénom (sinon vide)
   local e = { id = id, loser = rec.loser, loserGuid = guid, winner = rec.winner, winnerGuid = checkGuid(rec.winner, "") or "", lw = rec.lw,
     stake = rec.stake, start = rec.start, rolls = rec.rolls, n = rec.n, ended = rec.ended }
   local db, t = duelStore(), now()

@@ -175,8 +175,12 @@ end
 -- Soldes. Le mien : solde du site (TB) + mes duels pas encore comptés + versements passés (Core.MyBalance). Ceux des autres :
 -- solde du site + pertes annoncées par leur perdant (TVL) pas encore comptées + versements passés. nil : pas dans TB,
 -- prénom en double (« ? »), un de mes persos, ou Taverne coupée.
-local function myBalance(tv, p)
-  return Core.MyBalance(tv.list[p.i].balance, tv.nextGrant, engine and engine.store.ledger or {}, ackOf(tv), serverTime())
+-- Seulement les duels de ce groupe (registre commun au compte : un autre perso peut jouer dans une autre guilde à Taverne) ;
+-- une entrée sans groupe connu compte (gain entendu avant d'en avoir un)
+local function myBalance(tv, p, gid)
+  local ledger = {}
+  for _, e in ipairs(engine and engine.store.ledger or {}) do if e.group == nil or e.group == gid then ledger[#ledger + 1] = e end end
+  return Core.MyBalance(tv.list[p.i].balance, tv.nextGrant, ledger, ackOf(tv), serverTime())
 end
 local function balances(tv)
   local list = Core.Others(tv.list, engine and engine:Heard() or {}, ackOf(tv))
@@ -185,13 +189,13 @@ local function balances(tv)
   return list
 end
 local function tokens(name)
-  local tv = tavern()
+  local tv, g = tavern()
   if not (tv and tv.players and tv.list) then return nil end
   local my = me()
   local mine = tv.players[my]
   if mine and (mine.dup or not tv.list[mine.i]) then mine = nil end
   local n = name and short(name) or my
-  if n == my then return mine and myBalance(tv, mine) or nil end
+  if n == my then return mine and myBalance(tv, mine, g.id) or nil end
   local p = tv.players[n]
   if not p or p.dup or not tv.list[p.i] or (mine and p.i == mine.i) then return nil end
   return balances(tv)[p.i].balance
@@ -206,15 +210,34 @@ local function entryOf(id)
   for _, e in ipairs(ForeverRosterDB.tavern and ForeverRosterDB.tavern.ledger or {}) do if e.id == id then return e end end
 end
 
--- GUID d'un perso pour la ligne DL : le mien ; sinon le seul membre à ce prénom dans la liste de guilde relevée
--- (Guild.lua) ; sinon un de mes persos relevés ; sinon vide
-local function guidOf(name)
+-- Nom complet « Prénom-Nom » (nom de famille de Forever), ou nil : prénom seul, royaume, valeur secrète (RA.WhisperForm)
+local function fullForm(name, surname)
+  name, surname = ns.str(name), ns.str(surname)
+  if not name then return nil end
+  if surname and surname ~= "" and not name:find("[%s%-]") then name = name .. "-" .. surname end
+  local w = ns.Raid.WhisperForm and ns.Raid.WhisperForm(name)
+  return w and w:lower() or nil
+end
+
+-- GUID d'un perso pour la ligne DL : le mien ; sinon, dans la liste de guilde relevée (Guild.lua), le membre de ce nom
+-- complet quand on le connaît (full : nom donné au défi ou par le jeu ; un membre de ce prénom d'un autre nom de famille,
+-- seulement : vide, jamais le GUID d'un homonyme), ou le seul membre à ce prénom ; sinon un de mes persos relevés ; sinon vide
+local function guidOf(name, full)
   local key = first(name)
   if key == "" then return "" end
   if key == first(UnitName and UnitName("player")) then return myGuid() end
   local gd = ns.Guild and ns.Guild.Current and ns.Guild.Current()
-  local found, n = nil, 0
-  for _, m in ipairs(gd and gd.roster and gd.roster.members or {}) do if m.key == key then found, n = m, n + 1 end end
+  local want = full and fullForm(full)
+  local found, n, other = nil, 0, false
+  for _, m in ipairs(gd and gd.roster and gd.roster.members or {}) do
+    if m.key == key then
+      local mf = want and fullForm(m.name)
+      if mf and mf == want then return cleanGuid(m.guid) end
+      if mf then other = true end
+      found, n = m, n + 1
+    end
+  end
+  if other then return "" end
   if n == 1 then return cleanGuid(found.guid) end
   for k, c in pairs(ForeverRosterDB.chars or {}) do
     local h = type(c) == "table" and c.snapshot and c.snapshot.header
@@ -244,15 +267,27 @@ local function onSettled(d)
     if e and not e.group then
       local g = T.Group()
       e.group = g and g.id or nil
-      e.loserGuid, e.winnerGuid = guidOf(e.loser), guidOf(e.winner)
+      -- l'adversaire : le nom donné au défi, ou le nom brut de l'expéditeur (« Gorrak-Martel ») ; le mien : mon GUID
+      e.loserGuid = guidOf(e.loser, e.loser == d.opp and d.to)
+      e.winnerGuid = guidOf(e.winner, e.winner == d.opp and d.to)
     end
   elseif d.kind == "o" and (d.result == "won" or d.result == "lost") then
     addDebt(d)
   end
 end
 
+-- Gain confirmé par le TVL du perdant, sans duel en cours chez moi (entrée créée par le moteur) : rangé dans mon groupe
+local function onHeard(rec)
+  local e = type(rec) == "table" and rec.winner == me() and entryOf(rec.id)
+  if e and e.kind == "j" and not e.group then
+    local g = T.Group()
+    e.group = g and g.id or nil
+  end
+end
+
 local function changed(event, x)
   if event == "settled" then ns.safe(N("taverne"), onSettled, x) end
+  if event == "heard" then ns.safe(N("taverne"), onHeard, x) end
   if event == "oversize" then note(N("Taverne : message de plus de 255 octets, pas envoyé (%s)."), tostring(x):sub(1, 12)) end
   if TICKING[event] then startTicker() end
   emit(event, x)
@@ -292,11 +327,11 @@ function T.Tokens(name)
 end
 -- Classement de la saison (10 premiers et ma place) : joueurs avec au moins un duel en jetons ; ma ligne a mon solde en jeu
 function T.Ranking()
-  local tv = tavern()
+  local tv, g = tavern()
   if not (tv and tv.list and T.Engine()) then return {}, nil end
   local list, my = balances(tv), me()
   local mine = tv.players and tv.players[my]
-  if mine and not mine.dup and list[mine.i] then list[mine.i].balance = myBalance(tv, mine) end
+  if mine and not mine.dup and list[mine.i] then list[mine.i].balance = myBalance(tv, mine, g.id) end
   return Core.Rank(list, my)
 end
 -- Duels en jetons pas encore comptés par le site (won, lost, pending), du plus récent au plus ancien : entrées du registre
@@ -442,14 +477,21 @@ function T.MarkPaid(debt)
   emit("debts", debt)
   return true
 end
--- Unité du jeu de ce joueur : ma cible (un joueur), sinon un membre de mon groupe ou raid
-local function unitOf(name)
-  local key = first(name)
+-- Le joueur de cette dette ? Même prénom, et même nom de famille quand on connaît les deux (la dette : le nom donné au défi
+-- ou le nom brut de l'expéditeur ; l'unité : UnitName, prénom et nom de famille) : un homonyme n'est ni la cible de « Payer »,
+-- ni payé par un échange
+local function samePlayer(debt, name, surname)
+  if ns.str(name) == nil or first(debt.who) ~= first(name) then return false end
+  local a, b = fullForm(debt.to), fullForm(name, surname)
+  return not (a and b) or a == b
+end
+-- Unité du jeu du joueur de cette dette : ma cible (un joueur), sinon un membre de mon groupe ou raid
+local function unitOf(debt)
   local function is(unit)
-    local ok, n = pcall(UnitName, unit)
-    return ok and ns.str(n) ~= nil and first(n) == key
+    local ok, n, surname = pcall(UnitName, unit)
+    return ok and samePlayer(debt, n, surname)
   end
-  if key == "" or type(UnitName) ~= "function" then return nil end
+  if first(debt.who) == "" or type(UnitName) ~= "function" then return nil end
   if is("target") and (type(UnitIsPlayer) ~= "function" or yes(UnitIsPlayer, "target")) then return "target" end
   if not yes(IsInGroup) then return nil end
   local raid = yes(IsInRaid)
@@ -465,7 +507,7 @@ end
 function T.Pay(debt)
   if type(debt) ~= "table" or debt.paid or not debt.owe then return false, "none" end
   if type(InitiateTrade) ~= "function" then return false, "notrade" end
-  local unit = unitOf(debt.who)
+  local unit = unitOf(debt)
   if not unit then return false, "target" end
   T.paying = { debt = debt, at = now() }
   if not pcall(InitiateTrade, unit) then T.paying = nil return false, "notrade" end
@@ -498,9 +540,9 @@ local function finishTrade(tr)
     if m1 and m1 - tr.money0 == tr.tm - tr.pm then tr.done = true end
   end
   if not tr.done or tr.partner == "" then return end
-  local key, give, get = first(tr.partner), tr.pm, tr.tm
+  local give, get = tr.pm, tr.tm
   for _, x in ipairs(T.Store().debts) do
-    if not x.paid and first(x.who) == key then
+    if not x.paid and samePlayer(x, tr.name, tr.surname) then
       if x.owe and give >= x.copper then give = give - x.copper T.MarkPaid(x)
       elseif not x.owe and get >= x.copper then get = get - x.copper T.MarkPaid(x) end
     end
@@ -508,11 +550,11 @@ local function finishTrade(tr)
   if T.paying and T.paying.debt.paid then T.paying = nil end
 end
 ns.on("TRADE_SHOW", function()
-  local ok, n = pcall(UnitName, "NPC") -- partenaire de l'échange
+  local ok, n, surname = pcall(UnitName, "NPC") -- partenaire de l'échange : prénom, nom de famille
   local partner = ok and short(n) or ""
-  T.trade = { partner = partner, pm = 0, tm = 0, money0 = num(GetMoney) }
+  T.trade = { partner = partner, name = ok and ns.str(n) or nil, surname = ok and ns.str(surname) or nil, pm = 0, tm = 0, money0 = num(GetMoney) }
   local p = T.paying
-  if p and not p.debt.paid and first(p.debt.who) == first(partner) and now() - p.at <= PAY_WINDOW and type(SetTradeMoney) == "function" then
+  if p and not p.debt.paid and samePlayer(p.debt, T.trade.name, T.trade.surname) and now() - p.at <= PAY_WINDOW and type(SetTradeMoney) == "function" then
     pcall(SetTradeMoney, p.debt.copper)
   end
 end)

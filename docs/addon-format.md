@@ -426,8 +426,14 @@ les inscriptions et les duels de la guilde », `Relay.Eligible`) qui entend un `
 (`ForeverRosterDB.tavern.relayed[<duel>] = { group, line, name, from, got }`, 100 au plus) et l'écrit en ligne `DL` dans le
 bloc de son perso connecté, puis répond `TVK`, si : le moteur a gardé le `TVL` (contrôles ci-dessus), il est officier
 (ligne `O`) d'un groupe à Taverne allumée (`TB`) dont le perdant et le gagnant sont membres (ligne `M`), aucun des deux
-n'est un de ses persos (un officier gagnant ne relaie pas sa propre victoire), et le GUID du perdant ne contredit pas la
-liste de guilde relevée (mêmes règles que pour `SUP`) ; GUID du perdant et du gagnant tirés de cette liste. Sinon : ignoré,
+n'est un de ses persos (un officier gagnant ne relaie pas sa propre victoire), et le perdant n'est pas l'homonyme d'un
+membre de la liste de guilde relevée : `TVL` ne porte pas de GUID, l'addon compare le **nom complet de l'expéditeur** donné
+par le jeu (« Greta-Martel ») à celui des membres de ce prénom ; le membre de ce nom → son GUID ; des membres de ce prénom,
+tous d'un autre nom de famille → refusé (un homonyme pas encore dans la liste ne fait pas compter sa perte sous le GUID d'un
+autre) ; expéditeur sans nom de famille (ou liste sans nom de famille) : le GUID du seul membre à ce prénom, sinon vide.
+GUID du gagnant : le seul membre à ce prénom (le `TVL` ne donne que son prénom), sinon vide. Dans mes propres lignes `DL`,
+GUID de l'adversaire : le membre de la liste au nom complet donné au défi ou par le jeu (vide si la liste n'a qu'un
+homonyme), sinon le seul membre à ce prénom. Sinon : ignoré,
 raison au journal de `/fr partage`. Redit : `TVK` de nouveau, une seule ligne. Oubliée à l'accusé `TC` de ce groupe ou au
 bout de 14 jours. Le réglage « relais » du site (`users.game_relay`) ne s'applique pas aux duels (jouer en jetons, c'est
 accepter).
@@ -435,7 +441,9 @@ accepter).
 **Pas de duel** en combat, pendant une rencontre de boss (`ENCOUNTER_START` annule sans perte un duel en cours :
 `TVX;…;boss`) ni quand le jeu cache le chat (message système illisible : 60 s). L'or ne passe jamais par l'addon : « Payer »
 ouvre l'échange avec ce joueur (cible, ou membre du groupe) et pose la somme si le jeu le permet ; la dette est réglée quand
-un échange avec lui se termine avec au moins la somme.
+un échange avec lui se termine avec au moins la somme. « Ce joueur » : même prénom, et même nom de famille quand on connaît
+les deux (nom donné au défi ou nom brut de l'expéditeur ; `UnitName`) : un homonyme n'est ni la cible ni payé. Le solde en
+jeu ne compte que les duels du groupe à Taverne du perso connecté (registre commun au compte).
 
 # Roster Companion (lots K1 à K3, addon 1.3 et 1.4)
 

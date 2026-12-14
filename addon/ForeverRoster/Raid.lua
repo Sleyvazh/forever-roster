@@ -113,6 +113,8 @@ local function whisperForm(raw)
   if not first or rest == "" or isRealm(rest) then return nil end
   return first .. "-" .. rest
 end
+-- Taverne (1.10.0) : reconnaître un homonyme par son nom de famille (relais des duels, GUID, échange de l'or)
+RA.WhisperForm = whisperForm
 local function groupFull(first)
   local raid = IsInRaid and IsInRaid()
   local n = raid and (GetNumGroupMembers and GetNumGroupMembers() or 0) or 4
