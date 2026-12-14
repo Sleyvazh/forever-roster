@@ -5892,6 +5892,14 @@ do
   assert(ForeverRosterDB.chars[ns.charKey()].snapshot, "relevé du perso gardé")
   ForeverRosterDB.chars, UnitGUID = keepChars, keepGUID
 end
+-- 14. Notes de strat (1.9.0) : une fiche avec seulement un rappel compte parmi les fiches du raid ; une fiche vide non
+do
+  local realCur = RA.Current
+  RA.Current = function() return { bosses = { [1] = { name = "Garr", rows = {}, strat = { "Bannir les adds" } }, [2] = { name = "Vide", rows = {}, strat = {} } } } end
+  local list = RA.Sheets()
+  assert(#list == 1 and list[1].name == "Garr", "fiche avec seulement un rappel : parmi les fiches du raid")
+  RA.Current = realCur
+end
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",

@@ -74,6 +74,19 @@ check(x and x.officers[2] == "Brunehilde" and x.council.r1[1] == "Thalwen", "off
 check(x and x.consumables.r1[1].itemId == 13457 and x.consumables.r1[1].n == 5 and x.consumables.r1[1].target == "all", "consommables")
 check(x and x.bosses.r1[1].encounterId == 672 and x.bosses.r1[1].npcIds[2] == 11503 and #x.bosses.r1[1].rows == 2 and x.bosses.r1[1].rows[1].names[1] == "Grumdal", "fiche de boss")
 check(x and x.roster.r1.Gorrak.role == "DPS" and F.Concerns("melee", x.roster.r1.Gorrak) and not F.Concerns("tank", x.roster.r1.Gorrak) and F.Concerns("all", nil), "inscrits et consommables concernés")
+check(x and x.bosses.r1[1].version == 0 and x.bosses.r1[1].rows[1].ordered == false and #x.bosses.r1[1].strat == 0, "ancienne fiche : version 0, pas d'ordre, pas de rappel")
+-- Notes de strat (1.9.0) : version au bout de F, « o » au bout de T, lignes D (3 au plus, 100 caractères) ; fiche avec seulement un rappel
+local st = F.ParseFRG("FRG;1;g;1;G\nR;r1;2;Molten Core;;;\nF;r1;1;672;11502;Ragnaros;1765000000\nT;r1;1;Kick;Vesper,Gorrak;;o\nT;r1;1;Tank;Brakka;\nD;r1;1;Fils à la submersion\nD;r1;1;" .. string.rep("x", 150) .. "\nD;r1;1;Trois\nD;r1;1;Quatre de trop\nF;r1;2;666;12057;Garr\nD;r1;2;Bannir les adds\nD;r9;1;Orpheline\nEND;1")
+local rag, garr = st and st[1].bosses.r1[1], st and st[1].bosses.r1[2]
+check(rag and rag.version == 1765000000, "fiche : version lue")
+check(rag and rag.rows[1].ordered == true and rag.rows[1].names[1] == "Vesper" and rag.rows[1].names[2] == "Gorrak" and rag.rows[2].ordered == false, "ligne dans l'ordre : « o », prénoms dans l'ordre")
+check(rag and #rag.strat == 3 and rag.strat[1] == "Fils à la submersion" and #rag.strat[2] == 100 and rag.strat[3] == "Trois", "rappel : 3 lignes au plus, 100 caractères")
+check(garr and #garr.rows == 0 and garr.strat[1] == "Bannir les adds", "fiche avec seulement un rappel")
+-- Rappel accentué : coupé à 100 caractères, jamais au milieu d'une lettre (le site compte en caractères)
+local acc = F.ParseFRG("FRG;1;g;1;G\nF;r1;1;672;11502;Ragnaros\nD;r1;1;" .. string.rep("é", 120) .. "\nEND;0")
+check(acc and acc[1].bosses.r1[1].strat[1] == string.rep("é", 100), "rappel accentué : 100 lettres entières")
+local row = F.TaskRow({ "T", "r1", "1", "Kick", "Vesper,Gorrak", "Une consigne", "o" }, 4)
+check(row and row.label == "Kick" and row.names[2] == "Gorrak" and row.text == "Une consigne" and row.ordered == true, "TaskRow : intitulé, persos, consigne, ordre")
 -- Partage entre joueurs : lignes M (persos du groupe, prénoms) et Z (signature du site) avant END, hors du compte ; un
 -- bloc signé garde son texte (lignes de l'en-tête à END) pour être relayé ; un bloc sans Z (soft reserve cachée, ancien
 -- site) n'en garde pas : il ne se partage pas

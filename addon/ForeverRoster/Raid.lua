@@ -587,7 +587,7 @@ end
 function RA.Sheets()
   local d = RA.Current()
   local out = {}
-  for _, s in pairs(d and d.bosses or {}) do if #s.rows > 0 then out[#out + 1] = s end end
+  for _, s in pairs(d and d.bosses or {}) do if #s.rows > 0 or #(s.strat or {}) > 0 then out[#out + 1] = s end end -- rappel seul (1.9.0)
   table.sort(out, function(a, b) return (a.name or "") < (b.name or "") end)
   return out
 end

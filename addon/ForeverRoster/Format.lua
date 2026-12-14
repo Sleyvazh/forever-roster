@@ -30,6 +30,21 @@ local function txt(s, max)
   return s:sub(1, max or 80)
 end
 F.txt = txt
+-- Texte coupé à n caractères (UTF-8 : jamais au milieu d'une lettre), comme les limites du site
+local function cut(s, n)
+  s = txt(s, 4 * n)
+  local count, stop = 0, 0
+  for i = 1, #s do
+    local b = s:byte(i)
+    if b < 128 or b >= 192 then
+      count = count + 1
+      if count > n then break end
+    end
+    stop = i
+  end
+  return s:sub(1, stop)
+end
+F.cut = cut
 
 -- Retire ce qui casserait une ligne : « ; », « | » (échappement du chat) et retours à la ligne.
 function F.clean(s)
@@ -197,6 +212,11 @@ end
 -- Plan des soins (1.8.0) : une ligne A lue à partir du champ du prénom (`first` : 4 dans le FRG, 3 dans une retouche)
 -- prénom ; tanks « , » ; groupes « 1,3 » ; dissipations en lettres m c p d ; « d » = dissipations seulement ; consigne
 local DISPEL_OF = { m = "magic", c = "curse", p = "poison", d = "disease" }
+-- Tâche d'une fiche de boss, champs à partir de i : intitulé, persos (dans l'ordre), consigne, « o » si dans l'ordre (1.9.0).
+-- Sert au bloc FRG (lignes T) et aux retouches de la strat (Strat.lua).
+function F.TaskRow(f, i)
+  return { label = txt(f[i], 40), names = names(f[i + 1], 10), text = txt(f[i + 2], 120), ordered = f[i + 3] == "o" }
+end
 function F.HealLine(f, first)
   local name = txt(f[first], 40)
   if name == "" then return nil end
@@ -247,11 +267,15 @@ function F.ParseFRG(text)
       local id, qty = tonumber(f[3]), tonumber(f[4])
       if id and qty then local l = per(cur.consumables, txt(f[2], 40)) if #l < 30 then l[#l + 1] = { itemId = id, n = qty, target = txt(f[5], 8), name = txt(f[6], 80) } end end
     elseif cur and f[1] == "F" then
+      -- Notes de strat (1.9.0) : version de la fiche au bout (0 : ancien site) ; rappel dans les lignes D
       local idx = tonumber(f[3])
-      if idx and idx <= 30 then per(cur.bosses, txt(f[2], 40))[idx] = { encounterId = tonumber(f[4]), npcIds = ids(f[5]), name = txt(f[6], 60), rows = {} } end
+      if idx and idx <= 30 then per(cur.bosses, txt(f[2], 40))[idx] = { encounterId = tonumber(f[4]), npcIds = ids(f[5]), name = txt(f[6], 60), version = tonumber(f[7]) or 0, rows = {}, strat = {} } end
     elseif cur and f[1] == "T" then
       local sheet = cur.bosses[txt(f[2], 40)] and cur.bosses[txt(f[2], 40)][tonumber(f[3]) or 0]
-      if sheet and #sheet.rows < 12 then sheet.rows[#sheet.rows + 1] = { label = txt(f[4], 40), names = names(f[5]), text = txt(f[6], 120) } end
+      if sheet and #sheet.rows < 12 then sheet.rows[#sheet.rows + 1] = F.TaskRow(f, 4) end
+    elseif cur and f[1] == "D" then
+      local sheet = cur.bosses[txt(f[2], 40)] and cur.bosses[txt(f[2], 40)][tonumber(f[3]) or 0]
+      if sheet and #sheet.strat < 3 then sheet.strat[#sheet.strat + 1] = cut(f[4], 100) end
     elseif cur and f[1] == "G" then
       -- Plan des soins (1.8.0) : en-tête d'un plan, 0 = plan de base ; 31 plans au plus par raid
       local raid, idx = txt(f[2], 40), tonumber(f[3])
