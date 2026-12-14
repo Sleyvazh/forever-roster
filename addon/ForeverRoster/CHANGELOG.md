@@ -2,6 +2,20 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.9.0
+
+- **Strategy notes**: boss sheets (website, raid page, "Preparation" tab) get a **rotation** (tick "In order (rotation)": characters are numbered 1, 2, 3, for kicks for example) and a **strategy reminder** of up to 3 short lines, seen by the whole raid. A sheet can have only the reminder.
+- **"Strat" frame, hidden by default**: turn it on in Options › Strategy notes. It shows your task first, with your place in the rotation ("Kick: 2nd (after Gorrak, then Kaelis)"), then the boss's reminder, and **stays shown during combat** (unless you choose to hide it). "Whole sheet" shows every line. It follows the encounter in progress, else the targeted boss, else the sheet the leader shows to everyone. Its look is set like the "Healing" frame, separately. With the frame on, the "Your task" banner no longer pops up when targeting the boss.
+- **Edit in game**: in the new "Strat" tab, the raid leader and assistants change characters (add, remove, reorder the rotation, replace a missing player on every sheet), task names, instructions and the reminder, even fill in a boss left empty on the website, then "Send to the raid". "Announce to the raid" and "Whisper them their task" cover players without the addon. Try it alone with the test raid.
+- The "Your task" banner and "Announce in /raid" show your place in the rotation and the reminder too.
+
+Français :
+
+- **Notes de strat** : les fiches de boss (site, page du raid, onglet « Préparation ») gagnent une **rotation** (case « Dans l'ordre (rotation) » : les persos sont numérotés 1, 2, 3, pour les kicks par exemple) et un **rappel de strat** de 3 lignes courtes au plus, vu par tout le raid. Une fiche peut n'avoir que le rappel.
+- **Cadre « Strat », masqué par défaut** : à activer dans Options › Notes de strat. Il montre d'abord ta tâche, avec ta place dans la rotation (« Kick : 2e (après Gorrak, puis Kaelis) »), puis le rappel du boss, et **reste affiché pendant le combat** (sauf si tu choisis de le cacher). « Fiche entière » montre toutes les lignes. Il suit la rencontre en cours, sinon le boss ciblé, sinon la fiche que le chef montre à tout le raid. Son apparence se règle comme celle du cadre « Soins », à part. Cadre activé : le bandeau « Ta tâche » ne s'ouvre plus en ciblant le boss.
+- **Retouche en jeu** : dans le nouvel onglet « Strat », le chef du raid et ses assistants changent les persos (ajout, retrait, ordre de la rotation, remplacement d'un absent dans toutes les fiches), les intitulés, les consignes et le rappel, et remplissent même un boss laissé vide sur le site, puis « Envoyer au raid ». « Annoncer au raid » et « Leur chuchoter leur tâche » couvrent ceux qui n'ont pas l'addon. Tout s'essaie seul avec le raid d'essai.
+- Le bandeau « Ta tâche » et « Annoncer en /raid » donnent aussi la place dans la rotation et le rappel.
+
 ## 1.8.1
 
 - **"Healing" tab, easier to read**: it now looks like the website's grid. Titled columns (tanks, the raid's groups, dispels), one box per instruction: gold when assigned, empty to click, greyed out when the player's class can't, green outline for a change not sent yet, "!" for a player who isn't in the raid, with a legend under the grid. At the top, pick the plan (base plan or a boss) and "Show this plan to the whole raid"; at the bottom, missing players to replace, "+ Add a raid member", changes to send, "Announce to the raid" and "Whisper them their instructions". The grid fits the window up to 40 players and updates by itself when another assistant sends changes.

@@ -462,6 +462,12 @@ A;<raidId>;<n>;<prénom>;<tanks>;<groupes>;<dissipations>;<d>;<consigne>
   plus récentes). Acceptées seulement d'un chef ou d'un assistant ; un plan est repéré par son boss (le numéro n'est
   qu'un ordre) ; la plus récente l'emporte, plan par plan, contre la version du site.
 - Bornes : 31 plans par raid (base + 30), 24 lignes par plan, 6 tanks par ligne.
+- Notes de strat (addon 1.9.0, Strat.lua, même mécanisme commun : RaidDocs.lua) : `NR;<raid>;<version>;<i>;<k>;<morceau>`
+  (k morceaux d'un texte de lignes `F;<n>;<rencontre>;<PNJ>;<nom>`, `T;<n>;<intitulé>;<persos>;<consigne>;<o>` et
+  `D;<n>;<rappel>`, comme les lignes F, T et D du bloc sans l'id du raid), `NB;<raid>;<p|>;<boss>` (fiche montrée à tout
+  le raid), `NQ;<raid>;<version>` (arrivée en cours de soirée). Mêmes règles que les soins (chef ou assistant, la plus
+  récente l'emporte, fiche par fiche, contre la version du site de la ligne `F`) ; sauvegarde `stratEdits`, effacée 12 h
+  après l'heure du raid. Bornes : 12 lignes par fiche, 10 persos par ligne, 3 lignes de rappel.
 
 ## Lignes M et Z (FRG)
 

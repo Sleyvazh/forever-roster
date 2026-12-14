@@ -570,7 +570,7 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.getByRole("textbox", { name: "Intitulé" }).blur();
     await expect(page.getByRole("tab", { name: /^Ragnaros/ })).toContainText("1 ligne");
     await page.getByRole("combobox", { name: "Ajouter un perso : Tank principal" }).selectOption({ label: "Tournicoti Ventfeuille" });
-    await expect(page.locator(".pr-prev")).toContainText("Tournicoti Ventfeuille verra en ciblant Ragnaros : « Tank principal »");
+    await expect(page.locator(".pr-prev")).toContainText("Tournicoti Ventfeuille verra en ciblant Ragnaros, et pendant le combat : « Tank principal »");
     // Temps réel : un second onglet ouvert sur le raid se met à jour sans recharger
     const other = await page.context().newPage();
     await other.goto(`/groups/${page.url().split("/groups/")[1]!.split("/")[0]}/raids/${raidId}/inscriptions`);
