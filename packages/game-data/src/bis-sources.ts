@@ -1,5 +1,5 @@
 /**
- * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026 et le 07/12/2026. Elles servent tant que l'addon
+ * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026, le 07/12/2026 et le 14/12/2026. Elles servent tant que l'addon
  * n'a rien appris et qu'aucun admin n'a corrigé l'objet (la base l'emporte sur cette table). Un objet présent ici
  * compte comme obtenable même si personne ne l'a encore vu en jeu.
  *
@@ -26,6 +26,10 @@ const MMONSTER_PVP = "https://mmonster.co/wow-forever/guides/pvp/gear";
 // Relevé du 07/12/2026
 const CQ_WATCHERS = "https://conquestcapped.com/guides/wow-forever/the-watchers-reputation/";
 const METHOD_ONY = "https://www.method.gg/wow-forever/onyxias-lair-attunement-in-wow-forever-how-to-get-the-drakefire-amulet";
+// Relevé du 14/12/2026
+const WH_FERAL = "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-dps";
+const WH_TANK = "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank";
+const WH_LVL30_TANK = "https://www.wowhead.com/forever/guide/classes/druid/feral/level-30-tank-overview";
 
 const drop = (where: string, npc: string, ref: string): BisSource => ({ kind: "drop", where, npc, ref });
 const craft = (profession: string, skill: number | undefined, ref: string): BisSource => ({ kind: "craft", profession, ...(skill ? { skill } : {}), ref });
@@ -171,4 +175,25 @@ export const BIS_SOURCE_SEED: Record<number, BisSource> = {
   275983: watchers("exalted"), // Warden's Signet of Resolve
   // 07/12/2026 — method.gg (harmonisation d'Onyxia ; numéro : Wowhead Forever item=16309)
   16309: quest("Upper Blackrock Spire", "Blood of the Black Dragon Champion (Horde) / Drakefire Amulet (Alliance)", METHOD_ONY), // Drakefire Amulet
+  // 14/12/2026 — Wowhead Forever, BiS Feral DPS (11/12 ; numéros des liens de la page)
+  260211: quest("Azshara", "Deadliest Catch", WH_FERAL), // Panic Hands
+  18506: craft("Leatherworking", undefined, WH_FERAL), // Mongoose Boots
+  12470: drop("Zul'Farrak", "Zerillis", WH_FERAL), // Sandstalker Ankleguards
+  260205: quest("Azshara", "Your Final Reward", WH_FERAL), // Highborne Research Tablet
+  249470: craft("Enchanting", undefined, WH_FERAL), // Molten Heart of the Mountain
+  19106: { kind: "quest", where: "Alterac Valley", ref: WH_FERAL }, // Ice Barbed Spear
+  // 14/12/2026 — Wowhead Forever, BiS Feral tank (11/12 ; numéros des liens de la page)
+  9449: drop("Gnomeregan", "Crowd Pummeler 9-60", WH_LVL30_TANK), // Manual Crowd Pummeler
+  252549: craft("Leatherworking", undefined, WH_TANK), // Warden's Leather Gauntlets
+  252475: craft("Leatherworking", undefined, WH_TANK), // Warden's Leather Waistguard
+  252470: craft("Leatherworking", undefined, WH_TANK), // Warden's Leather Boots
+  22741: rep("Warsong Outriders", "exalted", WH_TANK), // Outrider's Lizardhide Pants
+  22750: rep("Silverwing Sentinels", "exalted", WH_TANK), // Sentinel's Lizardhide Pants
+  12544: quest(undefined, "The Princess Saved?", WH_TANK), // Thrall's Resolve
+  20072: rep("The Defilers", undefined, WH_TANK), // Defiler's Talisman
+  20071: rep("League of Arathor", undefined, WH_TANK), // Talisman of Arathor
+  10418: quest(undefined, "Did You Lose This?", WH_TANK), // Glimmering Mithril Insignia
+  14557: world(WH_TANK), // The Lion Horn of Stormwind
+  270275: quest(undefined, "Saving Sharpbeak", WH_TANK), // Cleansed Vilebranch Medallion
+  19120: quest(undefined, "Job Opening: Guard Captain of Revantusk Village", WH_TANK), // Rune of the Guard Captain
 };

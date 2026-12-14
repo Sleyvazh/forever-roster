@@ -2,7 +2,7 @@ import type { BisSource } from "./bis";
 
 /**
  * Butin des nouveaux raids de Forever (ouverts le 09/12/2026) : Barrow Deeps, Hyjal Summit et le nouvel Onyxia.
- * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo (rapport : projet, `claude/butin-raids-rapport.md`) :
+ * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo, complété le 14/12/2026 (rapport : projet, `claude/butin-raids-rapport.md`) :
  * CoachCarry (numéros et boss), wowtbc.gg (noms par boss), Umbral Market (données du serveur). Règle : rien sans
  * référence, rien sans numéro ; la base du jeu l'emporte toujours, une correction d'admin l'emporte sur tout.
  * Mis à jour par la tâche du lundi « Provenances BiS Forever Roster ».
@@ -18,6 +18,12 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278555, // Deepscar Knucklebreaker
     278611, // Legguards of Bitter Cold
     278657, // Deepwell Armguards
+    278607, // Auroral Epaulets
+    278615, // Crown of the Hollow Queen
+    278616, // Winterhide Cinch
+    278656, // Snowrunners
+    278666, // Crystalstring Hornbow
+    18204, // Eskhandar's Pelt
   ] },
   { instance: "Barrow Deeps", boss: "Khalith the Dreadspinner", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278664, // Gallowsbough
@@ -26,12 +32,22 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278938, // Venomclasp Gauntlets
     278939, // The Hanging Thread
     278942, // Gravesilk Mantle
+    279496, // Broodweaver's Sabatons
+    278659, // Webwoven Sash
+    278660, // Twin Fang Mantle
+    278935, // Scarletfang Vest
   ] },
   { instance: "Barrow Deeps", boss: "Amethrax", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278914, // Crystalheart Skullcap
     278918, // Gemcutter's Grips
     278920, // Talusguard Legplates
     278921, // Ring of Violet Diamonds
+    278614, // Strataspike
+    278658, // Crystalline Rampart
+    278662, // Garb of Endless Gleam
+    278919, // Pulsewalker Boots
+    279494, // Vambraces of Echoing Stone
+    278663, // Cabochon-Stitched Leggings
   ] },
   { instance: "Barrow Deeps", boss: "Elder Tangleclaw", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278668, // The Tangleclaw
@@ -40,12 +56,27 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278960, // Crown of the Blackmaw
     278962, // Omenfur Pelt
     278963, // Totem of Elders
+    279497, // Warbelt of the Wildlord
+    278947, // Hands of the Ancestors
+    278961, // Earthshaker Sabatons
+    278959, // Skyhowl Spaulder
   ] },
   { instance: "Barrow Deeps", boss: "Well of Sorrow", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278932, // Undertow Legplates
+    278661, // Hexcalibur
+    278933, // Riptide Pendant
+    278931, // Breastplate of the Drowned Moon
+    279495, // Leggings of Overwhelming Power
+    278667, // Sorrow's Reflection
+    278927, // Purified Loop
+    278928, // Manaflow Bracers
+    278929, // Moonmist Mask
+    278930, // Stillwater Striders
   ] },
   { instance: "Barrow Deeps", boss: "", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278992, // Barrow Bastion
+    279512, // Ring of Feral Hunger
+    279511, // Rootsilk Cuffs
   ] },
   { instance: "Hyjal Summit", boss: "Bandalar", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278202, // Dreampiercer
@@ -62,10 +93,34 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278509, // Vest of the Lightless Sky
     278519, // Votive Ring
     278496, // Starbreaker Gauntlets
+    278215, // Drape of the Black Thorn
+    278513, // Belt of Fallen Kingdoms
+    278214, // Rootbreaker Boots
+    278213, // Stormroot Bindings
+  ] },
+  // CoachCarry le range parmi les objets sans boss confirmé ; wowtbc.gg le donne à Bandalar (relevé du 14/12/2026)
+  { instance: "Hyjal Summit", boss: "Bandalar", ref: "https://wowtbc.gg/warcraftforever/loot-tables/raids/hyjal-summit/", items: [
+    18202, // Eskhandar's Left Claw
   ] },
   { instance: "Hyjal Summit", boss: "Ancient of Decay", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278251, // Blightbark Hauberk
     279485, // Gloves of Unbound Thought
+    278217, // Wyr'raendor, the Rotcleaver
+    278271, // Seed of Unreason
+    278270, // Decayer's Drape
+    278247, // Hood of Twisted Renewal
+    279484, // Shawl of the Seventh Vision
+    278236, // Robe of Withered Boughs
+    278237, // Mask of Festering Madness
+    278250, // Sporebloom Bracers
+    278248, // Leggings of Forgotten Duty
+    278511, // Kaldorei Resistance Leggings
+    278238, // Thornrot Treads
+    279486, // Dynastic Breastplate
+    278239, // Grips of Fading Life
+    278253, // Fallen Grove Sabatons
+    278497, // Cord of Ancient Burden
+    278216, // Bulwark of Lost Seasons
   ] },
   { instance: "Hyjal Summit", boss: "Ancient of Decay", ref: "https://umbralmarket.com/forever/guides/hyjal-summit", items: [
     278240, // Rootbound Girdle
@@ -76,9 +131,40 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278267, // Legguards of the Last Stand
     278269, // Basaltus' Seal
     278526, // Pauldrons of Zin-Azshari
+    278520, // Moonscribe Trousers
+    278256, // Belt of Endless Marches
+    278257, // Spiritbound Wristguards
+    279489, // Starcaller Cord
+    278218, // Rumination
+    278260, // Wraithfang Knives
+    278259, // Phantom Commander Cloak
+    278254, // Footwraps of the Fallen Watch
+    278255, // Echoesworn Brigandine
+    278258, // Greathelm of the Colossus
+    278263, // Spritewing Mantle
+    278268, // Girdle of Living Granite
+    278498, // Astraea's Promise
+    278539, // Astral Veil
   ] },
   { instance: "Hyjal Summit", boss: "Sylvestris Dusksong", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278278, // Libram of the Wild Sky
+    278272, // Belt of Restorative Gales
+    278294, // Dusksong Dungarees
+    278273, // Roostkeeper's Visage
+    278220, // Stormwraith's Talon
+    278219, // Featherstorm Longbow
+    278546, // Shockseed Amulet
+    278280, // Tempestwing Circlet
+    278275, // Cuirass of the Broken Oath
+    18203, // Eskhandar's Right Claw
+    278277, // Huntmaster's Gauntlets
+    278295, // Girdle of Soothing Winds
+    278296, // Aerieguard Breastplate
+    278274, // Summitrider Footpads
+    278297, // Thundercrest Pauldrons
+    278298, // Skywarden Pendant
+    278537, // Great-Horn Gauntlets
+    278547, // Nighthunt Signet
   ] },
   { instance: "Hyjal Summit", boss: "Old Gloomlurker", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278226, // Wand of Forgotten Wails
@@ -96,6 +182,9 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278425, // Patient Terror Pauldrons
     278426, // Gloomrunner's Ring
     278514, // Shroud of Bygone Thrones
+    278510, // Thunderwake Handguards
+    278508, // Last Seer's Handwraps
+    278503, // Boots of Hidden Tracks
   ] },
   { instance: "Hyjal Summit", boss: "Gharalis the Abyssal", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278504, // Gharalis' Nightmare
@@ -114,11 +203,19 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278442, // Sunken Spaulders
     279491, // Stagspeaker Sash
     280206, // Abysswalker Greathammer
+    279492, // Boots of Gentle Rain
+    278545, // Dawnbloom Bracers
+    278441, // Dreamless Sky Epaulets
   ] },
   { instance: "Hyjal Summit", boss: "Kathris the Haunted", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278449, // Tunic of the Restless
     278450, // Phantomspeaker Mask
     278463, // Shriekstep Slippers
+    278445, // Vambraces of Bound Spirit
+    278453, // Whisperchain Amulet
+    278229, // Soulrip Staff
+    278474, // Legplates of Mourning
+    278505, // Shackles of Lost Sisters
   ] },
   { instance: "Hyjal Summit", boss: "Anara Chillwind", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278299, // Robe of Veiled Stars
@@ -131,14 +228,70 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278309, // Starfall Leggings
     278500, // Convergence Plate
     278221, // Eventide Blade
+    278311, // Ring of Last Light
+    278307, // Starshaper Vestments
+    278300, // Astral Bindings
+    278524, // Moon Guard Warhelm
+    278310, // Gauntlets of Lunar Resolve
+    278308, // Moonsplitter Cord
+    278538, // Oath of Elune
   ] },
   { instance: "Hyjal Summit", boss: "Elder Minderel", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278312, // Frozen Shoulderpads
     278480, // Foreststalker Treads
+    278542, // Dreamsap Wristguards
+    278313, // Cowl of Winter's Grace
+    278541, // Vest of Unshackled Beasts
+    278320, // Waistband of Ala'ro
+    278317, // Shroud of Vitality
+    278318, // Headdress of Enduring Faith
+    278319, // Leggings of the White Summit
+    278314, // Chain of the Dark Elder
+    278315, // Helm of the Unbreakable
+    278316, // Froststride Sabatons
+    278501, // Blackthorne Boots
+    278222, // Beastbreaker
   ] },
   { instance: "Hyjal Summit", boss: "Tracker Stillwind", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278224, // Yjn'raathma, Sword of the Still Wind
     278451, // Crown of Vigilance
+    278389, // Wildweave Pants
+    278412, // Cloak of the Unerring
+    278390, // Godhunter Grips
+    278502, // Stillwind's Bindings
+    278410, // Spaulders of the King's Hunt
+    278411, // Legplates of Predatory Instinct
+  ] },
+  { instance: "Hyjal Summit", boss: "Council of Thorns", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
+    278443, // Leggings of Ancient Council
+    278456, // Rootbinder's Boots
+    278455, // Footwraps of Serenity
+    278506, // Ring of Root and Star
+    279490, // Vanguard Greathelm
+    279488, // Nightsaber Leggings
+  ] },
+  { instance: "Hyjal Summit", boss: "Nythus the Dreambound", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
+    278464, // Gloves of Bitter Service
+    278405, // Despair's End
+    278475, // Gorget of Remorse
+    278429, // Dreambound Husk
+    278473, // Sky-Shorn Bracers
+    278394, // Drake Root Pauldrons
+    278395, // Band of the Bound Wyrm
+    278461, // Secare'alas, Edge of Shattering Skies
+  ] },
+  { instance: "Hyjal Summit", boss: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
+    280213, // Darkened Apotheosis Signet
+    278477, // Sorlandris, Branch of a Thousand Shapes
+    278488, // Thaloruun, Crown of the Wild King
+  ] },
+  { instance: "Hyjal Summit", boss: "", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
+    279513, // Dream's Divide
+    279514, // Springtide Sash
+    279515, // Howling Peak Helm
+    279516, // Overgrowth Leggings
+    279517, // Frost Giant Belt
+    279518, // Nordrassil's Ward
   ] },
   { instance: "Onyxia's Lair", boss: "Onyxia", ref: "https://coachcarry.com/blog/wow-forever-onyxia-lair-loot", items: [
     17064, // Shard of the Scale
@@ -151,15 +304,24 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278551, // Matron's Call
     278552, // Grips of Influence
     278553, // Prestor's Stride
+    228162, // Deceit
+    228165, // Dragonslayer's Javelin
+    18205, // Eskhandar's Collar
+    17078, // Sapphiron Drape
+    279047, // Black Court Bindings
+    18813, // Ring of Binding
+    17067, // Ancient Cornerstone Grimoire
   ] },
 ];
 
 const TOKEN_REF = "https://coachcarry.com/blog/wow-forever-raid-loot-tables";
 const TOKEN_NAME: Record<TokenSlot, string> = { Head: "Helm", Shoulder: "Pauldrons", Chest: "Chestguard", Hands: "Gloves", Legs: "Leggings", Feet: "Boots" };
-/** Boss qui donne chaque jeton (torse, mains et jambes : pas encore connus au 10/12). */
-const TOKEN_BOSS: Partial<Record<TokenSlot, { instance: string; boss: string }>> = {
+/** Boss qui donne chaque jeton, et la page qui l'affirme si ce n'est pas TOKEN_REF (mains et jambes : pas encore connus au 14/12). */
+const TOKEN_BOSS: Partial<Record<TokenSlot, { instance: string; boss: string; ref?: string }>> = {
   Head: { instance: "Onyxia's Lair", boss: "Onyxia" },
   Shoulder: { instance: "Hyjal Summit", boss: "Kathris the Haunted" },
+  // Relevé du 14/12/2026 : CoachCarry (table de The Wild King, numéros 279024–279026), wowtbc.gg et Umbral Market d'accord
+  Chest: { instance: "Hyjal Summit", boss: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" },
   Feet: { instance: "Hyjal Summit", boss: "Tracker Stillwind" },
 };
 /** Premier numéro de chaque emplacement : Warden, puis Sentinel, puis Harbinger. */
@@ -168,9 +330,12 @@ const FAMILIES: TokenFamily[] = ["Warden", "Sentinel", "Harbinger"];
 
 /** Jetons du Tier 1 (« Corrupted Helm of the Warden »…), par numéro. Familles : Warden (druide, chasseur, mage), Sentinel (paladin, prêtre, voleur), Harbinger (chaman, démoniste, guerrier). */
 export const RAID_TOKENS: Record<number, { name: string; family: TokenFamily; slot: TokenSlot; instance?: string; boss?: string; ref: string }> = Object.fromEntries(
-  (Object.keys(TOKEN_FIRST) as TokenSlot[]).flatMap(slot => FAMILIES.map((family, i) => [TOKEN_FIRST[slot] + i, {
-    name: `Corrupted ${TOKEN_NAME[slot]} of the ${family}`, family, slot, ...TOKEN_BOSS[slot], ref: TOKEN_REF,
-  }])),
+  (Object.keys(TOKEN_FIRST) as TokenSlot[]).flatMap(slot => FAMILIES.map((family, i) => {
+    const b = TOKEN_BOSS[slot];
+    return [TOKEN_FIRST[slot] + i, {
+      name: `Corrupted ${TOKEN_NAME[slot]} of the ${family}`, family, slot, ...(b ? { instance: b.instance, boss: b.boss } : {}), ref: b?.ref ?? TOKEN_REF,
+    }];
+  })),
 );
 
 /** Les 18 sets du Tier 1 (sets 2098 à 2115 du jeu, cache de Flo du 10/12) : six pièces, échangées contre les jetons de leur famille. */

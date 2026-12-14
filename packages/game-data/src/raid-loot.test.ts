@@ -15,7 +15,8 @@ describe("butin relevé des nouveaux raids", () => {
     expect(tierSource(280455, 1)).toMatchObject({ kind: "raid", where: "Onyxia's Lair", npc: "Onyxia", token: "Corrupted Helm of the Warden" });
     expect(tierSource(280450, 20)?.token).toBe("Corrupted Chestguard of the Warden"); // robe
     expect(tierSource(280450, 5)?.token).toBe("Corrupted Chestguard of the Warden");
-    expect(tierSource(280450, 20)?.where).toBeUndefined(); // boss du jeton de torse inconnu
+    expect(tierSource(280450, 20)).toMatchObject({ where: "Hyjal Summit", npc: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" });
+    expect(tierSource(280931, 10)?.where).toBeUndefined(); // boss du jeton de mains inconnu
     expect(tierSource(280903, 3)).toMatchObject({ where: "Hyjal Summit", npc: "Kathris the Haunted", token: "Corrupted Pauldrons of the Harbinger" });
     expect(tierSource(280996, 8)).toMatchObject({ npc: "Tracker Stillwind", token: "Corrupted Boots of the Warden" });
     expect(tierSource(280995, 7)?.token).toBe("Corrupted Leggings of the Warden");
