@@ -39,6 +39,7 @@ jobs:
           lua5.1 addon/tests/wow_sim.lua
           lua5.1 addon/tests/crypto_test.lua
           lua5.1 addon/tests/inflate_test.lua
+          lua5.1 addon/tests/tavern_test.lua
           # Textes de l'addon : traduction anglaise de chaque texte, aucun texte français oublié
           lua5.1 addon/tests/locale_check.lua
           git diff --exit-code addon/tests/sample.frc
