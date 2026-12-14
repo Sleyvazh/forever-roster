@@ -1,6 +1,6 @@
 # Notes de strat — conception
 
-**Statut** : conception rédigée le 14/12/2026 d'après les choix de Flo (fenêtre de questions du 14/12). Maquettes
+**Statut** : conception **validée par Flo le 14/12/2026** (après relecture « constructeur »). Maquettes
 validées par Flo le 14/12 : `maquette-strat-site.png` (fiche de boss sur le site) et `maquette-strat-jeu.png` (cadre
 « Strat », sous-onglet « Strat », Options), envoyées dans la conversation (à ranger dans
 `C:\Users\audre\Pictures\WoWicons\Claude outputs`). Approche choisie par Flo : **briques communes** avec le plan des soins.
@@ -84,8 +84,7 @@ simples.
 - Compatibilité : un addon plus ancien ignore sans erreur les champs et lignes nouveaux ; un addon 1.8.x continue
   d'échanger les retouches des soins avec un addon de cette version.
 - Un seul patch (site, API, addon ; bot non touché), livré en `.patch` sur le dernier `origin/main`. Numéros à réserver au
-  registre `claude/patchs-en-attente.md` avant le code : **Nouveauté n°96**, **addon 1.9.0** (proposition de Claude : une
-  fonction nouvelle, comme 1.8.0 pour les soins ; Flo peut préférer 1.8.2), **pas de migration** (champs nouveaux dans le
+  registre `claude/patchs-en-attente.md` avant le code : **Nouveauté n°96**, **addon 1.9.0** (choix de Flo, 14/12), **pas de migration** (champs nouveaux dans le
   jsonb `raids.prep`, lus avec une valeur par défaut).
 - Entrée « parcours des patchs » à ajouter à la liste d'attente du registre.
 
