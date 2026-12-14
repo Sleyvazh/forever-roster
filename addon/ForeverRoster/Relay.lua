@@ -10,8 +10,10 @@
 -- Joueur : confie si l'appli n'est pas active ici, l'option « Confier… » activée (ForeverRosterDB.confide ~= false) et en
 -- guilde ; au clic (1 à 3 s), à la connexion (40 à 60 s : celles pas confiées, ou confiées depuis plus de 6 h) et à
 -- l'annonce d'un relais (RLY : 2 à 6 s, au plus une fois par minute) ; 10 SUP au plus d'un coup.
--- Officier : relaie si l'appli est active, l'option « Transmettre… » activée (ForeverRosterDB.relaying ~= false), en
--- guilde, et pour les groupes où un de ses persos est dans la ligne O (officiers, signée). Inscriptions gardées dans
+-- Officier : relaie si l'appli est active, l'option « Transmettre au site les inscriptions et les duels de la guilde »
+-- activée (ForeverRosterDB.relaying ~= false), en guilde, et pour les groupes où un de ses persos est dans la ligne O
+-- (officiers, signée). Taverne (1.10.0) : il relaie aussi les pertes en jetons annoncées par leur perdant (TVL → ligne DL,
+-- TVK chuchoté ; plus bas, « Duels de la Taverne »). Inscriptions gardées dans
 -- ForeverRosterDB.relayed["<prénom>|<raid>"] = { group, raid, status, at, name, guid, got, from, outKey, outSig } ;
 -- oubliées à l'accusé de l'appli (Companion.lua), au Ctrl+C de l'export qui les contient, 7 jours après réception ou
 -- 24 h après le raid. Fenêtre « Envoyer au site » (hors combat, hors instance, au plus toutes les 30 min).
@@ -216,9 +218,13 @@ end
 -- RLY entendu : un officier transmet pour ces groupes ; une inscription d'un de ces groupes pas encore confiée repart
 local relayHeardAt
 local function onRelay(name, f, dist)
-  if dist ~= "GUILD" or name == "" or first(name) == me() or not R.CanConfide() then return end
+  if dist ~= "GUILD" or name == "" or first(name) == me() then return end
   local groups = {}
   for id in (f[2] or ""):gmatch("[^,]+") do groups[id] = true end
+  -- Taverne (1.10.0) : mes pertes en jetons pas encore confiées repartent aussi (sans tenir compte de l'option « Confier… »,
+  -- qui ne vise que les inscriptions : jouer en jetons, c'est accepter)
+  if ns.Tavern and ns.Tavern.OnRelayHeard then ns.safe(N("taverne"), ns.Tavern.OnRelayHeard, name, groups) end
+  if not R.CanConfide() then return end
   local t, any = now(), false
   for _, s in pairs(ns.charDB().signups or {}) do
     if toConfide(s, t) and groups[s.group] then any = true break end
@@ -392,6 +398,111 @@ function R.Forget(sent)
   end
   if n > 0 then note(N("Export copié : %d inscription(s) relayée(s) oubliée(s)."), n) end
   return n
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Officier : duels de la Taverne (1.10.0). Une perte en jetons annoncée à la guilde par son perdant (TVL, déjà vérifiée par
+-- le moteur : expéditeur = perdant donné par le jeu, jets cohérents, gagnant différent ; Tavern.HeardLoss) est gardée et
+-- écrite dans le bloc FRC du perso connecté (ligne DL) si je relaie (Eligible), que je suis officier d'un groupe à Taverne
+-- allumée (ligne TB) dont le perdant et le gagnant sont membres (ligne M), qu'aucun des deux n'est un de mes persos (un
+-- officier gagnant ne relaie pas sa propre victoire : le site l'ignorerait) ; GUID du perdant et du gagnant d'après la liste
+-- de guilde (checkGuid). Réponse : TVK;<duel> chuchoté au nom complet du perdant (« confié à … » chez lui), à chaque TVL
+-- redit. Le réglage « relais » du site ne s'applique pas aux duels (jouer en jetons, c'est accepter). Gardées dans
+-- ForeverRosterDB.tavern.relayed[duel] = { group, line, name, from, got } jusqu'à l'accusé du site (TC de ce groupe) ou
+-- 14 jours ; jamais oubliées au Ctrl+C ni à l'accusé de l'appli (comme les miennes) ; 100 au plus.
+--------------------------------------------------------------------------------------------------------------------
+local DUEL_KEEP, MAX_DUELS = 14 * 86400, 100
+local DUEL_REFUSE = {
+  app = REFUSE.app, off = REFUSE.off, guild = REFUSE.guild, member = REFUSE.member, mine = REFUSE.mine, guidOther = REFUSE.guidOther,
+  guidDiff = REFUSE.guidDiff, bad = N("perte pas vérifiée (jets, gagnant ou annonce)"),
+  group = N("pas de Taverne où je suis officier"), winner = N("je suis le gagnant"),
+}
+local function display(name) return (ns.text(name):gsub("^%s+", ""):match("^[^%-%s]+")) or "" end
+local function refuseDuel(name, code) note(N("TVL de %s ignoré : %s."), display(name), L[DUEL_REFUSE[code]]) end
+local function duelStore() return ns.Tavern.Store().relayed end
+local function memberOf(g, key)
+  for _, m in ipairs(g.members or {}) do if first(m) == key then return true end end
+  return false
+end
+-- Pertes gardées, les plus anciennes reçues d'abord (à égalité, par duel : l'ordre des lignes, donc l'empreinte du perso,
+-- ne dépend pas du hasard de pairs)
+local function sortedDuels()
+  local list = {}
+  for id, e in pairs(ns.Tavern and ForeverRosterDB.tavern and ForeverRosterDB.tavern.relayed or {}) do
+    if type(e) == "table" and type(e.line) == "string" then list[#list + 1] = { id = id, e = e } end
+  end
+  table.sort(list, function(a, b)
+    local ga, gb = tonumber(a.e.got) or 0, tonumber(b.e.got) or 0
+    if ga ~= gb then return ga < gb end
+    return a.id < b.id
+  end)
+  return list
+end
+
+-- TVL entendu sur la guilde (Tavern.lua, après le moteur) : contrôles dans l'ordre, refus au journal
+function R.DuelLoss(name, f, dist, raw)
+  if dist ~= "GUILD" or name == "" or first(name) == me() or not ns.Tavern then return end
+  if not R.Eligible() then
+    local why = not appHere() and "app" or not R.RelayOn() and "off" or "guild"
+    noteOnce("duel\1" .. why, N("TVL de %s ignoré : %s."), display(name), L[DUEL_REFUSE[why]])
+    return
+  end
+  local id, key = f[2] or "", first(name)
+  local rec = ns.Tavern.HeardLoss(id)
+  if not (type(rec) == "table" and first(rec.from) == key and first(rec.loser) == key and not rec.mine) then return refuseDuel(name, "bad") end
+  local own, wkey = ns.Group.MyChars(), first(rec.winner)
+  if own[key] then return refuseDuel(name, "mine") end
+  if own[wkey] then return refuseDuel(name, "winner") end
+  local g, officer = nil, false
+  for _, x in ipairs(ns.Group.List()) do
+    if type(x.tavern) == "table" and R.Officer(x) then
+      officer = true
+      if memberOf(x, key) and memberOf(x, wkey) then g = x break end
+    end
+  end
+  if not g then return refuseDuel(name, officer and "member" or "group") end
+  local guid, why = checkGuid(name, "")
+  if not guid then return refuseDuel(name, why) end
+  local e = { id = id, loser = rec.loser, loserGuid = guid, winner = rec.winner, winnerGuid = checkGuid(rec.winner, "") or "", lw = rec.lw,
+    stake = rec.stake, start = rec.start, rolls = rec.rolls, n = rec.n, ended = rec.ended }
+  local db, t = duelStore(), now()
+  local from = (type(raw) == "string" and raw ~= "") and raw or name
+  if type(db[id]) ~= "table" then
+    db[id] = { group = g.id, line = ns.TavernCore.DuelLine(g.id, e), name = display(name):sub(1, 40), from = from, got = t }
+    local list = sortedDuels()
+    for i = 1, #list - MAX_DUELS do db[list[i].id] = nil end
+    note(N("TVL de %s gardé : duel perdu contre %s (%d jetons) ; TVK chuchoté."), display(name), rec.winner, rec.stake)
+    refresh()
+  else
+    note(N("TVL de %s redit : TVK chuchoté de nouveau."), display(name))
+  end
+  ns.Raid.SendLow("TVK;" .. id, "WHISPER", from)
+end
+
+-- Lignes DL des pertes que je relaie (Tavern.Lines, bloc du perso connecté) : tables de champs, les plus anciennes d'abord
+function R.DuelLines()
+  local out = {}
+  for _, x in ipairs(sortedDuels()) do out[#out + 1] = ns.Format.split(x.e.line) end
+  return out
+end
+function R.DuelCount() return #sortedDuels() end
+
+-- Accusé du site (TC du groupe du duel : compté ou refusé) ou 14 jours : oubliées. Appelé dans Export.Quietly
+-- (Tavern.OnGroups) : le perso ne repart pas. Renvoie le nombre d'oubliées.
+function R.DuelAcks()
+  local db = ForeverRosterDB.tavern and ForeverRosterDB.tavern.relayed
+  if not (db and next(db)) then return 0 end
+  local t, drop = now(), {}
+  for id, e in pairs(db) do
+    local g = type(e) == "table" and ForeverRosterDB.groups and ForeverRosterDB.groups[e.group]
+    local tv = g and g.tavern
+    if type(e) ~= "table" or t - (tonumber(e.got) or 0) > DUEL_KEEP or (tv and ((tv.counted or {})[id] or (tv.refused or {})[id])) then
+      drop[#drop + 1] = id
+    end
+  end
+  for _, id in ipairs(drop) do db[id] = nil end
+  if #drop > 0 then note(N("Accusé du site : %d duel(s) relayé(s) oublié(s)."), #drop) end
+  return #drop
 end
 
 --------------------------------------------------------------------------------------------------------------------

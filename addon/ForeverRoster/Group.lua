@@ -67,6 +67,8 @@ local function store(groups, replace)
   if ns.Outings and ns.Outings.Check then ns.safe(N("sorties"), ns.Outings.Check) end
   -- Demandes de retrait (lignes Q, 1.6.4) : la fenêtre de la banque, si elle est ouverte, prend les nouvelles données
   if ns.BankRequests and ns.BankRequests.Check then ns.safe(ns.BankRequests.Label, ns.BankRequests.Check) end
+  -- Taverne (lignes TB, TC, 1.10.0) : accusé des duels appliqué (Tavern.lua)
+  if ns.Tavern and ns.Tavern.OnGroups then ns.safe(N("taverne"), ns.Tavern.OnGroups) end
 end
 
 -- Plusieurs groupes (page Addon du site) : ils remplacent ceux déjà chargés. Un seul groupe : il est ajouté ou mis à jour.

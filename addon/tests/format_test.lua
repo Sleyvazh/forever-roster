@@ -148,6 +148,31 @@ do
   local q = F.ParseFRG("FRG;1;g-q;0;Essai\nJ;q1;collect;T;Bob;5 po;0;1;1;0;0;;0\nK;q1;taken;Ana\nEND;0")
   check(q and q[1].quests == nil, "J et K ignorées")
 end
+-- Taverne (1.10.0) : lignes TB (soldes) et TC (accusé des duels), après les autres et avant M, hors du compte de END. Un
+-- joueur par entrée : les prénoms de ses persos joints par « + » partagent son solde ; « ? » : un de ses prénoms est porté
+-- par un autre joueur (dup : pas de duel en jetons avec lui) ; TC sans 3e champ : since = 0 ; bloc sans TB : g.tavern nil
+do
+  local tg = F.ParseFRG("FRG;1;g-t;1790000000;Les Veilleurs\nR;r1;0;Molten Core;;\nTB;2;1789000000;1790300400;Tournicoti+Brindille:1200:3,Greta?:900:1,Gorrak:-50:2,:5:0,Bob:x:1,Ana+Greta?:700:0\n"
+    .. "TC;Vesp0z8kg1,Gorrak0z9;Bad0z1,b@d;1788900000\nM;Tournicoti,Brindille,Greta,Gorrak\nEND;1")
+  local t = tg and tg[1].tavern
+  check(t and t.season == 2 and t.seasonStart == 1789000000 and t.nextGrant == 1790300400, "TB : saison, début, prochain versement")
+  -- (pas une même table : la sauvegarde du jeu ne garde pas les références partagées ; i : l'entrée du joueur dans list)
+  check(t and t.players.Tournicoti and t.players.Brindille and t.players.Tournicoti.i == 1 and t.players.Brindille.i == 1
+    and t.players.Brindille.balance == 1200 and t.players.Tournicoti.duels == 3 and not t.players.Tournicoti.dup
+    and t.list[1].balance == 1200, "deux prénoms d'un même joueur : un seul solde")
+  check(t and t.players.Greta and t.players.Greta.dup and t.players.Ana and t.players.Ana.dup, "Greta? : prénom en double (dup), et tout son joueur")
+  check(t and t.players.Gorrak and t.players.Gorrak.balance == -50 and t.players.Gorrak.duels == 2, "solde négatif lu tel quel")
+  check(t and #t.list == 4 and not t.players.Bob and t.list[1].names[2] == "Brindille", "entrées illisibles sautées, ordre gardé")
+  check(t and t.counted.Vesp0z8kg1 and t.counted.Gorrak0z9 and t.refused.Bad0z1 and not t.refused["b@d"] and t.since == 1788900000, "TC : comptés, refusés, depuis")
+  check(tg and #tg[1].raids == 1 and tg[1].members and #tg[1].members == 4, "END toujours bon (TB et TC hors du compte)")
+  local nt = F.ParseFRG("FRG;1;g-t;1;G\nR;r1;0;MC;;\nTC;a1;;5\nEND;1")
+  check(nt and nt[1].tavern == nil, "bloc sans TB (Taverne coupée) : g.tavern nil")
+  local old = F.ParseFRG("FRG;1;g-t;1;G\nTB;1;1;2;\nTC;a1;\nEND;0")
+  check(old and old[1].tavern and #old[1].tavern.list == 0 and old[1].tavern.counted.a1 and next(old[1].tavern.refused) == nil
+    and old[1].tavern.since == 0, "TB sans joueur : Taverne allumée ; TC sans 3e champ : since = 0")
+  local after = F.ParseFRG("FRG;1;g-t;1;G\nEND;0\nTB;1;1;2;Bob:5:1")
+  check(after and after[1].tavern == nil, "TB après END ignorée")
+end
 local verified = 0
 local siteFRG = read("addon/tests/sample.frg")
 if siteFRG then

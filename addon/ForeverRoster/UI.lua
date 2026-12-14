@@ -669,7 +669,7 @@ refreshers.options = function(p)
   rows.Add(L["Confier mes inscriptions faites en jeu à un officier qui a Roster Companion"] ..
     "\n" .. INK .. L["Seulement sans l'appli. Coupé : elles partent avec ton export."] .. "|r",
     { switch(confide, function() if confide then ForeverRosterDB.confide = false else ForeverRosterDB.confide = nil end U.Refresh() end) })
-  rows.Add(L["Transmettre au site les inscriptions de la guilde"] ..
+  rows.Add(L["Transmettre au site les inscriptions et les duels de la guilde"] ..
     "\n" .. INK .. L["Officiers avec Roster Companion."] .. "|r",
     { switch(relaying, function() if relaying then ForeverRosterDB.relaying = false else ForeverRosterDB.relaying = nil end U.Refresh() end) })
   -- Plan des soins (1.8.0) : le cadre, son contenu et son apparence

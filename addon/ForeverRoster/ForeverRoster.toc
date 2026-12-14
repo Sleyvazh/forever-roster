@@ -42,4 +42,6 @@ Guild.lua
 BankRequests.lua
 Outings.lua
 Relay.lua
+TavernCore.lua
+Tavern.lua
 Minimap.lua

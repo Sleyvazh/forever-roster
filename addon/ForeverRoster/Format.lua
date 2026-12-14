@@ -201,6 +201,47 @@ local function sharers(field)
   end
   return out
 end
+-- Taverne (1.10.0) : TB;<saison>;<début de saison>;<prochain versement>;<prénom>+<prénom>[?]:<solde>:<duels>,… et
+-- TC;<comptés>;<refusés>;<depuis>, hors du compte de END, seulement quand la guilde a allumé la Taverne (docs/addon-format.md).
+-- g.tavern = { season, seasonStart, nextGrant, list = { { names, balance, duels, dup } } (un joueur par entrée, ordre du site),
+-- players = { [prénom] = { balance, duels, dup, i } } (i : son entrée dans list ; les prénoms d'un même joueur partagent son
+-- solde : des tables à part, la sauvegarde du jeu ne garde pas les références partagées), counted, refused (identifiants de
+-- duel), since (0 sans 3e champ) }. « ? » : un prénom du joueur est porté par un autre joueur (dup : pas de duel en jetons
+-- avec lui) ; un prénom vu dans deux entrées l'est aussi. Bloc sans TB (Taverne coupée) : pas de g.tavern.
+local MAX_TAVERN_PLAYERS, MAX_TAVERN_IDS = 1000, 2000
+local function tavernBalances(f)
+  local t = { season = tonumber(f[2]) or 0, seasonStart = tonumber(f[3]) or 0, nextGrant = tonumber(f[4]) or 0, list = {}, players = {},
+    counted = {}, refused = {}, since = 0 }
+  for part in plain(f[5]):gmatch("[^,]+") do
+    local list, balance, duels = part:match("^(.-):(%-?%d+):(%d+)$")
+    if list and #t.list < MAX_TAVERN_PLAYERS then
+      local e = { names = {}, balance = tonumber(balance), duels = tonumber(duels), dup = list:find("?", 1, true) ~= nil or nil }
+      for name in list:gmatch("[^+]+") do
+        name = utf8txt((name:gsub("%?", "")), 40)
+        if name ~= "" and #e.names < 12 then e.names[#e.names + 1] = name end
+      end
+      if #e.names > 0 then t.list[#t.list + 1] = e end
+    end
+  end
+  local owner = {}
+  for i, e in ipairs(t.list) do
+    for _, n in ipairs(e.names) do
+      if owner[n] and owner[n] ~= i then e.dup, t.list[owner[n]].dup = true, true end
+      owner[n] = owner[n] or i
+    end
+  end
+  for i, e in ipairs(t.list) do
+    for _, n in ipairs(e.names) do if owner[n] == i then t.players[n] = { balance = e.balance, duels = e.duels, dup = e.dup, i = i } end end
+  end
+  return t
+end
+local function tavernIds(field)
+  local out, n = {}, 0
+  for id in plain(field):gmatch("[^,]+") do
+    if n < MAX_TAVERN_IDS and #id <= 40 and not id:find("[^A-Za-z0-9_-]") then out[id], n = true, n + 1 end
+  end
+  return out
+end
 local MAX_REQUESTS = 40
 local function request(f)
   local id, who = utf8txt(f[2], 40), utf8txt(f[3], 40)
@@ -232,6 +273,10 @@ function F.ParseFRG(text)
   local function close()
     if not cur then return true end
     if count ~= n then return false end
+    -- Accusé de la Taverne (TC) : seulement avec ses soldes (TB)
+    local ack = cur.tavernAck
+    if cur.tavern and ack then cur.tavern.counted, cur.tavern.refused, cur.tavern.since = ack.counted, ack.refused, ack.since end
+    cur.tavernAck = nil
     if cur.sig then cur.text = table.concat(lines, "\n") end
     groups[#groups + 1] = cur
     return true
@@ -342,6 +387,11 @@ function F.ParseFRG(text)
     elseif cur and f[1] == "H" and count == nil then
       -- Banquiers (1.6.4), hors du compte de END : prénoms
       cur.bankers = people(f[2], 40)
+    elseif cur and f[1] == "TB" and count == nil then
+      -- Taverne (1.10.0), hors du compte de END : sa présence dit « Taverne allumée »
+      cur.tavern = tavernBalances(f)
+    elseif cur and f[1] == "TC" and count == nil then
+      cur.tavernAck = { counted = tavernIds(f[2]), refused = tavernIds(f[3]), since = tonumber(f[4]) or 0 }
     elseif cur and f[1] == "P" then
       n = n + 1
       local id = tonumber(f[2])

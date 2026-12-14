@@ -331,12 +331,16 @@ end
 -- Inscriptions confiées par la guilde (lignes V, Relay.lua, 1.6.3) : seulement dans le bloc du perso connecté (elles
 -- comptent dans son empreinte : le bloc repart) ; relayed : ces lignes-là à la place (empreinte d'un bloc déjà écrit,
 -- ou {} : sans elles)
+-- Duels de la Taverne (lignes DL, Tavern.lua, 1.10.0) : mes pertes en jetons et celles que je relaie (officier), seulement
+-- dans le bloc du perso connecté, comptées dans son empreinte ; jamais remplacées par relayed : elles restent jusqu'à
+-- l'accusé du site (TC), pas oubliées au Ctrl+C ni à l'accusé de l'appli
 local function linesOf(c, snap, relayed)
   local lines = {}
   for _, l in ipairs(snap.lines or {}) do lines[#lines + 1] = l end
   ns.safe(N("inscriptions"), function() for _, l in ipairs(ns.Group.SignupLines(c)) do lines[#lines + 1] = l end end)
   if relayed then for _, l in ipairs(relayed) do lines[#lines + 1] = l end
   elseif ns.Relay and c == ns.charDB() then ns.safe(N("relais"), function() for _, l in ipairs((ns.Relay.Lines())) do lines[#lines + 1] = l end end) end
+  if ns.Tavern and c == ns.charDB() then ns.safe(N("taverne"), function() for _, l in ipairs(ns.Tavern.Lines()) do lines[#lines + 1] = l end end) end
   ns.safe(N("recherchés"), function() for _, l in ipairs(ns.Group.WantedLines(c)) do lines[#lines + 1] = l end end)
   ns.safe(N("consommables"), function() for _, l in ipairs(ns.Group.ConsumableLines(c)) do lines[#lines + 1] = l end end)
   return ns.Format.Compact(lines)

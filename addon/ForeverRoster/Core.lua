@@ -42,10 +42,14 @@ end
 -- Petit bus d'événements : ns.on("GROUP_ROSTER_UPDATE", fn)
 local frame = CreateFrame("Frame")
 local handlers = {}
--- Événement qui porte une valeur secrète : illisible, ses gestionnaires ne sont pas appelés (ns.onSecret(event, fn) est
--- prévenu à la place), sauf pour les événements de ns.secretOk, dont les gestionnaires vérifient eux-mêmes.
+-- Événement qui porte une valeur secrète : illisible, ses gestionnaires ne sont pas appelés (ceux de ns.onSecret(event, fn)
+-- sont prévenus à la place, plusieurs par événement : butin et Taverne), sauf pour les événements de ns.secretOk, dont les
+-- gestionnaires vérifient eux-mêmes.
 local onSecret = {}
-function ns.onSecret(event, fn) onSecret[event] = fn end
+function ns.onSecret(event, fn)
+  onSecret[event] = onSecret[event] or {}
+  table.insert(onSecret[event], fn)
+end
 ns.secretOk = { ENCOUNTER_START = true, ENCOUNTER_END = true }
 local function hasSecret(...)
   if issecretvalue == nil then return false end
@@ -93,7 +97,7 @@ function ns.on(event, fn)
 end
 frame:SetScript("OnEvent", function(_, event, ...)
   if not ns.secretOk[event] and hasSecret(...) then
-    if onSecret[event] then pcall(onSecret[event]) end
+    for _, fn in ipairs(onSecret[event] or {}) do pcall(fn) end
     return
   end
   for _, fn in ipairs(handlers[event] or {}) do
@@ -124,7 +128,7 @@ ns.on("ADDON_LOADED", function(name)
   ForeverRosterDB.debug = nil
   -- Contrôle de chargement : chaque module doit avoir défini ses fonctions
   local missing = {}
-  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create" }) do
+  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create", Tavern = "Engine" }) do
     if not (ns[mod] and ns[mod][fn]) then missing[#missing + 1] = mod end
   end
   if #missing > 0 then ns.print("|cffff6060" .. L("modules non chargés : %s|r (fais /console scriptErrors 1 puis /reload pour voir l'erreur)", table.concat(missing, ", "))) end

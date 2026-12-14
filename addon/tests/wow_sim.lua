@@ -3101,7 +3101,7 @@ local function relaying()
     for i, r in ipairs(all) do
       if r.text:find("Partager les données du site", 1, true) then share = i end
       if r.text:find("Confier mes inscriptions faites en jeu à un officier qui a Roster Companion", 1, true) then confide = i end
-      if r.text:find("Transmettre au site les inscriptions de la guilde", 1, true) then relay = i end
+      if r.text:find("Transmettre au site les inscriptions et les duels de la guilde", 1, true) then relay = i end
     end
     assert(share and confide == share + 1 and relay == share + 2, "deux réglages sous le partage")
     -- Interrupteurs (1.7) : le bouton dit l'état
@@ -3111,9 +3111,9 @@ local function relaying()
     assert(ForeverRosterDB.relaying == false and not ns.Relay.RelayOn() and not ns.Relay.Eligible(), "relais coupé")
     row("options", "Confier mes inscriptions").buttons[1][3]()
     assert(ForeverRosterDB.confide == false and not ns.Relay.ConfideOn(), "confier coupé")
-    local off = row("options", "Transmettre au site les inscriptions de la guilde")
+    local off = row("options", "Transmettre au site les inscriptions et les duels de la guilde")
     assert(off and off.buttons[1][1] == "Coupé" and row("options", "Confier mes inscriptions").buttons[1][1] == "Coupé", "affichés coupés")
-    row("options", "Transmettre au site les inscriptions de la guilde").buttons[1][3]()
+    row("options", "Transmettre au site les inscriptions et les duels de la guilde").buttons[1][3]()
     row("options", "Confier mes inscriptions").buttons[1][3]()
     assert(ForeverRosterDB.relaying == nil and ForeverRosterDB.confide == nil, "remis (réglages par défaut)")
   end)
@@ -6307,6 +6307,596 @@ local function stratUISim()
   IsInGroup, IsInRaid = keepG, keepR
 end
 stratUISim()
+-- 17. Taverne (1.10.0, Tavern.lua) : le moteur du duel (TavernCore.lua) branché au jeu. Tournicoti joue contre Gorrak, dont
+-- l'addon est un second moteur TavernCore : ses messages m'arrivent par RA.Deliver, les miens lui sont livrés depuis
+-- C_ChatInfo.SendAddonMessage ; chaque /roll passe par le chat (CHAT_MSG_SYSTEM, RANDOM_ROLL_RESULT) chez moi, par
+-- OnChatRoll chez lui. Officiers et autres membres : des CHAT_MSG_ADDON. Chaque cas est indépendant et dit lequel échoue ;
+-- tout est remis en place à la fin.
+local function tavernSim()
+  local T, Core, G, E, Sh, RA = ns.Tavern, ns.TavernCore, ns.Group, ns.Export, ns.Share, ns.Raid
+  assert(T and Core and T.Engine and T.Reset, "modules Taverne chargés (TavernCore.lua, Tavern.lua)")
+  local c, KEY = ns.charDB(), ns.charKey()
+  local GLOBALS = { "time", "GetTime", "GetServerTime", "C_Timer", "C_ChatInfo", "IsInGuild", "InCombatLockdown", "UnitAffectingCombat", "UnitGUID",
+    "UnitName", "GetGuildInfo", "UnitIsPlayer", "InitiateTrade", "SetTradeMoney", "GetPlayerTradeMoney", "GetTargetTradeMoney", "GetMoney",
+    "ERR_TRADE_COMPLETE", "RANDOM_ROLL_RESULT", "ChatFrame_SendTell", "ChatFrame_OpenChat", "ChatEdit_GetActiveWindow", "ChatFrameUtil", "issecretvalue",
+    "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetNumSubgroupMembers", "ForeverRosterData", "IsEncounterInProgress" }
+  local keep = {}
+  for _, k in ipairs(GLOBALS) do keep[k] = _G[k] end
+  local DBKEYS = { "chars", "groups", "guilds", "companion", "tavern", "outbox", "relayed", "lastLoad", "confide", "relaying" }
+  local keepDB = {}
+  for _, k in ipairs(DBKEYS) do keepDB[k] = ForeverRosterDB[k] end
+  local keepC = { guild = c.guild, snapshot = c.snapshot, sentSig = c.sentSig, sentAt = c.sentAt, ackSig = c.ackSig, signups = c.signups }
+  local keepRandom = Sh.random
+  local errorsBefore = errors()
+
+  -- Horloge et minuteurs à la demande (comme la section 8 octies), minuteurs répétés compris (le Tick de la Taverne)
+  local clock = 1796000000
+  local timers = {}
+  local pump
+  local function schedule(delay, fn, every)
+    local t = { at = clock + math.max(0, delay or 0), fn = fn, every = every }
+    timers[#timers + 1] = t
+    return t
+  end
+  local function advance(sec)
+    local target = clock + sec
+    while true do
+      local best, bi
+      for i, t in ipairs(timers) do if not t.cancelled and t.at <= target and (not best or t.at < best.at) then best, bi = t, i end end
+      if not best then break end
+      clock = math.max(clock, best.at)
+      if best.every then best.at = best.at + best.every else table.remove(timers, bi) end
+      best.fn()
+      pump()
+    end
+    clock = target
+    pump()
+  end
+  -- Minuteurs répétés de la Taverne en marche (Tick chaque seconde)
+  local function ticking() local n = 0 for _, t in ipairs(timers) do if t.every == 1 and not t.cancelled then n = n + 1 end end return n end
+  time = function() return math.floor(clock) end
+  GetTime = function() return clock end
+  GetServerTime = nil
+  C_Timer = { After = function(delay, fn) schedule(delay, fn) end,
+    NewTicker = function(delay, fn) local t = schedule(delay, fn, delay) t.Cancel = function(self) self.cancelled = true end return t end }
+  Sh.random = function() return 0.5 end
+  IsInGuild = function() return true end
+  IsInRaid, IsInGroup, GetNumGroupMembers, GetNumSubgroupMembers = function() return false end, function() return false end, function() return 0 end, function() return 0 end
+  GetGuildInfo = function(u) if u == "player" then return "Les Veilleurs", "Membre", 3 end end
+  ChatFrameUtil, IsEncounterInProgress = nil, nil
+  local GUID = { me = "Player-4321-00000001", gorrak = "Player-4321-0000000D", greta = "Player-4321-00000002", brakka = "Player-4321-0000000E" }
+  UnitGUID = function(u) if u == "player" then return GUID.me end end
+  -- Cible, partenaire d'échange (unité « NPC » du jeu) et joueur connecté
+  local S = { target = nil, npc = nil, player = "Tournicoti" }
+  local baseName = keep.UnitName
+  UnitName = function(u)
+    if u == "player" then return S.player end
+    if u == "target" then return S.target end
+    if u == "NPC" then return S.npc end
+    return baseName(u)
+  end
+
+  -- Réseau : mes messages (sent) ; ceux pour Gorrak lui sont livrés, les siens m'arrivent par RA.Deliver
+  local sent, toGorrak, toMe = {}, {}, {}
+  local gorrak
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function(prefix, msg, dist, target)
+    assert(prefix == "FRoster" and #msg <= 255, "message d'addon de plus de 255 octets : " .. #msg)
+    sent[#sent + 1] = { msg = msg, dist = dist, target = target, t = clock }
+    if gorrak and msg:find("^TV") and (dist == "GUILD" or G.First(target) == "gorrak") then toGorrak[#toGorrak + 1] = { msg = msg, dist = dist } end
+    return 0
+  end }
+  function pump()
+    if gorrak then gorrak.e:Tick() end
+    for _ = 1, 200 do
+      if #toGorrak == 0 and #toMe == 0 then return end
+      local q = table.remove(toGorrak, 1)
+      if q and gorrak then gorrak.e:OnMessage("Tournicoti-Forever EU", ns.Format.split(q.msg), q.dist) end
+      local m = table.remove(toMe, 1)
+      if m then RA.Deliver("Gorrak-Forever EU", m.msg, m.dist) end
+    end
+  end
+  local function newGorrak()
+    local g = { store = {}, balances = { Tournicoti = 1000, Gorrak = 1000 } }
+    g.e = Core.New({ me = "Gorrak", now = function() return clock end, store = g.store,
+      send = function(msg, dist, target) assert(#msg <= 255, "message de Gorrak trop long") toMe[#toMe + 1] = { msg = msg, dist = dist, target = target } end,
+      canDuel = function() return true end, tokens = function(n) return g.balances[n or "Gorrak"] end })
+    return g
+  end
+  local function hear(from, msg, dist) fire("CHAT_MSG_ADDON", "FRoster", msg, dist or "GUILD", from .. "-Forever EU") end
+  local function esc(v) return (tostring(v):gsub("%p", "%%%0")) end
+  local function since(n, pattern)
+    local out = {}
+    for i = n + 1, #sent do if sent[i].msg:find(pattern) then out[#out + 1] = sent[i] end end
+    return out
+  end
+  local function journalHas(...)
+    for _, e in ipairs(Sh.Journal()) do
+      local ok = true
+      for _, part in ipairs({ ... }) do if not e.text:find(part, 1, true) then ok = false end end
+      if ok then return e end
+    end
+  end
+  -- Un /roll : le message du jeu dans mon chat, et chez Gorrak
+  RANDOM_ROLL_RESULT = "%s obtient un %d (%d-%d)."
+  local function roll(full, v, max)
+    fire("CHAT_MSG_SYSTEM", RANDOM_ROLL_RESULT:format(full, v, 1, max))
+    if gorrak then gorrak.e:OnChatRoll(full, v, 1, max) end
+    pump()
+  end
+
+  -- Données de la guilde « Les Veilleurs » : Taverne allumée (TB, TC), officier Brakka (ou moi), liste de guilde avec les GUID
+  local GA = "7b2e4f10-0000-4000-8000-0000000000c0"
+  local GK = "Les Veilleurs-Forever EU-Horde"
+  local function frg(o)
+    o = o or {}
+    local lines = { "FRG;1;" .. GA .. ";" .. clock .. ";Les Veilleurs", "R;7b2e4f10-0000-4000-8000-0000000000c1;0;Onyxia;;;journal", "O;" .. (o.officers or "Brakka") }
+    if not o.off then
+      lines[#lines + 1] = "TB;1;" .. (clock - 30 * 86400) .. ";" .. Core.NextGrant(clock) .. ";"
+        .. (o.tb or ("Tournicoti+Brindille:1000:0," .. (o.gorrak or "Gorrak") .. ":1000:0,Greta:800:2,Brakka:1500:4"))
+      lines[#lines + 1] = "TC;" .. (o.counted or "") .. ";" .. (o.refused or "") .. ";" .. (o.since or (clock - 14 * 86400))
+    end
+    lines[#lines + 1] = "M;Brakka,Brindille,Greta,Gorrak,Tournicoti"
+    lines[#lines + 1] = "END;1"
+    assert(G.Load(table.concat(lines, "\n"), true, true), "données de la Taverne chargées")
+  end
+  -- Départ de chaque cas : rien de gardé, Gorrak avec l'addon, données chargées, perso à jour, journal vide
+  local function fresh(o)
+    o = o or {}
+    ForeverRosterDB.tavern, ForeverRosterDB.relayed, ForeverRosterDB.confide, ForeverRosterDB.relaying, ForeverRosterData = nil, nil, nil, nil, nil
+    ForeverRosterDB.chars = { [KEY] = c, ["Brindille-Forever EU"] = { recipes = {} } }
+    ForeverRosterDB.guilds = { [GK] = { name = "Les Veilleurs", faction = "Horde", realm = "Forever EU", roster = { at = clock, by = "Tournicoti", rank = "Membre", rankIndex = 3, total = 4, members = {
+      { name = "Greta Coulé", key = "greta", guid = GUID.greta }, { name = "Gorrak Martel", key = "gorrak", guid = GUID.gorrak },
+      { name = "Brakka", key = "brakka", guid = GUID.brakka }, { name = "Tournicoti Tournicoton", key = "tournicoti", guid = GUID.me } } } } }
+    c.guild, c.signups = GK, {}
+    InCombatLockdown, UnitAffectingCombat, issecretvalue = function() return false end, function() return false end, nil
+    S.target, S.npc, S.player = nil, nil, "Tournicoti"
+    RANDOM_ROLL_RESULT = "%s obtient un %d (%d-%d)."
+    gorrak, toGorrak, toMe = nil, {}, {}
+    T.Reset()
+    ForeverRosterDB.companion = { seen = o.app and clock or nil }
+    advance(120) -- délais de la session écoulés, messages en file partis
+    advance(math.ceil(clock) - clock) -- heure ronde : les heures écrites dans les messages simulés sont des secondes entières
+    ForeverRosterDB.companion.seen = o.app and clock or nil
+    frg(o)
+    gorrak = newGorrak()
+    T.OnGroups()
+    E.MarkSent(select(2, E.Build({ all = true })))
+    Sh.Reset()
+  end
+  local function entry(id) for _, e in ipairs(T.Engine():Ledger()) do if e.id == id then return e end end end
+  -- Un duel contre Gorrak (il accepte) ; jets à tour de rôle depuis 1000, moi d'abord
+  local function duel(kind, stake, rolls)
+    local d, why = T.Engine():Challenge("Gorrak", 1000, kind, stake)
+    assert(d, "défi lancé : " .. tostring(why))
+    pump()
+    assert(gorrak.e:Accept(), "Gorrak accepte")
+    pump()
+    assert(d.state == "rolling", "duel commencé : " .. tostring(d.state))
+    local max = 1000
+    for i, v in ipairs(rolls or {}) do
+      roll(i % 2 == 1 and "Tournicoti" or "Gorrak Martel", v, max)
+      max = v
+      advance(1)
+    end
+    return d
+  end
+  local function dl(id) return "DL;" .. GA .. ";" .. id .. ";" end
+
+  local failed = {}
+  local function case(name, fn)
+    local ok, err = pcall(fn)
+    if not ok then failed[#failed + 1] = name .. " : " .. tostring(err) end
+  end
+
+  -- Review Focus 1 : le jeu écrit « Prénom Nom » (Forever), « Prénom-Royaume » ou le prénom, en français comme en anglais
+  case("jet lu dans le chat : « Gorrak Martel obtient un 87 (1-523). » (frFR) et « Gorrak rolls 87 (1-523) » (enUS) : à Gorrak", function()
+    fresh()
+    local d = duel("r", 0)
+    roll("Tournicoti", 523, 1000)
+    roll("Gorrak Martel", 87, 523)
+    assert(#d.rolls == 2 and d.rolls[2].who == "Gorrak" and d.rolls[2].v == 87 and #d.struck == 0, "frFR, « Prénom Nom » : jet de Gorrak")
+    RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
+    roll("Tournicoti", 12, 87)
+    roll("Gorrak", 9, 12)
+    roll("Tournicoti", 4, 9)
+    fire("CHAT_MSG_SYSTEM", "Gorrak-Forever EU rolls 3 (1-4)")
+    gorrak.e:OnChatRoll("Gorrak-Forever EU", 3, 1, 4)
+    pump()
+    assert(#d.rolls == 6 and d.rolls[4].who == "Gorrak" and d.rolls[4].v == 9 and d.rolls[6].who == "Gorrak" and d.rolls[6].v == 3, "enUS, prénom seul et « Prénom-Royaume » : jets de Gorrak")
+    -- Un tiers qui jette dans la fourchette : barré, pas compté
+    fire("CHAT_MSG_SYSTEM", "Greta Coulé rolls 2 (1-3)")
+    assert(#d.rolls == 6 and d.struck[1] and d.struck[1].who == "Greta" and d.struck[1].why == "other", "jet d'un tiers barré")
+    roll("Tournicoti", 1, 3)
+    advance(2)
+    assert(d.state == "finished" and d.loser == "Tournicoti" and d.settled, "fin du duel")
+  end)
+
+  -- Duel en jetons perdu : ligne DL dans le bloc du perso connecté ; elle reste après l'accusé de l'appli et le Ctrl+C, et
+  -- part quand TC la liste (sans faire repartir le perso)
+  case("duel en jetons perdu : ligne DL ; gardée au Ctrl+C et à l'accusé de l'appli, retirée par TC", function()
+    fresh()
+    assert(T.Tokens() == 1000 and T.Tokens("Gorrak") == 1000, "soldes de départ")
+    local d = duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    local e = entry(d.id)
+    assert(e and e.state == "lost" and gorrak.e:Current().result == "won", "perdu chez moi, gagné chez Gorrak")
+    assert(T.Tokens() == 900 and T.Tokens("Gorrak") == 1100, "soldes en jeu : 900 et 1100")
+    local line = dl(d.id) .. "Tournicoti;" .. GUID.me .. ";Gorrak;" .. GUID.gorrak .. ";l;100;1000;ej,2f,1;" .. e.ended
+    assert(#T.Lines() == 1 and table.concat(T.Lines()[1], ";") == line, "T.Lines : " .. table.concat(T.Lines()[1] or {}, ";"))
+    assert(not E.IsSent(c), "le perso a quelque chose à envoyer")
+    -- /reload : bloc de l'appli avec la ligne DL, puis accusé de l'appli : la ligne reste, le perso est à jour
+    ForeverRosterDB.companion.seen = clock
+    fire("PLAYER_LOGOUT")
+    local b
+    for _, x in ipairs(ForeverRosterDB.outbox.blocks) do if x.kind == "frc" and x.key == KEY then b = x end end
+    assert(b and b.text:find("\n" .. line .. "\n", 1, true), "bloc FRC de l'appli avec la ligne DL")
+    ForeverRosterData = { v = 1, at = clock, app = "0.3.1", acks = { [KEY] = b.sig } }
+    ns.Companion.Apply()
+    assert(E.IsSent(c) and E.Build({ all = true }):find("\n" .. line .. "\n", 1, true), "accusé de l'appli : ligne gardée, perso à jour")
+    ForeverRosterDB.companion.seen = nil
+    -- Ctrl+C : la ligne reste, rien de nouveau
+    local text, inc = E.Build({ all = true })
+    assert(text:find("\n" .. line .. "\n", 1, true), "export : ligne DL")
+    E.MarkSent(inc)
+    assert(E.IsSent(c) and E.Build({ all = true }):find("\n" .. line .. "\n", 1, true), "Ctrl+C : ligne gardée, rien de nouveau")
+    -- Le site l'a comptée (TC) : la ligne part, le perso reste à jour, le solde est celui du site
+    frg({ counted = d.id, tb = "Tournicoti+Brindille:900:1,Gorrak:1100:1,Greta:800:2,Brakka:1500:4" })
+    assert(not E.Build({ all = true }):find("\nDL;", 1, true) and #T.Lines() == 0, "TC : ligne retirée")
+    assert(E.IsSent(c), "TC : le perso ne repart pas")
+    assert(entry(d.id).state == "counted" and T.Tokens() == 900, "compté : solde du site")
+  end)
+
+  -- Sans l'appli : TVL en guilde à la fin, à la connexion (40 à 60 s), de nouveau 6 h après ; TVK d'un officier
+  case("sans l'appli : TVL à la fin, à la connexion, après 6 h ; TVK d'un officier : « confié à Brakka »", function()
+    fresh()
+    local n = #sent
+    local d = duel("j", 100, { 523, 87, 1 })
+    advance(5)
+    local e = entry(d.id)
+    local m = since(n, "^TVL;")
+    assert(#m == 1 and m[1].dist == "GUILD" and m[1].msg == Core.LossMessage(e), "TVL en guilde à la fin : " .. tostring(m[1] and m[1].msg))
+    assert(T.StateText(e) == "en attente d'un officier ou de ton export", "état : en attente : " .. T.StateText(e))
+    n = #sent
+    local t0 = clock
+    fire("PLAYER_LOGIN")
+    advance(39)
+    assert(#since(n, "^TVL;") == 0, "pas avant 40 s")
+    advance(21)
+    m = since(n, "^TVL;")
+    assert(#m == 1 and m[1].msg == Core.LossMessage(e) and m[1].t - t0 >= 40 and m[1].t - t0 <= 60, "connexion : TVL de nouveau, 40 à 60 s après")
+    -- TVK d'un simple membre, ou pas chuchoté : ignoré
+    hear("Greta", "TVK;" .. d.id, "WHISPER")
+    hear("Brakka", "TVK;" .. d.id, "GUILD")
+    assert(T.StateText(e) == "en attente d'un officier ou de ton export", "TVK d'un membre ou sur la guilde : ignoré")
+    assert(journalHas("TVK de Greta ignoré"), "journal : TVK d'un membre")
+    hear("Brakka", "TVK;" .. d.id, "WHISPER")
+    assert(T.StateText(e) == "confié à Brakka", "TVK de l'officier : « confié à Brakka » (" .. T.StateText(e) .. ")")
+    -- Connexion moins de 6 h après : rien ; plus de 6 h après, toujours pas compté : de nouveau
+    n = #sent
+    fire("PLAYER_LOGIN")
+    advance(60)
+    assert(#since(n, "^TVL;") == 0, "confié il y a moins de 6 h : pas de TVL")
+    advance(6 * 3600)
+    n = #sent
+    fire("PLAYER_LOGIN")
+    advance(60)
+    assert(#since(n, "^TVL;" .. esc(d.id)) == 1, "6 h sans accusé : TVL de nouveau")
+    -- Un officier annonce son relais (RLY) : seulement les duels pas encore confiés repartent
+    hear("Brakka", "TVK;" .. d.id, "WHISPER")
+    n = #sent
+    hear("Brakka", "RLY;" .. GA, "GUILD")
+    advance(10)
+    assert(#since(n, "^TVL;") == 0, "RLY : duel déjà confié, rien")
+    -- Avec l'appli ici : la ligne DL part par l'appli, pas de TVL à la connexion
+    advance(6 * 3600 + 60)
+    ForeverRosterDB.companion.seen = clock
+    n = #sent
+    fire("PLAYER_LOGIN")
+    advance(60)
+    assert(#since(n, "^TVL;") == 0, "appli ici : pas de TVL")
+    assert(T.StateText(e) == "part au site par ton appli", "état avec l'appli : " .. T.StateText(e))
+    ForeverRosterDB.companion.seen = nil
+    -- Compté par le site : plus de TVL
+    frg({ counted = d.id })
+    n = #sent
+    fire("PLAYER_LOGIN")
+    advance(60)
+    assert(#since(n, "^TVL;") == 0 and T.StateText(entry(d.id)) == "compté par le site", "compté : plus rien")
+  end)
+
+  -- RLY entendu : un duel perdu pas encore confié repart 2 à 6 s après
+  case("sans l'appli : RLY d'un officier, le duel pas encore confié repart", function()
+    fresh()
+    local d = duel("j", 100, { 523, 87, 1 })
+    advance(5)
+    local n = #sent
+    hear("Brakka", "RLY;" .. GA, "GUILD")
+    advance(1.9)
+    assert(#since(n, "^TVL;") == 0, "pas avant 2 s")
+    advance(4.2)
+    assert(#since(n, "^TVL;" .. esc(d.id)) == 1, "RLY : TVL renvoyé")
+    hear("Brakka", "RLY;" .. GA, "GUILD")
+    advance(10)
+    assert(#since(n, "^TVL;") == 1, "au plus une fois par minute")
+  end)
+
+  -- Officier avec l'appli : TVL d'un membre (prénom donné par le jeu, GUID de la liste de guilde) → ligne DL relayée, TVK
+  case("officier avec l'appli : TVL de Greta → ligne DL relayée et TVK ; non-membre, gagnant moi, chuchoté : ignorés", function()
+    fresh({ app = true, officers = "Tournicoti,Brakka" })
+    assert(ns.Relay.Eligible() and ns.Relay.Officer(ForeverRosterDB.groups[GA]), "officier éligible")
+    local id, ended = "Greta0abc1", clock - 30
+    local tvl = "TVL;" .. id .. ";Gorrak;l;100;1000;ej,2f,1;" .. ended
+    local n = #sent
+    hear("Greta", tvl)
+    advance(1)
+    local k = since(n, "^TVK;")
+    assert(#k == 1 and k[1].msg == "TVK;" .. id and k[1].dist == "WHISPER" and k[1].target == "Greta-Forever EU", "TVK chuchoté à Greta-Forever EU")
+    local line = dl(id) .. "Greta;" .. GUID.greta .. ";Gorrak;" .. GUID.gorrak .. ";l;100;1000;ej,2f,1;" .. ended
+    assert(E.Build({ all = true }):find("\n" .. line .. "\n", 1, true), "ligne DL relayée dans le bloc du perso connecté")
+    assert(not E.IsSent(c), "le perso de l'officier a quelque chose à envoyer")
+    assert(journalHas("TVL de Greta gardé"), "journal : gardé")
+    assert(T.Tokens("Greta") == 700 and T.Tokens("Gorrak") == 1100, "soldes des autres : TVL du perdant appliqué")
+    -- Redit (connexion de Greta) : TVK de nouveau, une seule ligne
+    hear("Greta", tvl)
+    advance(1)
+    local _, lines = E.Build({ all = true }):gsub("\nDL;", "")
+    assert(#since(n, "^TVK;") == 2 and lines == 1, "redit : TVK de nouveau, une seule ligne")
+    -- Non-membre du groupe, gagnant moi (règle R4), chuchoté, illisible : ignorés, sans TVK
+    n = #sent
+    hear("Orvane", "TVL;Orvane0x1;Gorrak;l;100;1000;ej,2f,1;" .. ended)
+    hear("Gorrak", "TVL;Gorrak0x2;Tournicoti;l;50;1000;ej,2f,1;" .. ended)
+    hear("Brakka", "TVL;Brakka0x3;Gorrak;l;100;1000;ej,2f,1;" .. ended, "WHISPER")
+    hear("Brakka", "TVL;Brakka0x4;Gorrak;l;100;1000;ej,2f,2;" .. ended)
+    advance(1)
+    assert(#since(n, "^TVK;") == 0, "pas de TVK")
+    local all = E.Build({ all = true })
+    assert(not all:find("Orvane0x1", 1, true) and not all:find("Gorrak0x2", 1, true) and not all:find("Brakka0x3", 1, true) and not all:find("Brakka0x4", 1, true), "pas de ligne DL")
+    assert(journalHas("TVL de Orvane ignoré", "pas dans la liste des membres du groupe") and journalHas("TVL de Gorrak ignoré", "je suis le gagnant"), "journal : refus")
+    -- Ctrl+C : gardée (jusqu'à TC)
+    local _, inc = E.Build({})
+    E.MarkSent(inc)
+    assert(E.IsSent(c) and E.Build({ all = true }):find("\n" .. line .. "\n", 1, true), "Ctrl+C : ligne relayée gardée")
+    -- TC la liste : retirée, le perso ne repart pas
+    frg({ officers = "Tournicoti,Brakka", counted = id })
+    assert(not E.Build({ all = true }):find(id, 1, true) and E.IsSent(c), "TC : ligne relayée retirée sans renvoi")
+    -- Pas d'appli ici : pas de relais
+    ForeverRosterDB.companion.seen = nil
+    n = #sent
+    hear("Greta", "TVL;Greta0abc2;Gorrak;l;100;1000;ej,2f,1;" .. ended)
+    advance(1)
+    assert(#since(n, "^TVK;") == 0 and not E.Build({ all = true }):find("Greta0abc2", 1, true), "sans l'appli : pas de relais")
+  end)
+
+  -- Review Focus 3 : prénom en double dans la guilde
+  case("TB où Gorrak est « Gorrak? » : pas de duel en jetons avec lui, l'or reste possible", function()
+    fresh({ gorrak = "Gorrak?" })
+    assert(T.Tokens("Gorrak") == nil and T.Tokens() == 1000, "pas de solde pour un prénom en double")
+    local d, why = T.Engine():Challenge("Gorrak", 1000, "j", 100)
+    assert(d == nil and why == "notokens", "défi en jetons impossible : " .. tostring(why))
+    -- Son défi en jetons : refusé tout seul
+    assert(gorrak.e:Challenge("Tournicoti", 1000, "j", 100), "défi de Gorrak")
+    pump()
+    assert(gorrak.e:Current().state == "cancelled" and gorrak.e:Current().reason == "notokens" and T.Engine():Current() == nil, "son défi en jetons : refusé (notokens)")
+    advance(61)
+    d = T.Engine():Challenge("Gorrak", 1000, "o", 5)
+    assert(d and d.kind == "o", "en or : possible")
+    T.Engine():Cancel("cancel")
+  end)
+
+  -- Rencontre de boss, chat caché, combat
+  case("rencontre de boss en plein duel : annulé sans perte ; chat caché et combat : pas de défi", function()
+    fresh()
+    local d = duel("j", 100, { 523 })
+    local n = #sent
+    fire("ENCOUNTER_START", 672, "Ragnaros", 9, 40)
+    pump()
+    assert(d.state == "cancelled" and d.reason == "boss", "duel annulé (boss)")
+    assert(#since(n, "^TVX;" .. esc(d.id) .. ";boss$") == 1, "Gorrak prévenu (TVX)")
+    assert(gorrak.e:Current().state == "cancelled" and entry(d.id) == nil and T.Tokens() == 1000, "sans perte")
+    local x, why = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x == nil and why == "boss", "pas de défi pendant la rencontre : " .. tostring(why))
+    fire("ENCOUNTER_END", 672, "Ragnaros", 9, 40, 1)
+    x = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x, "après la rencontre : défi possible")
+    T.Engine():Cancel("cancel")
+    advance(61)
+    -- Chat caché par le jeu (valeur secrète) : pas de défi, un défi reçu est refusé
+    local SECRET = {}
+    issecretvalue = function(v) return v == SECRET end
+    fire("CHAT_MSG_SYSTEM", SECRET)
+    x, why = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x == nil and why == "chat", "chat caché : pas de défi : " .. tostring(why))
+    assert(gorrak.e:Challenge("Tournicoti", 1000, "r"), "défi de Gorrak")
+    pump()
+    assert(gorrak.e:Current().state == "cancelled" and gorrak.e:Current().reason == "chat", "défi reçu pendant que le chat est caché : refusé")
+    issecretvalue = nil
+    advance(61)
+    x = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x, "chat de nouveau lisible : défi possible")
+    T.Engine():Cancel("cancel")
+    advance(61)
+    -- Combat
+    InCombatLockdown = function() return true end
+    x, why = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x == nil and why == "combat", "en combat : pas de défi")
+    InCombatLockdown = function() return false end
+    UnitAffectingCombat = function(u) return u == "player" end
+    x, why = T.Engine():Challenge("Gorrak", 1000, "r")
+    assert(x == nil and why == "combat", "en combat (UnitAffectingCombat) : pas de défi")
+    UnitAffectingCombat = function() return false end
+    -- Option « Recevoir les défis » coupée : défi reçu refusé (off)
+    T.SetOpt("receive", false)
+    assert(gorrak.e:Challenge("Tournicoti", 1000, "r"), "défi de Gorrak")
+    pump()
+    assert(gorrak.e:Current().reason == "off" and T.Opt("receive") == false, "option coupée : refusé")
+    T.SetOpt("receive", nil)
+    assert(T.Opt("receive") == true and T.Opt("spectate") == true and T.Opt("sound") == true and T.Opt("oldMenu") == true, "options par défaut")
+  end)
+
+  -- L'or : « Payer » ouvre l'échange (cible), somme posée à TRADE_SHOW ; payé quand l'échange finit avec la somme
+  case("or perdu : « Payer » → InitiateTrade, SetTradeMoney à TRADE_SHOW ; échange fini avec la somme → payé", function()
+    fresh()
+    local n0 = #sent
+    local traded, money = {}, {}
+    local PM, TM, MONEY = 0, 0, 10000000
+    InitiateTrade = function(u) traded[#traded + 1] = u end
+    SetTradeMoney = function(v) money[#money + 1] = v end
+    GetPlayerTradeMoney, GetTargetTradeMoney, GetMoney = function() return PM end, function() return TM end, function() return MONEY end
+    UnitIsPlayer = function(u) return u == "target" end
+    ERR_TRADE_COMPLETE = "Échange terminé."
+    local d = duel("o", 50, { 523, 87, 1 })
+    advance(3)
+    local debts = T.Debts()
+    assert(#debts == 1 and debts[1].who == "Gorrak" and debts[1].copper == 500000 and debts[1].owe and not debts[1].paid and debts[1].id == d.id, "dette notée : 50 po à Gorrak")
+    local debt = debts[1]
+    local ok, why = T.Pay(debt)
+    assert(not ok and why == "target" and #traded == 0, "sans cible : « cible Gorrak pour ouvrir l'échange »")
+    S.target = "Gorrak"
+    assert(T.Pay(debt) and traded[1] == "target", "Payer : échange ouvert avec la cible")
+    S.npc = "Gorrak"
+    fire("TRADE_SHOW")
+    assert(money[1] == 500000, "somme posée (SetTradeMoney)")
+    -- Échange fermé sans finir : pas payé
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(not debt.paid, "échange annulé : pas payé")
+    -- Fini avec moins que la somme : pas payé
+    fire("TRADE_SHOW")
+    PM = 100000
+    fire("TRADE_MONEY_CHANGED")
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE)
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(not debt.paid, "moins que la somme : pas payé")
+    -- Avec un autre joueur, même avec la somme : pas payé
+    S.npc = "Greta"
+    fire("TRADE_SHOW")
+    PM = 500000
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    fire("TRADE_CLOSED")
+    fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE)
+    advance(2)
+    assert(not debt.paid, "échange avec un autre joueur : pas payé")
+    -- Avec Gorrak et la somme (message de fin après la fermeture) : payé
+    S.npc = "Gorrak"
+    fire("TRADE_SHOW")
+    PM = 500000
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    fire("TRADE_CLOSED")
+    fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE)
+    advance(2)
+    assert(debt.paid, "échange fini avec la somme : payé")
+    -- Gagné : « Gorrak te doit 20 po », payé quand il me donne la somme (sans message de fin : l'or reçu le dit)
+    advance(61)
+    local d2 = duel("o", 20, { 523, 1 })
+    advance(3)
+    local owed
+    for _, x in ipairs(T.Debts()) do if x.id == d2.id then owed = x end end
+    assert(owed and not owed.owe and owed.copper == 200000 and owed.who == "Gorrak", "gagné : Gorrak me doit 20 po")
+    PM, TM = 0, 200000
+    fire("TRADE_SHOW")
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    MONEY = MONEY + 200000
+    fire("TRADE_CLOSED")
+    advance(2)
+    assert(owed.paid, "il m'a donné la somme : payé")
+    -- Payé à la main
+    advance(61)
+    local d3 = duel("o", 7, { 523, 87, 1 })
+    advance(3)
+    local third
+    for _, x in ipairs(T.Debts()) do if x.id == d3.id then third = x end end
+    assert(third and not third.paid and T.MarkPaid(third) and third.paid, "« Payé » à la main")
+    assert(#since(n0, "^TVL;") == 0 and #T.Lines() == 0, "un duel en or ne part jamais au site")
+  end)
+
+  -- « Prévenir » : la zone de saisie s'ouvre en chuchotement, le texte prêt ; rien n'est envoyé
+  case("« Prévenir » ouvre la saisie du chat, n'envoie rien", function()
+    fresh()
+    local tells, inserted, opened = {}, {}, {}
+    local said0 = #said
+    ChatFrame_SendTell = function(name) tells[#tells + 1] = name end
+    ChatEdit_GetActiveWindow = function() return { Insert = function(_, text) inserted[#inserted + 1] = text end } end
+    assert(T.Warn("Gorrak Martel", "Death roll ! /roll 1000 (pour rien)"), "Prévenir")
+    assert(tells[1] == "Gorrak-Martel" and inserted[1] == "Death roll ! /roll 1000 (pour rien)", "chuchotement ouvert, texte prêt")
+    ChatFrame_SendTell, ChatEdit_GetActiveWindow = nil, nil
+    ChatFrame_OpenChat = function(text) opened[#opened + 1] = text end
+    assert(T.Warn("Gorrak Martel", "Death roll ! À toi : /roll 87"), "Prévenir (repli)")
+    assert(opened[1] == "/w Gorrak-Martel Death roll ! À toi : /roll 87", "repli : ChatFrame_OpenChat : " .. tostring(opened[1]))
+    assert(#said == said0, "rien d'envoyé dans le chat")
+  end)
+
+  -- Classement : 10 premiers et ma place ; mon solde = solde du site + mes duels pas encore comptés
+  case("classement : ma place avec MyBalance, le gain de Gorrak vu tout de suite", function()
+    fresh()
+    duel("j", 100, { 523, 87, 1 })
+    advance(3)
+    local top, mine = T.Ranking()
+    assert(#top == 4 and top[1].names[1] == "Brakka" and top[2].names[1] == "Gorrak" and top[2].balance == 1100, "classement : Brakka, Gorrak")
+    assert(mine and mine.rank == 3 and mine.balance == 900 and top[4].names[1] == "Greta", "ma place : 3e, 900")
+    local p = T.Pending()
+    assert(#p == 1 and p[1].state == "lost", "duels pas encore comptés")
+  end)
+
+  -- Tick chaque seconde, seulement pendant un duel ou un défi lancé
+  case("Tick chaque seconde seulement pendant un duel", function()
+    fresh()
+    assert(ticking() == 0, "pas de Tick sans duel")
+    local d = assert(T.Engine():Challenge("Gorrak", 1000, "r"))
+    assert(ticking() == 1, "défi lancé : Tick")
+    advance(61)
+    assert(d.state == "cancelled" and d.reason == "timeout" and ticking() == 0, "défi tombé à 60 s, Tick arrêté")
+    d = duel("r", 0, { 523, 1 })
+    advance(3)
+    assert(d.state == "finished" and d.settled and ticking() == 0, "duel fini et réglé : Tick arrêté")
+  end)
+
+  -- /reload en plein duel : le duel est repris (TVQ, TVS de Gorrak)
+  case("/reload en plein duel : reprise", function()
+    fresh()
+    local d = duel("r", 0, { 523 })
+    T.Reset()
+    local n = #sent
+    fire("PLAYER_LOGIN")
+    pump()
+    assert(#since(n, "^TVQ;" .. esc(d.id) .. "$") == 1, "TVQ à Gorrak")
+    local cur = T.Engine():Current()
+    assert(cur.id == d.id and cur.state == "rolling" and not cur.resume and ticking() == 1, "repris, Tick relancé")
+    roll("Gorrak Martel", 87, 523)
+    assert(#cur.rolls == 2, "jet suivant compté")
+    T.Engine():Cancel("cancel")
+  end)
+
+  -- Connexion avec un autre perso du compte pendant un duel : annulé ici, sans perte
+  case("autre perso du compte : le duel en cours est annulé sans perte", function()
+    fresh()
+    local d = duel("j", 100, { 523 })
+    S.player = "Brindille"
+    T.Reset()
+    fire("PLAYER_LOGIN")
+    local cur = T.Engine():Current()
+    assert(T.Engine().me == "Brindille" and cur.id == d.id and cur.state == "cancelled" and entry(d.id) == nil, "annulé, rien au registre")
+    S.player = "Tournicoti"
+    ForeverRosterDB.chars["Brindille-Forever EU"] = { recipes = {} }
+  end)
+
+  -- Remise en place : files de messages vidées, minuteurs du jeu rendus
+  T.Reset()
+  gorrak = nil
+  advance(700)
+  for _, k in ipairs(GLOBALS) do _G[k] = keep[k] end
+  for _, k in ipairs(DBKEYS) do ForeverRosterDB[k] = keepDB[k] end
+  for k, v in pairs(keepC) do c[k] = v end
+  Sh.random = keepRandom
+  Sh.Reset()
+  T.Reset()
+  assert(#failed == 0, "section 17 (Taverne) :\n  " .. table.concat(failed, "\n  "))
+  local errs = {}
+  for _, l in ipairs(printed) do if l:find("erreur") then errs[#errs + 1] = l end end
+  assert(errors() == errorsBefore and failures == 0, "Taverne sans erreur : " .. tostring(errs[#errs]))
+end
+tavernSim()
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
