@@ -274,6 +274,9 @@ export async function applyDuels(db: Db, uploader: { id: string }, duels: DuelRe
 
     const loser = resolveChar(ctx.chars, d.loser, d.loserGuid), winner = resolveChar(ctx.chars, d.winner, d.winnerGuid);
     const lc = "char" in loser && ctx.members.has(loser.char.userId) ? loser.char : null, wc = "char" in winner && ctx.members.has(winner.char.userId) ? winner.char : null;
+    // Relais d'un officier qui est lui-même le gagnant : un gagnant seul ne peut rien faire compter. Ignoré sans rien écrire
+    // (une ligne de refus bloquerait, par la clé unique (groupe, duel), la confirmation du vrai perdant arrivant par ailleurs).
+    if (!self && wc && wc.userId === uploader.id) { res.ignored.push(d.duelId); continue; }
     const endedMs = d.endedAt * 1000;
     const season = ctx.seasonList.find(s => endedMs >= s.startedAt.getTime() && (!s.endedAt || endedMs < s.endedAt.getTime())) ?? null;
 

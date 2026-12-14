@@ -263,6 +263,16 @@ describe("duels confirmés", () => {
     expect(await rows(g.id)).toHaveLength(0);
   });
 
+  it("un officier qui est le gagnant ne peut pas relayer sa victoire : ignoré sans ligne ; la confirmation du perdant compte ensuite", async () => {
+    const { g, owner, players } = await tavernGuild("OfficierGagnant");
+    const [l] = players as [Player];
+    const d = report(g.id, l, owner);
+    expect(await applyDuels(db(), { id: owner.id }, [d], NOW)).toEqual({ counted: [], refused: [], ignored: [d.duelId] });
+    expect(await rows(g.id)).toHaveLength(0);
+    expect(await applyDuels(db(), { id: l.id }, [d], NOW)).toEqual({ counted: [d.duelId], refused: [], ignored: [] });
+    expect((await rows(g.id))[0]).toMatchObject({ status: "counted", relayedBy: null, winnerUserId: owner.id });
+  });
+
   it("groupe inconnu ou non-membre : ignoré, rien en base", async () => {
     const { g, players } = await tavernGuild("Inconnu");
     const [l, w] = players as [Player, Player];
