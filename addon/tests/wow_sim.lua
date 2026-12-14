@@ -5958,17 +5958,167 @@ end
 -- 14. Notes de strat (1.9.0) : une fiche avec seulement un rappel compte parmi les fiches du raid ; une fiche vide non
 do
   local realCur = RA.Current
-  RA.Current = function() return { bosses = { [1] = { name = "Garr", rows = {}, strat = { "Bannir les adds" } }, [2] = { name = "Vide", rows = {}, strat = {} } } } end
+  RA.Current = function() return { entry = { raid = { id = "r-rappel", time = 0 } }, bosses = { [1] = { name = "Garr", rows = {}, strat = { "Bannir les adds" } }, [2] = { name = "Vide", rows = {}, strat = {} } } } end
   local list = RA.Sheets()
   assert(#list == 1 and list[1].name == "Garr", "fiche avec seulement un rappel : parmi les fiches du raid")
   RA.Current = realCur
 end
+-- 15. Notes de strat (1.9.0, Strat.lua) : fiches de la soirée, ma tâche, fiche affichée, retouche, annonce
+local function stratSim()
+  local RA, S = ns.Raid, ns.Strat
+  assert(S, "module Strat chargé")
+  local keep = { IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, C_ChatInfo = C_ChatInfo,
+    UnitName = UnitName, UnitGUID = UnitGUID, GetServerTime = GetServerTime, time = time, GetTime = GetTime, C_Timer = C_Timer, Current = RA.Current,
+    InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat, UnitIsDead = UnitIsDead, UnitIsGroupLeader = UnitIsGroupLeader,
+    UnitIsGroupAssistant = UnitIsGroupAssistant, versions = RA.versions, SendChatMessage = SendChatMessage }
+  local clock = 1798600000
+  local timers = {}
+  local function advance(sec)
+    clock = clock + sec
+    local due = {}
+    for i = #timers, 1, -1 do if timers[i].at <= clock then due[#due + 1] = table.remove(timers, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.fn() end
+  end
+  time, GetTime, GetServerTime = function() return clock end, function() return clock end, function() return clock end
+  C_Timer = { After = function(delay, fn) timers[#timers + 1] = { at = clock + (delay or 0), fn = fn } end, NewTicker = function() return {} end }
+  InCombatLockdown, UnitAffectingCombat, UnitIsDead, IsInRaid = function() return false end, function() return false end, function() return false end, function() return true end
+  -- Moi (Tournicoti, chef), Gorrak, Lysia (assistante), Vesper, Kaelis, Brakka (sans l'addon)
+  local roster = { { "Tournicoti", 2, 1 }, { "Gorrak", 0, 1 }, { "Lysia", 1, 2 }, { "Vesper", 0, 2 }, { "Kaelis", 0, 3 }, { "Brakka", 0, 3 } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, nil end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  local sent, said, whispers = {}, {}, {}
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function(_, msg, dist) sent[#sent + 1] = { msg = msg, dist = dist } return 0 end }
+  SendChatMessage = function(text, chan, _, target) if chan == "WHISPER" then whispers[#whispers + 1] = { text = text, to = target } else said[#said + 1] = text end end
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
+  local TGT
+  UnitName = function(u) if u == "target" then return TGT end return keep.UnitName(u) end
+  UnitGUID = function(u) if u == "target" and TGT == "Ragnaros" then return "Creature-0-4372-409-2817-11502-00004A1B2C" end return nil end
+  local RID = "5d1e43ea-54e8-4b49-888f-5e19b5754f64"
+  local R8 = RID:sub(1, 8)
+  local function site(v)
+    local gs = assert(ns.Format.ParseFRG(table.concat({ "FRG;1;gs;1;Strat", "R;" .. RID .. ";" .. (clock + 600) .. ";Molten Core;;",
+      "F;" .. RID .. ";1;672;11502;Ragnaros;" .. v, "T;" .. RID .. ";1;Kick;Gorrak,Vesper,Kaelis;;o", "T;" .. RID .. ";1;Tank principal;Gorrak;",
+      "D;" .. RID .. ";1;Fils à la submersion", "F;" .. RID .. ";2;;;Bandalar;" .. v, "T;" .. RID .. ";2;Décurse;Tournicoti;",
+      "F;" .. RID .. ";3;663;12118;Lucifron", "END;1" }, "\n")))
+    return { entry = { raid = { id = RID, time = clock + 600, name = "Molten Core" }, group = gs[1] }, bosses = gs[1].bosses[RID], heals = nil }
+  end
+  local data = site(100)
+  RA.Current = function() return data end
+  ForeverRosterDB.stratEdits = nil
+  S.ResetSession()
+  local function sheetNamed(name) for _, x in ipairs(S.Sheets()) do if x.name == name then return x end end end
+  local function nOf(name) local _, docs = S.Docs() for n, d in pairs(docs) do if d.name == name then return n end end end
+  -- Fiches du raid : celles qui ont du contenu (Lucifron, vide, n'y est pas mais reste dans S.Docs pour être rempli en jeu)
+  assert(sheetNamed("Ragnaros") and sheetNamed("Bandalar") and not sheetNamed("Lucifron") and nOf("Lucifron"), "fiches du raid et boss vide")
+  assert(RA.Sheets()[1] == S.Sheets()[1], "RA.Sheets rend les fiches de la soirée")
+  -- Ma tâche : place dans la rotation, voisins
+  local rag = sheetNamed("Ragnaros")
+  local t = S.Tasks(rag, "Vesper")
+  assert(#t == 1 and t[1].place == 2 and S.TaskText(t[1]) == "Kick : 2e (après Gorrak, puis Kaelis)", "Vesper : 2e de la rotation : " .. tostring(t[1] and S.TaskText(t[1])))
+  local g = S.Tasks(rag, "Gorrak")
+  assert(#g == 2 and S.TaskText(g[1]) == "Kick : 1er (puis Vesper)" and S.TaskText(g[2]) == "Tank principal", "Gorrak : 1er, et tank")
+  assert(S.TaskText(S.Tasks(rag, "Kaelis")[1]) == "Kick : 3e (après Vesper)", "Kaelis : dernier")
+  local plain = { rows = { { label = "Kick", names = { "Gorrak", "Vesper" }, text = "", ordered = false } }, strat = {} }
+  assert(S.TaskText(S.Tasks(plain, "Vesper")[1]) == "Kick", "ligne sans ordre : l'intitulé seul")
+  assert(#S.Tasks(rag, "Lysia") == 0, "pas de tâche")
+  assert(table.concat(RA.MyTasks(rag, "Vesper"), "|") == "Kick : 2e (après Gorrak, puis Kaelis)", "bandeau : place dans la rotation")
+  local lines = RA.SheetLines(rag)
+  assert(lines[1].label == "Kick" and lines[1].value == "1 Gorrak, 2 Vesper, 3 Kaelis" and lines[2].value == "Gorrak", "fiche entière : rotation numérotée")
+  ForeverRosterDB.lang = "en"
+  assert(S.TaskText(S.Tasks(rag, "Vesper")[1]) == "Kick: 2nd (after Gorrak, then Kaelis)", "en anglais")
+  local ords = {}
+  for _, n in ipairs({ 1, 2, 3, 4, 11, 12, 13, 21, 22 }) do ords[#ords + 1] = S.Ordinal(n) end
+  assert(table.concat(ords, ",") == "1st,2nd,3rd,4th,11th,12th,13th,21st,22nd", "rangs en anglais : " .. table.concat(ords, ","))
+  ForeverRosterDB.lang = nil
+  assert(S.Ordinal(1) == "1er" and S.Ordinal(2) == "2e", "rangs en français")
+  -- Fiche affichée : rien, puis boss ciblé, rencontre, choix du chef ; boss sans identifiants reconnu par son nom
+  assert(S.Shown() == nil, "rien d'affiché sans cible ni choix")
+  TGT = "Ragnaros"
+  fire("PLAYER_TARGET_CHANGED")
+  local n, src = S.Shown()
+  assert(n == nOf("Ragnaros") and src == "target", "boss ciblé")
+  fire("ENCOUNTER_START", 672, "Ragnaros", 9, 40)
+  n, src = S.Shown()
+  assert(n == nOf("Ragnaros") and src == "encounter", "rencontre en cours")
+  fire("ENCOUNTER_END", 672, "Ragnaros", 9, 40, 1)
+  TGT = "Bandalar"
+  fire("PLAYER_TARGET_CHANGED")
+  n, src = S.Shown()
+  assert(n == nOf("Bandalar") and src == "target", "boss sans identifiants : reconnu par son nom")
+  TGT = nil
+  S.ResetSession()
+  fire("CHAT_MSG_ADDON", "FRoster", "NB;" .. R8 .. ";p;Bandalar", "RAID", "Lysia")
+  n, src = S.Shown()
+  assert(n == nOf("Bandalar") and src == "leader", "choix d'une assistante")
+  S.ResetSession()
+  -- Retouche : ordre changé, texte nettoyé, envoi NR, réception chez les autres, version du site plus récente
+  local rn = nOf("Ragnaros")
+  S.Move(rn, 1, "Vesper", -1)
+  assert(S.IsChanged(rn, 1, "names") and S.Pending() == 1, "ordre changé : 1 changement")
+  S.SetText(rn, 2, "a;b|c\nd")
+  S.SetStrat(rn, 2, "Reculer avant le knockback")
+  assert(S.Pending() == 3 and S.IsChanged(rn, "strat", 2), "consigne et rappel changés")
+  local s0 = #sent
+  assert(S.Send(), "retouche envoyée")
+  advance(1)
+  local nr, hr = 0, 0
+  for i = s0 + 1, #sent do if sent[i].msg:find("^NR;") then nr = nr + 1 elseif sent[i].msg:find("^HR;") then hr = hr + 1 end end
+  assert(nr >= 1 and hr == 0, "messages NR, aucun HR")
+  rag = sheetNamed("Ragnaros")
+  assert(rag.rows[1].names[1] == "Vesper" and rag.rows[2].text == "a b c d" and rag.strat[2] == "Reculer avant le knockback", "retouche appliquée chez moi, texte nettoyé")
+  -- Chez un autre joueur : la retouche reçue d'une assistante remplace la fiche du site
+  local msgs = {}
+  for i = s0 + 1, #sent do if sent[i].msg:find("^NR;") then msgs[#msgs + 1] = sent[i].msg end end
+  ForeverRosterDB.stratEdits = nil
+  S.ResetSession()
+  assert(sheetNamed("Ragnaros").rows[1].names[1] == "Gorrak", "sans retouche : la fiche du site")
+  for _, m in ipairs(msgs) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  assert(sheetNamed("Ragnaros").rows[1].names[1] == "Vesper" and sheetNamed("Ragnaros").rows[2].text == "a b c d", "retouche reçue d'une assistante")
+  -- Une fiche du site plus récente l'emporte
+  data = site(clock + 100)
+  assert(sheetNamed("Ragnaros").rows[1].names[1] == "Gorrak", "fiche du site plus récente : elle l'emporte")
+  data = site(100)
+  -- Sans droit : rien ne change
+  roster[1][2] = 0
+  S.Move(rn, 1, "Vesper", 1)
+  S.SetText(rn, 2, "rien")
+  assert(S.Pending() == 0, "sans droit : retouche sans effet")
+  roster[1][2] = 2
+  -- Remplacement d'un absent dans toutes les fiches ; boss vide rempli en jeu
+  S.Replace("Kaelis", "Brakka")
+  local _, w = S.Docs()
+  assert(S.Working(rn) and S.Working(rn).rows[1].names[3] == "Brakka", "Kaelis remplacé par Brakka")
+  local ln = nOf("Lucifron")
+  local row = S.AddRow(ln)
+  S.SetLabel(ln, row, "Kick")
+  S.AddName(ln, row, "Gorrak")
+  S.SetOrdered(ln, row, true)
+  assert(S.Send(), "fiches retouchées envoyées")
+  advance(1)
+  assert(sheetNamed("Lucifron") and sheetNamed("Lucifron").rows[1].ordered == true, "boss vide rempli en jeu : parmi les fiches")
+  -- Annonce et chuchotements (ceux qui n'ont pas l'addon et ont une tâche)
+  RA.versions = { Gorrak = { v = "1.9.0" }, Vesper = { v = "1.9.0" } }
+  local rn2 = nOf("Ragnaros")
+  local text = S.AnnounceText(rn2)
+  assert(text:find("^Strat · Ragnaros · Kick : 1 Vesper, 2 Gorrak, 3 Brakka") and text:find("Fils à la submersion", 1, true), "annonce : " .. text)
+  local wt = S.WhisperTexts(rn2)
+  assert(wt.Brakka and wt.Brakka:find("Kick : 3e", 1, true) and not wt.Vesper and not wt.Gorrak and not wt.Kaelis, "chuchotement : seulement Brakka")
+  for name, v in pairs(keep) do
+    if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v else _G[name] = v end
+  end
+  ForeverRosterDB.stratEdits = nil
+  S.ResetSession()
+end
+stratSim()
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",
   "Les Lanternes", "Matériaux", "20 Cuir épais pour la guilde", "Escorte", "Une bière", "Innervation pour Lysia", "Bouclier sur Gorrak",
-  "Décurse le groupe 2" }
+  "Décurse le groupe 2", "Décurse" }
 LOCALE_AUDIT.check("ForeverRoster", FIXTURES)
 print = function(...) io.stdout:write(table.concat({ ... }, " ") .. "\n") end
 print("wow_sim : tout est bon ; partage : vraie signature du site vérifiée (" .. shareChecks .. " fois)")

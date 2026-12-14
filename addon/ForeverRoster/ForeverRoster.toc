@@ -33,6 +33,7 @@ NoteFrame.lua
 RaidDocs.lua
 Heals.lua
 HealsUI.lua
+Strat.lua
 Bis.lua
 Hooks.lua
 Test.lua

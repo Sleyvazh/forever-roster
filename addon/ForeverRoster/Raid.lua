@@ -585,6 +585,8 @@ local function npcOf(unit)
   return nil
 end
 function RA.Sheets()
+  -- Notes de strat (1.9.0) : les fiches de la soirée, retouches du chef comprises
+  if ns.Strat then return ns.Strat.Sheets() end
   local d = RA.Current()
   local out = {}
   for _, s in pairs(d and d.bosses or {}) do if #s.rows > 0 or #(s.strat or {}) > 0 then out[#out + 1] = s end end -- rappel seul (1.9.0)
@@ -626,12 +628,18 @@ end
 function RA.MyTasks(sheet, who)
   who = who or me()
   local out = {}
+  -- Notes de strat (1.9.0) : avec la place dans une rotation (« Kick : 2e (après Gorrak) »)
+  if ns.Strat then
+    for _, t in ipairs(ns.Strat.Tasks(sheet, who)) do out[#out + 1] = ns.Strat.TaskText(t) end
+    return out
+  end
   for _, r in ipairs(sheet.rows) do
     for _, n in ipairs(r.names) do if n == who then out[#out + 1] = r.label ~= "" and r.label or L["ta tâche"] end end
   end
   return out
 end
 function RA.SheetLines(sheet, skipMine)
+  if ns.Strat then return ns.Strat.Lines(sheet) end -- rotation numérotée, puis le rappel (1.9.0)
   local out = {}
   for _, r in ipairs(sheet.rows) do
     local who = table.concat(r.names, ", ")
