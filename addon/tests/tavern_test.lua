@@ -87,15 +87,27 @@ local function World()
       W.tick()
     end
   end
+  -- Avance l'horloge par pas de step secondes (horloge des délais à fractions)
+  function W.runf(seconds, step)
+    for _ = 1, math.floor(seconds / step + 0.5) do
+      W.t = W.t + step
+      W.flush()
+      W.tick()
+    end
+  end
   function W.node(name, full, balances)
     local node = { name = name, full = full or name, events = {}, balances = balances or {}, can = true }
     node.store = {}
     node.deps = {
       me = name,
       now = W.now,
+      serverTime = W.serverTime,
       send = function(msg, dist, target) W.send(node, msg, dist, target) end,
       store = node.store,
-      changed = function(event, x) node.events[#node.events + 1] = { event = event, x = x, t = W.t } end,
+      changed = function(event, x)
+        node.events[#node.events + 1] = { event = event, x = x, t = W.t }
+        if event == "oversize" and not node.oversizeOk then check(false, "message de plus de 255 octets : " .. tostring(x):sub(1, 60)) end
+      end,
       canDuel = function(what) node.asked = what if node.can then return true end return false, node.why end,
       tokens = function(n) return node.balances[n or name] end,
     }
@@ -164,6 +176,7 @@ local function start(W, A, B, from, kind, stake)
   W.run(2) -- le lanceur voit l'accord avant de jeter
   return d and d.id
 end
+local C_SOLO = Core.SOLO
 local DUEL = { { "Vesper", 523 }, { "Gorrak", 87 }, { "Vesper", 12 }, { "Gorrak", 9 }, { "Vesper", 4 }, { "Gorrak", 1 } }
 
 -- 1. Duel en jetons complet : 1000 → 523 → 87 → 12 → 9 → 4 → 1, Gorrak perd
@@ -485,13 +498,13 @@ do
   local W = World()
   local A = W.node("Vesper", "Vesper Ombrelune", { Vesper = 1000, Gorrak = 1000 })
   local d = A.e:Challenge("Gorrak", 100, "j", 50)
+  W.run(2)
+  check(A.e:Current().state == "waiting", "9. en attente à 2 s")
   W.run(1)
-  check(A.e:Current().state == "waiting", "9. en attente à 1 s")
-  W.run(1)
-  check(A.e:Current().state == "cancelled" and A.e:Current().reason == "noaddon", "9. jetons impossibles sans l'addon")
+  check(A.e:Current().state == "cancelled" and A.e:Current().reason == "noaddon", "9. jetons impossibles sans l'addon (plus de 2 s)")
   check(d.oppAddon ~= true, "9. pas d'addon")
   local g = A.e:Challenge("Gorrak", 100, "o", 10)
-  W.run(2)
+  W.run(3)
   check(g.state == "rolling" and g.oppAddon == false, "9. or : joué d'après le chat seul")
   check(W.sent("Vesper", "TVD;") == 1, "9. début annoncé à la guilde")
   W.roll("Vesper", 60, 1, 100)
@@ -502,7 +515,7 @@ do
   check(W.sent("Vesper", "TVJ;") == 0 and W.sent("Vesper", "TVF;") == 0 and W.sent(nil, "TVL;") == 0, "9. aucun message d'addon vers lui, pas de TVL")
   check(Core.MyBalance(1000, 0, ledger(A), nil, W.t) == 1000, "9. l'or ne touche pas aux jetons")
   local r = A.e:Challenge("Gorrak", 50, "r")
-  W.run(2)
+  W.run(3)
   check(r and r.state == "rolling" and r.oppAddon == false and r.stake == 0, "9. pour rien : jouable")
   W.roll("Vesper", 1, 1, 50)
   check(r.state == "finished" and r.loser == "Vesper" and ledger(A)[1].state == "lost" and ledger(A)[1].kind == "r", "9. pour rien : perdu")
@@ -511,16 +524,16 @@ do
   local Old = W.node("Gorrak", "Gorrak", {})
   Old.e.OnMessage = function() end
   local j2 = A.e:Challenge("Gorrak", 100, "j", 50)
-  W.run(2)
+  W.run(3)
   check(j2.state == "cancelled" and j2.reason == "noaddon", "9. ancienne version : traité sans l'addon")
 end
 -- 9b. L'addon répond en retard (après 2 s) à un défi en or : il est prévenu, pas de seconde fenêtre ouverte pour rien
 do
   local W = World()
   local A, B = both(W)
-  W.rule = function(from, _, msg) if from == "Vesper" and msg:sub(1, 4) == "TVI;" then return { 3 } end return { 0 } end
+  W.rule = function(from, _, msg) if from == "Vesper" and msg:sub(1, 4) == "TVI;" then return { 4 } end return { 0 } end
   local g = A.e:Challenge("Gorrak", 100, "o", 10)
-  W.run(4)
+  W.run(5)
   check(g.state == "rolling" and g.oppAddon == false, "9b. parti sans l'addon")
   check(B.e:Current() == nil or B.e:Current().state == "cancelled", "9b. défi en retard fermé chez Gorrak")
   -- Un message de son addon sur ce duel ne lance pas le « jet pas vu » : seul le chat compte
@@ -546,7 +559,7 @@ do
   local C = World()
   local V = C.node("Vesper", "Vesper", { Vesper = 1000 })
   local g = V.e:Challenge("Gorrak", 100, "r")
-  C.run(2)
+  C.run(3)
   check(g.state == "rolling", "10. pour rien, sans l'addon")
   C.run(600)
   check(g.state == "cancelled" and g.reason == "idle", "10. l'autre n'a jamais jeté : annulé")
@@ -710,7 +723,188 @@ do
   check(ledger(B)[1].state == "refused", "15. refusé par le site")
   check(Core.MyBalance(1000, 0, ledger(B), nil, W.t) == 1000, "15. refusé : plus retiré")
   A.e:SetAck({}, {}, W.t) -- l'accusé couvre depuis maintenant : le duel, fini avant <depuis> + 600, n'est plus ajouté (R2)
-  check(ledger(A)[1].state == "unconfirmed", "15. R2 : montré comme pas ajouté")
+  check(ledger(A)[1].state == "won" and ledger(A)[1].r2 == true, "15. R2 : état gardé, montré « pas ajouté »")
+  check(Core.MyBalance(1000, 0, ledger(A), { counted = {}, refused = {}, since = W.t }, W.t) == 1000, "15. R2 : pas ajouté au solde")
+  A.e:SetAck({}, {}, W.t - 14 * 86400)
+  check(ledger(A)[1].state == "won" and ledger(A)[1].r2 == nil, "15. accusé suivant sans R2 : drapeau retiré")
+end
+-- 15b. Une perte jamais envoyée au site, touchée par R2 (TC raccourci) : toujours « lost », donc toujours à envoyer ;
+-- jamais retirée du registre
+do
+  local W = World()
+  local A, B = both(W)
+  local id = start(W, A, B)
+  W.play(1000, DUEL)
+  W.t = W.t + 4 * 86400
+  B.e:SetAck({}, {}, W.t - 4 * 86400 + 100)
+  local e = ledger(B)[1]
+  check(e.id == id and e.state == "lost" and e.r2 == true, "15b. perte touchée par R2 : toujours lost (à envoyer)")
+  check(Core.DuelLine("g", e):sub(1, 5) == "DL;g;", "15b. sa ligne DL se construit")
+  check(Core.MyBalance(1000, 0, ledger(B), { counted = {}, refused = {}, since = W.t - 4 * 86400 + 100 }, W.t) == 1000, "15b. pas retirée du solde (R2)")
+  for _ = 1, 120 do -- 120 duels pour rien contre Thrall (sans l'addon), tous perdus
+    B.e:Challenge("Thrall", 10, "r")
+    W.run(3)
+    W.roll("Gorrak", 1, 1, 10, { "Gorrak" })
+  end
+  local kept, rien = false, 0
+  for _, x in ipairs(ledger(B)) do
+    if x.id == id then kept = true end
+    if x.kind == "r" then rien = rien + 1 end
+  end
+  check(#ledger(B) == 100 and rien == 99 and kept, "15b. registre borné à 100, la perte en attente gardée (" .. #ledger(B) .. ")")
+end
+
+-- 16. TVL du perdant entendu pendant que je suis encore en train de jouer : une seule entrée, solde juste
+do
+  local W = World()
+  local A, B = both(W)
+  start(W, A, B)
+  W.roll("Vesper", 523, 1, 1000)
+  W.run(2)
+  W.rule = function(from) if from == "Vesper" then return {} end return { 0 } end -- Gorrak n'entend plus Vesper
+  W.roll("Gorrak", 1, 1, 523, { "Gorrak" }) -- Vesper ne voit pas encore le 1
+  W.run(30)
+  check(ledger(B)[1] and ledger(B)[1].state == "lost" and W.sent("Gorrak", "TVL;") == 1, "16. Gorrak confirme seul")
+  check(A.e:Current().state == "rolling" and #ledger(A) == 1 and ledger(A)[1].state == "won", "16. Vesper joue encore, le TVL est au registre")
+  W.roll("Gorrak", 1, 1, 523, { "Vesper" }) -- le 1 arrive enfin dans son chat
+  W.run(2)
+  check(#ledger(A) == 1 and ledger(A)[1].state == "won" and ledger(A)[1].fp, "16. une seule entrée")
+  check(A.e:Current().result == "won", "16. duel gagné")
+  check(Core.MyBalance(1000, 0, ledger(A), nil, W.t) == 1200, "16. solde juste (" .. Core.MyBalance(1000, 0, ledger(A), nil, W.t) .. ")")
+  -- Même chose, mais le 1 n'est jamais vu : annulé chez moi, le gain reste (le perdant a confirmé, le site comptera)
+  local W2 = World()
+  local A2, B2 = both(W2)
+  start(W2, A2, B2)
+  W2.roll("Vesper", 523, 1, 1000)
+  W2.run(2)
+  W2.rule = function(from) if from == "Vesper" then return {} end return { 0 } end
+  W2.roll("Gorrak", 1, 1, 523, { "Gorrak" })
+  W2.run(90)
+  check(A2.e:Current().state == "cancelled" and #ledger(A2) == 1 and ledger(A2)[1].state == "won", "16. jet jamais vu : le gain confirmé reste")
+end
+
+-- 17. Others voit aussi mes pertes (mon TVL revient de la guilde et n'est pas lu)
+do
+  local W = World()
+  local A, B = both(W)
+  start(W, A, B)
+  W.play(1000, DUEL)
+  local hb = B.e:Heard()
+  check(#hb == 1 and hb[1].mine and hb[1].from == "Gorrak" and hb[1].loser == "Gorrak" and hb[1].winner == "Vesper", "17. ma perte gardée comme un TVL entendu")
+  local tb = { { names = { "Vesper" }, balance = 1000, duels = 0 }, { names = { "Gorrak" }, balance = 1000, duels = 0 } }
+  local ob, oa = Core.Others(tb, hb, nil), Core.Others(tb, A.e:Heard(), nil)
+  check(ob[1].balance == 1200 and ob[2].balance == 800 and oa[1].balance == 1200 and oa[2].balance == 800, "17. même classement chez le perdant et chez le gagnant")
+  check(hb[1] and Core.DuelLine("g", hb[1]) == Core.DuelLine("g", ledger(B)[1]), "17. même ligne DL")
+end
+
+-- 18. Deux horloges : délais à fractions de seconde (« sans l'addon » strictement après 2 s), heure du serveur en
+-- secondes entières pour l'identifiant et la fin
+do
+  local W = World()
+  W.t = 1790000000.5
+  W.serverTime = function() return 1800000000 + math.floor(W.t - 1790000000) end -- autre échelle, pour la distinguer
+  local A = W.node("Vesper", "Vesper", { Vesper = 1000, Gorrak = 1000 })
+  local d = A.e:Challenge("Gorrak", 100, "j", 50)
+  check(d.id == "Vesper" .. Core.b36(1800000000) .. "1", "18. identifiant : heure du serveur (" .. d.id .. ")")
+  W.runf(2, 0.25)
+  check(d.state == "waiting", "18. pas « sans l'addon » à 2 s pile")
+  W.runf(0.25, 0.25)
+  check(d.state == "cancelled" and d.reason == "noaddon", "18. « sans l'addon » passé 2 s")
+  local g = A.e:Challenge("Gorrak", 100, "o", 5)
+  W.runf(2.5, 0.25)
+  W.runf(0.75, 0.25)
+  W.roll("Vesper", 1, 1, 100)
+  check(ledger(A)[1].ended == W.serverTime() and ledger(A)[1].ended == math.floor(ledger(A)[1].ended), "18. fin en secondes entières du serveur")
+  check(g.tEnd == W.t, "18. délais sur l'horloge à fractions")
+  -- Sans deps.serverTime : floor(now())
+  local W2 = World()
+  W2.t = 1790000000.75
+  local V = W2.node("Vesper", "Vesper", {})
+  check(V.e:Challenge("Gorrak", 100, "r").id == "Vesper" .. Core.b36(1790000000) .. "1", "18. sans serverTime : floor(now())")
+end
+
+-- 19. Message de plus de 255 octets : pas envoyé, et visible (événement « oversize »)
+do
+  local W = World()
+  local A = W.node("Vesper", "Vesper", {})
+  A.oversizeOk = true
+  A.e:Challenge(string.rep("G", 250), 100, "r")
+  W.run(3)
+  check(events(A, "oversize") == 1 and W.sent("Vesper", "TVD;") == 0, "19. TVD trop long : pas envoyé, signalé")
+end
+
+-- 20. Empreinte de l'autre (TVF) arrivée avant le dernier jet, qui est vu dans le délai : réglé normalement
+do
+  local W = World()
+  local A, B = both(W)
+  start(W, A, B)
+  W.play(1000, { { "Vesper", 523 }, { "Gorrak", 87 }, { "Vesper", 12 }, { "Gorrak", 9 }, { "Vesper", 4 } })
+  W.roll("Gorrak", 1, 1, 4, { "Gorrak" })
+  W.run(3)
+  check(A.e:Current().state == "rolling" and A.e:Current().theirFp, "20. Vesper a l'empreinte, pas encore le 1")
+  W.roll("Gorrak", 1, 1, 4, { "Vesper" })
+  check(ledger(A)[1].state == "won" and ledger(B)[1].state == "lost" and W.sent("Gorrak", "TVL;") == 1, "20. réglé dès que le 1 est vu")
+  check(W.t - B.e:Current().tEnd < C_SOLO and events(A, "unseen") == 0, "20. sans attendre 30 s, sans alerte")
+end
+
+-- 21. Le lanceur annule pendant que l'accord (TVA;1) est en route
+do
+  local W = World()
+  local A, B = both(W)
+  W.rule = function(from, _, msg) if from == "Gorrak" and msg:sub(1, 4) == "TVA;" then return { 1 } end return { 0 } end
+  A.e:Challenge("Gorrak", 1000, "j", 200)
+  W.run(2)
+  check(A.e:Current().state == "waiting" and B.e:Current().state == "invited", "21. défi reçu")
+  B.e:Accept()
+  check(A.e:Cancel("cancel"), "21. le lanceur annule")
+  W.run(70)
+  check(A.e:Current().state == "cancelled" and B.e:Current().state == "cancelled", "21. annulé des deux côtés")
+  check(W.sent("Vesper", "TVD;") == 0 and #ledger(A) == 0 and #ledger(B) == 0, "21. jamais commencé")
+end
+
+-- 22. /reload pile sur le dernier jet
+do
+  -- a. Le perdant recharge juste après avoir vu son 1 : son empreinte et celle de l'autre se perdent ; au retour, TVQ
+  local W = World()
+  local A, B = both(W)
+  start(W, A, B)
+  W.play(1000, { { "Vesper", 523 }, { "Gorrak", 87 }, { "Vesper", 12 }, { "Gorrak", 9 }, { "Vesper", 4 } })
+  B.e:OnChatRoll("Gorrak", 1, 1, 4)
+  W.down.Gorrak = true
+  W.flush()
+  A.e:OnChatRoll("Gorrak", 1, 1, 4)
+  W.run(4)
+  W.down.Gorrak = false
+  W.reload(B)
+  B.e:Restore()
+  W.flush()
+  check(ledger(B)[1] and ledger(B)[1].state == "lost" and W.sent("Gorrak", "TVL;") == 1, "22a. le perdant confirme au retour")
+  check(ledger(A)[1] and ledger(A)[1].state == "won" and #ledger(A) == 1, "22a. le gagnant : won")
+  -- b. Le gagnant recharge au moment du 1 (il ne le voit pas) : suites différentes, annulé sans perte
+  local W2 = World()
+  local A2, B2 = both(W2)
+  start(W2, A2, B2)
+  W2.play(1000, { { "Vesper", 523 }, { "Gorrak", 87 }, { "Vesper", 12 }, { "Gorrak", 9 }, { "Vesper", 4 } })
+  W2.down.Vesper = true
+  W2.roll("Gorrak", 1, 1, 4, { "Gorrak" })
+  W2.run(4)
+  W2.down.Vesper = false
+  W2.reload(A2)
+  A2.e:Restore()
+  W2.flush()
+  check(A2.e:Current().state == "cancelled" and B2.e:Current().state == "cancelled", "22b. annulé des deux côtés")
+  W2.run(120)
+  check(W2.sent(nil, "TVL;") == 0 and #ledger(A2) == 0 and #ledger(B2) == 0, "22b. sans perte")
+end
+
+-- 23. Heard() oublie les TVL de plus de 14 jours sans attendre un Tick
+do
+  local W = World()
+  local M = W.node("Mirelle", "Mirelle", {})
+  M.e:OnMessage("Gorrak", split("TVL;Vesperab1;Vesper;w;100;1000;ej,1;" .. W.t), "GUILD")
+  check(#M.e:Heard() == 1, "23. TVL entendu")
+  W.t = W.t + 14 * 86400 + 1
+  check(#M.e:Heard() == 0, "23. oublié au bout de 14 jours")
 end
 
 if failures > 0 then

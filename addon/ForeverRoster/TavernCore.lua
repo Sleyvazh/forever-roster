@@ -180,6 +180,7 @@ end
 -- Soldes des autres : chaque joueur de TB ({ names, balance, duels, dup }), plus les duels annoncés à la guilde par leur
 -- perdant (TVL entendus, engine:Heard()) pas encore dans l'accusé. Un TVL compte seulement s'il vient du perdant
 -- (expéditeur donné par le jeu, `from`), entre deux joueurs différents de TB sans prénom en double. Renvoie une copie.
+-- Mes pertes y sont aussi (engine:Heard()) : pour mon propre solde, Tavern.lua remplace mon entrée par MyBalance.
 function C.Others(tb, heard, ack)
   local counted, refused, since = sets(ack)
   local out, byName = {}, {}
@@ -246,7 +247,10 @@ local E = {}
 E.__index = E
 
 -- deps.store (sauvegardé tel quel) : cur (duel en cours ou dernier duel), ledger (registre des duels finis, du plus ancien
--- au plus récent), heard (TVL entendus, par duel), seen (défis déjà vus, par duel), seq (compteur des identifiants)
+-- au plus récent), heard (TVL entendus, par duel), seen (défis déjà vus, par duel), seq (compteur des identifiants).
+-- Deux horloges, à la même échelle (secondes Unix du serveur : les délais d'un duel sont sauvegardés et doivent tenir
+-- après un /reload ou une reconnexion) : deps.now() pour les délais, fractions de seconde permises ; deps.serverTime()
+-- en secondes entières pour l'identifiant, la fin d'un duel (DL, TVL) et l'âge du registre (sans elle : floor(now())).
 function C.New(deps)
   local store = deps.store or {}
   store.seq = store.seq or 0
@@ -257,8 +261,16 @@ function C.New(deps)
 end
 
 function E:now() return self.deps.now() end
+function E:serverTime()
+  if self.deps.serverTime then return floor(self.deps.serverTime()) end
+  return floor(self.deps.now())
+end
 function E:emit(event, x) if self.deps.changed then self.deps.changed(event, x) end end
-function E:send(m, dist, target) if #m <= C.MAX_BYTES then self.deps.send(m, dist, target) end end
+-- Un message de plus de 255 octets ne part pas (le jeu le refuserait) : événement « oversize » pour le voir
+function E:send(m, dist, target)
+  if #m > C.MAX_BYTES then return self:emit("oversize", m) end
+  self.deps.send(m, dist, target)
+end
 function E:whisper(d, m) self:send(m, "WHISPER", d.to) end
 function E:can(what)
   if not self.deps.canDuel then return true end
@@ -311,9 +323,9 @@ function E:Challenge(opp, start, kind, stake)
   local store = self.store
   store.seq = store.seq + 1
   local letters = self.me:gsub("[^A-Za-z]", ""):sub(1, 12)
-  local id = (letters ~= "" and letters or "x") .. b36(t) .. b36(store.seq)
+  local id = (letters ~= "" and letters or "x") .. b36(self:serverTime()) .. b36(store.seq)
   local d = newDuel(id, self.me, name, self.me, opp, start, kind, stake, "waiting", t)
-  store.cur, store.seen[id] = d, t
+  store.cur, store.seen[id] = d, self:serverTime()
   self:whisper(d, msg("TVI", id, start, kind, stake))
   self:emit("waiting", d)
   return d
@@ -375,13 +387,15 @@ function E:Turn()
 end
 -- Registre des duels finis, du plus récent au plus ancien
 function E:Ledger()
-  self:age(self:now())
+  self:age()
   local out, L = {}, self.store.ledger
   for i = #L, 1, -1 do out[#out + 1] = L[i] end
   return out
 end
--- TVL entendus (pas encore vieux de 14 jours) : Core.Others, et relais d'officier (Tavern.lua)
+-- TVL entendus (pas encore vieux de 14 jours), et mes propres pertes en jetons (mine = true, pas à relayer : elles
+-- partent déjà par ma ligne DL) : Core.Others, et relais d'officier (Tavern.lua)
 function E:Heard()
+  self:age()
   local out = {}
   for _, r in pairs(self.store.heard) do out[#out + 1] = r end
   table.sort(out, function(x, y) return x.ended < y.ended end)
@@ -396,31 +410,33 @@ function E:Watching()
 end
 
 -- Accusé du site (TC) : comptés, refusés, et l'instant depuis lequel il est complet. Un duel fini avant <depuis> + 600 s
--- et absent de l'accusé ne sera jamais ajouté (R2) : montré « unconfirmed ».
+-- et absent de l'accusé n'est jamais ajouté au solde (R2 : il est peut-être déjà dans TB) : il garde son état (une perte
+-- reste à envoyer au site), avec e.r2 = true pour l'afficher « pas ajouté ».
 function E:SetAck(counted, refused, since)
   counted, refused, since = counted or {}, refused or {}, tonumber(since)
   local changed = false
   for _, e in ipairs(self.store.ledger) do
     if e.kind == "j" and e.state ~= "counted" and e.state ~= "refused" then
-      local s = e.state
+      local s, r2 = e.state, nil
       if counted[e.id] then s = "counted"
       elseif refused[e.id] then s = "refused"
-      elseif since and e.ended < since + C.SKEW and WAITING[s] then s = "unconfirmed" end
-      if s ~= e.state then e.state, changed = s, true end
+      elseif since and e.ended < since + C.SKEW and WAITING[s] then r2 = true end
+      if s ~= e.state or r2 ~= e.r2 then e.state, e.r2, changed = s, r2, true end
     end
   end
   if changed then self:emit("ledger") end
 end
 
 -- Registre : 14 jours sans accusé → unconfirmed ; TVL entendus, défis vus et duels suivis oubliés avec le temps
-function E:age(t)
+function E:age()
+  local st, t = self:serverTime(), self:now()
   local changed = false
   for _, e in ipairs(self.store.ledger) do
-    if e.kind == "j" and WAITING[e.state] and t - e.ended > C.ACK then e.state, changed = "unconfirmed", true end
+    if e.kind == "j" and WAITING[e.state] and st - e.ended > C.ACK then e.state, changed = "unconfirmed", true end
   end
   if changed then self:emit("ledger") end
-  for id, r in pairs(self.store.heard) do if t - r.ended > C.ACK then self.store.heard[id] = nil end end
-  for id, at in pairs(self.store.seen) do if t - at > 86400 then self.store.seen[id] = nil end end
+  for id, r in pairs(self.store.heard) do if st - r.ended > C.ACK then self.store.heard[id] = nil end end
+  for id, at in pairs(self.store.seen) do if st - at > 86400 then self.store.seen[id] = nil end end
   for id, w in pairs(self.watch) do
     if (w.state == "finished" and t - w.last > 30) or t - w.last > C.IDLE then self.watch[id] = nil end
   end
@@ -450,12 +466,19 @@ function E:cancel(d, reason, notify)
   self:emit("cancelled", d)
 end
 
+-- Une seule entrée par duel. Déjà là (TVL du perdant entendu avant que je voie la fin) : son état l'emporte (won, ou celui
+-- de l'accusé), sauf une perte vue dans mon chat (ma propre confirmation) ; renvoie l'entrée et true.
 function E:record(d, state)
   local values = {}
   for i, r in ipairs(d.rolls) do values[i] = r.v end
   local e = { id = d.id, kind = d.kind, a = d.a, b = d.b, opp = d.opp, start = d.start, stake = d.stake, rolls = values,
-    n = #values, loser = d.loser, winner = d.winner, lw = (d.a == d.loser) and "l" or "w", ended = floor(d.tEnd),
+    n = #values, loser = d.loser, winner = d.winner, lw = (d.a == d.loser) and "l" or "w", ended = d.ended or floor(d.tEnd),
     fp = d.fp, state = state }
+  local old = self:entry(d.id)
+  if old then
+    if state == "lost" then for k, v in pairs(e) do old[k] = v end else old.fp = d.fp end
+    return old, true
+  end
   self.store.ledger[#self.store.ledger + 1] = e
   self:trim()
   return e
@@ -476,8 +499,14 @@ function E:settle(d, agreed)
     return
   end
   d.settled, d.result = true, state
-  local e = self:record(d, state)
-  if lost and d.kind == "j" then self:send(C.LossMessage(e), "GUILD") end
+  local e, known = self:record(d, state)
+  if known and not lost then d.result = "won" end -- le perdant a déjà confirmé
+  if lost and d.kind == "j" then
+    -- ma perte compte aussi dans les soldes des autres que je vois (Others) : gardée comme un TVL entendu
+    self.store.heard[e.id] = { id = e.id, from = self.me, sender = self.deps.me, loser = self.me, winner = e.winner,
+      lw = e.lw, stake = e.stake, start = e.start, rolls = e.rolls, n = e.n, ended = e.ended, at = e.ended, mine = true }
+    self:send(C.LossMessage(e), "GUILD")
+  end
   self:emit("settled", d)
 end
 
@@ -488,7 +517,11 @@ function E:contest(d, quiet)
     if e and e.state == "pending" then e.state = "contested" end
   else
     d.settled = true
-    self:record(d, "contested")
+    local e, known = self:record(d, "contested")
+    if known and e.state ~= "contested" then -- le perdant a déjà confirmé (TVL entendu) : le site le comptera
+      d.state, d.result = "finished", "won"
+      return self:emit("settled", d)
+    end
   end
   d.result = "contested"
   if not quiet then self:whisper(d, msg("TVX", d.id, "contested")) end
@@ -503,7 +536,7 @@ function E:finish(d)
   local last = d.rolls[#d.rolls]
   d.state, d.loser = "finished", last.who
   d.winner = (last.who == d.a) and d.b or d.a
-  d.tEnd = self:now()
+  d.tEnd, d.ended = self:now(), self:serverTime()
   d.fp = C.Fingerprint(d)
   d.unseen, d.waitEnd, d.alerted = {}, nil, nil
   self:emit("end", d)
@@ -571,13 +604,13 @@ function E:Tick()
   if d then self:tickDuel(d, t) end
   if not self.agedAt or t - self.agedAt >= 60 then
     self.agedAt = t
-    self:age(t)
+    self:age()
   end
 end
 
 function E:tickDuel(d, t)
   if d.state == "waiting" then
-    if d.oppAddon == nil and t - d.t0 >= C.NOADDON then
+    if d.oppAddon == nil and t - d.t0 > C.NOADDON then
       -- pas d'addon en face : jetons impossibles ; or et pour rien d'après le chat seul. TVX ferme un défi arrivé en retard.
       if d.kind == "j" then return self:cancel(d, "noaddon", true) end
       self:whisper(d, msg("TVX", d.id, "noaddon"))
@@ -615,6 +648,9 @@ end
 function E:Restore()
   local d = self.store.cur
   if not d then return end
+  local t = self:now()
+  for _, k in ipairs({ "t0", "tStart", "tLast", "tEnd", "waitEnd", "behind" }) do if d[k] and d[k] > t then d[k] = t end end
+  for _, u in ipairs(d.unseen or {}) do if u.at > t then u.at = t end end
   if d.state == "invited" then
     self:whisper(d, msg("TVR", d.id, "reload"))
     return self:cancel(d, "reload")
@@ -647,7 +683,7 @@ function H.TVI(self, from, sender, f)
     return
   end
   if self.store.seen[id] then return end -- défi déjà réglé (message en retard ou en double)
-  self.store.seen[id] = self:now()
+  self.store.seen[id] = self:serverTime()
   local start, kind = int(f[3], C.MIN_START, C.MAX_START), f[4]
   local stake = kind == "r" and 0 or int(f[5], 1, C.MAX_STAKE)
   local function no(why) self:send(msg("TVR", id, why), "WHISPER", sender) end
@@ -717,7 +753,7 @@ function H.TVX(self, from, sender, f)
       self:emit("ledger", e)
     end
   elseif validId(id) and not self.store.seen[id] then
-    self.store.seen[id] = self:now() -- un défi qui arriverait après (message en retard) est déjà fermé
+    self.store.seen[id] = self:serverTime() -- un défi qui arriverait après (message en retard) est déjà fermé
   end
 end
 
@@ -825,7 +861,7 @@ function H.TVL(self, from, sender, f, dist)
   if known and not ((from == known.a and winner == known.b) or (from == known.b and winner == known.a)) then return end
   if self.store.heard[id] then return end
   local rec = { id = id, from = from, sender = sender, loser = from, winner = winner, lw = lw, stake = stake, start = start,
-    rolls = values, n = n, ended = ended, at = self:now() }
+    rolls = values, n = n, ended = ended, at = self:serverTime() }
   self.store.heard[id] = rec
   if winner == self.me then self:confirmed(rec) end
   self:emit("heard", rec)
