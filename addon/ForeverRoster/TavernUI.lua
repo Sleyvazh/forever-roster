@@ -152,13 +152,31 @@ local function editBox(parent, w, max)
   e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   return e
 end
--- Fenêtre du site (Kit) à sa place, avec une étiquette dorée à droite du titre (enjeu, « défi »)
-local function window(name, w, h, point)
-  local f = K.window(name, "", w, h, ICON)
+-- Fenêtre du site (Kit) à sa place, avec une étiquette dorée à droite du titre (enjeu, « défi ») ; noEscape : hors de
+-- UISpecialFrames (fenêtre du duel : Échap ne la ferme pas, elle porte le bouton sécurisé)
+local function window(name, w, h, point, noEscape)
+  local f = K.window(name, "", w, h, ICON, noEscape)
   f:ClearAllPoints() f:SetPoint(point[1], point[2], point[3], point[4], point[5])
   f.tag = fs(f, "GameFontHighlightSmall", "RIGHT")
   f.tag:SetPoint("TOPRIGHT", -38, -8) f.tag:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
   return f
+end
+-- Bouton placé par rapport à sa fenêtre ; son rectangle est gardé (b.rect) pour vérifier hors jeu que rien ne se chevauche
+local function place(b, point, x, y, w)
+  b:ClearAllPoints() b:SetPoint(point, x, y) b:SetSize(w, K.tall(22))
+  b.rect = { point, x, y, w, K.tall(22) }
+end
+-- Lien à la largeur de son texte, centré sous le cadran (loin des boutons du pied)
+local LINK_Y = -258
+local function fitLink(b, text)
+  b:SetText(text)
+  local f = b.GetFontString and b:GetFontString()
+  local tw = f and f.GetStringWidth and f:GetStringWidth()
+  if type(tw) ~= "number" or tw <= 0 then
+    local plain = text:gsub("[\128-\191]", "") -- un caractère par lettre accentuée
+    tw = 7 * #plain
+  end
+  place(b, "TOP", 0, LINK_Y, math.ceil(tw) + 10)
 end
 local function play(key)
   if not T.Opt("sound") or type(PlaySound) ~= "function" or type(SOUNDKIT) ~= "table" then return end
@@ -400,8 +418,8 @@ function paintDuel(w)
   local debt = ended and d.state == "finished" and d.kind == "o" and not d.trial and debtOf(d)
   if ended then restyle(w.primary, d.trial and L["Rejouer"] or L["Revanche"], true) w.primary:Show() else w.primary:Hide() end
   if debt then restyle(w.pay, L("Payer %s", L("%s po", num(debt.copper / 10000))), true) w.pay.debt = debt w.pay:Show() else w.pay.debt = false w.pay:Hide() end
-  if ACTIVE[d.state] then w.link:SetText(L["Annuler le duel"]) w.link.later = false w.link:Show()
-  elseif debt then w.link:SetText(L["Plus tard"]) w.link.later = true w.link:Show()
+  if ACTIVE[d.state] then fitLink(w.link, L["Annuler le duel"]) w.link.later = false w.link:Show()
+  elseif debt then fitLink(w.link, L["Plus tard"]) w.link.later = true w.link:Show()
   else w.link:Hide() end
   -- Sous 20 : le cadre pulse en rouge tant que le duel continue
   local last = d.rolls[D.shown]
@@ -450,13 +468,20 @@ local function onUpdate(w, dt)
     if w.bot >= 0.8 then w.bot = false trialRoll(w) end
   end
 end
+-- Bouton sécurisé au-dessus du bouton visible (niveau recalculé après chaque passage au premier plan), hors combat
+local function relevel(w)
+  if combat() then return end
+  local level = w.rollVis.GetFrameLevel and w.rollVis:GetFrameLevel()
+  if type(level) == "number" then w.roll:SetFrameLevel(level + 3) end
+end
 -- Une erreur dans l'animation : elle s'arrête (pas une erreur à chaque image) jusqu'au prochain affichage
 local function update(self, dt) if not ns.safe(N("taverne"), onUpdate, self, dt) then self:SetScript("OnUpdate", nil) end end
 
 local function duelWindow()
   if W.duel then return W.duel end
-  local w = window("ForeverRosterDuel", 400, 360, { "CENTER", UIParent, "CENTER", 0, 60 })
+  local w = window("ForeverRosterDuel", 400, 384, { "CENTER", UIParent, "CENTER", 0, 60 }, true)
   W.duel = w
+  w.size = { 400, 384 }
   -- État (jamais nil sur un cadre) : duel affiché, mannequin, tremblement, cadre tendu, Lancer grisé, attribut posé, fin vue
   w.d, w.bot, w.shakeT, w.base, w.tense, w.greyed, w.rollN, w.seenEnd, w.pulse = false, false, false, false, false, false, false, false, 0
   w.red = K.edges(w, REDC, "OVERLAY") -- bord rouge qui pulse sous 20
@@ -484,26 +509,29 @@ local function duelWindow()
   w.msg = fs(w) w.msg:SetPoint("BOTTOMLEFT", 16, 50) w.msg:SetWidth(368)
   -- Lancer : le bouton qu'on voit (et qui jette pour l'essai) ; par-dessus, le bouton sécurisé du jeu (« /roll 1 N »)
   w.rollVis = sbtn(w, 150, "", true, function() if w.d and w.d.trial and turnOf(w.d) == w.d.a and not w.dial:Busy() then trialRoll(w) end end)
-  w.rollVis:SetPoint("BOTTOMRIGHT", -14, 14)
+  place(w.rollVis, "BOTTOMRIGHT", -14, 14, 150)
+  -- Ancré à la fenêtre (pas au bouton visible, qui deviendrait protégé), au même endroit, au-dessus
   w.roll = CreateFrame("Button", nil, w, "SecureActionButtonTemplate")
-  w.roll:SetAllPoints(w.rollVis)
-  local level = w.rollVis.GetFrameLevel and w.rollVis:GetFrameLevel()
-  if type(level) == "number" then w.roll:SetFrameLevel(level + 3) end
+  place(w.roll, "BOTTOMRIGHT", -14, 14, 150)
+  relevel(w)
+  if w.HookScript then w:HookScript("OnMouseDown", function() relevel(w) end) end -- après le « premier plan » du Kit
   if w.roll.RegisterForClicks then w.roll:RegisterForClicks("AnyUp", "AnyDown") end
   w.roll:SetAttribute("type", "macro")
   local hl = w.roll:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() K.solid(hl, C.ink, 0.12)
   w.roll:Hide()
   w.warn = sbtn(w, 150, "", false, function() if w.d then T.Warn(w.d.to or w.d.opp, warnText(w.d)) end end)
-  w.warn:SetPoint("BOTTOMRIGHT", -172, 14)
+  place(w.warn, "BOTTOMRIGHT", -172, 14, 150)
   w.primary = sbtn(w, 130, "", true, function()
     local d = w.d
     if not d then return end
     if d.trial then TU.Trial() else TU.OpenChallenge(d.to or d.opp, { start = d.start, kind = d.kind, stake = d.stake }) end
   end)
-  w.primary:SetPoint("BOTTOMRIGHT", -14, 14)
+  place(w.primary, "BOTTOMRIGHT", -14, 14, 130)
   w.pay = sbtn(w, 130, "", true, function(self) if self.debt then pay(self.debt) end end)
-  w.pay:SetPoint("BOTTOMRIGHT", -152, 14) w.pay.debt = false
-  w.link = K.linkButton(w) w.link:SetWidth(140) w.link:SetPoint("BOTTOMLEFT", 10, 14) w.link.later = false
+  place(w.pay, "BOTTOMRIGHT", -152, 14, 130) w.pay.debt = false
+  -- « Annuler le duel » / « Plus tard » : un lien sous le cadran, hors de la rangée des boutons
+  w.link = K.linkButton(w) w.link.later = false
+  fitLink(w.link, L["Annuler le duel"])
   w.link:SetScript("OnClick", function(self) if self.later then w:Hide() else cancel(w) end end)
   return w
 end
@@ -525,9 +553,15 @@ function TU.ShowDuel(d)
   end
   w:SetScript("OnUpdate", update)
   paintDuel(w)
-  if not w:IsShown() then K.front(w) w:Show() end
+  if not w:IsShown() then K.front(w) relevel(w) w:Show() end
   if not ACTIVE[d.state] and not w.dial:Busy() then w.seenEnd = d.id end
   return w
+end
+-- Mon duel en cours (défi lancé ou jets), ou nil
+local function running()
+  local E = T.Engine()
+  local cur = E and E:Current()
+  return (cur and ACTIVE[cur.state]) and cur or nil
 end
 local function refreshDuel(d, jump)
   local w = W.duel
@@ -540,6 +574,7 @@ end
 function TU.Trial()
   if combat() then return say(L("Death roll : %s.", reason("combat"))) end
   local E = T.Engine()
+  if running() then return TU.ShowDuel(running()) end
   if E and E:busy() then return say(L("Death roll : %s.", reason("busy"))) end
   local my = me()
   return TU.ShowDuel({ id = "essai", trial = true, a = my, b = L["Mannequin"], opp = L["Mannequin"], start = tonumber(opts().start) or 1000,
@@ -613,10 +648,11 @@ end
 -- Fenêtre « Défier <nom> ». name : nom donné par le jeu (clic droit, cible, groupe, liste de guilde) ; nil : ma cible.
 -- preset (Revanche) : { start, kind, stake }.
 function TU.OpenChallenge(name, preset)
+  if combat() then return say(L("Death roll : %s.", reason("combat"))) end
+  if running() then return TU.ShowDuel(running()) end -- un seul duel à la fois : celui en cours (fenêtre fermée par Échap)
   name = ns.str(name) or playerName("target")
   if not name or name == "" then return say(L["Joueur introuvable : cible-le d'abord."]) end
   if first(name) == first(me()) then return say(L("Death roll : %s.", reason("self"))) end
-  if combat() then return say(L("Death roll : %s.", reason("combat"))) end
   local f, o = challengeWindow(), opts()
   preset = preset or {}
   f.name = name
@@ -653,7 +689,7 @@ function TU.Command(msg)
   local arg = (ns.text(msg):gsub("^%s+", ""):gsub("%s+$", ""))
   local low = arg:lower()
   if low == "essai" or low == "trial" or low == "test" then return TU.Trial() end
-  if arg == "" then return TU.OpenChallenge() end
+  if arg == "" or running() then return TU.OpenChallenge() end
   local name = TU.Resolve(arg)
   if not name then return say(L["Joueur introuvable : cible-le d'abord."]) end
   return TU.OpenChallenge(name)
@@ -750,7 +786,7 @@ local function seasonText(tv)
   local n, start = tonumber(tv.season) or 1, tonumber(tv.seasonStart)
   if not start then return L("Saison %d", n) end
   local t = date("*t", start)
-  return L("Saison %d, depuis le %d %s", n, t.day, L[MONTHS[t.month]])
+  return L("Saison %d, depuis le %s %s", n, t.day == 1 and L["1er"] or tostring(t.day), L[MONTHS[t.month]])
 end
 local function dayText(at)
   at = tonumber(at)
@@ -780,7 +816,7 @@ local function duelLine(e)
   return table.concat(parts, " · ")
 end
 function TU.TabModel()
-  local m = { duels = {}, debts = {}, ranking = {} }
+  local m = { duels = {}, debts = {}, ranking = {}, running = running() ~= nil }
   local g = T.Group()
   local tv = g and g.tavern
   m.balance = tv and T.Tokens() or nil
@@ -880,6 +916,7 @@ function TU.RefreshTab(p)
   p.balance:SetText(m.balance and num(m.balance) or "")
   p.unit:SetText(m.balance and L["jetons"] or "")
   p.grant:SetText(m.grant or "") p.season:SetText(m.season or "") p.off:SetText(m.off or "")
+  restyle(p.challenge, m.running and L["Reprendre le duel"] or L["Défier ma cible"], true)
   if not (p.start.HasFocus and p.start:HasFocus()) then p.start:SetText(tostring(o.start or 1000)) end
   if not (p.stake.HasFocus and p.stake:HasFocus()) then p.stake:SetText(tostring(o.stake or 100)) end
   local rows = p.list

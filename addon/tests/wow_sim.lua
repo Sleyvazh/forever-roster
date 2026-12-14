@@ -6448,7 +6448,7 @@ local function tavernSim()
     o = o or {}
     local lines = { "FRG;1;" .. GA .. ";" .. clock .. ";Les Veilleurs", "R;7b2e4f10-0000-4000-8000-0000000000c1;0;Onyxia;;;journal", "O;" .. (o.officers or "Brakka") }
     if not o.off then
-      lines[#lines + 1] = "TB;1;" .. (clock - 30 * 86400) .. ";" .. Core.NextGrant(clock) .. ";"
+      lines[#lines + 1] = "TB;1;" .. (o.seasonStart or (clock - 30 * 86400)) .. ";" .. Core.NextGrant(clock) .. ";"
         .. (o.tb or ("Tournicoti+Brindille:1000:0," .. (o.gorrak or "Gorrak") .. ":1000:0,Greta:800:2,Brakka:1500:4"))
       lines[#lines + 1] = "TC;" .. (o.counted or "") .. ";" .. (o.refused or "") .. ";" .. (o.since or (clock - 14 * 86400))
     end
@@ -7016,6 +7016,29 @@ local function tavernSim()
     return rows
   end
   local function optRow(rows, text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return r end end end
+  -- Rectangle (gauche, bas, droite, haut) d'un bouton de la fenêtre du duel, d'après l'ancre et la taille posées (b.rect)
+  local function rectOf(b, w)
+    local p, x, y, bw, bh = unpack(b.rect)
+    local W, H = w.size[1], w.size[2]
+    local l, bt
+    if p == "BOTTOMRIGHT" then l, bt = W + x - bw, y
+    elseif p == "BOTTOMLEFT" then l, bt = x, y
+    elseif p == "TOP" then l, bt = W / 2 + x - bw / 2, H + y - bh
+    else error("ancre inattendue : " .. tostring(p)) end
+    return { l, bt, l + bw, bt + bh }
+  end
+  local function overlap(a, b) return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4] end
+  -- Les boutons cliquables affichés ne se chevauchent pas (et restent dans la fenêtre)
+  local function noOverlap(w, label)
+    local shown = {}
+    for _, k in ipairs({ "rollVis", "warn", "primary", "pay", "link" }) do if w[k]:IsShown() then shown[#shown + 1] = { k, rectOf(w[k], w) } end end
+    for i = 1, #shown do
+      local r = shown[i][2]
+      assert(r[1] >= 0 and r[2] >= 0 and r[3] <= w.size[1] and r[4] <= w.size[2], label .. " : " .. shown[i][1] .. " hors de la fenêtre")
+      for j = i + 1, #shown do assert(not overlap(r, shown[j][2]), label .. " : " .. shown[i][1] .. " chevauche " .. shown[j][1]) end
+    end
+    return #shown
+  end
   local function has(list, ...)
     for _, s in ipairs(list or {}) do
       local text, ok = type(s) == "table" and s.text or s, true
@@ -7227,8 +7250,56 @@ local function tavernSim()
     assert(inserted[2] == "Death roll ! À toi : /roll 523 (enjeu 50 po)", "à lui : " .. tostring(inserted[2]))
     fire("CHAT_MSG_SYSTEM", "Gorrak Martel obtient un 100 (1-1000).")
     assert(w.dial.strike:IsShown() and w.dial.struck:GetText() == "100", "jet non valable barré : " .. tostring(w.dial.struck:GetText()))
+    -- « Prévenir » et « Annuler le duel » ne se chevauchent pas ; le bouton sécurisé est à la place du bouton visible
+    assert(w.warn:IsShown() and w.link:IsShown() and w.link:GetText() == "Annuler le duel" and noOverlap(w, "pendant le duel") == 3, "trois boutons, sans chevauchement")
+    assert(w.link.rect[4] < w.warn.rect[4], "lien à la largeur de son texte (" .. w.link.rect[4] .. ")")
+    local a, b = rectOf(w.roll, w), rectOf(w.rollVis, w)
+    assert(a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4] and w.roll.rect[1] == "BOTTOMRIGHT", "bouton sécurisé ancré à la fenêtre, à la place de Lancer")
+    roll("Gorrak Martel", 87, 523)
+    animate(w, 3)
+    roll("Tournicoti", 1, 87)
+    animate(w, 4)
+    assert(w.primary:IsShown() and w.pay:IsShown() and w.pay.label:GetText() == "Payer 50 po" and w.link:IsShown() and w.link:GetText() == "Plus tard", "fin : Revanche, Payer 50 po, Plus tard")
+    assert(noOverlap(w, "fin, or perdu") == 3 and w.link.rect[4] < 100, "Payer, Plus tard et Revanche sans chevauchement ; « Plus tard » à la largeur de son texte")
     assert(#said == said0, "rien d'envoyé dans le chat")
+  end)
+
+  -- Échap (ou ×) ferme la fenêtre du duel à mon tour : /dr, la touche et « Reprendre le duel » la rouvrent (même duel)
+  case("fenêtres : fenêtre du duel fermée à mon tour : /dr, la touche ou « Reprendre le duel » la rouvrent ; pas dans UISpecialFrames", function()
+    fresh()
+    local function registered(name) for _, n in ipairs(UISpecialFrames) do if n == name then return true end end return false end
+    TU.OpenChallenge("Gorrak Martel")
+    W.challenge:Hide()
+    local d = duel("r", 0, {})
+    local w = W.duel
+    assert(w:IsShown() and w.d == d and w.msg:GetText() == "À toi de lancer.", "à moi de lancer")
+    assert(not registered("ForeverRosterDuel") and registered("ForeverRosterDuelChallenge"), "Échap ne ferme pas la fenêtre du duel (les autres, si)")
+    w:Hide()
+    dr("")
+    assert(w:IsShown() and w.d == d and not W.challenge:IsShown(), "/dr : le duel en cours, pas un nouveau défi")
+    w:Hide()
+    dr("Greta")
+    assert(w:IsShown() and w.d == d and not W.challenge:IsShown(), "/dr <nom> : le duel en cours")
+    w:Hide()
+    ForeverRoster_DeathRoll()
+    assert(w:IsShown() and w.d == d, "la touche : le duel en cours")
+    w:Hide()
+    run("taverne")
+    local p = ns.UI.pages.taverne
+    assert(TU.TabModel().running and p.challenge.label:GetText() == "Reprendre le duel", "onglet : « Reprendre le duel »")
+    click(p.challenge)
+    assert(w:IsShown() and w.d == d and not W.challenge:IsShown(), "« Reprendre le duel » : le duel en cours")
     T.Engine():Cancel("cancel")
+    pump()
+    assert(not TU.TabModel().running and p.challenge.label:GetText() == "Défier ma cible", "duel fini : « Défier ma cible »")
+  end)
+
+  -- Début de saison le premier du mois : « 1er »
+  case("fenêtres : onglet : « Saison 1, depuis le 1er décembre » ; « le 9 décembre »", function()
+    fresh({ seasonStart = os.time({ year = 2026, month = 12, day = 1, hour = 12 }) })
+    assert(TU.TabModel().season == "Saison 1, depuis le 1er décembre", "1er : " .. tostring(TU.TabModel().season))
+    fresh({ seasonStart = os.time({ year = 2026, month = 12, day = 9, hour = 12 }) })
+    assert(TU.TabModel().season == "Saison 1, depuis le 9 décembre", "9 : " .. tostring(TU.TabModel().season))
   end)
 
   case("fenêtres : onglet Taverne : solde, « +1 000 à chaque reset du mercredi, sans plafond », derniers duels, carnet, classement 10 + ma place, duels pas encore envoyés", function()

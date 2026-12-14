@@ -74,8 +74,13 @@ local function gapX() return site() and 18 or 66 end
 -- Même strate pour toutes : sans niveau propre, les lignes de l'une passeraient au-dessus du fond de l'autre.
 -- La fenêtre ouverte ou cliquée en dernier prend un niveau au-dessus des autres (ses cadres enfants suivent).
 local frontLevel = 10
+-- Fenêtre protégée (elle porte un bouton sécurisé du jeu, comme le duel de la Taverne) pendant le combat : le jeu bloque
+-- Hide, StartMoving et SetFrameLevel venus d'un addon ; on ne les tente pas
+local function locked(f)
+  return InCombatLockdown ~= nil and InCombatLockdown() == true and f.IsProtected ~= nil and f:IsProtected() == true
+end
 local function front(f)
-  if not f or not f.SetFrameLevel then return end
+  if not f or not f.SetFrameLevel or locked(f) then return end
   frontLevel = frontLevel + 40
   if frontLevel > 8000 then frontLevel = 50 end
   f:SetFrameLevel(frontLevel)
@@ -87,12 +92,14 @@ local function stackable(f)
   front(f)
 end
 
-local function siteWindow(name, title, w, h, icon)
+-- noEscape : pas dans UISpecialFrames (Échap ne la ferme pas) ; pour une fenêtre qui porte un bouton sécurisé (Taverne)
+local function siteWindow(name, title, w, h, icon, noEscape)
   local f = CreateFrame("Frame", name, UIParent)
   f:SetSize(w, h)
   f:SetPoint("CENTER")
   f:SetMovable(true) f:EnableMouse(true) f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving) f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetScript("OnDragStart", function(self) if not locked(self) then self:StartMoving() end end)
+  f:SetScript("OnDragStop", function(self) if not locked(self) then self:StopMovingOrSizing() end end)
   f:SetFrameStrata("DIALOG")
   stackable(f)
   f:SetClampedToScreen(true)
@@ -117,7 +124,7 @@ local function siteWindow(name, title, w, h, icon)
   x:SetPoint("CENTER") x:SetText(L["×"]) x:SetTextColor(C.ink[1], C.ink[2], C.ink[3]) -- croix de fermeture (la même dans toutes les langues)
   close:SetScript("OnEnter", function() x:SetTextColor(C.gold[1], C.gold[2], C.gold[3]) end)
   close:SetScript("OnLeave", function() x:SetTextColor(C.ink[1], C.ink[2], C.ink[3]) end)
-  close:SetScript("OnClick", function() f:Hide() end)
+  close:SetScript("OnClick", function() if not locked(f) then f:Hide() end end)
   function f:SetWindowTitle(text) self.titleText:SetText(text) end
   function f:SetIcon(tex)
     self.icon:SetTexture(tex)
@@ -126,19 +133,20 @@ local function siteWindow(name, title, w, h, icon)
   end
   f:SetWindowTitle(title)
   f:SetIcon(icon or ns.LOGO)
-  tinsert(UISpecialFrames, name) -- Échap ferme la fenêtre
+  if not noEscape then tinsert(UISpecialFrames, name) end -- Échap ferme la fenêtre
   f:Hide()
   return f
 end
 
-local function window(name, title, w, h, icon)
-  if site() then return siteWindow(name, title, w, h, icon) end
+local function window(name, title, w, h, icon, noEscape)
+  if site() then return siteWindow(name, title, w, h, icon, noEscape) end
   local ok, f = pcall(CreateFrame, "Frame", name, UIParent, "PortraitFrameTemplate")
   if not ok or not f then f = CreateFrame("Frame", name, UIParent, "BasicFrameTemplateWithInset") end
   f:SetSize(w, h)
   f:SetPoint("CENTER")
   f:SetMovable(true) f:EnableMouse(true) f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving) f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetScript("OnDragStart", function(self) if not locked(self) then self:StartMoving() end end)
+  f:SetScript("OnDragStop", function(self) if not locked(self) then self:StopMovingOrSizing() end end)
   f:SetFrameStrata("DIALOG")
   stackable(f)
   f:SetClampedToScreen(true)
@@ -160,7 +168,7 @@ local function window(name, title, w, h, icon)
   end
   f:SetWindowTitle(title)
   f:SetIcon(icon or ns.LOGO)
-  tinsert(UISpecialFrames, name) -- Échap ferme la fenêtre
+  if not noEscape then tinsert(UISpecialFrames, name) end -- Échap ferme la fenêtre
   f:Hide()
   return f
 end
