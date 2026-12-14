@@ -4,6 +4,7 @@ import { placesText, type OutingPlaces } from "./outings";
 import { PREP_LIMITS, sheetHasContent, type BossSheet, type ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
 import { DISPEL_LETTER, DISPELS, type Dispel } from "./heals";
+import { tavernLines, type TavernExport } from "./tavern";
 
 /**
  * Export d'un raid pour un addon WoW (format « FRR », version 1) et macros d'invitation.
@@ -125,7 +126,10 @@ export interface GroupExportSource {
  * `consumableSharers` (addon 1.7.9) : prénoms des persos dont le joueur accepte le suivi des consommables dans la guilde
  * (ligne U) ; absent quand le suivi y est coupé (pas de ligne U).
  */
-export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[]; consumableSharers?: string[] }
+export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[]; consumableSharers?: string[];
+  /** Taverne (addon 1.10.0) : soldes (TB) et accusé des duels (TC) ; absent quand la Taverne est éteinte (ni TB ni TC). */
+  tavern?: TavernExport;
+}
 
 /** Place que prennent W et V dans le bloc (octets) ; au-delà, les mains d'abord, puis les alts, et on s'arrête. */
 export const MAX_BIS_BYTES = 24_000;
@@ -399,6 +403,8 @@ function assemble(group: { id: string; name: string }, generatedAt: number, raid
     // Suivi des consommables (addon 1.7.9) : U, les persos des joueurs qui l'acceptent ; seulement quand il est allumé dans la
     // guilde, même vide ; après W et V, avant M ; signée, hors de END. L'addon ne compte et ne nomme en raid que ceux-là
     ...(extras.consumableSharers ? [`U;${list(extras.consumableSharers)}`] : []),
+    // Taverne (addon 1.10.0) : TB soldes et TC accusé, après U, avant M ; signées, hors de END ; MAX_TAVERN_BYTES au plus
+    ...(extras.tavern ? tavernLines(extras.tavern) : []),
     // Partage entre joueurs : M (persos du groupe, prénoms comme la ligne O) toujours, en dernier ; Z ajoutée par sealGroupBlock
     `M;${list(share.members ?? [])}`,
   ];

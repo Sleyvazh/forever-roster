@@ -4,6 +4,7 @@
  */
 import { CLASSES, GEAR_SLOTS, PRIMARY_PROFESSIONS, SIGNUP_STATUSES, type ClassName, type SignupStatus } from "./core";
 import { normalizeGuid } from "./guild";
+import type { DuelReport } from "./tavern";
 import { sealError, sealState } from "./seal";
 
 type Slot = (typeof GEAR_SLOTS)[number];
@@ -61,6 +62,8 @@ export interface CharacterExport {
    * à l'étape 1. Null si absente (addon plus ancien, aucune touche choisie) ou illisible.
    */
   syncKey: string | null;
+  /** Duels de la Taverne confirmés par leur perdant (lignes DL, addon 1.10.0) : 50 au plus, un par duel. */
+  duels: DuelReport[];
 }
 
 /** Nom complet de l'en-tête : gardé seulement s'il commence par le prénom du perso (« Greta » → « Greta Coulé »). */
@@ -78,6 +81,35 @@ const GAME_STATUSES = SIGNUP_STATUSES;
 const MAX_RELAYED = 60;
 /** Une inscription relayée par prénom (sans casse) et par raid. */
 const relayKey = (name: string, raidId: string) => `${name.normalize("NFC").toLocaleLowerCase("fr")}|${raidId.toLowerCase()}`;
+
+/** Duels de la Taverne (ligne DL) gardés par bloc. */
+const MAX_DUELS = 50;
+const posInt = (s: string | undefined) => (/^\d{1,12}$/.test(s ?? "") ? Number(s) : 0);
+/**
+ * Ligne DL : groupe, duel, perdant, GUID, gagnant, GUID, l|w, mise, départ, jets (base 36 séparés par « , » ou « ~n »), fin.
+ * Null (ligne ignorée sans erreur) si un champ est invalide.
+ */
+function parseDuelLine(f: string[]): DuelReport | null {
+  const [, groupId = "", duelId = "", loser = "", loserGuid = "", winner = "", winnerGuid = "", challenger = "", stakeRaw, startRaw, rollsRaw = "", endRaw] = f;
+  const stake = posInt(stakeRaw), start = posInt(startRaw), endedAt = posInt(endRaw);
+  if (!groupId || !duelId || !loser.trim() || !winner.trim() || loser.length > 40 || winner.length > 40) return null;
+  if (challenger !== "l" && challenger !== "w") return null;
+  if (stake < 1 || start < 2 || start > 1_000_000 || endedAt < 1) return null;
+  let rolls: number[] | null, rollCount: number;
+  if (rollsRaw.startsWith("~")) {
+    rollCount = posInt(rollsRaw.slice(1));
+    rolls = null;
+    if (rollCount < 1) return null;
+  } else {
+    const parts = rollsRaw.split(",");
+    if (!parts.every(p => /^[0-9a-z]{1,6}$/i.test(p))) return null;
+    rolls = parts.map(p => Number.parseInt(p, 36));
+    if (rolls.some(n => n < 1)) return null;
+    rollCount = rolls.length;
+  }
+  return { groupId, duelId, loser: loser.trim(), loserGuid: normalizeGuid(loserGuid), winner: winner.trim(), winnerGuid: normalizeGuid(winnerGuid),
+    challenger, stake, start, rolls, rollCount, endedAt };
+}
 
 export function parseCharacterExport(text: string): { ok: true; data: CharacterExport } | { ok: false; error: string } {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -99,7 +131,7 @@ export function parseCharacterExport(text: string): { ok: true; data: CharacterE
     name: (head[2] ?? "").slice(0, 40), realm: (head[3] ?? "").slice(0, 60), cls, race: raceFromGame(head[5] ?? "", head[7] ?? ""),
     level: Math.min(60, Math.max(1, int(head[6]))), faction: head[7] ?? "", time: int(head[8]), addon: (head[9] ?? "").slice(0, 20),
     guid: normalizeGuid(head[10]), fullName: fullNameOf(head[11], head[2] ?? ""),
-    gear: {}, professions: [], recipes: [], ignored: [], talents: [], signups: [], relayed: [], wanted: [], consumables: {}, syncKey: null,
+    gear: {}, professions: [], recipes: [], ignored: [], talents: [], signups: [], relayed: [], wanted: [], consumables: {}, syncKey: null, duels: [],
   };
   for (const line of lines.slice(1, -1)) {
     const f = line.split(";");
@@ -148,6 +180,9 @@ export function parseCharacterExport(text: string): { ok: true; data: CharacterE
         const [id, n] = p.split(":");
         if (int(id) > 0 && int(n) >= 0) data.consumables[int(id)] = Math.min(9999, int(n));
       }
+    } else if (f[0] === "DL") {
+      const d = parseDuelLine(f);
+      if (d && data.duels.length < MAX_DUELS && !data.duels.some(x => x.groupId === d.groupId && x.duelId === d.duelId)) data.duels.push(d);
     } else if (f[0] === "B") {
       // Touche de synchro rapide (1.6.6) : texte du jeu, 1 à 20 caractères sûrs (lettres, chiffres, tiret, espace, signes simples)
       const key = (f[1] ?? "").trim();

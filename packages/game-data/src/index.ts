@@ -30,3 +30,4 @@ export * from "./raid-items-web";
 export * from "./polls";
 export * from "./instances";
 export * from "./heals";
+export * from "./tavern";
