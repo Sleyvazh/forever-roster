@@ -158,3 +158,76 @@ test("consommables : activer, accepter, Préparation, Compte, couper", async ({ 
   await member.context().close();
   await db.end();
 });
+
+test("fiche de boss : rotation et rappel de strat (notes de strat, addon 1.9.0)", async ({ page, context, browser }) => {
+  test.setTimeout(60_000);
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  const stamp = Date.now();
+  const user = async (name: string) => (await db.query("INSERT INTO users (email, email_verified_at, password_hash, display_name) VALUES ($1, now(), 'x', $2) RETURNING id",
+    [`${name.toLowerCase()}-strat-${stamp}@example.test`, name])).rows[0].id as string;
+  const me = await user("Orselle"), other = await user("Vaskel");
+  const token = randomBytes(32).toString("base64url");
+  await db.query("INSERT INTO sessions (user_id, token_hash, csrf_token, expires_at) VALUES ($1, $2, $3, now() + interval '1 day')",
+    [me, createHash("sha256").update(token).digest("hex"), randomBytes(32).toString("base64url")]);
+  await context.addCookies([{ name: "fr_sid", value: token, url: "http://localhost:4173" }]);
+  const group = (await db.query("INSERT INTO groups (name) VALUES ('Les Braises') RETURNING id")).rows[0].id as string;
+  const addMain = async (u: string, name: string, cls: string, spec: string, role: string) => {
+    await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, $3)", [group, u, role]);
+    const id = (await db.query("INSERT INTO characters (user_id, name, race, cls, spec1, spec2, level, professions) VALUES ($1, $2, 'Troll', $3, $4, '', 60, $5) RETURNING id",
+      [u, name, cls, spec, PROFS])).rows[0].id as string;
+    await db.query("INSERT INTO group_characters (group_id, character_id, user_id, is_main) VALUES ($1, $2, $3, true)", [group, id, u]);
+    return id;
+  };
+  await addMain(me, "Gorrak", "Warrior", "Protection", "officer");
+  await addMain(other, "Vesper", "Rogue", "Combat", "member");
+  const prep = JSON.stringify({ instance: "mc", consumables: [], bosses: [] });
+  const raid = (await db.query("INSERT INTO raids (group_id, name, scheduled_at, created_by, prep) VALUES ($1, 'Molten Core', now() + interval '2 day', $2, $3) RETURNING id", [group, me, prep])).rows[0].id as string;
+  const member = await sessionPage(db, browser, other);
+
+  await test.step("l'officier : ligne « Kick » dans l'ordre, ordre changé, rappel de strat", async () => {
+    await page.goto(`/groups/${group}/raids/${raid}/preparation`);
+    await page.getByRole("tab", { name: /Ragnaros/ }).click();
+    await page.getByRole("button", { name: "+ Ligne" }).click();
+    const label = page.getByRole("textbox", { name: "Intitulé" }).last();
+    await label.fill("Kick");
+    await label.blur();
+    await page.getByRole("combobox", { name: "Ajouter un perso : Kick" }).selectOption({ label: "Gorrak (pas inscrit)" });
+    await page.getByRole("combobox", { name: "Ajouter un perso : Kick" }).selectOption({ label: "Vesper (pas inscrit)" });
+    // Case contrôlée : elle se coche quand le site a répondu
+    await page.getByRole("checkbox", { name: "Dans l'ordre (rotation)" }).click();
+    await expect(page.getByRole("checkbox", { name: "Dans l'ordre (rotation)" })).toBeChecked();
+    const chips = page.getByRole("combobox", { name: "Ajouter un perso : Kick" }).locator("..").locator(".pr-pc");
+    await expect(chips.nth(0)).toContainText("1Gorrak");
+    await expect(chips.nth(1)).toContainText("2Vesper");
+    await page.getByRole("button", { name: "Reculer Gorrak" }).click();
+    await expect(chips.nth(0)).toContainText("1Vesper");
+    const strat = page.getByRole("textbox", { name: "Rappel de strat, ligne 1" });
+    await strat.fill("Fils de la flamme à la submersion : tout le monde dessus");
+    await strat.blur();
+    await expect(page.getByRole("tab", { name: /Ragnaros/ })).toContainText("1 ligne · strat");
+    await expect(page.locator(".pr-prev")).toContainText("Vesper verra en ciblant Ragnaros, et pendant le combat : « Kick : 1er (puis Gorrak) », puis le rappel de strat.");
+  });
+
+  await test.step("après rechargement : ordre et rappel gardés", async () => {
+    await page.reload();
+    await page.getByRole("tab", { name: /Ragnaros/ }).click();
+    const chips = page.getByRole("combobox", { name: "Ajouter un perso : Kick" }).locator("..").locator(".pr-pc");
+    await expect(chips.nth(0)).toContainText("1Vesper");
+    await expect(page.getByRole("checkbox", { name: "Dans l'ordre (rotation)" })).toBeChecked();
+    await expect(page.getByRole("textbox", { name: "Rappel de strat, ligne 1" })).toHaveValue("Fils de la flamme à la submersion : tout le monde dessus");
+  });
+
+  await test.step("un membre : rotation numérotée et rappel, en lecture seule", async () => {
+    await member.goto(`/groups/${group}/raids/${raid}/preparation`);
+    const chips = member.locator(".pr-arow").filter({ hasText: "Kick" }).locator(".pr-pc");
+    await expect(chips.nth(0)).toContainText("1Vesper");
+    await expect(chips.nth(1)).toContainText("2Gorrak");
+    await expect(member.locator(".pr-strat")).toContainText("Fils de la flamme à la submersion : tout le monde dessus");
+    await expect(member.getByRole("textbox", { name: "Rappel de strat, ligne 1" })).toHaveCount(0);
+    await expect(member.getByRole("button", { name: /Reculer|Avancer/ })).toHaveCount(0);
+  });
+
+  await member.context().close();
+  await db.end();
+});

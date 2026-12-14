@@ -63,6 +63,12 @@ export function t(fr: string, vars?: Record<string, string | number>): string {
 }
 /** « : » entre deux parties d'une phrase : espace avant en français, pas en anglais. */
 export const colon = () => (lang === "fr" ? " : " : ": ");
+/** Rang dans une rotation : 1er, 2e… ; 1st, 2nd, 3rd, 4th, 11th, 21st… */
+export function ordinal(n: number): string {
+  if (lang === "fr") return n === 1 ? "1er" : `${n}e`;
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+}
 /** Pluriel ? Français : 2 et plus ; anglais : tout sauf 1 (« 0 points »). */
 export const isMany = (n: number) => (lang === "fr" ? Math.abs(n) >= 2 : Math.abs(n) !== 1);
 /** Pluriel : {n} vaut n. */

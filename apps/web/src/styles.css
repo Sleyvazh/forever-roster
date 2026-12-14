@@ -1223,6 +1223,15 @@ span.hs-cell { cursor: default; }
 .pr-pc button { border: 0; background: none; color: var(--ink-3); cursor: pointer; padding: 0 4px; }
 .pr-pc.txt { font-weight: 500; font-style: italic; padding-right: 9px; }
 .pr-text { flex: 1 1 180px; min-width: 140px; padding: 4px 8px; font-size: 13px; }
+.pr-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--gold); color: #0e1427; font: 700 11px var(--f-body); margin-right: 2px; }
+.pr-pc .pr-mv { color: var(--ink-2); padding: 0 3px; }
+.pr-ord { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.pr-ord input { width: auto; margin: 0; }
+.pr-strat { margin-top: 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); border-radius: 8px; background: var(--bg); display: grid; gap: 6px; }
+.pr-strat-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pr-strat-h b { font: 500 11px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); }
+.pr-strat-h small { color: var(--ink-3); font-size: 12px; }
+.pr-strat-l { margin: 0; font-size: 13.5px; }
 .pr-prev { margin: 4px 0 0; padding: 8px 10px; border: 1px dashed var(--frame); border-radius: 6px; font-size: 13px; color: var(--ink-2); }
 .pr-prev b { color: var(--gold); }
 .pr-newboss input { max-width: 320px; }

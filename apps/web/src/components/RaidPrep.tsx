@@ -1,9 +1,9 @@
-import { classColor, bossKey, CLASSES, concerns, CONSUMABLE_TARGETS, type BossSheet, type ClassName, type ConsumableLine, type ConsumableTarget, type RaidPrep, type Role } from "@forever/game-data";
+import { classColor, bossKey, CLASSES, concerns, CONSUMABLE_TARGETS, PREP_LIMITS, sheetHasContent, type BossSheet, type ClassName, type ConsumableLine, type ConsumableTarget, type RaidPrep, type Role } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, get, put } from "../api";
 import { syncAge } from "../addonImport";
-import { dateLocale, t, tn, tx } from "../i18n";
+import { dateLocale, ordinal, t, tn, tx } from "../i18n";
 import { consumableTargetLabel } from "../i18n/game";
 
 /**
@@ -37,7 +37,8 @@ export const usePrep = (groupId: string, raidId: string) =>
 const body = (p: RaidPrep) => ({
   instance: p.instance,
   consumables: p.consumables.map(c => ({ itemId: c.itemId, n: c.n, for: c.for })),
-  bosses: p.bosses.map(b => ({ name: b.name, encounterId: b.encounterId, npcIds: b.npcIds, rows: b.rows })),
+  // Notes de strat (1.9.0) : rappel envoyé avec la fiche (les lignes gardent leur case « dans l'ordre »)
+  bosses: p.bosses.map(b => ({ name: b.name, encounterId: b.encounterId, npcIds: b.npcIds, rows: b.rows, strat: b.strat ?? [] })),
 });
 
 export function RaidPrepPanel({ groupId, raidId }: { groupId: string; raidId: string }) {
@@ -178,9 +179,9 @@ function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void>
     const knownKeys = new Set(d.known.map(k => bossKey(k.name)));
     return [...known, ...d.prep.bosses.filter(b => !knownKeys.has(bossKey(b.name)))];
   }, [d]);
-  const visible = d.canEdit ? list : list.filter(b => b.rows.length);
+  const visible = d.canEdit ? list : list.filter(b => sheetHasContent(b));
   const [sel, setSel] = useState<string | null>(null);
-  const cur = visible.find(b => bossKey(b.name) === sel) ?? visible.find(b => b.rows.length) ?? visible[0] ?? null;
+  const cur = visible.find(b => bossKey(b.name) === sel) ?? visible.find(b => sheetHasContent(b)) ?? visible[0] ?? null;
   const [newBoss, setNewBoss] = useState("");
 
   const setSheet = (sheet: BossSheet) => {
@@ -205,13 +206,13 @@ function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void>
             </select></label>
         )}
       </div>
-      <p className="hint" style={{ margin: 0 }}>{t("Une fiche par boss, avec des lignes libres : des persos ou une consigne. En jeu, chacun voit sa tâche en ciblant le boss avant le pull ; le chef peut l'annoncer en /raid.")}</p>
+      <p className="hint" style={{ margin: 0 }}>{t("Une fiche par boss : des lignes de tâches (des persos ou une consigne) et un rappel de strat. En jeu, le cadre « Strat » montre à chacun sa tâche et le rappel, même pendant le combat.")}</p>
       {visible.length === 0 ? <p className="hint" style={{ margin: 0 }}>{d.canEdit ? t("Choisis l'instance ou ajoute un boss.") : t("Aucune fiche pour ce raid.")}</p> : (
         <div className="pr-bosses">
           <div className="pr-blist" role="tablist" aria-label={t("Boss")}>
             {visible.map(b => (
-              <button key={b.name} type="button" role="tab" aria-selected={cur?.name === b.name} className={`pr-b${b.rows.length ? "" : " empty"}`} onClick={() => setSel(bossKey(b.name))}>
-                <span>{b.name}</span><small>{b.rows.length ? tn(b.rows.length, "{n} ligne", "{n} lignes") : t("vide")}</small>
+              <button key={b.name} type="button" role="tab" aria-selected={cur?.name === b.name} className={`pr-b${sheetHasContent(b) ? "" : " empty"}`} onClick={() => setSel(bossKey(b.name))}>
+                <span>{b.name}</span><small>{sheetSummary(b)}</small>
               </button>
             ))}
           </div>
@@ -230,53 +231,108 @@ function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void>
   );
 }
 
+/** Résumé d'une fiche dans la liste des boss : « 2 lignes », « 2 lignes · strat », « strat » ou « vide ». */
+function sheetSummary(b: BossSheet): string {
+  const strat = (b.strat ?? []).some(x => x.trim());
+  if (b.rows.length) return strat ? t("{lines} · strat", { lines: tn(b.rows.length, "{n} ligne", "{n} lignes") }) : tn(b.rows.length, "{n} ligne", "{n} lignes");
+  return strat ? t("strat") : t("vide");
+}
+/** Tâche d'un perso sur une ligne, comme en jeu : « Kick : 2e (après Gorrak, puis Kaelis) », ou l'intitulé seul. */
+function taskText(row: BossSheet["rows"][number], id: string, nameOf: (id: string) => string): string {
+  const label = row.label || t("ta tâche");
+  if (!row.ordered) return label;
+  const i = row.characterIds.indexOf(id);
+  const text = t("{label} : {place}", { label, place: ordinal(i + 1) });
+  const before = i > 0 ? nameOf(row.characterIds[i - 1]!) : null, after = i < row.characterIds.length - 1 ? nameOf(row.characterIds[i + 1]!) : null;
+  if (before && after) return t("{text} (après {before}, puis {after})", { text, before, after });
+  if (before) return t("{text} (après {before})", { text, before });
+  if (after) return t("{text} (puis {after})", { text, after });
+  return text;
+}
+
 function Sheet({ sheet, d, roster, onChange, onDrop }: { sheet: BossSheet; d: PrepData; roster: Set<string>; onChange: ((s: BossSheet) => void) | null; onDrop: (() => void) | null }) {
   const charOf = new Map(d.characters.map(c => [c.id, c]));
+  const nameOf = (id: string) => charOf.get(id)?.name ?? "?";
   const setRows = (rows: BossSheet["rows"]) => onChange?.({ ...sheet, rows });
+  const setRow = (i: number, row: Partial<BossSheet["rows"][number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...row } : r)));
   const rows = sheet.rows;
+  const strat = sheet.strat ?? [];
+  const hasStrat = strat.some(x => x.trim());
   const first = rows.find(r => r.characterIds.length);
-  const firstName = first ? charOf.get(first.characterIds[0]!)?.name : null;
+  const firstId = first?.characterIds[0];
+  // Ordre d'une rotation : un perso avance (‹) ou recule (›) d'une place
+  const move = (i: number, id: string, dir: -1 | 1) => {
+    const ids = [...rows[i]!.characterIds];
+    const k = ids.indexOf(id), to = k + dir;
+    if (k < 0 || to < 0 || to >= ids.length) return;
+    [ids[k], ids[to]] = [ids[to]!, ids[k]!];
+    setRow(i, { characterIds: ids });
+  };
+  const setStrat = (i: number, value: string) => {
+    const next = [0, 1, 2].map(j => (j === i ? value.trim() : (strat[j] ?? "")));
+    while (next.length && !next[next.length - 1]) next.pop();
+    onChange?.({ ...sheet, strat: next });
+  };
   // Persos proposés : inscrits d'abord, puis le reste du groupe
   const options = [...d.characters].sort((a, b) => Number(roster.has(b.id)) - Number(roster.has(a.id)) || a.name.localeCompare(b.name));
   return (
     <div className="pr-sheet">
       <div className="pr-sh"><h4>{sheet.name}</h4>
         {onChange && <div className="row" style={{ gap: 6 }}>
-          {rows.length > 0 && <button type="button" className="btn ghost sm" onClick={() => setRows([])}>{t("Vider")}</button>}
+          {sheetHasContent(sheet) && <button type="button" className="btn ghost sm" onClick={() => onChange({ ...sheet, rows: [], strat: [] })}>{t("Vider")}</button>}
           {onDrop && <button type="button" className="btn ghost sm" onClick={onDrop}>{t("Retirer ce boss")}</button>}
         </div>}
       </div>
-      {rows.length === 0 && !onChange && <p className="hint">{t("Fiche vide.")}</p>}
+      {!sheetHasContent(sheet) && !onChange && <p className="hint">{t("Fiche vide.")}</p>}
       {rows.map((row, i) => (
-        <div key={`${i}:${row.label}:${row.text}:${row.characterIds.join()}`} className="pr-arow">
+        <div key={`${i}:${row.label}:${row.text}:${row.characterIds.join()}:${row.ordered ? 1 : 0}`} className="pr-arow">
           {onChange ? <input type="text" maxLength={40} aria-label={t("Intitulé")} placeholder={t("Tank principal, Décurse…")} defaultValue={row.label}
-            onBlur={e => { if (e.target.value.trim() !== row.label) setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value.trim() } : r))); }} />
+            onBlur={e => { if (e.target.value.trim() !== row.label) setRow(i, { label: e.target.value.trim() }); }} />
             : <b className="pr-lab">{row.label || "—"}</b>}
           <div className="pr-who">
-            {row.characterIds.map(id => {
+            {row.characterIds.map((id, k) => {
               const c = charOf.get(id);
               return (
                 <span key={id} className="pr-pc" style={{ borderLeftColor: clsColor(c?.cls ?? "") }} title={roster.has(id) ? undefined : t("Pas inscrit à ce raid")}>
+                  {row.ordered && <span className="pr-n">{k + 1}</span>}
                   {c?.name ?? "?"}{!roster.has(id) && <span className="warnmsg"> ⚠</span>}
-                  {onChange && <button type="button" aria-label={t("Retirer {name}", { name: c?.name ?? "" })} onClick={() => setRows(rows.map((r, j) => (j === i ? { ...r, characterIds: r.characterIds.filter(x => x !== id) } : r)))}>✕</button>}
+                  {onChange && row.ordered && k > 0 && <button type="button" className="pr-mv" aria-label={t("Avancer {name}", { name: c?.name ?? "" })} onClick={() => move(i, id, -1)}>‹</button>}
+                  {onChange && row.ordered && k < row.characterIds.length - 1 && <button type="button" className="pr-mv" aria-label={t("Reculer {name}", { name: c?.name ?? "" })} onClick={() => move(i, id, 1)}>›</button>}
+                  {onChange && <button type="button" aria-label={t("Retirer {name}", { name: c?.name ?? "" })} onClick={() => setRow(i, { characterIds: row.characterIds.filter(x => x !== id) })}>✕</button>}
                 </span>
               );
             })}
             {onChange && row.characterIds.length < 10 && (
-              <select aria-label={t("Ajouter un perso : {label}", { label: row.label || t("ligne") })} value="" onChange={e => { const id = e.target.value; if (id) setRows(rows.map((r, j) => (j === i ? { ...r, characterIds: [...r.characterIds, id] } : r))); }}>
+              <select aria-label={t("Ajouter un perso : {label}", { label: row.label || t("ligne") })} value="" onChange={e => { const id = e.target.value; if (id) setRow(i, { characterIds: [...row.characterIds, id] }); }}>
                 <option value="">{t("+ perso")}</option>
                 {options.filter(c => !row.characterIds.includes(c.id)).map(c => <option key={c.id} value={c.id}>{c.name}{roster.has(c.id) ? "" : t(" (pas inscrit)")}</option>)}
               </select>
             )}
+            {onChange && row.characterIds.length > 0 && (
+              <label className="pr-ord"><input type="checkbox" checked={row.ordered === true} onChange={e => setRow(i, { ordered: e.target.checked })} />{t("Dans l'ordre (rotation)")}</label>
+            )}
             {onChange ? <input type="text" maxLength={120} className="pr-text" aria-label={t("Consigne")} placeholder={t("ou une consigne")} defaultValue={row.text}
-              onBlur={e => { if (e.target.value.trim() !== row.text) setRows(rows.map((r, j) => (j === i ? { ...r, text: e.target.value.trim() } : r))); }} />
+              onBlur={e => { if (e.target.value.trim() !== row.text) setRow(i, { text: e.target.value.trim() }); }} />
               : row.text && <span className="pr-pc txt">{row.text}</span>}
           </div>
           {onChange && <button type="button" className="pr-x" aria-label={t("Retirer la ligne")} onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>}
         </div>
       ))}
       {onChange && rows.length < 12 && <div><button type="button" className="btn sm" onClick={() => setRows([...rows, { label: "", characterIds: [], text: "" }])}>{t("+ Ligne")}</button></div>}
-      {firstName && <p className="pr-prev">{tx("En jeu, {name} verra en ciblant {boss} : « {task} », et le reste de la fiche en dessous.", { name: <b>{firstName}</b>, boss: sheet.name, task: first!.label || t("ta tâche") })}</p>}
+      {(onChange || hasStrat) && (
+        <div className="pr-strat">
+          <div className="pr-strat-h"><b>{t("Rappel de strat")}</b>{onChange && <small>{t("3 lignes de 100 caractères au plus · vu par tout le raid")}</small>}</div>
+          {onChange ? [0, 1, 2].map(i => (
+            <input key={`${i}:${strat[i] ?? ""}`} type="text" maxLength={PREP_LIMITS.stratText} aria-label={t("Rappel de strat, ligne {n}", { n: i + 1 })}
+              placeholder={i === 0 ? t("Fils de la flamme à la submersion : tout le monde dessus") : t("Ligne facultative")} defaultValue={strat[i] ?? ""}
+              onBlur={e => { if (e.target.value.trim() !== (strat[i] ?? "")) setStrat(i, e.target.value); }} />
+          )) : strat.filter(x => x.trim()).map((x, i) => <p key={i} className="pr-strat-l">{x}</p>)}
+        </div>
+      )}
+      {first && firstId && <p className="pr-prev">{tx(hasStrat
+        ? "En jeu, {name} verra en ciblant {boss}, et pendant le combat : « {task} », puis le rappel de strat."
+        : "En jeu, {name} verra en ciblant {boss}, et pendant le combat : « {task} », et le reste de la fiche en dessous.",
+        { name: <b>{nameOf(firstId)}</b>, boss: sheet.name, task: taskText(first, firstId, nameOf) })}</p>}
     </div>
   );
 }
