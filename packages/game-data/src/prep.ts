@@ -49,6 +49,8 @@ export interface BossRow {
   characterIds: string[];
   /** Ou une consigne en texte (« Groupes 3 et 4, côté gauche »). */
   text: string;
+  /** Notes de strat (addon 1.9.0) : persos dans l'ordre d'une rotation (kicks…), numérotés 1, 2, 3. */
+  ordered?: boolean;
 }
 export interface BossSheet {
   /** Nom du boss (anglais pour les raids connus, libre pour les nouveaux raids de Forever). */
@@ -57,6 +59,10 @@ export interface BossSheet {
   encounterId: number | null;
   npcIds: number[];
   rows: BossRow[];
+  /** Notes de strat (addon 1.9.0) : rappel de strat, 3 lignes de 100 caractères au plus, vu par tout le raid. */
+  strat?: string[];
+  /** Version (secondes Unix, posée par le serveur) : en jeu, la plus récente de la fiche du site et d'une retouche l'emporte. */
+  version?: number;
 }
 
 export interface RaidPrep {
@@ -67,7 +73,7 @@ export interface RaidPrep {
 }
 export const EMPTY_PREP: RaidPrep = { instance: null, consumables: [], bosses: [] };
 
-export const PREP_LIMITS = { consumables: 30, bosses: 30, rows: 12, label: 40, text: 120, characters: 10 } as const;
+export const PREP_LIMITS = { consumables: 30, bosses: 30, rows: 12, label: 40, text: 120, characters: 10, strat: 3, stratText: 100 } as const;
 
 interface BossDef { name: string; encounterId: number | null; npcIds: number[] }
 export interface RaidInstance { key: string; name: string; aliases: string[]; bosses: BossDef[] }
@@ -168,3 +174,28 @@ export function knownBosses(instance: string | null): BossSheet[] {
 
 /** Clé de comparaison d'un nom de boss (casse, accents, ponctuation). */
 export const bossKey = (name: string) => instanceKey(name);
+
+/** Une fiche a du contenu : au moins une ligne de tâche, ou une ligne de rappel non vide. */
+export function sheetHasContent(b: { rows: unknown[]; strat?: string[] }): boolean {
+  return b.rows.length > 0 || (b.strat ?? []).some(x => x.trim() !== "");
+}
+
+/** Contenu comparé d'une fiche (lignes avec leur ordre et la case « dans l'ordre », rappel). */
+const sheetContent = (b: BossSheet) => JSON.stringify([
+  b.rows.map(r => [r.label, r.characterIds, r.text, r.ordered === true]),
+  (b.strat ?? []).filter(x => x.trim() !== ""),
+]);
+
+/**
+ * Versions des fiches enregistrées (notes de strat) : une fiche identique à celle d'avant (même boss, sans casse ni accents)
+ * garde sa version (absente, elle le reste) ; une fiche nouvelle ou changée prend `now`.
+ */
+export function stampSheetVersions(prev: BossSheet[], next: BossSheet[], now: number): BossSheet[] {
+  const before = new Map(prev.map(b => [bossKey(b.name), b]));
+  return next.map(b => {
+    const old = before.get(bossKey(b.name));
+    const { version: _drop, ...rest } = b;
+    if (old && sheetContent(old) === sheetContent(b)) return old.version !== undefined ? { ...rest, version: old.version } : rest;
+    return { ...rest, version: now };
+  });
+}

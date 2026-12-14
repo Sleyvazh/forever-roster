@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupAddonExport } from "./addon";
 import { parseCharacterExport } from "./charexport";
-import { catalogPlace, concerns, dpsType, instanceKeys, instanceOf, knownBosses, raidInstanceName } from "./prep";
+import { catalogPlace, concerns, dpsType, instanceKeys, instanceOf, knownBosses, raidInstanceName, sheetHasContent, stampSheetVersions, type BossSheet } from "./prep";
 import { parseRaidLogs } from "./raidlog";
 import { sealText } from "./seal";
 
@@ -91,5 +91,31 @@ describe("nouveaux raids de Forever (butin des raids)", () => {
   it("clés du catalogue pour un nom de raid : le nom tapé, et l'instance reconnue avec ses alias", () => {
     expect(instanceKeys("Hyjal jeudi")).toEqual(expect.arrayContaining(["hyjal jeudi", "hyjal summit", "mount hyjal", "hyjal"]));
     expect(instanceKeys("Ma ferme")).toEqual(["ma ferme"]);
+  });
+});
+
+describe("notes de strat : version des fiches (addon 1.9.0)", () => {
+  const sheet = (over: Partial<BossSheet> = {}): BossSheet => ({ name: "Ragnaros", encounterId: 672, npcIds: [11502],
+    rows: [{ label: "Kick", characterIds: ["a", "b"], text: "", ordered: true }], strat: ["Fils à la submersion"], ...over });
+  it("garde la version d'une fiche inchangée, prend l'heure pour une fiche nouvelle ou changée", () => {
+    const prev = [sheet({ version: 100 }), sheet({ name: "Garr", version: 50 })];
+    const next = stampSheetVersions(prev, [sheet(), sheet({ name: "Garr", strat: ["Bannir"] }), sheet({ name: "Lucifron" })], 999);
+    expect(next.map(b => b.version)).toEqual([100, 999, 999]);
+  });
+  it("une case « dans l'ordre » ou l'ordre des persos changé change la version", () => {
+    const prev = [sheet({ version: 100 })];
+    expect(stampSheetVersions(prev, [sheet({ rows: [{ label: "Kick", characterIds: ["a", "b"], text: "" }] })], 999)[0]!.version).toBe(999);
+    expect(stampSheetVersions(prev, [sheet({ rows: [{ label: "Kick", characterIds: ["b", "a"], text: "", ordered: true }] })], 999)[0]!.version).toBe(999);
+  });
+  it("rapproche les fiches par le nom du boss, sans casse ni accents", () => {
+    expect(stampSheetVersions([sheet({ name: "Ragnaros", version: 100 })], [sheet({ name: "ragnarös" })], 999)[0]!.version).toBe(100);
+  });
+  it("une fiche sans version reste sans version tant qu'elle ne change pas", () => {
+    expect(stampSheetVersions([sheet()], [sheet()], 999)[0]!.version).toBeUndefined();
+  });
+  it("contenu : une ligne ou une ligne de rappel non vide", () => {
+    expect(sheetHasContent({ rows: [], strat: ["", " "] })).toBe(false);
+    expect(sheetHasContent({ rows: [], strat: ["Bannir"] })).toBe(true);
+    expect(sheetHasContent({ rows: [{}] })).toBe(true);
   });
 });

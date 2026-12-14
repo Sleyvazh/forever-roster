@@ -1,7 +1,7 @@
 import { GEAR_SLOTS, type Role, type SignupStatus } from "./core";
 import type { BisSource, GearSlot } from "./bis";
 import { placesText, type OutingPlaces } from "./outings";
-import type { BossSheet, ConsumableLine } from "./prep";
+import { PREP_LIMITS, sheetHasContent, type BossSheet, type ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
 import { DISPEL_LETTER, DISPELS, type Dispel } from "./heals";
 
@@ -83,7 +83,9 @@ export interface GroupExportRaid {
   reserves?: { itemId: number; by: { name: string; bonus: number }[] }[];
   /** Lot G : consommables demandés, fiches de boss (noms des persos en jeu) et conseil du butin choisi pour ce raid. */
   consumables?: ConsumableLine[];
-  bosses?: (Omit<BossSheet, "rows"> & { rows: { label: string; names: string[]; text: string }[] })[];
+  bosses?: (Omit<BossSheet, "rows"> & { rows: { label: string; names: string[]; text: string; ordered?: boolean }[] })[];
+  /** Notes de strat (addon 1.9.0) : envoyer aussi les fiches vides (boss de l'instance, à remplir en jeu) ; raids de la soirée. */
+  keepEmptySheets?: boolean;
   council?: string[] | null;
   /** Inscrits qui viennent, avec leur rôle (et type de DPS) : pour savoir quels consommables chacun doit avoir. */
   roster?: { name: string; role: Role | null; dps: string | null }[];
@@ -324,7 +326,37 @@ export function groupAddonExport(group: { id: string; name: string }, generatedA
   return sealGroupBlock("FRG", all, counted, share.sign);
 }
 /** Lignes du bloc (en-tête compris) et nombre de lignes comptées par END. */
+/** Taille au plus des rappels de strat (lignes D) d'un bloc : le raid le plus proche de maintenant d'abord. */
+export const MAX_STRAT_BYTES = 10_000;
+type ExportSheet = NonNullable<GroupExportRaid["bosses"]>[number];
+/** Fiches d'un raid qui partent : lignes vides retirées ; avec du contenu, ou toutes si keepEmptySheets. */
+function sheetsOf(r: GroupExportRaid): ExportSheet[] {
+  return (r.bosses ?? []).map(boss => ({ ...boss, rows: boss.rows.filter(row => row.label.trim() || row.text.trim() || row.names.length) }))
+    .filter(boss => r.keepEmptySheets || sheetHasContent(boss));
+}
+/** Lignes de rappel d'une fiche, nettoyées et coupées (3 × 100 caractères au plus). */
+const stratOf = (boss: ExportSheet) => (boss.strat ?? []).map(x => clean(x).slice(0, PREP_LIMITS.stratText)).filter(Boolean).slice(0, PREP_LIMITS.strat);
+/** Persos d'une ligne dans l'ordre : l'ordre donné, sans doublon (les autres lignes restent triées). */
+const ordered = (names: string[]) => [...new Set(names.map(gameName).filter(Boolean))].join(",");
+/** Rappels gardés sous MAX_STRAT_BYTES : clés « raid;fiche;texte », raids triés du plus proche au plus lointain de maintenant. */
+function stratBudget(raids: GroupExportRaid[], now: number, budget = MAX_STRAT_BYTES): Set<string> {
+  const out = new Set<string>();
+  let used = 0;
+  const near = [...raids].sort((a, b) => Math.abs((a.at || now) - now) - Math.abs((b.at || now) - now));
+  for (const r of near) {
+    sheetsOf(r).forEach((boss, i) => {
+      for (const line of stratOf(boss)) {
+        const size = new TextEncoder().encode(["D", r.id, i + 1, line].join(";")).length + 1;
+        if (used + size > budget) return;
+        used += size;
+        out.add(`${r.id};${i + 1};${line}`);
+      }
+    });
+  }
+  return out;
+}
 function assemble(group: { id: string; name: string }, generatedAt: number, raids: GroupExportRaid[], patterns: GroupExportPattern[], bis: GroupExportBis[], council: string[], counts: GroupExportCounts | undefined, share: GroupExportShare, outings: GroupExportOuting[], bank: GroupExportBank | undefined, extras: GroupExportExtras, heals: string[]): { all: string[]; counted: number } {
+  const stratAllowed = stratBudget(raids, generatedAt);
   const lines = [
     ...raids.map(r => ["R", r.id, r.at, clean(r.name), r.status ?? "", r.character ? gameName(r.character) : "", r.lootMode ?? ""].join(";")),
     ...patterns.filter(p => p.wanted.length || p.known.length)
@@ -336,13 +368,14 @@ function assemble(group: { id: string; name: string }, generatedAt: number, raid
     ...raids.flatMap(r => (r.reserves ?? []).filter(x => x.by.length)
       .map(x => ["S", r.id, x.itemId, x.by.map(b => `${gameName(b.name)}:${Math.max(0, Math.round(b.bonus))}`).join(",")].join(";"))),
     ...(council.length ? [["O", list(council)].join(";")] : []),
-    // Lot G : C consommable demandé, F fiche de boss, T tâche de la fiche, L conseil du butin de ce raid, I inscrit (rôle)
+    // Lot G : C consommable demandé, F fiche de boss, T tâche de la fiche, L conseil du butin de ce raid, I inscrit (rôle).
+    // Notes de strat (1.9.0) : version au bout de F, « o » au bout de T (ligne dans l'ordre), D rappel de strat (MAX_STRAT_BYTES)
     ...raids.flatMap(r => [
       ...(r.consumables ?? []).map(c => ["C", r.id, c.itemId, c.n, c.for, clean(c.name)].join(";")),
-      ...(r.bosses ?? []).map(boss => ({ ...boss, rows: boss.rows.filter(row => row.label.trim() || row.text.trim() || row.names.length) }))
-        .filter(boss => boss.rows.length).flatMap((boss, i) => [
-          ["F", r.id, i + 1, boss.encounterId ?? "", boss.npcIds.join(","), clean(boss.name)].join(";"),
-          ...boss.rows.map(row => ["T", r.id, i + 1, clean(row.label), list(row.names), clean(row.text)].join(";")),
+      ...sheetsOf(r).flatMap((boss, i) => [
+          ["F", r.id, i + 1, boss.encounterId ?? "", boss.npcIds.join(","), clean(boss.name), ...(boss.version ? [boss.version] : [])].join(";"),
+          ...boss.rows.map(row => ["T", r.id, i + 1, clean(row.label), row.ordered ? ordered(row.names) : list(row.names), clean(row.text), ...(row.ordered ? ["o"] : [])].join(";")),
+          ...stratOf(boss).filter(line => stratAllowed.has(`${r.id};${i + 1};${line}`)).map(line => ["D", r.id, i + 1, line].join(";")),
         ]),
       ...(r.council?.length ? [["L", r.id, list(r.council)].join(";")] : []),
       ...((r.consumables ?? []).length ? (r.roster ?? []).map(m => ["I", r.id, gameName(m.name), m.role ?? "", m.dps ?? ""].join(";")) : []),

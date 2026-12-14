@@ -281,7 +281,11 @@ describe("plusieurs blocs à la suite", () => {
 describe("exemple partagé avec les tests Lua de l'addon", () => {
   it("écrit addon/tests/sample.frg : deux groupes signés avec la clé de test du site (déterministe)", async () => {
     const { sign } = await testSigner();
-    const two = groupAddonExport(G2, AT, [{ id: R2, name: "Onyxia", at: 0, status: null, character: null, lootMode: "journal" }], [], [], [], undefined, { members: ["Brindille", "Tournicoti"], sign });
+    // Notes de strat (1.9.0) : une fiche avec une rotation dans l'ordre et un rappel (lignes F avec version, T avec « o », D)
+    const two = groupAddonExport(G2, AT, [{ id: R2, name: "Onyxia", at: 0, status: null, character: null, lootMode: "journal",
+      bosses: [{ name: "Onyxia", encounterId: 1084, npcIds: [10184], version: 1765000000,
+        rows: [{ label: "Kick", names: ["Tournicoti", "Brindille"], text: "", ordered: true }], strat: ["Souffle : rester sur les côtés"] }] }],
+      [], [], [], undefined, { members: ["Brindille", "Tournicoti"], sign });
     const text = `${frg([["present", "Greta Coulé"], ["late", "Thalwen"]], sign, OUTINGS, BANK, EXTRAS)}\n${two}\n`;
     (await fs()).writeFileSync(sample("sample.frg"), text);
     expect(splitGroupBlocks(text, "FRG").length).toBe(2);

@@ -148,8 +148,9 @@ B;<objet>;<persos qui l'ont en BiS>
 S;<raid>;<objet>;<perso>:<bonus SR+>,…
 O;<persos des officiers>
 C;<raid>;<objet>;<quantité>;<pour>;<nom de l'objet>
-F;<raid>;<n° de fiche>;<rencontre>;<PNJ>,<PNJ>;<nom du boss>
-T;<raid>;<n° de fiche>;<intitulé>;<persos>;<consigne>
+F;<raid>;<n° de fiche>;<rencontre>;<PNJ>,<PNJ>;<nom du boss>[;<version>]
+T;<raid>;<n° de fiche>;<intitulé>;<persos>;<consigne>[;o]
+D;<raid>;<n° de fiche>;<ligne du rappel de strat>
 L;<raid>;<persos du conseil>
 I;<raid>;<perso>;<Tank | Heal | DPS>;<melee | ranged | caster>
 N;<période courte>;<période>;<perso>+<perso>:<nombre>,…
@@ -174,6 +175,7 @@ END;<nombre de lignes R, P et B>
 | `O` | Membres du conseil (loot council) : persos joués dans le groupe par le propriétaire et les officiers. |
 | `C` | Lot G : consommable demandé pour le raid (onglet Préparation), quantité, et à qui : `all`, `tank`, `heal`, `melee`, `ranged` ou `caster` (DPS lanceurs de sorts). |
 | `F`, `T` | Lot G : fiche de boss (attributions) : rencontre du jeu (`ENCOUNTER_START`) et PNJ du boss pour le reconnaître en ciblant, puis une ligne `T` par tâche (intitulé, prénoms, consigne). Les fiches vides ne sont pas envoyées. |
+| `F`, `T`, `D` (1.9.0) | Notes de strat : `F` finit par la version de la fiche (secondes Unix, posée par le serveur ; en jeu, la plus récente de la fiche et d'une retouche l'emporte) ; `T` finit par `o` quand ses persos sont dans l'ordre d'une rotation (prénoms alors dans cet ordre, pas triés) ; `D` : une ligne par ligne du rappel de strat (3 au plus, 100 caractères), après les `T` de sa fiche, hors du compte de END, `MAX_STRAT_BYTES` au plus pour le bloc (le raid le plus proche d'abord). Une fiche avec seulement un rappel est envoyée ; pour les raids de la soirée, les boss vides de l'instance aussi (ligne `F` seule, à remplir en jeu). Un addon plus ancien ignore ces champs et lignes. |
 | `L` | Lot G : conseil du butin choisi pour ce raid (persos de ses membres) ; sans `L`, le conseil est celui de la ligne `O`. |
 | `I` | Lot G : inscrits qui viennent (ou hésitent), avec le rôle et le type de DPS de leur spé, pour savoir quels consommables chacun doit avoir. Seulement pour les raids qui demandent des consommables. |
 | `P` | Patron suivi : identifiant de l'objet « Patron / Plans / Recette » tel qu'il est dans les sacs, nom de la recette, prénoms des persos du groupe qui le **recherchent** puis qui le **connaissent**, séparés par des virgules. Comme l'onglet Artisans, seuls les métiers actuels des persos comptent. |

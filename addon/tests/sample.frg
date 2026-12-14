@@ -26,6 +26,9 @@ Z;a3de5db8;fROFHqVnZTOm1v2WSvitgJ5g2qfisDa0Hg5x3BBiHJTjmdihmsnigV2K1zwlq8706w7xH
 END;4
 FRG;1;5a2f3e4d-c5b6-47a8-9b8c-7d6e5f4a3b2c;1794000000;Les Retardataires
 R;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;0;Onyxia;;;journal
+F;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;1084;10184;Onyxia;1765000000
+T;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;Kick;Tournicoti,Brindille;;o
+D;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;Souffle : rester sur les côtés
 M;Brindille,Tournicoti
-Z;a3de5db8;zE/FRq2heHwuqbbeXwxlXlQDtzfqx7dtv8V3l3WlxnEEkM+nwtK54oGkhixF4i5bgDv6B6J38Sc444VOe/4jRH0/CJrYtQLU+VWUl6B3hjjs14Vhkt/uYiuIhVjPRbvurTky5DUcX37OqQReBNhlns+oHMZIbWK7mQNxZF7HxG0jaa/9LdvTsE8s0BLXni7/45bLbILNP2fqgAd9V9u9bh+k+ebGboLQcZYGYGleTG1kcu/QqM7xMXc+RV1LirWD078JAWbZUY95wJqEbA8qXhtFMGqlSCaZAVEaiK5P2m28kNI1VLlyexxIz9B+yTBSS57pQSvSiIaqb0oAEHVu6g==
+Z;a3de5db8;h/UKuKoSouSEbFdhcHIaYQpff7P3RpNUxN30F8XX4TvV2QCdryPvf2ljPiGRnfDIpLlHXpFPkfkyEs8vBtUm4tJsUy2RbcSz2eO48fDfiJHPtFYqx//X9NNx0+6z3Hz2/J4a1OgDXwjoii7h1EYw4YIExbSnEzNEU5Hii+8BumboNdHeO5XILNZ8E99NaO5NaIOqAObFCaPzWkv8mtTUpp6/rnrTHEIJSRV7heTZ4SSz5IjElqFG0zO99d139RyV3Sucp/NRr9G0ewcW3gmZ1OOX9RA0twoc8vATP8/W/VbUw4NwhVBl3ofIRPPC1bXJ+svot5vTcU49abfb4nsUaQ==
 END;1
