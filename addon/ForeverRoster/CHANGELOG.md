@@ -2,6 +2,16 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.10.1
+
+- **Tavern**: fixed the "error (tavern) Texture:SetTexCoord(): Cannot set tex coords when texture has mask" error that broke the duel windows when a player's class icon was shown.
+- **Battlegrounds**: a challenge is no longer refused because "the game hides the chat". If the game really hides the rolls from addons, the duel is cancelled with no loss and says so.
+
+Français :
+
+- **Taverne** : corrige l'erreur « error (tavern) Texture:SetTexCoord(): Cannot set tex coords when texture has mask », qui cassait les fenêtres du duel quand l'icône de classe d'un joueur s'affichait.
+- **Champs de bataille** : un défi n'est plus refusé parce que « le jeu cache le chat ». Si le jeu cache vraiment les jets aux addons, le duel s'annule sans perte et le dit.
+
 ## 1.10.0
 
 - **Tavern (death roll)**: a new "Tavern" tab for animated death rolls against anyone. Start a duel with `/dr [name]`, right-click a player then "Challenge to a death roll", or the "Challenge my target" button. Pick the start (1000 by default, 2 to 1,000,000) and the stake: **tokens**, **gold** or **nothing**. The roll is the game's real `/roll`, clicked by you; the addon reads the result from the chat. An opponent without the addon just types `/roll`, and "Warn" opens the chat box with the message ready (you press Enter).

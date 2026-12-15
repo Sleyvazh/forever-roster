@@ -37,7 +37,8 @@ main() {
   if [ "$PREVIOUS" = "$CURRENT" ]; then
     echo "Déjà à jour ($CURRENT), reconstruction quand même."
   else
-    git log --oneline "$PREVIOUS..$CURRENT"
+    # --no-pager : une longue liste ne doit pas ouvrir la visionneuse (le déploiement attendrait « q »)
+    git --no-pager log --oneline "$PREVIOUS..$CURRENT"
   fi
 
   # Dossier des icônes monté dans Caddy : le créer nous-mêmes, sinon Docker le crée en root.

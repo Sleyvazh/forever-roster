@@ -27,7 +27,7 @@ local RLY_GAP = 60         -- RLY entendu : renvoi au plus une fois par minute
 local MAX_LINES = 50       -- lignes DL au plus par bloc (le site n'en lit pas plus)
 local MAX_TVL = 10         -- TVL renvoyés au plus d'un coup
 local MAX_DEBTS = 50       -- dettes gardées (les plus anciennes réglées sortent d'abord)
-local HIDDEN = 60          -- chat caché par le jeu : pas de défi pendant 60 s après le dernier message illisible
+local HIDDEN = 60          -- chat caché par le jeu : noté 60 s après le dernier message illisible (raison d'un jet pas vu)
 local PAY_WINDOW = 60      -- « Payer » : la somme est posée si l'échange avec ce joueur s'ouvre dans la minute
 local ACTIVE = { invited = true, waiting = true, rolling = true }
 local TICKING = { waiting = true, invited = true, start = true, resume = true } -- événements qui lancent le Tick
@@ -163,13 +163,14 @@ local function startTicker()
   ticker = C_Timer.NewTicker(1, function() ns.safe(N("taverne"), tick) end)
 end
 
--- Pas de duel en combat, pendant une rencontre de boss ni quand le jeu cache le chat (les jets ne seraient pas lus) ; un
--- défi reçu avec « Recevoir les défis » coupé : refusé (off). Codes pour l'interface : combat, boss, chat, off.
+-- Pas de duel en combat ni pendant une rencontre de boss ; un défi reçu avec « Recevoir les défis » coupé : refusé (off).
+-- Codes pour l'interface : combat, boss, off. 1.10.1 : un message système caché par le jeu (champ de bataille) ne bloque
+-- plus le défi : si les jets eux-mêmes sont cachés, le duel s'annule sans perte (jet pas vu) et T.ChatHidden() le dit.
 local function inCombat() return yes(InCombatLockdown) or yes(UnitAffectingCombat, "player") end
+function T.ChatHidden() return hiddenAt ~= nil and now() - hiddenAt < HIDDEN end
 function T.CanDuel(phase)
   if inCombat() then return false, "combat" end
   if boss or yes(IsEncounterInProgress) then return false, "boss" end
-  if hiddenAt and now() - hiddenAt < HIDDEN then return false, "chat" end
   if phase == "receive" and not T.Opt("receive") then return false, "off" end
   return true
 end

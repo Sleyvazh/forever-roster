@@ -22,6 +22,9 @@ local function frame()
     if k == "GetText" then return function(self) return self.text end end
     if k == "SetScript" then return function(self, n, fn) rawget(self, "scripts")[n] = fn end end
     if k == "GetStringHeight" then return function() return 100 end end
+    -- Comme le client : une texture masquée (SetMask) refuse SetTexCoord (erreur vue en jeu, Taverne 1.10.0)
+    if k == "SetMask" then return function(self) rawset(self, "masked", true) end end
+    if k == "SetTexCoord" then return function(self) if rawget(self, "masked") then error("Texture:SetTexCoord(): Cannot set tex coords when texture has mask.") end end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
     if k == "SetAttribute" then return function(self, a, v)
       if InCombatLockdown and InCombatLockdown() then error("SetAttribute en combat (" .. tostring(a) .. ")") end
@@ -6805,13 +6808,15 @@ local function tavernSim()
     local SECRET = {}
     issecretvalue = function(v) return v == SECRET end
     fire("CHAT_MSG_SYSTEM", SECRET)
+    -- 1.10.1 (champ de bataille : messages système cachés, retour de Flo) : le défi n'est plus refusé d'avance ; si les
+    -- jets eux-mêmes sont cachés, le duel s'annule sans perte (« jet pas vu ») et la raison le dit
+    assert(T.ChatHidden() == true, "chat caché noté")
     x, why = T.Engine():Challenge("Gorrak", 1000, "r")
-    assert(x == nil and why == "chat", "chat caché : pas de défi : " .. tostring(why))
-    assert(gorrak.e:Challenge("Tournicoti", 1000, "r"), "défi de Gorrak")
-    pump()
-    assert(gorrak.e:Current().state == "cancelled" and gorrak.e:Current().reason == "chat", "défi reçu pendant que le chat est caché : refusé")
+    assert(x, "chat caché : défi quand même possible : " .. tostring(why))
+    T.Engine():Cancel("cancel")
     issecretvalue = nil
     advance(61)
+    assert(T.ChatHidden() == false, "chat caché oublié après 60 s")
     x = T.Engine():Challenge("Gorrak", 1000, "r")
     assert(x, "chat de nouveau lisible : défi possible")
     T.Engine():Cancel("cancel")

@@ -20,7 +20,8 @@ TU.W = W
 
 local ICON = "Interface\\Icons\\INV_Misc_Dice_02"
 local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
-local CLASSES = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+-- Icônes de classe rondes (même découpe que CLASS_ICON_TCOORDS) : rondes sans masque, comme le cercle doré autour
+local CLASSES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 local UNKNOWN = "Interface\\Icons\\INV_Misc_QuestionMark"
 local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- Clic droit : menus du nouveau système de Blizzard, et leurs équivalents de l'ancienne méthode (UnitPopup)
@@ -35,7 +36,8 @@ local REASON = { busy = N("déjà un duel en cours"), self = N("pas contre toi-m
   oppbalance = N("l'autre n'a pas assez de jetons"), invalid = N("défi illisible"), refused = N("refusé"), timeout = N("pas de réponse en 60 s"),
   noaddon = N("l'autre n'a pas l'addon : pas de jetons"), unseen = N("un jet n'a pas été vu dans le chat"), idle = N("aucun jet pendant 10 min"),
   reload = N("interface rechargée"), gone = N("duel inconnu de l'autre addon"), cancel = N("annulé"), contested = N("contesté"),
-  combat = N("en combat"), boss = N("rencontre de boss"), chat = N("chat caché par le jeu"), off = N("défis coupés") }
+  combat = N("en combat"), boss = N("rencontre de boss"), chat = N("chat caché par le jeu"), off = N("défis coupés"),
+  hidden = N("le jeu cache les jets aux addons ici (champ de bataille)") }
 local MONTHS = { N("janvier"), N("février"), N("mars"), N("avril"), N("mai"), N("juin"), N("juillet"), N("août"), N("septembre"),
   N("octobre"), N("novembre"), N("décembre") }
 local ACTIVE = { waiting = true, rolling = true }
@@ -52,7 +54,12 @@ local function first(n) return ns.Group.First(n) end
 local function me() return short(UnitName and UnitName("player")) end
 local function combat() return InCombatLockdown ~= nil and InCombatLockdown() == true end
 local function say(text) ns.print(text) end
-local function reason(code) return REASON[code] and L[REASON[code]] or tostring(code or "?") end
+-- Jet pas vu alors que le jeu cachait des messages système : c'est lui qui cache les jets (champ de bataille, 1.10.1)
+local function hidden() return ns.Tavern and ns.Tavern.ChatHidden and ns.Tavern.ChatHidden() or false end
+local function reason(code)
+  if code == "unseen" and hidden() then code = "hidden" end
+  return REASON[code] and L[REASON[code]] or tostring(code or "?")
+end
 -- 2 350 (français), 2,350 (anglais)
 local function num(n)
   n = math.floor(tonumber(n) or 0)
@@ -113,7 +120,7 @@ end
 local function face(parent, size)
   local t = parent:CreateTexture(nil, "ARTWORK")
   t:SetSize(size, size)
-  if t.SetMask then pcall(t.SetMask, t, MASK) end
+  -- Pas de masque : le client refuse SetTexCoord sur une texture masquée (icône de classe), et le portrait du jeu est déjà rond
   return t
 end
 local function paintFace(tex, name)
@@ -388,7 +395,7 @@ function paintDuel(w)
     msg = r.who == my and L("Tu lances /roll 1-%d…", r.max) or L("%s lance /roll 1-%d…", r.who, r.max)
   elseif d.state == "waiting" then msg = d.oppAddon and L("%s a l'addon : en attente de sa réponse…", opp) or L("Défi envoyé à %s…", opp)
   elseif d.state == "rolling" then
-    if d.alerted then msg, gold = L["Jet pas vu : rapprochez-vous ou groupez-vous."], true
+    if d.alerted then msg, gold = hidden() and L("Jet pas vu : %s.", reason("hidden")) or L["Jet pas vu : rapprochez-vous ou groupez-vous."], true
     elseif turn == my then msg = L["À toi de lancer."]
     elseif d.oppAddon == false then msg = L("En attente du /roll 1-%d de %s…", max, opp)
     else msg = L("Au tour de %s…", opp) end
