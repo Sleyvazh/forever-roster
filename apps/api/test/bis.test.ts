@@ -68,7 +68,8 @@ describe("objets candidats", () => {
     const { c } = await signedIn(env, "Tournicoti");
     const r = await c.get("/api/bis/druid-feral-cat/items");
     expect(r.statusCode).toBe(200);
-    const items = r.json().items as any[];
+    // Objets de la base seulement : ceux de RAID_ITEMS_WEB (stats « à confirmer ») ont leur propre test plus bas
+    const items = (r.json().items as any[]).filter(i => !i.web);
     const by = Object.fromEntries(items.map(i => [i.name, i]));
     expect(Object.keys(by).sort()).toEqual([
       "Blackfury", "Bonecrusher", "Crafted Pants", "Don Julio's Band", "Feralheart Bands", "General's Leather Legguards", "Guise of the Devourer", "Hammer of the Titans",
@@ -177,10 +178,15 @@ describe("stats externes à confirmer", () => {
       .toMatchObject({ kind: "raid", where: "Hyjal Summit", npc: "Bandalar", from: "seed" });
     expect(RAID_ITEMS_WEB.every(i => i.site && i.ref.startsWith("https://"))).toBe(true);
   });
-  it("table vide : la route ne renvoie aucun objet à confirmer", async () => {
+  it("objets à confirmer : seulement ceux de la table, jamais vus, avec leur page", async () => {
     const { c } = await signedIn(env, "Confirmeur");
-    const items = (await c.get("/api/bis/druid-feral-cat/items")).json().items as { web?: unknown }[];
-    expect(items.some(i => i.web)).toBe(false);
+    const items = (await c.get("/api/bis/druid-feral-cat/items")).json().items as { id: number; seen: boolean; web?: { site: string; ref: string } }[];
+    const table = new Map(RAID_ITEMS_WEB.map(i => [i.id, i]));
+    for (const i of items.filter(i => i.web)) {
+      expect(table.has(i.id)).toBe(true);
+      expect(i.seen).toBe(false);
+      expect(i.web).toEqual({ site: table.get(i.id)!.site, ref: table.get(i.id)!.ref });
+    }
   });
 });
 
