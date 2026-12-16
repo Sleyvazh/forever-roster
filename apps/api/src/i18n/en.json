@@ -491,5 +491,6 @@
  "Ferme le pari avant de le trancher.": "Close the bet before settling it.",
  "Tu as parié sur ce pari : un autre bookmaker doit le fermer, le trancher ou l'annuler.": "You bet on this bet: another bookmaker has to close, settle or cancel it.",
  "Un joueur sans compte ne peut pas être officier.": "A player without an account cannot be an officer.",
- "Un joueur sans compte ne peut pas être banquier.": "A player without an account cannot be a banker."
+ "Un joueur sans compte ne peut pas être banquier.": "A player without an account cannot be a banker.",
+ "Réservé aux membres qui ont un compte sur le site : crée ton compte puis lie ton Discord (Compte & sécurité).": "Reserved for members who have an account on the site: create your account, then link your Discord (Account & security)."
 }
