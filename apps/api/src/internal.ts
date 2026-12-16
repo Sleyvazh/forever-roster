@@ -14,6 +14,7 @@ import { MAX_RAIDS_PER_GROUP } from "./lib/recurring";
 import { CHANNEL_OF_RAID, EFFECTIVE_CHANNEL, KEEP_AFTER_MS, LINKED_KINDS, type LinkedKind } from "./lib/channels";
 import { bus } from "./lib/events";
 import { awaitingChannel, groupOfRaidChannel, RAID_CHANNEL_RETRY_MS, raidChannelWork, recordRaidChannel, releaseRaidChannels } from "./lib/raid-channels";
+import { PLACEHOLDER_REFUSED } from "./lib/placeholders";
 import { canDm, NUDGE_GRACE_MS, pendingMembers } from "./lib/reach";
 import { applyAbsencesToRaid } from "./lib/absences";
 import { inheritPrep } from "./lib/prep";
@@ -65,7 +66,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
 
   /** Compte du site lié à ce Discord, et son rôle dans le groupe (null si non membre). */
   async function linkedMember(discordUserId: string, groupId: string) {
-    const [u] = await db.select({ id: users.id, displayName: users.displayName }).from(users).where(eq(users.discordId, discordUserId));
+    const [u] = await db.select({ id: users.id, displayName: users.displayName, placeholder: users.placeholder }).from(users).where(eq(users.discordId, discordUserId));
     if (!u) return { user: null, role: null };
     const [m] = await db.select({ role: groupMembers.role }).from(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, u.id)));
     return { user: u, role: m?.role ?? null };
@@ -304,6 +305,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const { user, role } = await linkedMember(body.discordUserId, g.id);
     if (!user) throw forbidden("Lie d'abord ton compte Discord au site (Compte & sécurité).");
     if (!role) throw forbidden("Tu n'es pas membre de cette guilde.");
+    if (user.placeholder) throw forbidden(PLACEHOLDER_REFUSED);
     // Qui crée les raids : réglage du groupe (officiers par défaut, ou tous les membres)
     if (!mayCreate(g.raidCreators, role)) throw forbidden("Seuls les officiers de la guilde peuvent créer un raid.");
     // Un raid créé ici est ponctuel : il est annoncé dans le salon du groupe, même tapé dans celui d'un raid récurrent
@@ -468,7 +470,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       nudges.push({
         view: v, auto: autoIds.has(id),
         recipients: pending.filter(canDm).map(m => ({ discordUserId: m.discordId!, name: label(m) })),
-        unreachable: pending.filter(m => !canDm(m)).map(m => ({ name: label(m), why: m.discordId ? "dm-off" : "no-discord" })),
+        unreachable: pending.filter(m => !canDm(m)).map(m => ({ name: label(m), why: m.placeholder ? "no-account" as const : m.discordId ? "dm-off" as const : "no-discord" as const })),
         officers,
       });
     }
@@ -631,6 +633,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const { user, role } = await linkedMember(body.discordUserId, o.groupId);
     if (!user) throw forbidden("Lie d'abord ton compte Discord au site (Compte & sécurité) pour prendre une commande.");
     if (!role) throw forbidden("Tu n'es pas membre de cette guilde.");
+    if (user.placeholder) throw forbidden(PLACEHOLDER_REFUSED);
     if (o.requesterId === user.id) throw badRequest("C'est ta propre commande.");
     if (o.status !== "open") throw badRequest(o.status === "taken" ? "Quelqu'un s'en charge déjà." : "Cette commande est déjà faite.");
     await db.update(craftOrders).set({ status: "taken", takerId: user.id, takenAt: new Date(), discordChangedAt: new Date() })
@@ -683,7 +686,8 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     } else {
       await signUpDiscordGuest(db, raidId, { discordUserId: body.discordUserId, displayName: body.discordName }, { status: body.status, cls: body.cls, spec: body.spec });
     }
-    return view(raidId);
+    // Compte sans connexion : le bot n'affiche pas « Voir sur le site » (il n'a pas de session)
+    return { ...(await view(raidId)), placeholder: !!(user && role && user.placeholder) };
   });
 
   app.delete("/internal/discord/raids/:raidId/signup/:discordUserId", async (req: FastifyRequest) => {

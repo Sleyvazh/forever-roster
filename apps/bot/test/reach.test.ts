@@ -38,6 +38,14 @@ describe("relance des sans-réponse", () => {
   });
 });
 
+describe("liste aux officiers : sans compte", () => {
+  it("les comptes sans connexion sont listés sans relance", () => {
+    const n: Nudge = { view, auto: true, recipients: [], officers: ["1"], unreachable: [{ name: "Gorrak", why: "no-account" }] };
+    const e = renderNudgeReport(n, [], []).embeds[0]!;
+    expect(e.fields!.map(f => `${f.name}|${f.value}`)).toEqual(["Sans compte (pas de relance) — 1|Gorrak"]);
+  });
+});
+
 describe("« Demander à X »", () => {
   const ask: Ask = {
     id: ASK, discordUserId: "2", character: { name: "Pansou", cls: "Druid" }, spec: "Restoration", role: "Heal", askedBy: "Tonnerre",

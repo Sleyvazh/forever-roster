@@ -30,7 +30,7 @@ export interface Reminder { view: RaidView; recipients: Recipient[] }
 export interface Nudge {
   view: RaidView; auto: boolean;
   recipients: { discordUserId: string; name: string }[];
-  unreachable: { name: string; why: "no-discord" | "dm-off" }[];
+  unreachable: { name: string; why: "no-discord" | "dm-off" | "no-account" }[];
   officers: string[];
 }
 /** « Demander à X » : un officier demande à un joueur de venir avec un perso précis. */
@@ -261,7 +261,7 @@ export class InternalApi {
     return this.req<Choices>("GET", `/internal/discord/raids/${raidId}/choices?discordUserId=${encodeURIComponent(discordUserId)}`);
   }
   signup(raidId: string, b: SignupBody & { discordUserId: string; discordName: string }) {
-    return this.req<RaidView>("POST", `/internal/discord/raids/${raidId}/signup`, b);
+    return this.req<RaidView & { placeholder?: boolean }>("POST", `/internal/discord/raids/${raidId}/signup`, b);
   }
   /* Avis (feedback) : fonction autonome ; suivi facultatif par un groupe du site lié au serveur */
   feedbackConfig(guildId: string) { return this.req<{ config: FeedbackConfig | null }>("GET", `/internal/feedback/config/${guildId}`); }

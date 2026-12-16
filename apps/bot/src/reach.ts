@@ -57,6 +57,8 @@ export function renderNudgeReport(n: Nudge, sent: string[], closed: string[]): M
   const noDiscord = n.unreachable.filter(u => u.why === "no-discord").map(u => u.name);
   const off = n.unreachable.filter(u => u.why === "dm-off").map(u => u.name);
   if (noDiscord.length) fields.push({ name: tr(lang, "Sans Discord lié — {n}", { n: noDiscord.length }), value: list(noDiscord), inline: false });
+  const noAccount = n.unreachable.filter(u => u.why === "no-account").map(u => u.name);
+  if (noAccount.length) fields.push({ name: tr(lang, "Sans compte (pas de relance) — {n}", { n: noAccount.length }), value: list(noAccount), inline: false });
   if (off.length) fields.push({ name: tr(lang, "Messages du bot désactivés — {n}", { n: off.length }), value: list(off), inline: false });
   const total = sent.length + closed.length + n.unreachable.length;
   return {

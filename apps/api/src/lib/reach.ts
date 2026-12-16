@@ -24,13 +24,13 @@ export async function groupNudgeSettings(db: Db, groupId: string): Promise<Nudge
   return { hours: (g?.hours ?? null) as NudgeHours | null, officers: g?.officers ?? true };
 }
 
-/** Le bot peut écrire à ce joueur : Discord lié, MP du bot gardés. */
-export const canDm = (u: { discordId: string | null; reminders: boolean }) => !!u.discordId && u.reminders;
+/** Le bot peut écrire à ce joueur : Discord lié, MP du bot gardés, et un compte qui se connecte (pas un compte sans connexion). */
+export const canDm = (u: { discordId: string | null; reminders: boolean; placeholder?: boolean }) => !!u.discordId && u.reminders && !u.placeholder;
 
 /** Membres du groupe sans aucune réponse au raid, avec leur main dans le groupe (s'ils en ont un). */
 export async function pendingMembers(db: Db, groupId: string, raidId: string) {
   const rows = await db.select({
-    userId: users.id, displayName: users.displayName, role: groupMembers.role, discordId: users.discordId, reminders: users.discordReminders,
+    userId: users.id, displayName: users.displayName, role: groupMembers.role, discordId: users.discordId, reminders: users.discordReminders, placeholder: users.placeholder,
   }).from(groupMembers)
     .innerJoin(users, eq(users.id, groupMembers.userId))
     .leftJoin(raidSignups, and(eq(raidSignups.raidId, raidId), eq(raidSignups.userId, groupMembers.userId)))

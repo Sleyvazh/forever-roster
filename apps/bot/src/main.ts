@@ -441,7 +441,7 @@ async function start() {
     if (step.kind === "reply") return i.editReply({ content: step.content, components: step.components });
     const view = await api.withLang(replyLang(i, raidId)).signup(raidId, { ...step.body, discordUserId: i.user.id, discordName: nameOf(i) });
     publishSoon(view);
-    return i.editReply(confirmation(raidId, step.body.status, step.label, view.raid.url, langOf(view.group)));
+    return i.editReply(confirmation(raidId, step.body.status, step.label, view.placeholder ? null : view.raid.url, langOf(view.group)));
   }
 
   /** Complétion de /sortie : le donjon (trié pour son perso, « N persos au niveau »), l'heure. */

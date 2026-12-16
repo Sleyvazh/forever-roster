@@ -65,7 +65,7 @@ export async function reachRoutes(app: FastifyInstance) {
     const settings = await groupNudgeSettings(db, p.id);
     const pending = await pendingMembers(db, p.id, r.id);
     // Membres joignables par MP (pour les boutons « Demander »)
-    const members = await db.select({ userId: users.id, discordId: users.discordId, reminders: users.discordReminders })
+    const members = await db.select({ userId: users.id, discordId: users.discordId, reminders: users.discordReminders, placeholder: users.placeholder })
       .from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId)).where(eq(groupMembers.groupId, p.id));
     const autoAt = settings.hours && r.scheduledAt ? new Date(r.scheduledAt.getTime() - settings.hours * 3600e3) : null;
     const nextManual = r.nudgeManualAt ? new Date(r.nudgeManualAt.getTime() + MANUAL_NUDGE_MS) : null;
@@ -75,7 +75,7 @@ export async function reachRoutes(app: FastifyInstance) {
       manual: { lastAt: r.nudgeManualAt, nextAt: nextManual && nextManual.getTime() > Date.now() ? nextManual : null, queued: !!r.nudgeRequestedAt },
       pending: pending.map(m => ({
         userId: m.userId, displayName: m.displayName, main: m.main && { name: m.main.name, cls: m.main.cls, spec: m.main.spec1 },
-        dm: canDm(m), why: !m.discordId ? "no-discord" as const : !m.reminders ? "dm-off" as const : null,
+        dm: canDm(m), why: m.placeholder ? "no-account" as const : !m.discordId ? "no-discord" as const : !m.reminders ? "dm-off" as const : null,
       })),
       dmUsers: members.filter(canDm).map(m => m.userId),
       asks: await raidAskList(db, r.id),
@@ -112,7 +112,7 @@ export async function reachRoutes(app: FastifyInstance) {
     const r = await loadRaid(p.id, p.raidId);
     if (!r.discordLinked) throw badRequest("Lie d'abord un salon Discord à la guilde (Administration) : c'est le bot qui envoie la demande.");
     if (!upcoming(r)) throw badRequest("Ce raid est déjà passé.");
-    const [c] = await db.select({ id: characters.id, name: characters.name, cls: characters.cls, game: characters.game, userId: characters.userId, discordId: users.discordId, reminders: users.discordReminders })
+    const [c] = await db.select({ id: characters.id, name: characters.name, cls: characters.cls, game: characters.game, userId: characters.userId, discordId: users.discordId, reminders: users.discordReminders, placeholder: users.placeholder })
       .from(groupCharacters)
       .innerJoin(characters, eq(characters.id, groupCharacters.characterId))
       .innerJoin(users, eq(users.id, characters.userId))
@@ -120,6 +120,7 @@ export async function reachRoutes(app: FastifyInstance) {
       .where(and(eq(groupCharacters.groupId, p.id), eq(groupCharacters.characterId, body.characterId)));
     if (!c) throw notFound("Ce perso n'est pas joué dans la guilde.");
     if (!isValidSpecFor(c.game, c.cls, body.spec)) throw badRequest("La spé « {spec} » n'existe pas pour {cls}.", { spec: body.spec, cls: c.cls });
+    if (c.placeholder) throw badRequest("Un joueur sans compte ne reçoit pas de demande : contacte-le sur Discord.");
     if (!canDm(c)) throw badRequest(c.discordId ? "Ce joueur a désactivé les messages du bot." : "Ce joueur n'a pas lié son Discord : préviens-le autrement.");
     const [signed] = await db.select({ characterId: raidSignups.characterId, status: raidSignups.status }).from(raidSignups)
       .where(and(eq(raidSignups.raidId, r.id), eq(raidSignups.userId, c.userId)));

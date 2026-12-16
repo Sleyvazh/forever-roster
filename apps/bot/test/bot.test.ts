@@ -207,6 +207,11 @@ describe("parcours d'inscription", () => {
     expect(c.content).toBe("✅ C'est noté : **Présent** avec Perso0 (Feral Bear).");
     expect(confirmation(RAID, "absent", "", "https://x.test").components[0]!.components).toHaveLength(1);
   });
+  it("confirmation sans lien vers le site", () => {
+    const c = confirmation(RAID, "present", "Gorrak (Protection)", null).components[0]!.components;
+    expect(c).toHaveLength(1);
+    expect((c[0] as { label: string }).label).toBe("Changer de perso / spé");
+  });
 });
 
 describe("synchronisation", () => {

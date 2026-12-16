@@ -6,6 +6,7 @@ import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { groups, polls } from "./db/schema";
 import { forbidden, parse } from "./lib/http";
+import { PLACEHOLDER_REFUSED } from "./lib/placeholders";
 import {
   closeDuePolls, closePoll, createPoll, createRunoff, loadPoll, mayCreatePoll, mayManagePoll, myVote, OUTBOX_WHERE, pollsChannelOf, pollView, pollViews, pollVoters, raidFromPoll,
   setChoicesIn, setPollEnd,
@@ -27,7 +28,7 @@ const who = { discordUserId: snowflake, discordName: z.string().trim().min(1).ma
 const optionIds = z.array(z.int().min(1).max(POLL_MAX_OPTIONS)).max(POLL_MAX_OPTIONS);
 
 type Helpers = {
-  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string } | null; role: "owner" | "officer" | "member" | null }>;
+  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string; placeholder: boolean } | null; role: "owner" | "officer" | "member" | null }>;
   groupForChannel(guildId: string, channelId: string): Promise<typeof groups.$inferSelect>;
   /** Annonce d'un raid (pour la poser tout de suite), ou null si le groupe n'a pas de salon. */
   raidView(raidId: string): Promise<unknown | null>;
@@ -47,6 +48,7 @@ export function pollRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
     const { user, role } = await h.linkedMember(discordUserId, groupId);
     if (!user) throw forbidden("Lie d'abord ton compte Discord au site (Compte & sécurité).");
     if (!role) throw forbidden("Tu n'es pas membre de cette guilde.");
+    if (user.placeholder) throw forbidden(PLACEHOLDER_REFUSED);
     return { user, role };
   };
 

@@ -20,7 +20,7 @@ export interface Reach {
   settings: { hours: 24 | 48 | 72 | null; officers: boolean };
   auto: { at: string | null; sentAt: string | null };
   manual: { lastAt: string | null; nextAt: string | null; queued: boolean };
-  pending: { userId: string; displayName: string; main: { name: string; cls: string; spec: string } | null; dm: boolean; why: "no-discord" | "dm-off" | null }[];
+  pending: { userId: string; displayName: string; main: { name: string; cls: string; spec: string } | null; dm: boolean; why: "no-discord" | "dm-off" | "no-account" | null }[];
   dmUsers: string[];
   asks: RaidAsk[];
 }

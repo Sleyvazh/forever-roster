@@ -5,6 +5,7 @@ import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { groups } from "./db/schema";
 import { badRequest, forbidden, HttpError, notFound, parse } from "./lib/http";
+import { PLACEHOLDER_REFUSED } from "./lib/placeholders";
 import { N } from "./lib/i18n";
 import { postSummary } from "./lib/raid-summaries";
 import { wclFor } from "./lib/wcl";
@@ -19,7 +20,7 @@ const snowflake = z.string().regex(/^\d{5,25}$/);
 const body = z.object({ guildId: snowflake, channelId: snowflake, discordUserId: snowflake, link: z.string().min(1).max(500) });
 
 type Helpers = {
-  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string } | null; role: "owner" | "officer" | "member" | null }>;
+  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string; placeholder: boolean } | null; role: "owner" | "officer" | "member" | null }>;
   groupForChannel(guildId: string, channelId: string): Promise<typeof groups.$inferSelect>;
 };
 
@@ -44,6 +45,7 @@ export function logsRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers
     const { user, role } = await h.linkedMember(b.discordUserId, g.id);
     if (!user) throw forbidden(N("Lie d'abord ton compte Discord au site (Compte & sécurité)."));
     if (!role) throw notFound(N("Tu n'es pas membre de cette guilde."));
+    if (user.placeholder) throw forbidden(PLACEHOLDER_REFUSED);
     const { view } = await postSummary(db, cfg, wclFor(ctx), null, { group: g, role, userId: user.id, link: b.link });
     return { summary: view };
   });

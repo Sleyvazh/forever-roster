@@ -9,6 +9,7 @@ import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { characters, groupCharacters, groups, outingNotices, outings, users } from "./db/schema";
 import { badRequest, forbidden, parse } from "./lib/http";
+import { PLACEHOLDER_REFUSED } from "./lib/placeholders";
 import {
   assertForever, createOuting, joinOuting, leaveOuting, loadOuting, noticePayload, openCounts, outingDiscordView, OUTINGS_CHANNEL, purgeExpired, signupsOf,
 } from "./lib/outings";
@@ -27,7 +28,7 @@ const idParam = z.object({ id: z.uuid() });
 const role = z.enum(OUTING_ROLES);
 
 type Helpers = {
-  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string } | null; role: "owner" | "officer" | "member" | null }>;
+  linkedMember(discordUserId: string, groupId: string): Promise<{ user: { id: string; displayName: string; placeholder: boolean } | null; role: "owner" | "officer" | "member" | null }>;
   groupForChannel(guildId: string, channelId: string): Promise<typeof groups.$inferSelect>;
 };
 
@@ -170,6 +171,7 @@ export function outingRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpe
     const { user, role: member } = await h.linkedMember(body.discordUserId, g.id);
     if (!user) throw forbidden("Lie d'abord ton compte Discord au site (Compte & sécurité).");
     if (!member) throw forbidden("Tu n'es pas membre de cette guilde.");
+    if (user.placeholder) throw forbidden(PLACEHOLDER_REFUSED);
     const d = dungeonOf(body.dungeon);
     const dg = FOREVER_DUNGEONS.find(x => x.key === d.dungeon);
     // Son perso : celui qui a le niveau (main d'abord), dans le rôle de sa spé principale

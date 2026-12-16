@@ -119,10 +119,11 @@ export function onClassPicked(raidId: string, status: SignupStatus, cls: string,
 }
 
 /** Message (visible par le joueur seul) après une inscription réussie. */
-export function confirmation(raidId: string, status: SignupStatus, label: string, url: string, ui: Lang = "fr"): { content: string; components: Row[] } {
+export function confirmation(raidId: string, status: SignupStatus, label: string, url: string | null, ui: Lang = "fr"): { content: string; components: Row[] } {
   const buttons: Row["components"] = [];
   if (status !== "absent") buttons.push({ type: ComponentType.Button, style: ButtonStyle.Secondary, label: tr(ui, "Changer de perso / spé"), custom_id: encodeId({ a: "chg", raidId, status }) });
-  buttons.push({ type: ComponentType.Button, style: ButtonStyle.Link, label: tr(ui, "Voir sur le site"), url });
+  // Pas de lien pour un compte sans connexion : il ne peut pas se connecter au site
+  if (url) buttons.push({ type: ComponentType.Button, style: ButtonStyle.Link, label: tr(ui, "Voir sur le site"), url });
   const st = `**${statusLabel(ui, status)}**`;
   return {
     content: label ? tr(ui, "✅ C'est noté : {status} avec {who}.", { status: st, who: label }) : tr(ui, "✅ C'est noté : {status}.", { status: st }),

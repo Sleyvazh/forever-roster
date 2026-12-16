@@ -354,6 +354,62 @@ describe("lier un inscrit Discord", () => {
     expect(none.json().error).toBe("Ce Discord n'a pas de compte membre de la guilde.");
   });
 
+  describe("sur Discord", () => {
+    const KEY = { authorization: "Bearer secret-interne-de-test-assez-long-0123456789" };
+    const get = (url: string) => internal.inject({ method: "GET", url, headers: KEY });
+    const msg = (r: { json(): unknown }) => JSON.stringify(r.json());
+
+    it("le compte sans connexion s'inscrit avec son perso mais ne crée rien", async () => {
+      const DISCORD = "700000000000000041";
+      const x = await linkScene("Discord Un", DISCORD);
+      expect((await x.link(x.s.owner, [x.gorrak.guid])).statusCode).toBe(201);
+      const g = (await x.db.select().from(groups).where(eq(groups.id, x.s.g.id)))[0]!;
+      const ch = { guildId: g.discordGuildId!, channelId: g.discordChannelId!, discordUserId: DISCORD };
+
+      const c = await get(`/internal/discord/raids/${x.raid.id}/choices?discordUserId=${DISCORD}`);
+      expect(c.json()).toMatchObject({ mode: "member", characters: [expect.objectContaining({ name: "Gorrak" })] });
+      const su = await bot(`/internal/discord/raids/${x.raid.id}/signup`, { discordUserId: DISCORD, discordName: "Gorrak_77", status: "present", characterId: c.json().characters[0].id });
+      expect(su.statusCode, su.body).toBe(200);
+      expect(su.json().placeholder).toBe(true);
+
+      const refused = [
+        await bot("/internal/discord/raids", { ...ch, name: "Onyxia", scheduledAt: new Date(Date.now() + 72 * HOUR_MS).toISOString() }),
+        await bot("/internal/discord/outings", { ...ch, dungeon: "stratholme", day: "2027-01-05", at: null }),
+        await bot("/internal/discord/polls", { ...ch, kind: "choice", question: "Quel soir ?", options: [{ label: "Lundi" }, { label: "Mardi" }] }),
+      ];
+      for (const r of refused) {
+        expect(r.statusCode, r.body).toBe(403);
+        expect(msg(r)).toContain("Réservé aux membres qui ont un compte sur le site");
+      }
+    });
+
+    it("relance : pas de MP au compte sans connexion", async () => {
+      const DISCORD = "700000000000000042";
+      const x = await linkScene("Discord Deux", DISCORD);
+      expect((await x.link(x.s.owner, [x.gorrak.guid])).statusCode).toBe(201);
+      // Pas inscrit : il reste sans réponse
+      await x.db.delete(raidSignups).where(eq(raidSignups.raidId, x.raid.id));
+      const [u] = await withDiscord(env, DISCORD);
+      expect(u!.discordReminders).toBe(true);
+      // « Relancer maintenant » refuse quand personne n'est joignable : on pose la demande comme le site le ferait
+      const r = await x.s.owner.c.post(x.url(`/raids/${x.raid.id}/nudge`), {});
+      expect(r.statusCode, r.body).toBe(400);
+      await x.db.update(raids).set({ nudgeRequestedAt: new Date() }).where(eq(raids.id, x.raid.id));
+      const claim = (await bot("/internal/discord/nudges/claim", {})).json().nudges.find((n: { view: { raid: { id: string } } }) => n.view.raid.id === x.raid.id);
+      expect(claim.recipients.find((p: { discordUserId: string }) => p.discordUserId === DISCORD)).toBeUndefined();
+      expect(claim.unreachable).toContainEqual({ name: "Gorrak", why: "no-account" });
+    });
+
+    it("Demander à est refusé pour le perso d'un compte sans connexion", async () => {
+      const DISCORD = "700000000000000043";
+      const x = await linkScene("Discord Trois", DISCORD);
+      const l = (await x.link(x.s.owner, [x.gorrak.guid])).json();
+      const r = await x.s.owner.c.post(x.url(`/raids/${x.raid.id}/asks`), { characterId: l.characters[0].id, spec: "Protection" });
+      expect(r.statusCode, r.body).toBe(400);
+      expect(msg(r)).toContain("Un joueur sans compte ne reçoit pas de demande : contacte-le sur Discord.");
+    });
+  });
+
   it("liste des inscrits Discord", async () => {
     const DISCORD = "700000000000000021";
     const x = await linkScene("Lien Huit", DISCORD);
