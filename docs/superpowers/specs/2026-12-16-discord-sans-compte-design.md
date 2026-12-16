@@ -231,8 +231,8 @@ plus dans aucune guilde (ajout de la relecture finale, 16/12).
 - La clé des votes de sondage (`voter_key`) d'un inscrit libre et sa conversion.
 - Le compte des membres affiché (« 42 membres ») : il inclut ces comptes, avec l'étiquette.
 - La Taverne et les consommables n'ont rien de particulier : le compte se comporte comme un membre qui n'a pas l'addon.
-- Numéros : migration et Nouveauté à réserver dans le registre (`claude/patchs-en-attente.md`) avant le code. La 0059
-  est prise par le correctif 1.10.2 de la Taverne. Pas de version d'addon.
+- Numéros (registre `claude/patchs-en-attente.md`) : migration 0060 (la 0059 a été prise par les Paris de la Taverne,
+  fusionnés avant), Nouveauté n°98. Pas de version d'addon.
 - Tests :
   - API : lien ①/③, refus, conversion passées et à venir, Supprimer, reprise avec conflits, rôles refusés, test
     d'inventaire ;

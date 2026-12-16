@@ -22,7 +22,8 @@ le projet). Maquette : `maquette-discord-sans-compte.png`.
 
 ## Global Constraints
 
-- Numéros réservés au registre : **migration 0059**, **Nouveauté n°98**. Pas de version d'addon, rien ne change dans `addon/`.
+- Numéros réservés au registre : **migration 0059** (devenue **0060** au rebasage du 16/12 : les Paris de la Taverne ont
+  pris la 0059 sur main), **Nouveauté n°98**. Pas de version d'addon, rien ne change dans `addon/`.
 - Tout texte en français correct, avec sa traduction anglaise :
   - `apps/web/src/i18n/en.json`, `apps/api/src/i18n/en.json`, `apps/bot/src/i18n/en.json` ;
   - ajout par `python3 /tmp/claude-0/s/405414735112/scratchpad/tools/i18n_add.py <en.json> <paires.json>` ;
