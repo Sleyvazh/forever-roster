@@ -485,7 +485,9 @@ function PrivacyFr() {
             <b>La Taverne</b> : si la guilde l'a activée, jouer un death roll en jetons envoie le résultat du duel au site de la
             guilde (les deux prénoms et, quand l'addon les connaît, les identifiants en jeu des deux persos (GUID), la mise, les jets
             et l'heure de fin du duel), par ton appli Roster Companion ou par un officier qui l'a vu en jeu. Les membres de la guilde
-            en voient le classement et les derniers duels. Les duels pour l'or ou pour rien ne sont pas envoyés.
+            en voient le classement et les derniers duels. Les duels pour l'or ou pour rien ne sont pas envoyés. Les paris de la
+            Taverne se font sur le site : chaque achat ou revente de parts (qui, quel côté, combien de jetons, quand) est gardé et
+            visible des membres de la guilde, et s'efface avec la guilde.
           </li>
           <li><b>GitHub</b> : Roster Companion y cherche ses mises à jour, sans y envoyer de données du site.</li>
         </ul>

@@ -18,7 +18,7 @@ import { GroupFeedback } from "../components/GroupFeedback";
 import { PollsTab } from "../components/Polls";
 import { LootSettingsPanel } from "../components/Loot";
 import { ConsumablesSettings, useConsumables } from "../components/ConsumablesSettings";
-import { TavernPage, TavernSettings } from "../components/Tavern";
+import { TavernPage, TavernSettings, type TavernMode } from "../components/Tavern";
 import { factionOf } from "../components/GroupRoster";
 import { NumberField } from "../components/NumberField";
 import {
@@ -64,6 +64,8 @@ export function GroupRoute({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub
   else if (tab === "raids") page = <RaidsPage groupId={groupId} d={d} view={sub === "passes" ? "past" : sub === "presence" ? "presence" : "next"} guard={guard} />;
   // Course au 60 retirée (08/12/2026) : son ancienne adresse (annonces Discord, favoris) mène à Membres
   else if (tab === "membres" && sub === "course") return <Navigate to={`${base}/membres`} replace />;
+  // Paris de la Taverne (16/12/2026) : /membres/taverne/paris
+  else if (tab === "membres" && sub === "taverne-paris") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="paris" guard={guard} />;
   else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique", "taverne"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
   else if (tab === "admin" && d.role !== "member") page = <AdminPage groupId={groupId} d={d} guard={guard} />;
   else return <Navigate to={base} replace />;
@@ -142,7 +144,7 @@ const GUILD_TABS: [GuildPageView, ReactNode, string][] = [
 const TAVERN_NEW_UNTIL = Date.parse("2027-01-14T00:00:00Z");
 const tabLabel = (l: ReactNode) => (typeof l === "string" ? t(l) : l);
 
-function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetail; view: GuildPageView; guard: Guard }) {
+function GuildPage({ groupId, d, view, guard, tavernMode }: { groupId: string; d: GroupDetail; view: GuildPageView; guard: Guard; tavernMode?: TavernMode }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
@@ -178,7 +180,7 @@ function GuildPage({ groupId, d, view, guard }: { groupId: string; d: GroupDetai
         <div className="pane">
           {view === "artisans" ? <Crafters groupId={groupId} myId={myId} />
             : view === "sondages" ? <PollsTab groupId={groupId} guard={guard} />
-            : view === "taverne" ? <TavernPage groupId={groupId} enabled={group.tavernEnabled} myId={myId} guard={guard} />
+            : view === "taverne" ? <TavernPage groupId={groupId} enabled={group.tavernEnabled} myId={myId} guard={guard} mode={tavernMode} members={members} />
             : view === "banque" ? <GuildBank groupId={groupId} officer={officer} onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />
             : <GuildMembersTab groupId={groupId} groupName={group.name} view={view} members={members} myRole={role} myId={myId} guard={guard}
                 onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />}

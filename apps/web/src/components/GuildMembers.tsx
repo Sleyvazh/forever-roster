@@ -7,7 +7,7 @@ import { useGameText } from "../gameText";
 import { activeWithin, agoText, dayKey, dayMonth, fetchHistory, GUILD_QUERY_ROOTS, guildKeys, longDay, seenText, shortDay, useGuildLink, useGuildMembers } from "../guild";
 import { useViewPref } from "../prefs";
 import { useMe } from "../auth";
-import { siteRights, SiteMembers } from "./GroupMembers";
+import { setBookmakerOf, siteRights, SiteMembers, useTavernOn } from "./GroupMembers";
 import { GroupCharacters } from "./GroupRoster";
 import { CharName } from "./CharName";
 import { Portrait } from "./ImageUpload";
@@ -459,6 +459,8 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
   const setRole = (m: Member, role: GroupRole) => guard(async () => { await patch(`/groups/${groupId}/members/${m.userId}`, { role }); setAsk(null); await refreshSite(); });
   const remove = (m: Member) => guard(async () => { await del(`/groups/${groupId}/members/${m.userId}`); setAsk(null); setSheet(null); await refreshSite(); });
   const setBanker = (m: Member, banker: boolean) => guard(async () => { await put(`/groups/${groupId}/members/${m.userId}/banker`, { banker }); await refreshSite(); });
+  const tavernOn = useTavernOn(groupId);
+  const setBookmaker = (m: Member, on: boolean) => guard(async () => { await setBookmakerOf(groupId, m, on); await refreshSite(); });
 
   return (
     <>
@@ -474,7 +476,7 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
           const chars = [main, ...alts];
           const seen = seenText(p.online, p.lastOnlineAt);
           const m = p.account ? memberOf.get(p.account.userId) : undefined;
-          const can = m ? siteRights(myRole, myId, m) : { role: false, remove: false, banker: false };
+          const can = m ? siteRights(myRole, myId, m) : { role: false, remove: false, banker: false, bookmaker: false };
           const asking = m && ask?.userId === m.userId ? ask.action : null;
           const actions = (close: () => void) => {
             const out: ReactNode[] = [];
@@ -487,6 +489,7 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
             if (m && can.role && m.role === "member") item("off", t("Nommer officier"), () => void setRole(m, "officer"));
             if (m && can.role && m.role === "officer") item("mem", t("Repasser membre"), () => void setRole(m, "member"));
             if (m && can.banker) item("bq", m.banker ? t("Retirer banquier") : t("Nommer banquier"), () => void setBanker(m, !m.banker));
+            if (m && tavernOn && can.bookmaker) item("bk", m.bookmaker ? t("Retirer bookmaker") : t("Nommer bookmaker"), () => void setBookmaker(m, !m.bookmaker));
             if (m && can.role) item("own", t("Transférer la propriété…"), () => setAsk({ userId: m.userId, action: "owner" }));
             if (m && can.remove) item("rm", t("Retirer de la guilde…"), () => setAsk({ userId: m.userId, action: "remove" }), true);
             return out;

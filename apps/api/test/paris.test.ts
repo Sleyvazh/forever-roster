@@ -186,6 +186,7 @@ describe("routes", () => {
     const detail = buy.json();
     expect(detail.mine.yes).toBeGreaterThan(0);
     expect(detail.history.length).toBe(2);
+    expect(detail.shares).toEqual({ yes: detail.mine.yes, no: 0 });
     expect((await owner.c.post(`${base}/${id}/close`)).statusCode).toBe(200);
     expect((await owner.c.post(`${base}/${id}/resolve`, { outcome: "yes" })).statusCode).toBe(200);
     const tav = (await a!.c.get(`/api/groups/${g.id}/tavern`)).json();

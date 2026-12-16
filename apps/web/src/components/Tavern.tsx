@@ -1,13 +1,19 @@
 import { zonedParts } from "@forever/game-data";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { get, post, put } from "../api";
 import { dayMonth, placeSuffix } from "../guild";
 import { dateLocale, getLang, t, tn, tx } from "../i18n";
 import { monthLong } from "../i18n/dates";
+import type { Member } from "../api";
 import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
 import { Modal } from "./Dialog";
+import { TavernBets } from "./TavernBets";
+
+/** Mini-jeu affiché dans la Taverne : death roll (classement, duels) ou paris. */
+export type TavernMode = "duels" | "paris";
 
 /**
  * Taverne (14/12/2026, maquette-taverne-site) : la page Guilde › Membres › Taverne (jetons, classement, chiffres de la
@@ -63,7 +69,10 @@ function Card({ title, className, children }: { title: string; className?: strin
 }
 
 /** Guilde › Membres › Taverne. `enabled` : le réglage de la guilde, lu du détail de la guilde (la page n'interroge rien si coupée). */
-export function TavernPage({ groupId, enabled, myId, guard }: { groupId: string; enabled: boolean; myId: string | undefined; guard: Guard }) {
+export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", members = [] }: {
+  groupId: string; enabled: boolean; myId: string | undefined; guard: Guard; mode?: TavernMode; members?: Member[];
+}) {
+  const nav = useNavigate();
   const qc = useQueryClient();
   const [picked, setPicked] = useState<number | undefined>();
   const [ask, setAsk] = useState(false);
@@ -87,10 +96,16 @@ export function TavernPage({ groupId, enabled, myId, guard }: { groupId: string;
       <div className="tv-hd">
         <div className="stack" style={{ gap: 4 }}>
           <h2>{t("Taverne · saison {n}", { n: d.season })}</h2>
-          <p className="tv-lead">{t("Death roll en jeu, dans l'onglet Taverne de l'addon. Chaque joueur reçoit 1 000 jetons à chaque reset du mercredi, sans plafond. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin.")}</p>
+          {/* Mini-jeux de la Taverne (16/12/2026) : Death roll | Paris, d'autres viendront ici */}
+          <div className="pm-switch" role="group" aria-label={t("Mini-jeux de la Taverne")}>
+            <button type="button" aria-pressed={mode === "duels"} onClick={() => nav(`/groups/${groupId}/membres/taverne`)}>{t("Death roll")}</button>
+            <button type="button" aria-pressed={mode === "paris"} onClick={() => nav(`/groups/${groupId}/membres/taverne/paris`)}>{t("Paris")}</button>
+          </div>
+          {mode === "duels" && <p className="tv-lead">{t("Death roll en jeu, dans l'onglet Taverne de l'addon. Chaque joueur reçoit 1 000 jetons à chaque reset du mercredi, sans plafond. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin.")}</p>}
         </div>
         {d.canManage && <button type="button" className="btn" onClick={() => setAsk(true)}>{t("Nouvelle saison…")}</button>}
       </div>
+      {mode === "paris" ? <TavernBets groupId={groupId} myId={myId} members={members} guard={guard} /> : <>
       {d.seasons.length > 1 && (
         <div className="row tv-seasons" role="group" aria-label={t("Saisons")}>
           {[...d.seasons].reverse().map(x => (
@@ -161,6 +176,7 @@ export function TavernPage({ groupId, enabled, myId, guard }: { groupId: string;
           </Card>
         </div>
       </div>
+      </>}
       {ask && (
         <Modal label="tv-ask-t" className="tv-ask" onClose={() => setAsk(false)}>
           <h2 id="tv-ask-t">{t("Lancer la saison {n} ?", { n: last + 1 })}</h2>

@@ -18,6 +18,8 @@ export interface Who { userId: string; name: string; cls: string }
 export interface BetRow {
   id: string; question: string; status: BetStatus; outcome: BetSide | null; startPct: number;
   price: number; pot: number; bettors: number; closesAt: string; createdAt: string;
+  /** Parts nettes vendues de chaque côté : le site refait le calcul des prix (estimation avant d'acheter). */
+  shares: { yes: number; no: number };
   raid: { id: string; name: string; at: string | null } | null;
   createdBy: Who | null; proposedBy: Who | null;
   mine: { yes: number; no: number; paid: number; value: number };
@@ -226,7 +228,7 @@ function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>, raid:
   const why = b.createdBy === userId ? "creator" as const : b.excluded.includes(userId) ? "excluded" as const : status !== "open" ? "closed" as const : undefined;
   return {
     id: b.id, question: b.question, status, outcome: b.outcome, startPct: b.startPct,
-    price: betPrice(book), pot: trades.reduce((a, t) => a + t.cost, 0), bettors: new Set(trades.map(t => t.userId)).size,
+    price: betPrice(book), shares: { yes: book.yes, no: book.no }, pot: trades.reduce((a, t) => a + t.cost, 0), bettors: new Set(trades.map(t => t.userId)).size,
     closesAt: b.closesAt.toISOString(), createdAt: b.createdAt.toISOString(), raid,
     createdBy: b.createdBy ? who.get(b.createdBy) ?? null : null, proposedBy: b.proposedBy ? who.get(b.proposedBy) ?? null : null,
     mine: { yes, no, paid: mineT.reduce((a, t) => a + t.cost, 0), value },

@@ -55,6 +55,8 @@ export const EVENT_LABEL: Record<string, string> = {
   group_consumables: N("a changé le suivi des consommables"),
   // Taverne (14/12/2026) : réglage de la guilde, nouvelle saison
   group_tavern: N("a changé le réglage de la Taverne"), tavern_season: N("a lancé une nouvelle saison de la Taverne"),
+  bet_open: N("a ouvert un pari"), bet_resolve: N("a tranché un pari"), bet_cancel: N("a annulé un pari"),
+  bookmaker_set: N("a nommé un bookmaker"), bookmaker_unset: N("a retiré un bookmaker"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */

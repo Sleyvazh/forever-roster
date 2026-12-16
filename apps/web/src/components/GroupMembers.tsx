@@ -1,7 +1,7 @@
 import { ATTENDED, classColor, type AttendanceStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { del, get, patch, put, type Character, type GroupRole, type Member } from "../api";
+import { del, get, patch, put, type Character, type GroupDetail, type GroupRole, type Member } from "../api";
 import { roleLabel } from "../i18n/game";
 import { Portrait } from "./ImageUpload";
 import { PlayerSheet } from "./PlayerSheet";
@@ -20,11 +20,20 @@ const RANK: Record<GroupRole, number> = { member: 0, officer: 1, owner: 2 };
  * Le propriétaire nomme et rétrograde les officiers et transfère la guilde ; on retire un membre de rang inférieur ; les officiers
  * et le propriétaire nomment les banquiers (guildes Forever : un membre, ou quelqu'un resté banquier après un changement de rang).
  */
-export const siteRights = (myRole: GroupRole, myId: string | undefined, m: Pick<Member, "userId" | "role" | "banker">) => ({
+export const siteRights = (myRole: GroupRole, myId: string | undefined, m: Pick<Member, "userId" | "role" | "banker" | "bookmaker">) => ({
   role: myRole === "owner" && m.userId !== myId,
   remove: m.userId !== myId && RANK[myRole] > RANK[m.role],
   banker: RANK[myRole] >= 1 && (m.role === "member" || m.banker),
+  /** Paris de la Taverne (16/12/2026) : les officiers nomment les bookmakers parmi les membres. */
+  bookmaker: RANK[myRole] >= 1 && (m.role === "member" || m.bookmaker),
 });
+
+/** La Taverne est allumée (détail de la guilde, déjà chargé par la page) : le rôle Bookmaker n'a de sens que dans ce cas. */
+export const useTavernOn = (groupId: string) =>
+  useQuery({ queryKey: ["group", groupId], queryFn: () => get<GroupDetail>(`/groups/${groupId}`) }).data?.group.tavernEnabled ?? false;
+
+/** « Nommer bookmaker » / « Retirer bookmaker » ; la page se recharge par l'événement « group ». */
+export const setBookmakerOf = (groupId: string, m: Member, bookmaker: boolean) => put(`/groups/${groupId}/members/${m.userId}/bookmaker`, { bookmaker });
 
 /**
  * Comptes de la guilde du site (onglet Membres de Roster ; sur Forever, sous la liste du jeu) : main, rôle, présence,
@@ -51,6 +60,8 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
   const setRole = (m: Member, role: GroupRole) => guard(async () => { await patch(`/groups/${groupId}/members/${m.userId}`, { role }); setConfirm(null); await refresh(); });
   const remove = (m: Member) => guard(async () => { await del(`/groups/${groupId}/members/${m.userId}`); setConfirm(null); await refresh(); });
   const setBanker = (m: Member, banker: boolean) => guard(async () => { await put(`/groups/${groupId}/members/${m.userId}/banker`, { banker }); await refresh(); });
+  const tavernOn = useTavernOn(groupId);
+  const setBookmaker = (m: Member, on: boolean) => guard(async () => { await setBookmakerOf(groupId, m, on); await refresh(); });
   const list = only ? members.filter(m => only.has(m.userId)) : members;
   return (
     <div className="stack">
@@ -60,24 +71,27 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
       <tbody>{list.map(m => {
         const main = mainOf.get(m.userId);
         const rights = siteRights(myRole, myId, m);
-        const can = { ...rights, banker: !!bankers && rights.banker };
+        const can = { ...rights, banker: !!bankers && rights.banker, bookmaker: tavernOn && rights.bookmaker };
         const asking = confirm?.userId === m.userId ? confirm.action : null;
         return (
         <tr key={m.userId} className={[sheet === m.userId ? "ps-sel" : "", m.userId === myId ? "me" : ""].filter(Boolean).join(" ") || undefined}>
           <td><span className="with-icon" style={{ gap: 8 }}><span className="avatar" style={{ width: 26, height: 26 }}><Portrait id={m.avatarId} size={26} fallback={<span className="small">{m.displayName[0]}</span>} /></span>
             <button type="button" className="ps-link stretch" aria-expanded={sheet === m.userId} onClick={() => setSheet(s => (s === m.userId ? null : m.userId))}>{m.displayName}</button>{m.userId === myId && <span className="tag gold">{t("Toi")}</span>}</span></td>
           <td>{main ? <b style={{ color: classColor(main.cls) }}>{main.name}</b> : <span className="muted">—</span>}</td>
-          <td>{m.role === "member" ? (bankers && m.banker ? <span className="tag">{t("Banquier")}</span> : <span className="muted">{roleLabel(m.role)}</span>) : <span className={`tag ${m.role === "owner" ? "gold" : ""}`}>{roleLabel(m.role)}</span>}</td>
+          <td>{m.role === "member" ? (bankers && m.banker) || (tavernOn && m.bookmaker)
+            ? <span className="row" style={{ gap: 4 }}>{bankers && m.banker && <span className="tag">{t("Banquier")}</span>}{tavernOn && m.bookmaker && <span className="tag">{t("Bookmaker")}</span>}</span>
+            : <span className="muted">{roleLabel(m.role)}</span> : <span className={`tag ${m.role === "owner" ? "gold" : ""}`}>{roleLabel(m.role)}</span>}</td>
           <td className="nowrap">{nRaids ? (() => { const n = presence(m.userId), pct = Math.round(n / nRaids * 100); return <><span className="rl-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} className={pct < 50 ? "low" : ""} /></span><span className="num small">{n}/{nRaids}</span></>; })() : <span className="muted">—</span>}</td>
           <td className="nowrap" title={new Date(m.joinedAt).toLocaleString(dateLocale())}>{shortDate(m.joinedAt)}</td>
           <td className="mb-act">
             {asking === "owner" && <span className="row small">{t("Lui donner la guilde ? Tu deviens officier.")} <button type="button" className="btn danger sm" onClick={() => void setRole(m, "owner")}>{t("Transférer")}</button><button type="button" className="btn ghost sm" onClick={() => setConfirm(null)}>{t("Annuler")}</button></span>}
             {asking === "remove" && <span className="row small">{t("Retirer {name} ?", { name: m.displayName })} <button type="button" className="btn danger sm" onClick={() => void remove(m)}>{t("Retirer")}</button><button type="button" className="btn ghost sm" onClick={() => setConfirm(null)}>{t("Annuler")}</button></span>}
-            {!asking && (can.role || can.remove || can.banker) && (
+            {!asking && (can.role || can.remove || can.banker || can.bookmaker) && (
               <RowMenu label={t("Actions pour {name}", { name: m.displayName })}>{close => <>
                 {can.role && m.role === "member" && <button type="button" role="menuitem" onClick={() => { close(); void setRole(m, "officer"); }}>{t("Nommer officier")}</button>}
                 {can.role && m.role === "officer" && <button type="button" role="menuitem" onClick={() => { close(); void setRole(m, "member"); }}>{t("Repasser membre")}</button>}
                 {can.banker && <button type="button" role="menuitem" onClick={() => { close(); void setBanker(m, !m.banker); }}>{m.banker ? t("Retirer banquier") : t("Nommer banquier")}</button>}
+                {can.bookmaker && <button type="button" role="menuitem" onClick={() => { close(); void setBookmaker(m, !m.bookmaker); }}>{m.bookmaker ? t("Retirer bookmaker") : t("Nommer bookmaker")}</button>}
                 {can.role && <button type="button" role="menuitem" onClick={() => { close(); setConfirm({ userId: m.userId, action: "owner" }); }}>{t("Transférer la propriété…")}</button>}
                 {can.remove && <button type="button" role="menuitem" className="bad" onClick={() => { close(); setConfirm({ userId: m.userId, action: "remove" }); }}>{t("Retirer de la guilde…")}</button>}
               </>}</RowMenu>
