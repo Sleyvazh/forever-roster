@@ -4,7 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   auditEvents, characters, groupCharacters, groupMembers, groups, guildPlayers, healTemplates, lootCorrections, outings, outingSignups, polls, pollVotes, raids,
-  raidSignups, users,
+  raidSignups, tavernBets, users,
 } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { assignCharacter } from "../src/lib/group-characters";
@@ -86,6 +86,22 @@ const auditOf = (groupId: string, type: string) =>
   env.app.ctx.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, groupId), eq(auditEvents.type, type)));
 
 describe("reprise du compte sans connexion en liant son Discord", () => {
+  it("les exclus d'un pari de la Taverne suivent la reprise, sans doublon", async () => {
+    const D = "700000000000000031";
+    const x = await claimScene("Reprise Pari", D, ["Joueur"]);
+    const joueur = x.s.p.Joueur!;
+    const jid = joueur.user.id, autre = x.s.owner.user.id;
+    const bet = (excluded: string[]) => x.db.insert(tavernBets).values({
+      groupId: x.s.g.id, question: "Qui tombe en premier ?", status: "open", closesAt: new Date(Date.now() + 5 * HOUR_MS), excluded,
+    }).returning().then(r => r[0]!.id);
+    const a = await bet([x.ph, autre]), b = await bet([x.ph, jid]), c = await bet([autre]);
+    await linkDiscord(joueur.c, D, "Gorrak_31");
+    const excl = async (id: string) => (await x.db.select({ e: tavernBets.excluded }).from(tavernBets).where(eq(tavernBets.id, id)))[0]!.e;
+    expect(await excl(a)).toEqual([jid, autre]);
+    expect(await excl(b)).toEqual([jid]);
+    expect(await excl(c)).toEqual([autre]);
+  });
+
   it("lier son Discord reprend le compte sans connexion : fiches, inscriptions, guilde", async () => {
     const D = "700000000000000004";
     const x = await claimScene("Reprise Un", D);

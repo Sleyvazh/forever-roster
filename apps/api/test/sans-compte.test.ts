@@ -47,6 +47,11 @@ describe("compte sans connexion : données", () => {
     const b = await s.owner.c.put(`/api/groups/${s.g.id}/members/${uid}/banker`, { banker: true });
     expect(b.statusCode).toBe(400);
     expect(b.json().error?.message ?? b.body).toContain("Un joueur sans compte ne peut pas être banquier.");
+    // Bookmaker (paris de la Taverne) : refusé de même ; le retirer reste permis
+    const k = await s.owner.c.put(`/api/groups/${s.g.id}/members/${uid}/bookmaker`, { bookmaker: true });
+    expect(k.statusCode).toBe(400);
+    expect(k.json().error?.message ?? k.body).toContain("Un joueur sans compte ne peut pas être bookmaker.");
+    expect((await s.owner.c.put(`/api/groups/${s.g.id}/members/${uid}/bookmaker`, { bookmaker: false })).statusCode).toBe(200);
     const g = (await s.get<{ members: { userId: string; placeholder: boolean }[] }>(s.owner, "")).members;
     expect(g.find(m => m.userId === uid)!.placeholder).toBe(true);
     expect(g.find(m => m.userId === s.p.Membre!.user.id)!.placeholder).toBe(false);

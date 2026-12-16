@@ -491,11 +491,12 @@ export async function groupRoutes(app: FastifyInstance) {
 
   /* ----- Membres ----- */
 
-  /** Un compte sans connexion ne peut ni être officier ni banquier : il n'a aucun moyen d'agir sur le site. */
-  async function refusePlaceholder(userId: string, what: "officier" | "banquier") {
+  /** Un compte sans connexion ne peut être ni officier, ni banquier, ni bookmaker : il n'a aucun moyen d'agir sur le site. */
+  async function refusePlaceholder(userId: string, what: "officier" | "banquier" | "bookmaker") {
     const [t] = await db.select({ placeholder: users.placeholder }).from(users).where(eq(users.id, userId));
     if (!t?.placeholder) return;
-    throw badRequest(what === "officier" ? "Un joueur sans compte ne peut pas être officier." : "Un joueur sans compte ne peut pas être banquier.");
+    throw badRequest(what === "officier" ? "Un joueur sans compte ne peut pas être officier."
+      : what === "banquier" ? "Un joueur sans compte ne peut pas être banquier." : "Un joueur sans compte ne peut pas être bookmaker.");
   }
 
   app.patch("/:id/members/:userId", async (req) => {
@@ -550,6 +551,7 @@ export async function groupRoutes(app: FastifyInstance) {
     const [target] = await db.select({ bookmaker: groupMembers.bookmaker, displayName: users.displayName }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
       .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
     if (!target) throw notFound("Ce joueur n'est pas dans la guilde.");
+    if (bookmaker) await refusePlaceholder(p.userId, "bookmaker");
     if (target.bookmaker !== bookmaker) {
       await db.update(groupMembers).set({ bookmaker }).where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
       await audit(db, req, bookmaker ? "bookmaker_set" : "bookmaker_unset", { userId: u.id, groupId: p.id, meta: { target: p.userId, name: target.displayName } });

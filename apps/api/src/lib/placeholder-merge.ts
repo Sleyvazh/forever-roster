@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbOrTx, DbTx } from "../db/client";
 import {
   characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, healTemplates, lootCorrections, outings, outingSignups, polls, pollVotes,
-  raidAsks, raids, raidSignups, softReserves, tavernDuels, users, type RaidSlot,
+  raidAsks, raids, raidSignups, softReserves, tavernBets, tavernDuels, users, type RaidSlot,
 } from "../db/schema";
 import { promoteMain } from "./group-characters";
 import { MAX_FICHES } from "./guild-links";
@@ -21,7 +21,8 @@ import { touchRaid } from "./signups";
  *   ou elles gardent leur auteur d'origine.
  * Un test lit les clés étrangères de la base : une nouvelle référence à `users` doit être classée ici, sinon il échoue.
  * Références sans clé étrangère (jsonb), invisibles de ce test et traitées à la main dans mergePlaceholder : `raids.council`
- * (comptes du conseil du butin) ; `raids.slots`, `raids.heals`, `raids.prep` (fiches de boss) et `heal_templates.heals`
+ * (comptes du conseil du butin) ; `tavern_bets.excluded` (uuid[] : joueurs exclus d'un pari, le compte sans
+ * connexion y est remplacé par le vrai, sans doublon) ; `raids.slots`, `raids.heals`, `raids.prep` (fiches de boss) et `heal_templates.heals`
  * (persos, quand une fiche reprise est fondue dans la sienne). Une nouvelle colonne jsonb qui garde des identifiants
  * de comptes ou de fiches doit y être ajoutée.
  */
@@ -108,7 +109,8 @@ export interface Merged { fiches: string[]; signups: number; groups: string[] }
  *    récente reste (`status_at`, `created_at`, `updated_at`), et la place de la compo de l'autre passe au perso gardé ;
  *  - joueur de la guilde fondu dans le sien, ou repris ; adhésions en « member » s'il n'y est pas déjà ;
  *  - chaque clé « move » : `UPDATE … SET col = compte WHERE col = compte sans connexion` ;
- *  - conseil du butin des raids (jsonb) : son compte remplace le compte sans connexion, une fois.
+ *  - conseil du butin des raids (jsonb) : son compte remplace le compte sans connexion, une fois ;
+ *  - exclus d'un pari de la Taverne (uuid[]) : idem, une fois.
  * 409 `discord_merge_full` si ses fiches dépasseraient MAX_FICHES : rien n'est fait.
  */
 export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUserId: string): Promise<Merged> {
@@ -236,7 +238,13 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
       await tx.update(raids).set({ council: [...new Set((r.council ?? []).map(id => (id === ph.id ? into.id : id)))] }).where(eq(raids.id, r.id));
     }
 
-    // 10. Plus rien de « move » ou « special » ne doit le viser, ni un conseil du butin : sinon sa suppression effacerait (ou
+    // Exclus des paris de la Taverne (uuid[]) : son compte remplace le compte sans connexion, sans doublon (l'ordre est gardé)
+    const inExcluded = sql`${ph.id}::uuid = ANY(${tavernBets.excluded})`;
+    for (const b of await tx.select({ id: tavernBets.id, excluded: tavernBets.excluded }).from(tavernBets).where(inExcluded)) {
+      await tx.update(tavernBets).set({ excluded: [...new Set(b.excluded.map(id => (id === ph.id ? into.id : id)))] }).where(eq(tavernBets.id, b.id));
+    }
+
+    // 10. Plus rien de « move » ou « special » ne doit le viser, ni un conseil du butin, ni un pari : sinon sa suppression effacerait (ou
     // laisserait pointer vers lui) une donnée oubliée, et la reprise est annulée
     for (const [k, rule] of Object.entries(MERGE_PLAN)) {
       if (rule === "leave") continue;
@@ -245,6 +253,7 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
       if (left.rows.length) throw new Error(`Reprise du compte sans connexion : ${k} le vise encore`);
     }
     if ((await tx.select({ id: raids.id }).from(raids).where(inCouncil).limit(1)).length) throw new Error("Reprise du compte sans connexion : raids.council le vise encore");
+    if ((await tx.select({ id: tavernBets.id }).from(tavernBets).where(inExcluded).limit(1)).length) throw new Error("Reprise du compte sans connexion : tavern_bets.excluded le vise encore");
     await tx.delete(users).where(eq(users.id, ph.id));
 
     // Annonces Discord à refaire (les pages ouvertes : prévenues par la route, après l'enregistrement)
