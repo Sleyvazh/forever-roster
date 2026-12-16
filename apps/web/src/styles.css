@@ -1742,6 +1742,8 @@ button.gp-acc:hover > span:last-child { color: var(--gold); text-decoration: und
 .gd-opt:has(input:disabled) { opacity: .5; cursor: not-allowed; background: transparent; }
 .ld-note { margin: 0; padding: 10px 14px; border-left: 3px solid var(--frame); border-radius: 0 6px 6px 0; background: var(--panel-2); font-size: 13.5px; color: var(--ink-2); line-height: 1.5; }
 .ld-note b { color: var(--ink); }
+/* Perso d'un membre qui a un compte, sans son Discord : « compte de … » dans « 🔗 Lier… » (rattacher ses ✱, 16/12/2026) */
+.gd-acc { flex: none; padding: 1px 8px; border: 1px solid color-mix(in srgb, var(--gold) 70%, var(--line)); border-radius: 999px; color: var(--gold); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
 /* « Est-ce ton perso ? » */
 .gm-act.yours { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px 12px; border-color: var(--gold); background: var(--panel); }
 .gm-act.yours .t { display: grid; min-width: 0; line-height: 1.3; }

@@ -686,3 +686,111 @@ describe("lier un inscrit Discord", () => {
     });
   });
 });
+
+describe("rattacher les ✱ au compte d'un membre", () => {
+  const HOUR_MS = 3600e3;
+  const bot = (url: string, payload: object) =>
+    internal.inject({ method: "POST", url, headers: { authorization: "Bearer secret-interne-de-test-assez-long-0123456789" }, payload });
+  let chan = 0;
+  const nm = (x: Signed) => (x.user as { id: string; displayName: string }).displayName;
+
+  /**
+   * Sfil a un compte, membre de la guilde, et sa fiche « Sfil Dyne » (Voleur, GUID de la liste du jeu), mais n'a jamais lié son
+   * Discord : le bot l'inscrit donc en ✱ (Voleur) à un raid à venir, placé dans la compo.
+   */
+  async function attachScene(name: string, discord: string) {
+    const s = await scene(env, name, ["Sfil", "Membre"]);
+    const db = env.app.ctx.db;
+    const n = String(++chan).padStart(2, "0");
+    await db.update(groups).set({ discordGuildId: `9300000000000000${n}`, discordChannelId: `9400000000000000${n}` }).where(eq(groups.id, s.g.id));
+    const dyne = m("Sfil Dyne", 60, { cls: "ROGUE" });
+    await paste(s.owner, frl({ guild: name, at: NOW() - HOUR_S, members: [dyne] }));
+    const url = (p: string) => `/api/groups/${s.g.id}${p}`;
+    const f = await s.owner.c.post(url(`/guild/members/${dyne.guid}/fiche`), { userId: s.p.Sfil!.user.id, name: "Sfil Dyne" });
+    expect(f.statusCode, f.body).toBe(201);
+    const fiche = f.json().character.id as string;
+    const raid = (await s.owner.c.post(url("/raids"), { name: "Molten Core", scheduledAt: new Date(Date.now() + 48 * HOUR_MS).toISOString() })).json().raid as { id: string };
+    const su = await bot(`/internal/discord/raids/${raid.id}/signup`, { discordUserId: discord, discordName: "Sfil", status: "present", cls: "Rogue", spec: "Combat" });
+    expect(su.statusCode, su.body).toBe(200);
+    const [guest] = await db.select().from(raidSignups).where(eq(raidSignups.raidId, raid.id));
+    await db.update(raids).set({ slots: [{ group: 1, pos: 1, signupId: guest!.id }] }).where(eq(raids.id, raid.id));
+    const attach = (who: Signed, body: object, d = discord) => who.c.post(url(`/discord-guests/${d}/attach`), body);
+    return { s, db, url, fiche, raid, guest: guest!, attach };
+  }
+
+  it("un officier rattache le ✱ au compte de Sfil : inscription et compo sur Sfil Dyne, son Discord reste non lié", async () => {
+    const DISCORD = "700000000000000061";
+    const x = await attachScene("Rattacher Un", DISCORD);
+    const sfil = x.s.p.Sfil!;
+    const r = await x.attach(x.s.owner, { userId: sfil.user.id });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toEqual({ user: { id: sfil.user.id, displayName: nm(sfil) }, converted: { raids: 1, outings: 0, votes: 0 } });
+
+    // L'inscription passe sur son compte, avec sa fiche de la même classe ; sa place de la compo aussi
+    const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.raidId, x.raid.id));
+    expect(su).toMatchObject({ id: x.guest.id, userId: sfil.user.id, characterId: x.fiche, discordUserId: null });
+    const [row] = await x.db.select({ slots: raids.slots }).from(raids).where(eq(raids.id, x.raid.id));
+    expect(row!.slots).toEqual([{ group: 1, pos: 1, characterId: x.fiche }]);
+    // Son Discord n'est pas lié à son compte : lui seul peut le faire
+    const [u] = await x.db.select().from(users).where(eq(users.id, sfil.user.id));
+    expect(u!.discordId).toBeNull();
+    // Journal de la guilde
+    const [ev] = await x.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, x.s.g.id), eq(auditEvents.type, "guest_signups_adopted")));
+    expect(ev).toMatchObject({ userId: x.s.owner.user.id, meta: { target: sfil.user.id, targetName: nm(sfil), converted: { raids: 1, outings: 0, votes: 0 }, by: "officer" } });
+    // Il n'est plus dans les inscrits Discord
+    const guests = (await x.s.owner.c.get(x.url("/discord-guests"))).json().guests as { discordUserId: string }[];
+    expect(guests.find(g => g.discordUserId === DISCORD)).toBeUndefined();
+  });
+
+  it("refusés : simple membre, cible hors de la guilde ou sans connexion, Discord déjà porté par un compte, Discord sans inscription", async () => {
+    const DISCORD = "700000000000000062";
+    const x = await attachScene("Rattacher Deux", DISCORD);
+    const sfil = x.s.p.Sfil!.user.id;
+    const untouched = async () => {
+      const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.id, x.guest.id));
+      expect(su).toMatchObject({ userId: null, discordUserId: DISCORD, characterId: null });
+    };
+
+    // Un simple membre : refusé avant même de lire la demande
+    expect((await x.attach(x.s.p.Membre!, { userId: sfil })).statusCode).toBe(403);
+    expect((await x.attach(x.s.p.Membre!, {})).statusCode).toBe(403);
+    expect((await x.attach(x.s.owner, { userId: "Sfil" })).statusCode).toBe(400);
+
+    // Une cible qui n'est pas membre de la guilde (ou qui n'existe pas)
+    const stranger = await scene(env, "Rattacher Deux Ailleurs");
+    for (const userId of [stranger.owner.user.id, randomUUID()]) {
+      const r = await x.attach(x.s.owner, { userId });
+      expect(r.statusCode, r.body).toBe(404);
+      expect(r.json().error).toBe("Ce joueur n'est pas membre de la guilde du site.");
+    }
+    // Un compte sans connexion de la guilde
+    const ph = randomUUID();
+    await x.db.execute(sql`INSERT INTO users (id, display_name, placeholder, discord_id) VALUES (${ph}, 'Gorrak', true, '700000000000000063')`);
+    await x.db.execute(sql`INSERT INTO group_members (group_id, user_id, role) VALUES (${x.s.g.id}, ${ph}, 'member')`);
+    const toPh = await x.attach(x.s.owner, { userId: ph });
+    expect(toPh.statusCode, toPh.body).toBe(404);
+    expect(toPh.json().error).toBe("Ce joueur n'est pas membre de la guilde du site.");
+    await untouched();
+
+    // Un Discord déjà porté par un compte : membre de la guilde, vrai compte hors de la guilde, compte sans connexion d'une autre guilde
+    await x.db.update(users).set({ discordId: "700000000000000064" }).where(eq(users.id, x.s.p.Membre!.user.id));
+    const member = await x.attach(x.s.owner, { userId: sfil }, "700000000000000064");
+    expect(member.statusCode).toBe(409);
+    expect(member.json().error).toBe(`Ce Discord est celui de ${nm(x.s.p.Membre!)} : rattache ses inscriptions à son compte.`);
+    await x.db.update(users).set({ discordId: "700000000000000065" }).where(eq(users.id, stranger.owner.user.id));
+    const other = await x.attach(x.s.owner, { userId: sfil }, "700000000000000065");
+    expect(other.statusCode).toBe(409);
+    expect(other.json().error).toBe("Ce Discord a un compte sur le site : invite-le dans la guilde.");
+    await x.db.execute(sql`INSERT INTO users (display_name, placeholder, discord_id) VALUES ('Brindille', true, '700000000000000066')`);
+    const elsewhere = await x.attach(x.s.owner, { userId: sfil }, "700000000000000066");
+    expect(elsewhere.statusCode).toBe(409);
+    expect(elsewhere.json().error).toBe("Ce Discord a déjà un compte sans connexion « Brindille », créé dans une autre guilde : lie-le à son perso.");
+
+    // Un Discord sans inscription ni vote dans la guilde
+    const none = await x.attach(x.s.owner, { userId: sfil }, "700000000000000067");
+    expect(none.statusCode).toBe(404);
+    expect(none.json().error).toBe("Ce Discord n'a ni inscription ni vote dans la guilde.");
+    await untouched();
+    expect(await x.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, x.s.g.id), eq(auditEvents.type, "guest_signups_adopted")))).toHaveLength(0);
+  });
+});

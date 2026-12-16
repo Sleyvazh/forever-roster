@@ -14,7 +14,9 @@ import { ClassDot } from "./Outings";
  * Inscrits Discord sans compte (16/12/2026, maquette-discord-sans-compte ①) : un officier lie un inscrit libre (✱) à son perso
  * de la liste du jeu. Le site lui crée un compte sans connexion (ou reprend celui d'une autre guilde), avec son Discord et les
  * fiches cochées ; ses ✱ de la guilde passent sur ce compte. Si ce Discord est celui d'un membre, ses ✱ vont sur son compte.
- * Routes : GET /groups/:id/discord-guests, POST …/discord-guests/:discordUserId/link { guids } et …/adopt.
+ * Si le perso choisi est à un membre qui a un vrai compte mais n'a pas lié son Discord (maquette-rattacher-compte), ses ✱ vont
+ * sur ce compte, sans lier le Discord.
+ * Routes : GET /groups/:id/discord-guests, POST …/discord-guests/:discordUserId/link { guids }, …/adopt et …/attach { userId }.
  * CharPicker et AltsBlock servent aussi à ③ (« Créer sa fiche… ») et à « Créer la fiche d'un autre perso… » (Membres).
  */
 
@@ -45,14 +47,24 @@ export function takenText(data: GuildMembersResponse, c: GuildChar, self?: strin
   return null;
 }
 
+/**
+ * Le membre de la guilde du site, avec un vrai compte (pas un compte sans connexion), à qui est ce perso : par sa fiche ou par
+ * son joueur dans Membres. Un joueur de la liste n'a de compte que s'il est membre de la guilde du site.
+ */
+export function memberAccountOf(data: GuildMembersResponse, c: GuildChar) {
+  const acc = c.player?.startsWith("u:") ? data.players.find(p => p.key === c.player)?.account ?? null : null;
+  return acc && !acc.placeholder ? acc : null;
+}
+
 const SHOWN = 50;
 
 /**
  * Recherche dans les persos de la liste du jeu (persos actifs) : ceux de la classe `cls` d'abord, puis du plus haut niveau au
  * plus bas. Un perso pris (takenText) est grisé. `hide` : persos à ne pas proposer (les alts du perso choisi, cochés à part).
+ * `attach` (① seulement) : le perso d'un membre qui a un vrai compte se choisit, avec « compte de {name} ».
  */
-export function CharPicker({ data, cls, value, onChange, self, hide, label }: {
-  data: GuildMembersResponse; cls?: string | null; value: string | null; onChange: (guid: string) => void; self?: string; hide?: ReadonlySet<string>; label: string;
+export function CharPicker({ data, cls, value, onChange, self, hide, label, attach }: {
+  data: GuildMembersResponse; cls?: string | null; value: string | null; onChange: (guid: string) => void; self?: string; hide?: ReadonlySet<string>; label: string; attach?: boolean;
 }) {
   const gt = useGameText();
   const [q, setQ] = useState("");
@@ -67,19 +79,23 @@ export function CharPicker({ data, cls, value, onChange, self, hide, label }: {
       <input id="ld-q" type="search" placeholder={t("Chercher un perso…")} value={q} onChange={e => setQ(e.target.value)} />
       <ul className="gd-list" aria-label={t("Persos de la guilde")}>
         {shown.map(c => {
-          const taken = takenText(data, c, self);
+          const member = attach ? memberAccountOf(data, c) : null;
+          const taken = member ? null : takenText(data, c, self);
+          const clsName = c.cls ? gt.cls(c.cls) : t("Classe inconnue");
           return (
             <li key={c.guid}><label className="gd-opt">
               <input type="radio" name="ld-char" value={c.guid} checked={value === c.guid} disabled={!!taken} onChange={() => onChange(c.guid)} />
               <ClassDot cls={c.cls} />
-              <span className="t"><span className="nm"><CharName name={c.name} cls={c.cls} /><span className="lvn">{c.level}</span></span>
-                <small>{taken ? `${c.cls ? gt.cls(c.cls) : t("Classe inconnue")} · ${taken}` : [c.cls ? gt.cls(c.cls) : t("Classe inconnue"), c.rank, t("pas de fiche sur le site")].filter(Boolean).join(" · ")}</small></span>
+              <span className="t"><span className="nm"><CharName name={c.name} cls={c.cls} /><span className="lvn">{c.level}</span>
+                {member && <span className="gd-acc">{t("compte de {name}", { name: member.displayName })}</span>}</span>
+                <small>{member ? `${clsName} · ${c.fiche ? t("fiche de {name}, membre de la guilde", { name: member.displayName }) : t("joueur : {name}, membre de la guilde", { name: member.displayName })}`
+                  : taken ? `${clsName} · ${taken}` : [clsName, c.rank, t("pas de fiche sur le site")].filter(Boolean).join(" · ")}</small></span>
             </label></li>
           );
         })}
         {!list.length && <li className="muted small">{t("Aucun perso ne correspond.")}</li>}
       </ul>
-      {list.length > shown.length && <p className="hint" style={{ margin: 0 }}>{t("{n} autres persos : affine la recherche.", { n: list.length - shown.length })}</p>}
+      {list.length > shown.length && <p className="hint" style={{ margin: 0 }}>{tn(list.length - shown.length, "{n} autre perso : affine la recherche.", "{n} autres persos : affine la recherche.")}</p>}
     </div>
   );
 }
@@ -130,7 +146,10 @@ export function LinkDiscordDialog({ groupId, discordUserId, cls, onClose }: { gr
   const [err, setErr] = useState<string | null>(null);
   const data = guild.data;
   const guest = guests.data?.guests.find(g => g.discordUserId === discordUserId);
-  const siblings = useMemo(() => (data ? siblingsOf(data, guid) : []), [data, guid]);
+  const c = data && guid ? data.chars.find(x => x.guid === guid) ?? null : null;
+  // Un Discord qu'aucun compte ne porte : le perso choisi peut être celui d'un membre qui n'a pas lié son Discord
+  const member = data && c && guest && !guest.account ? memberAccountOf(data, c) : null;
+  const siblings = useMemo(() => (data && !member ? siblingsOf(data, guid) : []), [data, guid, member]);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null);
     try { await fn(); await refreshLinked(qc, groupId); onClose(); }
@@ -172,19 +191,40 @@ export function LinkDiscordDialog({ groupId, discordUserId, cls, onClose }: { gr
   if (!data.link) {
     return shell(title, sub, <p style={{ margin: 0 }}><b>{t("Pas encore de liste de guilde")}</b> · {t("Elle arrive à la première synchro d'un officier de la guilde qui a l'addon à jour, puis se tient à jour toute seule.")}</p>);
   }
-  const c = guid ? data.chars.find(x => x.guid === guid) ?? null : null;
   const picked = siblings.filter(a => !alts.off.has(a.guid));
   const fiches = picked.length ? t("ces fiches") : t("cette fiche");
   const help = !c ? <p className="hint" style={{ margin: 0 }}>{t("Choisis son perso : ses autres persos rattachés dans Membres suivront.")}</p>
+    : member ? <AttachNote name={member.displayName} char={c.name} raids={guest.raids} />
     : acc?.placeholder
       ? <p className="ld-note">{tx("Ce Discord a déjà un {account} « {name} », créé dans une autre guilde : il entre dans celle-ci avec {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {char} ; sa présence et son butin comptent comme pour un membre. Noté au journal de la guilde.",
         { account: <b>{t("compte sans connexion")}</b>, name: acc.displayName, fiches, char: c.firstName })}</p>
       : <p className="ld-note">{tx("Le site crée pour lui un {account} « {name} », avec son Discord et {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {name} ; sa présence et son butin comptent comme pour un membre. S'il crée un jour son compte et lie son Discord, il récupère tout. Noté au journal de la guilde.",
         { account: <b>{t("compte sans connexion")}</b>, name: c.firstName, fiches })}</p>;
   const link = () => { if (c) void run(() => post(`/groups/${groupId}/discord-guests/${discordUserId}/link`, { guids: [c.guid, ...picked.map(a => a.guid)] })); };
+  const attach = () => { if (member) void run(() => post(`/groups/${groupId}/discord-guests/${discordUserId}/attach`, { userId: member.userId })); };
   return shell(title, sub, <>
-    <CharPicker data={data} cls={cls} value={guid} onChange={setGuid} hide={new Set(siblings.map(a => a.guid))} label={t("Son perso dans la liste de la guilde")} />
-    <AltsBlock list={siblings} off={alts.off} onToggle={alts.toggle} />
+    <CharPicker data={data} cls={cls} value={guid} onChange={setGuid} hide={new Set(siblings.map(a => a.guid))} label={t("Son perso dans la liste de la guilde")} attach={!acc} />
+    {!member && <AltsBlock list={siblings} off={alts.off} onToggle={alts.toggle} />}
     {help}
-  </>, <button type="button" className="btn primary" disabled={!c || busy} onClick={() => link()}>{c ? t("Lier à {name}", { name: c.firstName }) : t("Lier")}</button>);
+  </>, member
+    ? <button type="button" className="btn primary" disabled={busy} onClick={() => attach()}>{t("Rattacher au compte de {name}", { name: member.displayName })}</button>
+    : <button type="button" className="btn primary" disabled={!c || busy} onClick={() => link()}>{c ? t("Lier à {name}", { name: c.firstName }) : t("Lier")}</button>);
+}
+
+/**
+ * Le perso choisi est à un membre qui a un compte, sans son Discord : ses inscriptions faites depuis ce Discord (`raids` : ses
+ * raids) passent sur son compte ; ses prochains clics sur Discord restent ✱ tant qu'il n'a pas lié son Discord.
+ */
+function AttachNote({ name, char, raids }: { name: string; char: string; raids: number }) {
+  const vars = { name, char, account: <b>{t("son compte")}</b> };
+  return (
+    <p className="ld-note">{raids === 1
+      ? tx("{name} a un compte sur le site, mais son Discord n'y est pas lié. Sa {count} faite depuis ce Discord passe sur {account}, avec {char} (ou son perso de la même classe). Ses prochains clics sur Discord resteront ✱ tant qu'il n'a pas lié son Discord dans Compte & sécurité. Noté au journal de la guilde.",
+        { ...vars, count: <b>{t("seule inscription")}</b> })
+      : raids
+        ? tx("{name} a un compte sur le site, mais son Discord n'y est pas lié. Ses {count} faites depuis ce Discord passent sur {account}, avec {char} (ou son perso de la même classe). Ses prochains clics sur Discord resteront ✱ tant qu'il n'a pas lié son Discord dans Compte & sécurité. Noté au journal de la guilde.",
+          { ...vars, count: <b>{t("{n} inscriptions", { n: raids })}</b> })
+        // Pas de raid : des sorties ou des votes
+        : tx("{name} a un compte sur le site, mais son Discord n'y est pas lié. Ses inscriptions et votes faits depuis ce Discord passent sur {account}, avec {char} (ou son perso de la même classe). Ses prochains clics sur Discord resteront ✱ tant qu'il n'a pas lié son Discord dans Compte & sécurité. Noté au journal de la guilde.", vars)}</p>
+  );
 }

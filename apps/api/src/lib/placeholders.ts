@@ -313,6 +313,34 @@ export async function adoptMemberGuest(db: DbOrTx, groupId: string, discordUserI
 }
 
 /**
+ * « Rattacher au compte de… » (① « 🔗 Lier… », officier, 16/12/2026) : un membre de la guilde a un vrai compte mais n'a pas
+ * lié son Discord, et le bot l'inscrit donc en ✱. Ses ✱ de la guilde passent sur le compte choisi par l'officier, comme au
+ * lien (adoptGuestSignups). Le Discord n'est pas lié à ce compte (seul le joueur peut le faire) : ses prochains clics sur
+ * Discord restent ✱. Refusé si un compte (vrai ou sans connexion) porte déjà ce Discord, si ce Discord n'a ni inscription ni
+ * vote libres dans la guilde, ou si la cible n'est pas un vrai compte membre de la guilde.
+ */
+export async function attachGuestToMember(db: DbOrTx, groupId: string, discordUserId: string, userId: string, now = new Date()): Promise<{
+  user: { id: string; displayName: string }; converted: Converted;
+}> {
+  return db.transaction(async tx => {
+    await lockDiscord(tx, discordUserId);
+    const [owner] = await tx.select({ id: users.id, displayName: users.displayName, placeholder: users.placeholder }).from(users).where(eq(users.discordId, discordUserId));
+    if (owner) {
+      const [member] = await tx.select({ role: groupMembers.role }).from(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, owner.id)));
+      if (member) throw conflict("Ce Discord est celui de {name} : rattache ses inscriptions à son compte.", { name: owner.displayName });
+      if (owner.placeholder) throw conflict("Ce Discord a déjà un compte sans connexion « {name} », créé dans une autre guilde : lie-le à son perso.", { name: owner.displayName });
+      throw conflict("Ce Discord a un compte sur le site : invite-le dans la guilde.");
+    }
+    if (!(await discordGuests(tx, groupId)).some(g => g.discordUserId === discordUserId)) throw notFound("Ce Discord n'a ni inscription ni vote dans la guilde.");
+    const [user] = await tx.select({ id: users.id, displayName: users.displayName }).from(users)
+      .innerJoin(groupMembers, and(eq(groupMembers.userId, users.id), eq(groupMembers.groupId, groupId)))
+      .where(and(eq(users.id, userId), eq(users.placeholder, false)));
+    if (!user) throw notFound("Ce joueur n'est pas membre de la guilde du site.");
+    return { user, converted: await adoptGuestSignups(tx, groupId, user, discordUserId, now) };
+  });
+}
+
+/**
  * Retire un compte sans connexion d'une guilde (Membres › Guilde « Retirer », ou la route dédiée). Dans cette guilde seulement,
  * en une transaction : ses inscriptions (raids passés compris, sorties à venir) redeviennent libres (✱ de son Discord), leurs
  * places de la compo passent sous l'inscription remise (ou sortent s'il n'y en a pas), ses votes `u:` redeviennent `d:` ; puis

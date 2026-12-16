@@ -502,5 +502,6 @@
  "Ce joueur n'est pas un compte sans connexion de la guilde.": "This player is not a login-less account of the guild.",
  "Ce Discord porte un compte sans connexion dont les fiches dépasseraient la limite de {max} persos : supprime des fiches puis recommence.": "This Discord carries a login-less account whose characters would go over the limit of {max}: delete some characters, then try again.",
  "Un joueur sans compte ne reçoit pas de demande : contacte-le sur Discord.": "A player without an account does not receive requests: contact them on Discord.",
- "Un joueur sans compte ne peut pas être bookmaker.": "A player without an account cannot be a bookmaker."
+ "Un joueur sans compte ne peut pas être bookmaker.": "A player without an account cannot be a bookmaker.",
+ "Ce Discord a déjà un compte sans connexion « {name} », créé dans une autre guilde : lie-le à son perso.": "This Discord already has a login-less account “{name}”, created in another guild: link it to their character."
 }
