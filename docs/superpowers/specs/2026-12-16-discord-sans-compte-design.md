@@ -172,6 +172,9 @@ Dans cette guilde :
 
 Le compte n'est supprimé que s'il n'est plus dans aucune guilde. Audit et journal.
 
+Supprimer la guilde du site supprime aussi ses fiches des comptes sans connexion, et ces comptes eux-mêmes s'ils ne sont
+plus dans aucune guilde (ajout de la relecture finale, 16/12).
+
 ### 8. Reprise automatique (Compte & sécurité)
 
 - Dans le retour OAuth de Discord : si ce Discord appartient à un compte sans connexion, ce compte est **fusionné dans le
@@ -180,8 +183,9 @@ Le compte n'est supprimé que s'il n'est plus dans aucune guilde. Audit et journ
   guildes dont il est membre sont aussi rattachées à son compte, comme au §4.
 - La fusion se fait en une transaction :
   - adhésions : il devient membre des guildes du compte sans connexion (rôle `member` s'il n'y est pas déjà) ;
-  - fiches : elles passent sur son compte. S'il a déjà une fiche du même GUID, l'historique (inscriptions, corrections)
-    va sur la sienne et l'autre fiche est supprimée. Il garde son main s'il en a un dans la guilde, sinon le main repris
+  - fiches : elles passent sur son compte. S'il a déjà une fiche du même GUID, ou une seule fiche faite à la main (sans
+    GUID) du même prénom et de la même classe, l'historique (inscriptions, corrections, compo, plans des soins, fiches de
+    boss) va sur la sienne, qui prend le GUID, et l'autre fiche est supprimée (ajout de la relecture finale, 16/12). Il garde son main s'il en a un dans la guilde, sinon le main repris
     devient le sien ;
   - inscriptions et votes : celles du compte sans connexion passent sur son compte. S'ils étaient **tous deux** inscrits
     au même raid, c'est la même personne, donc on garde la plus récente (`status_at`) et on supprime l'autre. Même règle
@@ -199,7 +203,7 @@ Le compte n'est supprimé que s'il n'est plus dans aucune guilde. Audit et journ
 - Nouveauté sur le site.
 - Confidentialité (FR et EN) : un officier peut créer, pour un joueur inscrit depuis Discord, un compte sans connexion
   (identifiant et pseudo Discord, fiches tirées de la liste du jeu). Ce compte disparaît quand le joueur le reprend en
-  liant son Discord, ou quand un officier le supprime.
+  liant son Discord, quand un officier le supprime, ou avec la guilde.
 
 ## Non-objectifs
 
