@@ -492,5 +492,11 @@
  "Tu as parié sur ce pari : un autre bookmaker doit le fermer, le trancher ou l'annuler.": "You bet on this bet: another bookmaker has to close, settle or cancel it.",
  "Un joueur sans compte ne peut pas être officier.": "A player without an account cannot be an officer.",
  "Un joueur sans compte ne peut pas être banquier.": "A player without an account cannot be a banker.",
- "Réservé aux membres qui ont un compte sur le site : crée ton compte puis lie ton Discord (Compte & sécurité).": "Reserved for members who have an account on the site: create your account, then link your Discord (Account & security)."
+ "Réservé aux membres qui ont un compte sur le site : crée ton compte puis lie ton Discord (Compte & sécurité).": "Reserved for members who have an account on the site: create your account, then link your Discord (Account & security).",
+ "Choisis de 1 à {max} persos différents.": "Pick 1 to {max} different characters.",
+ "Ce Discord a un compte sur le site : invite-le dans la guilde.": "This Discord has an account on the website: invite them to the guild.",
+ "Ce Discord est celui de {name} : rattache ses inscriptions à son compte.": "This Discord belongs to {name}: attach their sign-ups to their account.",
+ "Ce Discord n'a ni inscription ni vote dans la guilde.": "This Discord has no sign-up or vote in the guild.",
+ "{name} est à {account}, qui a un compte : il crée sa fiche lui-même.": "{name} belongs to {account}, who has an account: they create the sheet themselves.",
+ "Ce Discord n'a pas de compte membre de la guilde.": "This Discord has no account that is a member of the guild."
 }

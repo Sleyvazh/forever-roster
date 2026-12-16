@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { characters, groups, outings, outingSignups, polls, pollVotes, raids, raidSignups } from "../src/db/schema";
+import { auditEvents, characters, groupCharacters, groupMembers, groups, guildPlayers, outings, outingSignups, polls, pollVotes, raids, raidSignups, users } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { assignCharacter } from "../src/lib/group-characters";
 import { MERGE_PLAN } from "../src/lib/placeholder-merge";
+import { lockFiche } from "../src/lib/guild-links";
 import { adoptGuestSignups } from "../src/lib/placeholders";
-import { scene } from "./guild-helpers";
+import { frl, HOUR as HOUR_S, m, NOW, paste, scene, type Signed } from "./guild-helpers";
 import { setup, type TestEnv } from "./helpers";
 
 /** Compte sans connexion (16/12/2026) : colonnes, garde-fous de rôle et inventaire des références à users. Noms inventés. */
@@ -146,5 +147,225 @@ describe("rattacher les ✱ d'un Discord", () => {
     const v = await x.db.select().from(pollVotes).where(eq(pollVotes.pollId, p!.id));
     expect(v).toHaveLength(1);
     expect(v[0]).toMatchObject({ voterKey: `u:${x.user.id}`, userId: x.user.id, yes: [0] });
+  });
+});
+
+describe("lier un inscrit Discord", () => {
+  const HOUR_MS = 3600e3;
+  const bot = (url: string, payload: object) =>
+    internal.inject({ method: "POST", url, headers: { authorization: "Bearer secret-interne-de-test-assez-long-0123456789" }, payload });
+  let chan = 0;
+  /** Pseudo du compte (la connexion le renvoie avec l'identifiant). */
+  const nm = (x: Signed) => (x.user as { id: string; displayName: string }).displayName;
+
+  /**
+   * Une guilde liée à Discord et à sa liste du jeu : Gorrak (Guerrier 60) et son alt Gorrbank (Mage 12, « Nouveau joueur »),
+   * Brakka (fiche d'un membre), Morwyn (rattaché à un membre du site, sans fiche) ; un ✱ Discord inscrit Guerrier à un raid
+   * à venir, placé dans la compo.
+   */
+  async function linkScene(name: string, discord: string, discordName = "Gorrak_77") {
+    const s = await scene(env, name, ["Membre", "Brakka"]);
+    const db = env.app.ctx.db;
+    const n = String(++chan).padStart(2, "0");
+    await db.update(groups).set({ discordGuildId: `9100000000000000${n}`, discordChannelId: `9200000000000000${n}` }).where(eq(groups.id, s.g.id));
+    const gorrak = m("Gorrak", 60), gorrbank = m("Gorrbank", 12, { cls: "MAGE" }), brakka = m("Brakka", 58), morwyn = m("Morwyn", 40, { cls: "PRIEST" });
+    const kaeldra = m("Kaeldra Brisevent", 60, { ri: 0 });
+    await paste(s.owner, frl({ guild: name, at: NOW() - HOUR_S, members: [kaeldra, gorrak, gorrbank, brakka, morwyn] }));
+    const url = (p: string) => `/api/groups/${s.g.id}${p}`;
+    const ok = (r: { statusCode: number; body: string }, code = 200) => expect(r.statusCode, r.body).toBe(code);
+    ok(await s.owner.c.post(url(`/guild/members/${brakka.guid}/fiche`), { userId: s.p.Brakka!.user.id, name: "Brakka" }), 201);
+    ok(await s.owner.c.put(url(`/guild/members/${morwyn.guid}/link`), { to: `u:${s.p.Membre!.user.id}` }));
+    ok(await s.owner.c.put(url("/guild/members/link"), { guids: [gorrak.guid, gorrbank.guid], to: "new" }));
+    const raid = (await s.owner.c.post(url("/raids"), { name: "Molten Core", scheduledAt: new Date(Date.now() + 48 * HOUR_MS).toISOString() })).json().raid as { id: string };
+    ok(await bot(`/internal/discord/raids/${raid.id}/signup`, { discordUserId: discord, discordName, status: "present", cls: "Warrior", spec: "Protection" }));
+    const [guest] = await db.select().from(raidSignups).where(eq(raidSignups.raidId, raid.id));
+    await db.update(raids).set({ slots: [{ group: 1, pos: 1, signupId: guest!.id }] }).where(eq(raids.id, raid.id));
+    const link = (who: Signed, guids: string[], d = discord) => who.c.post(url(`/discord-guests/${d}/link`), { guids });
+    return { s, db, url, gorrak, gorrbank, brakka, morwyn, kaeldra, raid, guest: guest!, link };
+  }
+  const withDiscord = (env_: TestEnv, discord: string) => env_.app.ctx.db.select().from(users).where(eq(users.discordId, discord));
+
+  it("un officier lie le ✱ : compte sans connexion, deux fiches, inscription et compo converties", async () => {
+    const DISCORD = "700000000000000003";
+    const x = await linkScene("Lien Un", DISCORD);
+    const r = await x.link(x.s.owner, [x.gorrak.guid, x.gorrbank.guid]);
+    expect(r.statusCode, r.body).toBe(201);
+    const body = r.json();
+    expect(body).toMatchObject({ reused: false, converted: { raids: 1, outings: 0, votes: 0 }, user: { displayName: "Gorrak" } });
+    expect(body.characters.map((c: { name: string }) => c.name)).toEqual(["Gorrak", "Gorrbank"]);
+
+    // Le compte : sans connexion, porteur du Discord, membre de la guilde
+    const [u] = await withDiscord(env, DISCORD);
+    expect(u).toMatchObject({ id: body.user.id, placeholder: true, discordUsername: "Gorrak_77", email: null, passwordHash: null, battlenetId: null, placeholderByName: nm(x.s.owner) });
+    const members = (await x.s.get<{ members: { userId: string; displayName: string; placeholder: boolean; role: string }[] }>(x.s.owner, "")).members;
+    expect(members.filter(mm => mm.placeholder)).toEqual([expect.objectContaining({ userId: u!.id, displayName: "Gorrak", role: "member" })]);
+
+    // Membres › Guilde : un joueur « sans compte », son main Gorrak et son alt
+    const g = await x.s.guild();
+    const p = g.players.find(pl => pl.main === x.gorrak.guid)!;
+    expect(p.key).toBe(`u:${u!.id}`);
+    expect(p.alts).toEqual([x.gorrbank.guid]);
+    expect(p.account!.placeholder).toMatchObject({ discordName: "Gorrak_77", by: nm(x.s.owner) });
+
+    // L'inscription : son perso, l'étiquette « sans compte » ; la compo garde sa place sous la fiche
+    const raid = (await x.s.owner.c.get(x.url(`/raids/${x.raid.id}`))).json();
+    expect(raid.signups).toHaveLength(1);
+    expect(raid.signups[0]).toMatchObject({ userId: u!.id, characterName: "Gorrak", placeholder: "Gorrak_77", discordUserId: null });
+    const gorrakFiche = body.characters[0].id as string;
+    const [row] = await x.db.select({ slots: raids.slots }).from(raids).where(eq(raids.id, x.raid.id));
+    expect(row!.slots).toEqual([{ group: 1, pos: 1, characterId: gorrakFiche }]);
+    // Fiches : GUID et classe de la liste, race vide, main Gorrak, « créées par » l'officier
+    const fiches = await x.db.select().from(characters).where(eq(characters.userId, u!.id));
+    expect(fiches.map(f => [f.name, f.cls, f.level, f.guid, f.race, f.originByName]).sort()).toEqual([
+      ["Gorrak", "Warrior", 60, x.gorrak.guid, "", nm(x.s.owner)], ["Gorrbank", "Mage", 12, x.gorrbank.guid, "", nm(x.s.owner)]]);
+    const [main] = await x.db.select().from(groupCharacters).where(and(eq(groupCharacters.userId, u!.id), eq(groupCharacters.isMain, true)));
+    expect(main!.characterId).toBe(gorrakFiche);
+    // Le joueur sans compte de la liste a pris ce compte
+    const gp = await x.db.select().from(guildPlayers).where(eq(guildPlayers.groupId, x.s.g.id));
+    expect(gp.filter(pl => pl.userId === u!.id)).toHaveLength(1);
+    // Journal
+    const [ev] = await x.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, x.s.g.id), eq(auditEvents.type, "placeholder_linked")));
+    expect(ev!.meta).toMatchObject({ discordName: "Gorrak_77", characters: ["Gorrak", "Gorrbank"], converted: { raids: 1 } });
+    // Il n'est plus proposé
+    const guests = (await x.s.owner.c.get(x.url("/discord-guests"))).json().guests as { discordUserId: string }[];
+    expect(guests.find(gu => gu.discordUserId === DISCORD)).toBeUndefined();
+  });
+
+  it("un simple membre ne lie pas", async () => {
+    const x = await linkScene("Lien Deux", "700000000000000011");
+    const r = await x.link(x.s.p.Membre!, [x.gorrak.guid]);
+    expect(r.statusCode).toBe(403);
+    expect(await withDiscord(env, "700000000000000011")).toHaveLength(0);
+  });
+
+  it("refusés : perso avec fiche, perso d'un joueur qui a un compte, Discord d'un vrai compte", async () => {
+    const DISCORD = "700000000000000012";
+    const x = await linkScene("Lien Trois", DISCORD);
+    const brakka = await x.link(x.s.owner, [x.brakka.guid]);
+    expect(brakka.statusCode).toBe(409);
+    expect(brakka.json().error).toBe(`Brakka a déjà une fiche sur le site (« Brakka », de ${nm(x.s.p.Brakka!)}).`);
+    // Un alt coché qui a une fiche : rien n'est créé
+    expect((await x.link(x.s.owner, [x.gorrak.guid, x.brakka.guid])).statusCode).toBe(409);
+    const morwyn = await x.link(x.s.owner, [x.morwyn.guid]);
+    expect(morwyn.statusCode).toBe(409);
+    expect(morwyn.json().error).toBe(`Morwyn est à ${nm(x.s.p.Membre!)}, qui a un compte : il crée sa fiche lui-même.`);
+    expect(await withDiscord(env, DISCORD)).toHaveLength(0);
+    expect(await x.db.select().from(characters).where(eq(characters.guid, x.gorrak.guid))).toHaveLength(0);
+
+    // Discord lié par OAuth à un membre de la guilde
+    await x.db.update(users).set({ discordId: "700000000000000013", discordUsername: "Membre_1" }).where(eq(users.id, x.s.p.Membre!.user.id));
+    const member = await x.link(x.s.owner, [x.gorrak.guid], "700000000000000013");
+    expect(member.statusCode).toBe(409);
+    expect(member.json().error).toBe(`Ce Discord est celui de ${nm(x.s.p.Membre!)} : rattache ses inscriptions à son compte.`);
+    // Le même, d'un compte qui n'est pas dans la guilde
+    const stranger = await scene(env, "Lien Trois Ailleurs");
+    await x.db.update(users).set({ discordId: "700000000000000014" }).where(eq(users.id, stranger.owner.user.id));
+    const other = await x.link(x.s.owner, [x.gorrak.guid], "700000000000000014");
+    expect(other.statusCode).toBe(409);
+    expect(other.json().error).toBe("Ce Discord a un compte sur le site : invite-le dans la guilde.");
+    // Un Discord inconnu de la guilde, un flocon invalide, trop de persos
+    expect((await x.link(x.s.owner, [x.gorrak.guid], "700000000000000015")).statusCode).toBe(404);
+    expect((await x.link(x.s.owner, [x.gorrak.guid], "12345")).statusCode).toBe(400);
+    expect((await x.link(x.s.owner, [x.gorrak.guid, x.gorrak.guid])).statusCode).toBe(400);
+    expect((await x.link(x.s.owner, [])).statusCode).toBe(400);
+  });
+
+  it("deux liens en même temps : un seul compte", async () => {
+    const DISCORD = "700000000000000016";
+    const x = await linkScene("Lien Quatre", DISCORD);
+    const [a, b] = await Promise.all([x.link(x.s.owner, [x.gorrak.guid, x.gorrbank.guid]), x.link(x.s.owner, [x.gorrak.guid, x.gorrbank.guid])]);
+    expect([a.statusCode, b.statusCode].sort(), `${a.body}\n${b.body}`).toEqual([201, 409]);
+    expect(await withDiscord(env, DISCORD)).toHaveLength(1);
+    expect(await x.db.select().from(characters).where(eq(characters.guid, x.gorrak.guid))).toHaveLength(1);
+
+    // Deux persos différents pour le même Discord, en même temps : le second lien réutilise le compte du premier
+    const y = await linkScene("Lien Quatre Bis", "700000000000000023");
+    const [c, d] = await Promise.all([y.link(y.s.owner, [y.gorrak.guid]), y.link(y.s.owner, [y.kaeldra.guid])]);
+    expect([c.statusCode, d.statusCode], `${c.body}\n${d.body}`).toEqual([201, 201]);
+    expect([c.json().reused, d.json().reused].sort()).toEqual([false, true]);
+    const [ph] = await withDiscord(env, "700000000000000023");
+    expect((await x.db.select().from(characters).where(eq(characters.userId, ph!.id))).map(f => f.guid).sort()).toEqual([y.gorrak.guid, y.kaeldra.guid].sort());
+  });
+
+  it("une fiche créée entre-temps pour le même perso : refusé, sans doublon", async () => {
+    const DISCORD = "700000000000000017";
+    const x = await linkScene("Lien Cinq", DISCORD);
+    // « Créer sa fiche… » en cours (verrou du perso pris, fiche pas encore enregistrée) quand l'officier clique « Lier »
+    let pending!: ReturnType<typeof x.link>;
+    await x.db.transaction(async tx => {
+      await lockFiche(tx, x.gorrak.guid);
+      const [c] = await tx.insert(characters).values({ userId: x.s.p.Membre!.user.id, name: "Gorrak", cls: "Warrior", level: 60, guid: x.gorrak.guid }).returning();
+      await assignCharacter(tx, x.s.g.id, c!.id, x.s.p.Membre!.user.id);
+      pending = x.link(x.s.owner, [x.gorrak.guid]);
+      await new Promise(r => setTimeout(r, 300));
+    });
+    const r = await pending;
+    expect(r.statusCode, r.body).toBe(409);
+    expect(r.json().error).toBe(`Gorrak a déjà une fiche sur le site (« Gorrak », de ${nm(x.s.p.Membre!)}).`);
+    expect(await x.db.select().from(characters).where(eq(characters.guid, x.gorrak.guid))).toHaveLength(1);
+    expect(await withDiscord(env, DISCORD)).toHaveLength(0);
+    // Et en même temps que « Créer sa fiche… » sur un autre perso (seul, à personne) : un seul des deux l'a
+    const [a, b] = await Promise.all([
+      x.link(x.s.owner, [x.kaeldra.guid]),
+      x.s.owner.c.post(x.url(`/guild/members/${x.kaeldra.guid}/fiche`), { userId: x.s.p.Membre!.user.id, name: "Kaeldra" }),
+    ]);
+    expect([a.statusCode, b.statusCode].sort(), `${a.body}\n${b.body}`).toEqual([201, 409]);
+    expect(await x.db.select().from(characters).where(eq(characters.guid, x.kaeldra.guid))).toHaveLength(1);
+  });
+
+  it("le même Discord lié dans une 2e guilde réutilise le compte", async () => {
+    const DISCORD = "700000000000000018";
+    const a = await linkScene("Lien Six", DISCORD);
+    const ra = await a.link(a.s.owner, [a.gorrak.guid]);
+    expect(ra.statusCode, ra.body).toBe(201);
+    const b = await linkScene("Lien Six Bis", DISCORD);
+    const rb = await b.link(b.s.owner, [b.gorrak.guid, b.gorrbank.guid]);
+    expect(rb.statusCode, rb.body).toBe(201);
+    expect(rb.json()).toMatchObject({ reused: true, user: { id: ra.json().user.id }, converted: { raids: 1 } });
+    const uid = ra.json().user.id as string;
+    expect(await withDiscord(env, DISCORD)).toHaveLength(1);
+    const ms = await a.db.select().from(groupMembers).where(eq(groupMembers.userId, uid));
+    expect(ms.map(mm => mm.groupId).sort()).toEqual([a.s.g.id, b.s.g.id].sort());
+    // Chaque guilde a ses fiches, chacune son main
+    const ranged = await a.db.select().from(groupCharacters).where(eq(groupCharacters.userId, uid));
+    expect(ranged.filter(r => r.groupId === a.s.g.id)).toHaveLength(1);
+    expect(ranged.filter(r => r.groupId === b.s.g.id)).toHaveLength(2);
+    expect(ranged.filter(r => r.isMain)).toHaveLength(2);
+  });
+
+  it("rattacher les ✱ d'un membre", async () => {
+    const DISCORD = "700000000000000019";
+    const x = await linkScene("Lien Sept", DISCORD, "Membre#7");
+    // Le membre lie son Discord après s'être inscrit librement
+    await x.db.update(users).set({ discordId: DISCORD, discordUsername: "Membre#7" }).where(eq(users.id, x.s.p.Membre!.user.id));
+    const guests = (await x.s.owner.c.get(x.url("/discord-guests"))).json().guests;
+    expect(guests).toEqual([expect.objectContaining({ discordUserId: DISCORD, account: { userId: x.s.p.Membre!.user.id, displayName: nm(x.s.p.Membre!), member: true, placeholder: false } })]);
+    expect((await x.s.p.Membre!.c.post(x.url(`/discord-guests/${DISCORD}/adopt`))).statusCode).toBe(403);
+    const r = await x.s.owner.c.post(x.url(`/discord-guests/${DISCORD}/adopt`));
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().converted).toMatchObject({ raids: 1 });
+    const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.raidId, x.raid.id));
+    expect(su).toMatchObject({ userId: x.s.p.Membre!.user.id, discordUserId: null });
+    const [ev] = await x.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, x.s.g.id), eq(auditEvents.type, "guest_signups_adopted")));
+    expect(ev!.meta).toMatchObject({ converted: { raids: 1 } });
+    // Un Discord sans compte
+    const none = await x.s.owner.c.post(x.url("/discord-guests/700000000000000020/adopt"));
+    expect(none.statusCode).toBe(404);
+    expect(none.json().error).toBe("Ce Discord n'a pas de compte membre de la guilde.");
+  });
+
+  it("liste des inscrits Discord", async () => {
+    const DISCORD = "700000000000000021";
+    const x = await linkScene("Lien Huit", DISCORD);
+    // Un autre Discord a voté plus tard à un sondage de la guilde
+    const [p] = await x.db.insert(polls).values({ groupId: x.s.g.id, kind: "choice", question: "Quel soir ?", options: [{ label: "Mardi" }] as never, creatorName: "Gorrak" }).returning();
+    await x.db.insert(pollVotes).values({ pollId: p!.id, voterKey: "d:700000000000000022", discordUserId: "700000000000000022", name: "Brindille", yes: [0], maybe: [], updatedAt: new Date(Date.now() + 60e3) });
+    const r = await x.s.owner.c.get(x.url("/discord-guests"));
+    expect(r.statusCode, r.body).toBe(200);
+    const guests = r.json().guests as { discordUserId: string; name: string; raids: number; account: unknown; lastAt: string }[];
+    expect(guests.map(gu => [gu.discordUserId, gu.name, gu.raids, gu.account])).toEqual([
+      ["700000000000000022", "Brindille", 0, null], [DISCORD, "Gorrak_77", 1, null]]);
+    expect(Date.parse(guests[1]!.lastAt)).toBeGreaterThan(0);
+    expect((await x.s.p.Membre!.c.get(x.url("/discord-guests"))).statusCode).toBe(403);
   });
 });

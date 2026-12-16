@@ -333,7 +333,14 @@ export interface GuildChar {
 /** Un joueur : un compte du site (« u:<id> ») ou un joueur sans compte (« p:<id> » rattaché par un officier, « m:<guid> » perso seul). */
 export interface GuildPlayer {
   key: string;
-  account: { userId: string; displayName: string; avatarId: string | null } | null;
+  /**
+   * Compte du joueur. placeholder : compte sans connexion (16/12/2026), créé par un officier pour un inscrit Discord : son
+   * pseudo Discord, l'officier qui l'a lié (null si son compte a disparu), et quand.
+   */
+  account: {
+    userId: string; displayName: string; avatarId: string | null;
+    placeholder: { discordName: string; by: string | null; at: string } | null;
+  } | null;
   /** GUID du main, puis des alts (du plus haut niveau au plus bas). */
   main: string; alts: string[];
   online: boolean; lastOnlineAt: string | null;

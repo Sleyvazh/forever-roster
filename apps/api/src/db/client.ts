@@ -9,3 +9,8 @@ export function createDb(url: string) {
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+
+/** Transaction ouverte par db.transaction. */
+export type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+/** La base ou une transaction ouverte : db.transaction() y devient un point de sauvegarde. */
+export type DbOrTx = Db | DbTx;

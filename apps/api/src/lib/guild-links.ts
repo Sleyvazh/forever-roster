@@ -1,10 +1,10 @@
 import { guildKeyOf, isValidCombo, parseGuildBlocks } from "@forever/game-data";
 import { and, eq, isNull, max, ne, notExists, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import type { Db, DbOrTx } from "../db/client";
 import { characters, gameGuilds, guildLinkProposals, guildLinks, guildPlayers } from "../db/schema";
 import { assignCharacter } from "./group-characters";
 import { applyGuildExport, linkGameGuild } from "./guild-import";
-import { loadGuild, resolveGuild, type Resolved } from "./guild";
+import { loadGuild, resolveGuild, type MemberRow, type Resolved } from "./guild";
 import { badRequest, conflict, forbidden, notFound } from "./http";
 import { N } from "./i18n";
 
@@ -15,11 +15,13 @@ import { N } from "./i18n";
 
 type Actor = { id: string; displayName: string };
 type PlayerRow = typeof guildPlayers.$inferSelect;
+type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
 
-async function resolved(db: Db, groupId: string) {
+/** Joueurs de la guilde vus par un officier (bande « À rattacher » comprise). */
+export async function resolved(db: Tx, groupId: string) {
   return resolveGuild(await loadGuild(db, groupId), { officer: true, now: new Date() });
 }
-function activeMember(r: Resolved, guid: string) {
+export function activeMember(r: Resolved, guid: string) {
   const m = r.data.members.find(x => x.guid === guid && !x.leftAt);
   if (!m) throw notFound("Ce perso n'est pas (ou plus) dans la guilde.");
   return m;
@@ -201,29 +203,43 @@ export const MAX_FICHES = 50;
  * membre de la guilde du site : nom choisi, classe et niveau de la liste, race facultative, GUID du perso (l'addon du joueur
  * la retrouvera). Rangée dans la guilde (son main s'il n'en a pas), « créée par » l'officier.
  */
-export async function createFicheFor(db: Db, groupId: string, guid: string, input: { userId: string; name: string; race: string }, actor: Actor, now = new Date()) {
-  const r = await resolved(db, groupId);
-  const m = activeMember(r, guid);
-  const target = r.memberUser.get(input.userId);
-  if (!target) throw notFound("Ce joueur n'est pas membre de la guilde du site.");
-  const ev = r.evidence.get(guid);
-  if (ev) throw conflict("{name} a déjà une fiche sur le site (« {name2} », de {v}).", { name: m.name, name2: ev.name, v: r.memberUser.get(ev.userId)?.displayName ?? N("un joueur") });
-  const [taken] = await db.select({ name: characters.name }).from(characters).where(and(eq(characters.game, "forever"), eq(characters.guid, guid)));
-  if (taken) throw conflict("Une fiche synchronisée par l'addon porte déjà {name} (« {name2} »).", { name: m.name, name2: taken.name });
-  const cls = m.cls ?? "";
-  if (input.race && cls && !isValidCombo(input.race, cls)) throw badRequest("{race} ne peut pas être {cls} dans WoW Forever.", { race: input.race, cls });
-  const [{ n, top }] = await db.select({ n: sql<number>`count(*)::int`, top: max(characters.sortOrder) }).from(characters)
-    .where(and(eq(characters.userId, input.userId), eq(characters.game, "forever"))) as [{ n: number; top: number | null }];
-  if (n >= MAX_FICHES) throw badRequest("{displayName} a déjà {maxFiches} persos : la limite est atteinte.", { displayName: target.displayName, maxFiches: MAX_FICHES });
-  const row = await db.transaction(async tx => {
+export async function createFicheFor(db: DbOrTx, groupId: string, guid: string, input: { userId: string; name: string; race: string }, actor: Actor, now = new Date()) {
+  return db.transaction(async tx => {
+    await lockFiche(tx, guid);
+    const r = await resolved(tx, groupId);
+    const m = activeMember(r, guid);
+    const target = r.memberUser.get(input.userId);
+    if (!target) throw notFound("Ce joueur n'est pas membre de la guilde du site.");
+    await refuseFiche(tx, r, m);
+    const cls = m.cls ?? "";
+    if (input.race && cls && !isValidCombo(input.race, cls)) throw badRequest("{race} ne peut pas être {cls} dans WoW Forever.", { race: input.race, cls });
+    const [{ n, top }] = await tx.select({ n: sql<number>`count(*)::int`, top: max(characters.sortOrder) }).from(characters)
+      .where(and(eq(characters.userId, input.userId), eq(characters.game, "forever"))) as [{ n: number; top: number | null }];
+    if (n >= MAX_FICHES) throw badRequest("{displayName} a déjà {maxFiches} persos : la limite est atteinte.", { displayName: target.displayName, maxFiches: MAX_FICHES });
     const [c] = await tx.insert(characters).values({
       userId: input.userId, game: "forever", name: input.name, race: input.race, cls, level: m.level, guid, sortOrder: (top ?? -1) + 1,
       originKind: "created", originBy: actor.id, originByName: actor.displayName, originAt: now,
     }).returning();
     await assignCharacter(tx, groupId, c!.id, input.userId);
-    return c!;
+    return { character: c!, member: m, target };
   });
-  return { character: row, member: m, target };
+}
+
+/**
+ * Un perso, une fiche : verrou (jusqu'à la fin de la transaction) pris avant de vérifier qu'aucune fiche ne porte ce perso.
+ * Deux créations pour le même perso (« Créer sa fiche… », lien d'un inscrit Discord) passent l'une après l'autre, et la
+ * seconde voit la fiche de la première.
+ */
+export async function lockFiche(db: DbOrTx, guid: string) {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`fiche-guid:${guid}`}))`);
+}
+
+/** Refuse un perso qui a déjà une fiche : rangée dans la guilde et retrouvée (son compte), ou synchronisée par l'addon (GUID). */
+export async function refuseFiche(db: Tx, r: Resolved, m: MemberRow) {
+  const ev = r.evidence.get(m.guid);
+  if (ev) throw conflict("{name} a déjà une fiche sur le site (« {name2} », de {v}).", { name: m.name, name2: ev.name, v: r.memberUser.get(ev.userId)?.displayName ?? N("un joueur") });
+  const [taken] = await db.select({ name: characters.name }).from(characters).where(and(eq(characters.game, "forever"), eq(characters.guid, m.guid)));
+  if (taken) throw conflict("Une fiche synchronisée par l'addon porte déjà {name} (« {name2} »).", { name: m.name, name2: taken.name });
 }
 
 /** Lier une guilde du jeu proposée (Administration) : remplie tout de suite avec le relevé gardé. */

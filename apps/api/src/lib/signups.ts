@@ -2,7 +2,7 @@ import { classesOf, isValidSpecFor, roleOf, SIGNUP_STATUSES, type SignupStatus }
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characters, groupCharacters, groups, raidChannels, raids, raidSignups } from "../db/schema";
+import { characters, groupCharacters, groups, raidChannels, raids, raidSignups, users } from "../db/schema";
 import { CHANNEL_OF_RAID, EFFECTIVE_CHANNEL, queueDeletions } from "./channels";
 import { ensureInGroup } from "./group-characters";
 import { badRequest } from "./http";
@@ -14,7 +14,7 @@ import { bus } from "./events";
  */
 
 /** Signale un changement au bot Discord (l'annonce du raid sera republiée). */
-export async function touchRaid(db: Db, raidId: string) {
+export async function touchRaid(db: Pick<Db, "update">, raidId: string) {
   const [r] = await db.update(raids).set({ discordChangedAt: new Date() }).where(eq(raids.id, raidId)).returning({ g: raids.groupId });
   // Et aux pages ouvertes du site
   if (r) bus.group({ t: "raid", g: r.g, r: raidId });
@@ -90,6 +90,8 @@ export interface SignupView {
   /** Royaume du perso (Roster : nom en jeu « Prénom-Royaume » de l'export pour l'addon). */
   characterRealm: string | null;
   cls: string; spec: string; role: string | null; status: SignupStatus; note: string; createdAt: Date;
+  /** Compte sans connexion (16/12/2026) : son pseudo Discord (étiquette « sans compte ») ; null pour un compte ou un inscrit libre. */
+  placeholder: string | null;
 }
 
 /** Inscriptions d'un raid, dans l'ordre d'arrivée (comme Raid-Helper). */
@@ -97,9 +99,10 @@ export async function listSignups(db: Db, raidId: string): Promise<SignupView[]>
   const rows = await db.select({
     id: raidSignups.id, userId: raidSignups.userId, discordUserId: raidSignups.discordUserId, displayName: raidSignups.displayName, characterId: raidSignups.characterId,
     characterName: characters.name, characterRealm: characters.realm, cls: raidSignups.cls, spec: raidSignups.spec, status: raidSignups.status, note: raidSignups.note, createdAt: raidSignups.createdAt,
-  }).from(raidSignups).leftJoin(characters, eq(characters.id, raidSignups.characterId))
+    ph: users.placeholder, discordName: users.discordUsername,
+  }).from(raidSignups).leftJoin(characters, eq(characters.id, raidSignups.characterId)).leftJoin(users, eq(users.id, raidSignups.userId))
     .where(eq(raidSignups.raidId, raidId)).orderBy(asc(raidSignups.createdAt));
-  return rows.map(r => ({ ...r, role: r.spec ? roleOf(r.spec) : null }));
+  return rows.map(({ ph, discordName, ...r }) => ({ ...r, role: r.spec ? roleOf(r.spec) : null, placeholder: ph ? discordName || r.displayName : null }));
 }
 
 /** Nombre d'inscrits par statut pour une liste de raids, et le statut de l'utilisateur courant. */

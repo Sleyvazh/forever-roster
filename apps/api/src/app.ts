@@ -26,6 +26,7 @@ import { orderRoutes } from "./routes/orders";
 import { outingRoutes } from "./routes/outings";
 import { pollRoutes } from "./routes/polls";
 import { guildRoutes } from "./routes/guild";
+import { discordGuestRoutes } from "./routes/discord-guests";
 import { groupFeedbackRoutes } from "./routes/group-feedback";
 import { accountConsumablesRoutes, consumablesRoutes } from "./routes/consumables";
 import { tavernRoutes } from "./routes/tavern";
@@ -129,6 +130,7 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(outingRoutes, { prefix: "/api/groups" });
   await app.register(pollRoutes, { prefix: "/api/groups" });
   await app.register(guildRoutes, { prefix: "/api/groups" });
+  await app.register(discordGuestRoutes, { prefix: "/api/groups" });
   await app.register(groupFeedbackRoutes, { prefix: "/api/groups" });
   await app.register(prepRoutes, { prefix: "/api/groups" });
   await app.register(healRoutes, { prefix: "/api/groups" });

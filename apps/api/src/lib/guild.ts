@@ -53,7 +53,8 @@ export interface GuildData {
   members: MemberRow[];
   links: LinkRow[];
   players: PlayerRow[];
-  site: { userId: string; role: GroupRole; displayName: string; avatarId: string | null }[];
+  /** Membres de la guilde du site ; placeholder : compte sans connexion (son pseudo Discord, l'officier qui l'a créé, quand). */
+  site: { userId: string; role: GroupRole; displayName: string; avatarId: string | null; placeholder: { discordName: string; by: string | null; at: Date } | null }[];
   /**
    * Fiches du site des membres de la guilde du site qui portent le GUID d'un perso de la liste (race, main du site) ; et
    * (byName, 8/11) celles rangées dans la guilde que la liste retrouve par leur nom (fiche-levels.ts) : guid est alors celui
@@ -67,8 +68,11 @@ export async function loadGuild(db: Tx, groupId: string): Promise<GuildData> {
   const members = gg ? await db.select().from(guildMembers).where(eq(guildMembers.groupId, groupId)) : [];
   const links = await db.select().from(guildLinks).where(eq(guildLinks.groupId, groupId));
   const players = await db.select().from(guildPlayers).where(eq(guildPlayers.groupId, groupId));
-  const site = await db.select({ userId: groupMembers.userId, role: groupMembers.role, displayName: users.displayName, avatarId: users.avatarId })
-    .from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId)).where(eq(groupMembers.groupId, groupId));
+  const site = (await db.select({
+    userId: groupMembers.userId, role: groupMembers.role, displayName: users.displayName, avatarId: users.avatarId,
+    ph: users.placeholder, discordName: users.discordUsername, phBy: users.placeholderByName, createdAt: users.createdAt,
+  }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId)).where(eq(groupMembers.groupId, groupId)))
+    .map(({ ph, discordName, phBy, createdAt, ...s }) => ({ ...s, placeholder: ph ? { discordName: discordName ?? "", by: phBy, at: createdAt } : null }));
   const guids = members.map(m => m.guid);
   const fiches = guids.length && site.length ? (await db.select({
     id: characters.id, userId: characters.userId, guid: characters.guid, name: characters.name, race: characters.race, isMain: groupCharacters.isMain, syncedAt: characters.addonSyncedAt,
@@ -239,7 +243,11 @@ export function playerView(r: Resolved, p: Person, me: string): GuildPlayer {
   const acc = p.userId ? r.memberUser.get(p.userId) : undefined;
   const last = p.chars.map(c => c.lastOnlineAt?.getTime() ?? 0).reduce((a, b) => Math.max(a, b), 0);
   return {
-    key: p.key, account: acc ? { userId: acc.userId, displayName: acc.displayName, avatarId: acc.avatarId } : null,
+    key: p.key,
+    account: acc ? {
+      userId: acc.userId, displayName: acc.displayName, avatarId: acc.avatarId,
+      placeholder: acc.placeholder && { discordName: acc.placeholder.discordName, by: acc.placeholder.by, at: acc.placeholder.at.toISOString() },
+    } : null,
     main: p.main.guid, alts: p.chars.filter(c => c.guid !== p.main.guid).sort(byLevel).map(c => c.guid),
     online: p.chars.some(c => c.online), lastOnlineAt: last ? new Date(last).toISOString() : null, me: !!p.userId && p.userId === me,
   };
