@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "30 novembre 2026";
+const UPDATED = "16 décembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
@@ -189,10 +189,10 @@ const ROWS: Row[] = [
   },
   {
     title: "Inscrits depuis Discord, sans compte",
-    data: "Identifiant et pseudo Discord, classe, spé et statut choisis dans le bot, pour un raid ou une sortie.",
-    why: "Compter les joueurs qui s'inscrivent depuis Discord sans compte sur le site.",
+    data: "Identifiant et pseudo Discord, classe, spé et statut choisis dans le bot, pour un raid ou une sortie. Si un officier le crée : un compte sans connexion avec ton identifiant et ton pseudo Discord, tes fiches tirées de la liste de la guilde du jeu, ton appartenance à la guilde et tes inscriptions.",
+    why: "Compter les joueurs qui s'inscrivent depuis Discord sans compte sur le site ; avec le compte créé par un officier, les suivre comme un membre (persos, compo, présence, butin).",
     basis: "Intérêt légitime",
-    keep: "Jusqu'à ta désinscription (bouton du bot), ou la suppression du raid ou de la guilde. Sorties : effacées automatiquement, comme la sortie.",
+    keep: "Jusqu'à ta désinscription (bouton du bot), ou la suppression du raid ou de la guilde. Sorties : effacées automatiquement, comme la sortie. Le compte créé par un officier : jusqu'à ce que tu le reprennes en liant ton Discord sur le site, qu'un officier le supprime, ou que la guilde soit supprimée (ses fiches de cette guilde partent avec elle, et le compte s'il n'est dans aucune autre guilde).",
     who: "Les membres de la guilde et le salon Discord de l'annonce.",
   },
   {
@@ -436,7 +436,8 @@ function PrivacyFr() {
           </li>
           <li>
             <span className="tag legal-basis li">Intérêt légitime</span> : la sécurité du site (journal, sessions, journaux du
-            serveur), l'organisation des guildes (bilans de raid, liste de la guilde du jeu, inscrits Discord sans compte) et l'amélioration du site
+            serveur), l'organisation des guildes (bilans de raid, liste de la guilde du jeu, inscrits Discord sans compte et le compte
+            qu'un officier peut leur créer) et l'amélioration du site
             (signalements, avis). Tu peux t'y opposer (voir « Tes droits »).
           </li>
           <li>
@@ -564,7 +565,7 @@ function PrivacyFr() {
           <li>
             <b>Compte créé par un officier</b> : un officier peut créer, pour un joueur inscrit depuis Discord, un compte sans
             connexion (identifiant et pseudo Discord, fiches tirées de la liste du jeu). Ce compte disparaît quand le joueur le
-            reprend en liant son Discord, ou quand un officier le supprime.
+            reprend en liant son Discord, quand un officier le supprime, ou avec la guilde s'il n'est dans aucune autre.
           </li>
           <li>
             <b>Bilans de raid</b> : l'addon d'un officier note les prénoms en jeu des joueurs présents dans le raid, leurs heures de

@@ -192,12 +192,13 @@ export interface RaidSignup {
 }
 /**
  * Inscrit Discord sans compte de la guilde (GET /groups/:id/discord-guests, officiers) : pseudo, première et dernière
- * inscription ou vote, nombre de raids. account : le compte du site qui porte ce Discord (displayName vide pour un vrai compte
- * qui n'est pas dans la guilde).
+ * inscription ou vote, nombre de raids. account : le compte du site qui porte ce Discord (userId nul et displayName vide pour
+ * un vrai compte qui n'est pas dans la guilde : on sait seulement qu'il existe).
  */
 export interface DiscordGuest {
   discordUserId: string; name: string; firstAt: string; lastAt: string; raids: number;
-  account: { userId: string; displayName: string; member: boolean; placeholder: boolean } | null;
+  account: { userId: string; displayName: string; member: boolean; placeholder: boolean }
+    | { userId: null; displayName: ""; member: false; placeholder: false } | null;
 }
 /** Un inscrit Discord à qui « Lier… » crée (ou réutilise) un compte sans connexion : pas de compte, ou celui d'une autre guilde. */
 export const linkable = (g: DiscordGuest) => !g.account || (g.account.placeholder && !g.account.member);

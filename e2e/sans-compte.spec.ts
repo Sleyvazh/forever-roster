@@ -103,6 +103,7 @@ test("un officier lie un inscrit Discord depuis le raid, puis le supprime", asyn
     await expect(alts).toContainText("Mage · créer aussi sa fiche");
     await expect(opts.filter({ hasText: "Gorrbank" })).toHaveCount(0);
     await expect(dlg).toContainText("Le site crée pour lui un compte sans connexion « Gorrak », avec son Discord et ces fiches.");
+    await expect(dlg).toContainText("prennent Gorrak ; sa présence et son butin comptent comme pour un membre.");
     await shot(dlg, "sans-compte-lier.png");
     await dlg.getByRole("button", { name: "Lier à Gorrak" }).click();
     await expect(dlg).toHaveCount(0);

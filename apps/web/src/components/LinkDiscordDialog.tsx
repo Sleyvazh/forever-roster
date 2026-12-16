@@ -177,9 +177,9 @@ export function LinkDiscordDialog({ groupId, discordUserId, cls, onClose }: { gr
   const fiches = picked.length ? t("ces fiches") : t("cette fiche");
   const help = !c ? <p className="hint" style={{ margin: 0 }}>{t("Choisis son perso : ses autres persos rattachés dans Membres suivront.")}</p>
     : acc?.placeholder
-      ? <p className="ld-note">{tx("Ce Discord a déjà un {account} « {name} », créé dans une autre guilde : il entre dans celle-ci avec {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {char} ; son butin compte dans la Présence et au conseil. Noté au journal de la guilde.",
+      ? <p className="ld-note">{tx("Ce Discord a déjà un {account} « {name} », créé dans une autre guilde : il entre dans celle-ci avec {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {char} ; sa présence et son butin comptent comme pour un membre. Noté au journal de la guilde.",
         { account: <b>{t("compte sans connexion")}</b>, name: acc.displayName, fiches, char: c.firstName })}</p>
-      : <p className="ld-note">{tx("Le site crée pour lui un {account} « {name} », avec son Discord et {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {name} ; son butin compte dans la Présence et au conseil. S'il crée un jour son compte et lie son Discord, il récupère tout. Noté au journal de la guilde.",
+      : <p className="ld-note">{tx("Le site crée pour lui un {account} « {name} », avec son Discord et {fiches}. Ses inscriptions depuis Discord, passées et à venir, prennent {name} ; sa présence et son butin comptent comme pour un membre. S'il crée un jour son compte et lie son Discord, il récupère tout. Noté au journal de la guilde.",
         { account: <b>{t("compte sans connexion")}</b>, name: c.firstName, fiches })}</p>;
   const link = () => { if (c) void run(() => post(`/groups/${groupId}/discord-guests/${discordUserId}/link`, { guids: [c.guid, ...picked.map(a => a.guid)] })); };
   return shell(title, sub, <>

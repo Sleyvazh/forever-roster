@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "November 30, 2026";
+const UPDATED = "December 16, 2026";
 
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
 
@@ -163,10 +163,10 @@ const ROWS: Row[] = [
   },
   {
     title: "Signed up from Discord, without an account",
-    data: "Discord ID and username, class, spec and status chosen in the bot, for a raid or a run.",
-    why: "Counting the players who sign up from Discord without an account on the website.",
+    data: "Discord ID and username, class, spec and status chosen in the bot, for a raid or a run. If an officer creates it: an account without a login holding your Discord ID and username, your characters taken from the in-game guild roster, your guild membership and your signups.",
+    why: "Counting the players who sign up from Discord without an account on the website; with the account an officer creates, following them like a member (characters, lineup, attendance, loot).",
     basis: "Legitimate interest",
-    keep: "Until you sign off (the bot's button), or the raid or guild is deleted. Runs: deleted automatically, like the run.",
+    keep: "Until you sign off (the bot's button), or the raid or guild is deleted. Runs: deleted automatically, like the run. The account created by an officer: until you take it over by linking your Discord on the website, an officer deletes it, or the guild is deleted (its characters from that guild go with it, and the account if it is in no other guild).",
     who: "The guild's members and the Discord channel of the announcement.",
   },
   {
@@ -406,7 +406,8 @@ export function PrivacyEn() {
           </li>
           <li>
             <span className="tag legal-basis li">Legitimate interest</span>: the website's security (log, sessions, server logs),
-            running guilds (raid reports, in-game guild roster, Discord signups without an account) and improving the website
+            running guilds (raid reports, in-game guild roster, Discord signups without an account and the account an officer
+            may create for them) and improving the website
             (reports, feedback). You can object to it (see "Your rights").
           </li>
           <li>
@@ -533,7 +534,7 @@ export function PrivacyEn() {
           <li>
             <b>Account created by an officer</b>: an officer can create, for a player signed up from Discord, an account without a
             login (Discord ID and username, characters taken from the game's list). This account disappears when the player takes
-            it over by linking their Discord, or when an officer deletes it.
+            it over by linking their Discord, when an officer deletes it, or with the guild if it is in no other.
           </li>
           <li>
             <b>Raid reports</b>: an officer's addon records the in-game first names of the players present in the raid, their
