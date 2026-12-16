@@ -531,6 +531,11 @@ export function PrivacyEn() {
             concerned. Signing off with the bot's button deletes the signup.
           </li>
           <li>
+            <b>Account created by an officer</b>: an officer can create, for a player signed up from Discord, an account without a
+            login (Discord ID and username, characters taken from the game's list). This account disappears when the player takes
+            it over by linking their Discord, or when an officer deletes it.
+          </li>
+          <li>
             <b>Raid reports</b>: an officer's addon records the in-game first names of the players present in the raid, their
             attendance times, the items received and consumables. These reports stay in the guild as long as the raid exists.
           </li>

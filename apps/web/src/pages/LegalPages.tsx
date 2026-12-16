@@ -562,6 +562,11 @@ function PrivacyFr() {
             raid ou la sortie concernés. Te désinscrire avec le bouton du bot efface l'inscription.
           </li>
           <li>
+            <b>Compte créé par un officier</b> : un officier peut créer, pour un joueur inscrit depuis Discord, un compte sans
+            connexion (identifiant et pseudo Discord, fiches tirées de la liste du jeu). Ce compte disparaît quand le joueur le
+            reprend en liant son Discord, ou quand un officier le supprime.
+          </li>
+          <li>
             <b>Bilans de raid</b> : l'addon d'un officier note les prénoms en jeu des joueurs présents dans le raid, leurs heures de
             présence, les objets reçus et les consommables. Ces bilans restent dans la guilde tant que le raid existe.
           </li>
