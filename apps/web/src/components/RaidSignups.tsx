@@ -8,6 +8,7 @@ import { ClassIcon, SpecIcon } from "./Icons";
 import { RoleIcon, RoleTag } from "./RoleIcon";
 import { SignupButtons } from "./SignupButtons";
 import { ClassDot } from "./Outings";
+import { LinkDiscordDialog } from "./LinkDiscordDialog";
 import { Link } from "react-router-dom";
 import { t, tn, tx } from "../i18n";
 import { signupHint, signupLabel, signupNote } from "../i18n/game";
@@ -212,20 +213,33 @@ function Group({ title, list, compact, ...rest }: { title: string; list: RaidSig
   );
 }
 
+/**
+ * Un inscrit. ✱ : inscription libre depuis Discord (sans compte) ; les officiers ont « 🔗 Lier… » (16/12/2026). « sans compte » :
+ * compte sans connexion créé par un officier (son perso, et en petit son pseudo Discord).
+ */
 function Row({ s, canEdit, groupId, raidId, onDone, compact }: { s: RaidSignup; canEdit: boolean; groupId: string; raidId: string; onDone: () => Promise<unknown>; compact?: boolean }) {
   const gt = useGameText();
+  const [linking, setLinking] = useState(false);
   const base = `/groups/${groupId}/raids/${raidId}/signups/${s.id}`;
+  const sub = s.placeholder
+    ? [s.spec && gt.spec(s.cls, s.spec), t("{name} (Discord)", { name: s.placeholder })]
+    : [s.spec && gt.spec(s.cls, s.spec), s.characterName ? s.displayName : null, !s.userId ? t("Discord") : null];
   return (
+    <>
     <div className={`su-row${s.mine ? " mine" : ""}`} title={s.note ? signupNote(s.note) : undefined}>
       {s.cls ? (s.spec ? <SpecIcon cls={s.cls} spec={s.spec} size={20} /> : <ClassIcon cls={s.cls} size={20} />) : <span className="su-dot" aria-hidden="true" />}
       <span className="su-who">
-        <b>{s.characterName ?? s.displayName}{!s.userId && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")} aria-label={` (${t("sans compte")})`}> ✱</span>}</b>
-        {!compact && <small>{[s.spec && gt.spec(s.cls, s.spec), s.characterName ? s.displayName : null, !s.userId ? t("Discord") : null].filter(Boolean).join(" · ")}</small>}
+        <b>{s.characterName ?? s.displayName}{!s.userId && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")} aria-label={` (${t("sans compte")})`}> ✱</span>}
+          {s.placeholder && <span className="tag su-ph" title={t("Compte sans connexion créé par un officier")}>{t("sans compte")}</span>}</b>
+        {!compact && <small>{sub.filter(Boolean).join(" · ")}</small>}
       </span>
       {s.status === "late" && <span className="tag warn">{t("Retard")}</span>}
       {s.note && !compact && <span className="su-note" aria-label={t("Note : {note}", { note: signupNote(s.note) })}>✎</span>}
       {canEdit && !compact && (
         <span className="su-admin">
+          {!s.userId && s.discordUserId && gt.game === "forever" && (
+            <button type="button" className="su-link" title={t("Lier {name} à son perso", { name: s.displayName })} onClick={() => setLinking(true)}><span aria-hidden="true">🔗 </span>{t("Lier…")}</button>
+          )}
           <select aria-label={t("Statut de {name}", { name: s.displayName })} value={s.status} onChange={e => void patch(base, { status: e.target.value }).then(onDone)}>
             {SIGNUP_STATUSES.map(st => <option key={st} value={st}>{signupLabel(st)}</option>)}
           </select>
@@ -233,5 +247,7 @@ function Row({ s, canEdit, groupId, raidId, onDone, compact }: { s: RaidSignup; 
         </span>
       )}
     </div>
+    {linking && s.discordUserId && <LinkDiscordDialog groupId={groupId} discordUserId={s.discordUserId} cls={s.cls} onClose={() => setLinking(false)} />}
+    </>
   );
 }

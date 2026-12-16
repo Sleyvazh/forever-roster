@@ -2,12 +2,13 @@ import { CLASS_NAMES, isValidCombo, RACE_NAMES, zonedParts, type GuildChar, type
 import { useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, del, patch, post, put, type GroupRole, type Member } from "../api";
+import { ApiError, del, linkable, patch, post, put, type GroupRole, type Member } from "../api";
 import { useGameText } from "../gameText";
 import { activeWithin, agoText, dayKey, dayMonth, fetchHistory, GUILD_QUERY_ROOTS, guildKeys, longDay, seenText, shortDay, useGuildLink, useGuildMembers } from "../guild";
 import { useViewPref } from "../prefs";
 import { useMe } from "../auth";
-import { setBookmakerOf, siteRights, SiteMembers, useTavernOn } from "./GroupMembers";
+import { placeholderRemoveText, refreshLinked, setBookmakerOf, shortDate, siteRights, SiteMembers, useTavernOn } from "./GroupMembers";
+import { AltsBlock, CharPicker, siblingsOf, useAltsOff, useDiscordGuests } from "./LinkDiscordDialog";
 import { GroupCharacters } from "./GroupRoster";
 import { CharName } from "./CharName";
 import { Portrait } from "./ImageUpload";
@@ -140,7 +141,7 @@ function useCharLine() {
   return (c: Pick<GuildChar, "cls" | "level">) => (c.cls ? `${gt.cls(c.cls)} ${c.level}` : t("Niveau {n}", { n: c.level }));
 }
 
-type Dialog = { kind: "attach"; guids: string[] } | { kind: "main"; key: string } | { kind: "claim"; guid: string } | { kind: "fiche"; guid: string } | null;
+type Dialog = { kind: "attach"; guids: string[] } | { kind: "main"; key: string } | { kind: "claim"; guid: string } | { kind: "fiche"; guid: string } | { kind: "other"; key: string } | null;
 
 /**
  * « Rattacher X à… » (officiers) : un joueur de la guilde, un membre du site sans perso reconnu (8/11), un perso à rattacher, ou
@@ -242,30 +243,44 @@ function AttachDialog({ groupId, data, guids, members, myId, onClose, onDone }: 
 
 /**
  * « Créer sa fiche… » (officiers, 8/11) : la fiche du site d'un perso de la liste qu'aucune fiche ne retrouve, sur le compte d'un
- * membre de la guilde du site ; elle arrive tout de suite dans ses persos, rangée ici (son main s'il n'en a pas).
+ * membre de la guilde du site ; elle arrive tout de suite dans ses persos, rangée ici (son main s'il n'en a pas). ③ (16/12/2026) :
+ * la liste propose aussi les inscrits Discord sans compte ; en choisir un fait comme « 🔗 Lier… » (compte sans connexion, ses
+ * alts cochés d'office). Les comptes sans connexion de la guilde sont marqués « (sans compte) ».
  */
 function FicheDialog({ groupId, groupName, data, guid, members, myName, onClose }: {
   groupId: string; groupName: string; data: GuildMembersResponse; guid: string; members: Member[]; myName: string; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const line = useCharLine();
+  const guestsQ = useDiscordGuests(groupId);
   const c = data.chars.find(x => x.guid === guid);
   const owner = c?.player?.startsWith("u:") ? c.player.slice(2) : "";
   const [userId, setUserId] = useState(members.some(m => m.userId === owner) ? owner : "");
   const [name, setName] = useState(c?.name ?? "");
   const [race, setRace] = useState("");
+  const alts = useAltsOff();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!c) return null;
   const races = RACE_NAMES.filter(r => !c.cls || isValidCombo(r, c.cls));
-  const who = members.find(m => m.userId === userId);
+  const guests = (guestsQ.data?.guests ?? []).filter(linkable);
+  const guest = userId.startsWith("d:") ? guests.find(g => g.discordUserId === userId.slice(2)) : undefined;
+  const who = guest ? undefined : members.find(m => m.userId === userId);
+  const siblings = guest ? siblingsOf(data, c.guid) : [];
+  const picked = siblings.filter(a => !alts.off.has(a.guid));
+  const fiches = picked.length ? t("ces fiches") : t("cette fiche");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!userId || !name.trim()) return;
+    if (!userId || (!guest && !name.trim())) return;
     setBusy(true); setErr(null);
     try {
-      await post(`/groups/${groupId}/guild/members/${c.guid}/fiche`, { userId, name: name.trim(), race });
-      await Promise.all([refreshGuild(qc, groupId), qc.invalidateQueries({ queryKey: ["group-chars", groupId] })]);
+      if (guest) {
+        await post(`/groups/${groupId}/discord-guests/${guest.discordUserId}/link`, { guids: [c.guid, ...picked.map(a => a.guid)] });
+        await refreshLinked(qc, groupId);
+      } else {
+        await post(`/groups/${groupId}/guild/members/${c.guid}/fiche`, { userId, name: name.trim(), race });
+        await Promise.all([refreshGuild(qc, groupId), qc.invalidateQueries({ queryKey: ["group-chars", groupId] })]);
+      }
       onClose();
     } catch (x) { setErr(errorOf(x)); setBusy(false); }
   };
@@ -275,25 +290,79 @@ function FicheDialog({ groupId, groupName, data, guid, members, myName, onClose 
         <DialogHead id="gfc-t" title={t("Créer la fiche de {name}", { name: c.name })} sub={<><ClassDot cls={c.cls} /><span>{line(c)} · {c.rank}</span></>} onClose={onClose} />
         <div className="fld"><label htmlFor="gfc-u">{t("À qui est ce perso ?")}</label>
           <select id="gfc-u" value={userId} onChange={e => setUserId(e.target.value)} required>
-            <option value="" disabled>{t("Choisir un membre du site…")}</option>
-            {[...members].sort((a, b) => a.displayName.localeCompare(b.displayName)).map(m => <option key={m.userId} value={m.userId}>{m.displayName}</option>)}
+            <option value="" disabled>{t("Choisir un joueur…")}</option>
+            <optgroup label={t("Membres du site")}>
+              {[...members].sort((a, b) => a.displayName.localeCompare(b.displayName)).map(m => <option key={m.userId} value={m.userId}>{m.placeholder ? `${m.displayName} ${t("(sans compte)")}` : m.displayName}</option>)}
+            </optgroup>
+            {guests.length > 0 && (
+              <optgroup label={t("Inscrits sur Discord, sans compte")}>
+                {guests.map(g => <option key={g.discordUserId} value={`d:${g.discordUserId}`}>{t("{name} (Discord) · inscrit le {date}", { name: g.name, date: shortDate(g.lastAt) })}</option>)}
+              </optgroup>
+            )}
           </select>
         </div>
-        <div className="row" style={{ gap: 12, alignItems: "end" }}>
-          <div className="fld" style={{ flex: "2 1 220px" }}><label htmlFor="gfc-n">{t("Nom de la fiche")}</label>
-            <input id="gfc-n" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} required /></div>
-          <div className="fld" style={{ flex: "1 1 160px" }}><label htmlFor="gfc-r">{t("Race")} <span className="muted small">{t("(facultatif)")}</span></label>
-            <select id="gfc-r" value={race} onChange={e => setRace(e.target.value)}>
-              <option value="">—</option>{races.map(r => <option key={r} value={r}>{r}</option>)}
-            </select></div>
-        </div>
-        <p className="hint" style={{ margin: 0 }}>{who
-          ? t("Classe et niveau viennent de la liste du jeu (le niveau la suivra). La fiche arrive tout de suite dans les persos de {name}, rangée dans {guild} (son main s'il n'en a pas), avec « Créée par {me} ». {name} la complète, la donne ou la supprime ; son addon la retrouvera à sa première synchro. Noté au journal de la guilde.", { name: who.displayName, guild: groupName, me: myName })
-          : t("Classe et niveau viennent de la liste du jeu (le niveau la suivra). La fiche arrive tout de suite dans les persos de ce membre, rangée dans {guild} (son main s'il n'en a pas), avec « Créée par {me} ». Il la complète, la donne ou la supprime ; son addon la retrouvera à sa première synchro. Noté au journal de la guilde.", { guild: groupName, me: myName })}</p>
+        {guest ? <>
+          <AltsBlock list={siblings} off={alts.off} onToggle={alts.toggle} />
+          <p className="ld-note">{guest.account?.placeholder
+            ? t("{name} a déjà un compte sans connexion, créé dans une autre guilde : il entre dans celle-ci avec {fiches}. Ses inscriptions depuis Discord prennent ce perso.", { name: guest.name, fiches })
+            : t("{name} n'a pas de compte : le site lui crée un compte sans connexion, avec son Discord et {fiches}. Ses inscriptions depuis Discord prennent ce perso.", { name: guest.name, fiches })}</p>
+        </> : <>
+          <div className="row" style={{ gap: 12, alignItems: "end" }}>
+            <div className="fld" style={{ flex: "2 1 220px" }}><label htmlFor="gfc-n">{t("Nom de la fiche")}</label>
+              <input id="gfc-n" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} required /></div>
+            <div className="fld" style={{ flex: "1 1 160px" }}><label htmlFor="gfc-r">{t("Race")} <span className="muted small">{t("(facultatif)")}</span></label>
+              <select id="gfc-r" value={race} onChange={e => setRace(e.target.value)}>
+                <option value="">—</option>{races.map(r => <option key={r} value={r}>{r}</option>)}
+              </select></div>
+          </div>
+          <p className="hint" style={{ margin: 0 }}>{who
+            ? t("Classe et niveau viennent de la liste du jeu (le niveau la suivra). La fiche arrive tout de suite dans les persos de {name}, rangée dans {guild} (son main s'il n'en a pas), avec « Créée par {me} ». {name} la complète, la donne ou la supprime ; son addon la retrouvera à sa première synchro. Noté au journal de la guilde.", { name: who.displayName, guild: groupName, me: myName })
+            : t("Classe et niveau viennent de la liste du jeu (le niveau la suivra). La fiche arrive tout de suite dans les persos de ce membre, rangée dans {guild} (son main s'il n'en a pas), avec « Créée par {me} ». Il la complète, la donne ou la supprime ; son addon la retrouvera à sa première synchro. Noté au journal de la guilde.", { guild: groupName, me: myName })}</p>
+        </>}
         {err && <div className="alert error" role="alert">{err}</div>}
         <div className="row sg-actions">
           <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
-          <button type="submit" className="btn primary" disabled={busy || !userId || !name.trim()}>{who ? t("Créer la fiche pour {name}", { name: who.displayName }) : t("Créer la fiche")}</button>
+          <button type="submit" className="btn primary" disabled={busy || !userId || (!guest && !name.trim())}>{guest || who ? t("Créer la fiche pour {name}", { name: guest?.name ?? who!.displayName }) : t("Créer la fiche")}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * « Créer la fiche d'un autre perso… » (Membres › Par joueur, officiers) : un compte sans connexion reçoit la fiche d'un autre
+ * perso de la liste du jeu (« Créer sa fiche… » avec ce joueur déjà choisi). Mêmes persos grisés que « 🔗 Lier… ».
+ */
+function OtherFicheDialog({ groupId, groupName, data, pkey, onClose }: { groupId: string; groupName: string; data: GuildMembersResponse; pkey: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const p = data.players.find(x => x.key === pkey);
+  const acc = p?.account;
+  const [guid, setGuid] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!acc) return null;
+  const c = guid ? data.chars.find(x => x.guid === guid) : undefined;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!c) return;
+    setBusy(true); setErr(null);
+    try {
+      await post(`/groups/${groupId}/guild/members/${c.guid}/fiche`, { userId: acc.userId, name: c.name, race: "" });
+      await refreshLinked(qc, groupId);
+      onClose();
+    } catch (x) { setErr(errorOf(x)); setBusy(false); }
+  };
+  return (
+    <Modal label="gof-t" onClose={onClose}>
+      <form onSubmit={e => void submit(e)}>
+        <DialogHead id="gof-t" title={t("Créer la fiche d'un autre perso")}
+          sub={acc.placeholder ? t("pour {name}, sans compte · Discord : {discord}", { name: acc.displayName, discord: acc.placeholder.discordName }) : t("pour {name}", { name: acc.displayName })} onClose={onClose} />
+        <CharPicker data={data} value={guid} onChange={setGuid} self={acc.userId} label={t("Son perso dans la liste de la guilde")} />
+        <p className="hint" style={{ margin: 0 }}>{t("La fiche arrive sur son compte sans connexion, rangée dans {guild} : sur Discord, il peut ensuite s'inscrire avec ce perso. Noté au journal de la guilde.", { guild: groupName })}</p>
+        {err && <div className="alert error" role="alert">{err}</div>}
+        <div className="row sg-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
+          <button type="submit" className="btn primary" disabled={!c || busy}>{c ? t("Créer la fiche de {name}", { name: c.name }) : t("Créer la fiche")}</button>
         </div>
       </form>
     </Modal>
@@ -427,6 +496,7 @@ export function GuildMembersTab({ groupId, groupName, view, members, myRole, myI
       {body}
       {data && dialog?.kind === "attach" && <AttachDialog groupId={groupId} data={data} guids={dialog.guids} members={members} myId={myId} onClose={() => setDialog(null)} onDone={() => setSel(new Set())} />}
       {data && dialog?.kind === "fiche" && <FicheDialog groupId={groupId} groupName={groupName} data={data} guid={dialog.guid} members={members} myName={myName} onClose={() => setDialog(null)} />}
+      {data && dialog?.kind === "other" && <OtherFicheDialog groupId={groupId} groupName={groupName} data={data} pkey={dialog.key} onClose={() => setDialog(null)} />}
       {data && dialog?.kind === "main" && <MainDialog groupId={groupId} data={data} pkey={dialog.key} onClose={() => setDialog(null)} />}
       {data && dialog?.kind === "claim" && (() => { const c = data.chars.find(x => x.guid === dialog.guid); return c ? <ClaimDialog groupId={groupId} c={c} onClose={() => setDialog(null)} /> : null; })()}
     </>
@@ -457,7 +527,12 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
   const shown = all ? rows : rows.slice(0, PLAYERS_PAGE);
   const refreshSite = () => Promise.all([qc.invalidateQueries({ queryKey: ["group", groupId] }), refreshGuild(qc, groupId)]);
   const setRole = (m: Member, role: GroupRole) => guard(async () => { await patch(`/groups/${groupId}/members/${m.userId}`, { role }); setAsk(null); await refreshSite(); });
-  const remove = (m: Member) => guard(async () => { await del(`/groups/${groupId}/members/${m.userId}`); setAsk(null); setSheet(null); await refreshSite(); });
+  const remove = (m: Member) => guard(async () => {
+    // Un compte sans connexion : ses inscriptions redeviennent ✱ (16/12/2026)
+    await del(m.placeholder ? `/groups/${groupId}/placeholders/${m.userId}` : `/groups/${groupId}/members/${m.userId}`);
+    setAsk(null); setSheet(null);
+    await (m.placeholder ? refreshLinked(qc, groupId) : refreshSite());
+  });
   const setBanker = (m: Member, banker: boolean) => guard(async () => { await put(`/groups/${groupId}/members/${m.userId}/banker`, { banker }); await refreshSite(); });
   const tavernOn = useTavernOn(groupId);
   const setBookmaker = (m: Member, on: boolean) => guard(async () => { await setBookmakerOf(groupId, m, on); await refreshSite(); });
@@ -476,6 +551,8 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
           const chars = [main, ...alts];
           const seen = seenText(p.online, p.lastOnlineAt);
           const m = p.account ? memberOf.get(p.account.userId) : undefined;
+          /** Compte sans connexion (16/12/2026) : son Discord et l'officier qui l'a lié. */
+          const ph = p.account?.placeholder ?? null;
           const can = m ? siteRights(myRole, myId, m) : { role: false, remove: false, banker: false, bookmaker: false };
           const asking = m && ask?.userId === m.userId ? ask.action : null;
           const actions = (close: () => void) => {
@@ -485,13 +562,14 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
             if (chars.length > 1 && (officer || p.me)) item("main", t("Choisir le main…"), () => openDialog({ kind: "main", key: p.key }));
             if (officer) for (const c of chars) item(`a${c.guid}`, chars.length > 1 ? t("Rattacher {name} à…", { name: c.name }) : t("Rattacher à…"), () => openDialog({ kind: "attach", guids: [c.guid] }));
             if (officer) for (const c of chars.filter(x => !x.fiche)) item(`f${c.guid}`, chars.length > 1 ? t("Créer la fiche de {name}…", { name: c.name }) : t("Créer sa fiche…"), () => openDialog({ kind: "fiche", guid: c.guid }));
+            if (officer && ph) item("other", t("Créer la fiche d'un autre perso…"), () => openDialog({ kind: "other", key: p.key }));
             if (!p.account && claimable(main)) item("claim", t("C'est mon perso"), () => openDialog({ kind: "claim", guid: main.guid }));
             if (m && can.role && m.role === "member") item("off", t("Nommer officier"), () => void setRole(m, "officer"));
             if (m && can.role && m.role === "officer") item("mem", t("Repasser membre"), () => void setRole(m, "member"));
             if (m && can.banker) item("bq", m.banker ? t("Retirer banquier") : t("Nommer banquier"), () => void setBanker(m, !m.banker));
             if (m && tavernOn && can.bookmaker) item("bk", m.bookmaker ? t("Retirer bookmaker") : t("Nommer bookmaker"), () => void setBookmaker(m, !m.bookmaker));
             if (m && can.role) item("own", t("Transférer la propriété…"), () => setAsk({ userId: m.userId, action: "owner" }));
-            if (m && can.remove) item("rm", t("Retirer de la guilde…"), () => setAsk({ userId: m.userId, action: "remove" }), true);
+            if (m && can.remove) item("rm", ph ? t("Supprimer ce compte sans connexion…") : t("Retirer de la guilde…"), () => setAsk({ userId: m.userId, action: "remove" }), true);
             return out;
           };
           return (
@@ -506,8 +584,11 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
                         ? <button type="button" className="gp-open" aria-expanded={sheet === p.account.userId} onClick={() => setSheet(s => (s === p.account!.userId ? null : p.account!.userId))}
                             title={t("Fiche de {name}", { name: p.account.displayName })}><CharName name={main.name} cls={main.cls} /></button>
                         : <CharName name={main.name} cls={main.cls} />}
-                      <span className="lvn">{main.level}</span>{p.me && <span className="tag gold">{t("Toi")}</span>}{m?.banker && m.role === "member" && <span className="tag">{t("Banquier")}</span>}</span>
-                    <small>{[main.cls ? gt.cls(main.cls) : null, main.race].filter(Boolean).join(" · ") || t("Classe inconnue")}</small>
+                      <span className="lvn">{main.level}</span>{p.me && <span className="tag gold">{t("Toi")}</span>}{m?.banker && m.role === "member" && <span className="tag">{t("Banquier")}</span>}
+                      {ph && <span className="tag" title={t("Compte sans connexion créé par un officier")}>{t("sans compte")}</span>}</span>
+                    <small>{ph
+                      ? (ph.by ? t("Discord : {name} · lié par {by} le {date}", { name: ph.discordName, by: ph.by, date: dayMonth(ph.at) }) : t("Discord : {name} · lié le {date}", { name: ph.discordName, date: dayMonth(ph.at) }))
+                      : [main.cls ? gt.cls(main.cls) : null, main.race].filter(Boolean).join(" · ") || t("Classe inconnue")}</small>
                   </span>
                 </span>
                 <span className={`gp-rank${main.rankIndex <= 1 ? " off" : ""}`} role="cell" title={main.rank}>{main.rank}</span>
@@ -516,7 +597,8 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
                     : <span className="none" aria-label={t("Aucun alt")}>—</span>}
                 </span>
                 <span className={`gp-seen ${seen.state}`} role="cell"><i aria-hidden="true" />{seen.text}</span>
-                {p.account
+                {ph ? <span className="gp-acc no" role="cell" title={t("Compte sans connexion créé par un officier")}>{t("sans connexion")}</span>
+                  : p.account
                   ? <span className="gp-acc" role="cell">
                       <span className="avatar" style={{ width: 20, height: 20 }}><Portrait id={p.account.avatarId} size={20} fallback={<span style={{ fontSize: 10 }}>{p.account.displayName[0]}</span>} /></span>
                       <span>{p.account.displayName}</span>
@@ -527,6 +609,7 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
               {asking && m && (
                 <div className="gp-ask" role="row">
                   {asking === "owner" ? <>{t("Donner la guilde à {name} ? Tu deviens officier.", { name: m.displayName })}<button type="button" className="btn danger sm" onClick={() => void setRole(m, "owner")}>{t("Transférer")}</button></>
+                    : m.placeholder ? <>{placeholderRemoveText(m.displayName)}<button type="button" className="btn danger sm" onClick={() => void remove(m)}>{t("Supprimer")}</button></>
                     : <>{t("Retirer {name} de la guilde sur le site ? Rien ne change en jeu.", { name: m.displayName })}<button type="button" className="btn danger sm" onClick={() => void remove(m)}>{t("Retirer")}</button></>}
                   <button type="button" className="btn ghost sm" onClick={() => setAsk(null)}>{t("Annuler")}</button>
                 </div>
@@ -647,6 +730,7 @@ function Chars({ groupId, groupName, data, sheets, notLinked, members, myRole, m
   const playerText = (c: GuildChar) => {
     if (!c.player) return <span className="tag warn">{t("à rattacher")}</span>;
     const p = players.get(c.player);
+    if (p?.account?.placeholder) return <span>{p.account.displayName} <span className="muted small" title={t("Compte sans connexion créé par un officier")}>{t("sans compte")}</span></span>;
     if (p?.account) return c.fiche?.byName && c.link?.source === "account"
       ? <span>{p.account.displayName} <span className="muted small" title={t("Retrouvé par sa fiche du site, à son nom")}>{t("· fiche")}</span></span>
       : p.account.displayName;

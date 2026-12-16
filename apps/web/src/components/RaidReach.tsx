@@ -39,7 +39,7 @@ export function RaidReach({ groupId, raidId, reach, onChanged }: { groupId: stri
   const [busy, setBusy] = useState(false);
   const { pending, settings, auto, manual } = reach;
   const reachable = pending.filter(p => p.dm);
-  const noDiscord = pending.filter(p => p.why === "no-discord"), dmOff = pending.filter(p => p.why === "dm-off");
+  const noDiscord = pending.filter(p => p.why === "no-discord"), dmOff = pending.filter(p => p.why === "dm-off"), noAccount = pending.filter(p => p.why === "no-account");
   const answered = reach.asks.filter(a => a.state === "yes" || a.state === "no").length;
 
   const autoLine = !reach.discordLinked ? t("Pas de salon Discord lié : pas de relance par le bot.")
@@ -71,7 +71,7 @@ export function RaidReach({ groupId, raidId, reach, onChanged }: { groupId: stri
       {pending.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t("Tous les membres de la guilde ont répondu.")}</p> : (
         <div className="rr-chips">
           {pending.map(p => (
-            <span key={p.userId} className={`gm-chip rr-chip${p.dm ? "" : " off"}`} title={p.dm ? t("Joignable par MP") : p.why === "dm-off" ? t("Messages du bot désactivés") : t("Discord non lié")}>
+            <span key={p.userId} className={`gm-chip rr-chip${p.dm ? "" : " off"}`} title={p.dm ? t("Joignable par MP") : p.why === "dm-off" ? t("Messages du bot désactivés") : p.why === "no-account" ? t("Sans compte (pas de relance)") : t("Discord non lié")}>
               <span className="avatar" style={{ width: 18, height: 18 }}><span style={{ fontSize: 8 }}>{p.displayName[0]}</span></span>
               <span>{p.displayName}</span>
               {p.main && p.main.name !== p.displayName && <small style={{ color: color(p.main.cls) }}>{p.main.name}</small>}
@@ -79,10 +79,12 @@ export function RaidReach({ groupId, raidId, reach, onChanged }: { groupId: stri
           ))}
         </div>
       )}
-      {(noDiscord.length > 0 || dmOff.length > 0) && (
+      {(noDiscord.length > 0 || dmOff.length > 0 || noAccount.length > 0) && (
         <p className="hint" style={{ margin: 0 }}>
           {noDiscord.length > 0 && <>{tx("Sans Discord lié : {names}.", { names: <b>{noDiscord.map(p => p.displayName).join(", ")}</b> })} </>}
           {dmOff.length > 0 && <>{tx("Messages du bot désactivés : {names}.", { names: <b>{dmOff.map(p => p.displayName).join(", ")}</b> })} </>}
+          {/* Compte sans connexion (16/12/2026) : le bot ne le relance pas, comme sur Discord */}
+          {noAccount.length > 0 && <>{tx("Sans compte (pas de relance) : {names}.", { names: <b>{noAccount.map(p => p.displayName).join(", ")}</b> })} </>}
           {t("À prévenir autrement.")}
         </p>
       )}

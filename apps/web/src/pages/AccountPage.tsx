@@ -44,6 +44,9 @@ const EVENT: Record<string, [string, "ok" | "warn" | "bad" | ""]> = {
   // Suivi des consommables (allègement du 08/12/2026) : ma réponse pour une guilde
   consumables_consent: [N("Réponse au suivi des consommables"), ""],
   game_contributor_set: [N("Nommé contributeur des données du jeu"), "warn"], game_contributor_unset: [N("Retiré des contributeurs des données du jeu"), ""],
+  // Inscrits Discord sans compte (16/12/2026) : en liant mon Discord, j'ai repris le compte sans connexion créé par un officier ;
+  // mes inscriptions libres (✱) sont passées sur mon compte (ou celles d'un membre, rattachées par moi, officier)
+  placeholder_claimed: [N("Compte sans connexion repris en liant Discord"), "warn"], guest_signups_adopted: [N("Inscriptions libres (✱) rattachées à un compte"), ""],
 };
 /**
  * Libellé d'une ligne du journal : ceux du compte, sinon ceux du journal de guilde à la deuxième personne (« a créé un raid »
@@ -140,7 +143,7 @@ export function AccountPage() {
         <Link className="link ac-priv" to="/confidentialite">{t("Ce que le site garde sur toi")} <span aria-hidden="true">›</span></Link>
       </div>
       {params.get("bnet") === "linked" && <div className="alert ok">{t("Ton compte Battle.net est maintenant lié.")}</div>}
-      {params.get("discord") === "linked" && <div className="alert ok">{t("Ton compte Discord est maintenant lié : tes clics dans le bot t'inscrivent avec tes persos.")}</div>}
+      {params.get("discord") === "linked" && <div className="alert ok">{discordLinkedText(params)}</div>}
       {DISCORD_ERROR[params.get("error") ?? ""] && <div className="alert error" role="alert">{t(DISCORD_ERROR[params.get("error")!]!)}</div>}
       <div className={`adm adm-f ac-page${picked ? " picked" : ""}`}>
         <nav className="adm-nav" aria-label={t("Sections du compte")}>
@@ -250,7 +253,27 @@ function PasswordForm({ hasPassword, onClose, onDone }: { hasPassword: boolean; 
   );
 }
 
+/**
+ * Retour de la liaison Discord : avec `fiches`, ce Discord portait un compte sans connexion créé par un officier, repris sur mon
+ * compte (fiches, inscriptions, guildes) ; avec `inscriptions` seul, mes inscriptions libres (✱) sont passées sur mon compte.
+ */
+function discordLinkedText(params: URLSearchParams) {
+  const n = Number(params.get("inscriptions")) || 0;
+  const fiches = params.get("fiches"), guildes = params.get("guildes");
+  if (fiches) {
+    const what = fiches.includes(", ") ? t("les fiches {names}", { names: fiches }) : t("la fiche {names}", { names: fiches });
+    return guildes
+      ? tn(n, "Ton compte Discord est maintenant lié. Ce Discord avait un compte sans connexion créé par un officier : tout est passé sur ton compte, {fiches}, {n} inscription et ton butin compté, dans {guildes}.",
+        "Ton compte Discord est maintenant lié. Ce Discord avait un compte sans connexion créé par un officier : tout est passé sur ton compte, {fiches}, {n} inscriptions et ton butin compté, dans {guildes}.", { fiches: what, guildes })
+      : tn(n, "Ton compte Discord est maintenant lié. Ce Discord avait un compte sans connexion créé par un officier : tout est passé sur ton compte, {fiches}, {n} inscription et ton butin compté.",
+        "Ton compte Discord est maintenant lié. Ce Discord avait un compte sans connexion créé par un officier : tout est passé sur ton compte, {fiches}, {n} inscriptions et ton butin compté.", { fiches: what });
+  }
+  const base = t("Ton compte Discord est maintenant lié : tes clics dans le bot t'inscrivent avec tes persos.");
+  return n ? `${base} ${tn(n, "{n} inscription faite sans compte est passée sur ton compte.", "{n} inscriptions faites sans compte sont passées sur ton compte.")}` : base;
+}
+
 const DISCORD_ERROR: Record<string, string> = {
+  discord_merge_full: N("Ce Discord porte un compte sans connexion dont les fiches dépasseraient la limite de 50 persos : supprime des fiches puis recommence."),
   discord_cancelled: N("Liaison Discord annulée."),
   discord_state: N("La liaison Discord a expiré ou ne venait pas de ce navigateur. Réessaie."),
   discord_exchange: N("Discord n'a pas répondu correctement. Réessaie dans un instant."),

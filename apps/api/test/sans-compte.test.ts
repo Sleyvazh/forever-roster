@@ -418,10 +418,14 @@ describe("lier un inscrit Discord", () => {
     await x.db.insert(pollVotes).values({ pollId: p!.id, voterKey: "d:700000000000000022", discordUserId: "700000000000000022", name: "Brindille", yes: [0], maybe: [], updatedAt: new Date(Date.now() + 60e3) });
     const r = await x.s.owner.c.get(x.url("/discord-guests"));
     expect(r.statusCode, r.body).toBe(200);
-    const guests = r.json().guests as { discordUserId: string; name: string; raids: number; account: unknown; lastAt: string }[];
+    const guests = r.json().guests as { discordUserId: string; name: string; raids: number; account: unknown; firstAt: string; lastAt: string }[];
     expect(guests.map(gu => [gu.discordUserId, gu.name, gu.raids, gu.account])).toEqual([
       ["700000000000000022", "Brindille", 0, null], [DISCORD, "Gorrak_77", 1, null]]);
     expect(Date.parse(guests[1]!.lastAt)).toBeGreaterThan(0);
+    // Première inscription (« inscrit à N raids depuis le … ») : au plus tard la dernière
+    expect(Date.parse(guests[1]!.firstAt)).toBeGreaterThan(0);
+    expect(Date.parse(guests[1]!.firstAt)).toBeLessThanOrEqual(Date.parse(guests[1]!.lastAt));
+    expect(guests[0]!.firstAt).toBe(guests[0]!.lastAt);
     expect((await x.s.p.Membre!.c.get(x.url("/discord-guests"))).statusCode).toBe(403);
   });
 

@@ -152,7 +152,8 @@ export interface GroupSummary {
   nextRaid: { id: string; name: string; scheduledAt: string; coming: number; mine: SignupStatus | null } | null;
   roles: { tank: number; heal: number; dps: number };
 }
-export interface Member { userId: string; displayName: string; battletag: string | null; avatarId: string | null; role: GroupRole; joinedAt: string; banker: boolean; bookmaker: boolean }
+/** placeholder : compte sans connexion (16/12/2026), créé par un officier pour un inscrit Discord : ni rôle ni banquier. */
+export interface Member { userId: string; displayName: string; battletag: string | null; avatarId: string | null; role: GroupRole; joinedAt: string; banker: boolean; bookmaker: boolean; placeholder?: boolean }
 /** Qui crée les raids et les sorties (réglage des officiers). */
 export type Creators = "officers" | "members";
 /** Une guilde du site (GET /groups/:id). */
@@ -186,7 +187,20 @@ export interface RaidSignup {
   /** Royaume du perso inscrit (Roster : « Prénom-Royaume » de l'export pour l'addon). */
   characterRealm?: string | null;
   cls: string; spec: string; role: "Tank" | "Heal" | "DPS" | null; status: import("@forever/game-data").SignupStatus; note: string; createdAt: string; mine: boolean;
+  /** Compte sans connexion (16/12/2026) : son pseudo Discord (étiquette « sans compte ») ; null pour un compte ou un inscrit libre (✱). */
+  placeholder?: string | null;
 }
+/**
+ * Inscrit Discord sans compte de la guilde (GET /groups/:id/discord-guests, officiers) : pseudo, première et dernière
+ * inscription ou vote, nombre de raids. account : le compte du site qui porte ce Discord (displayName vide pour un vrai compte
+ * qui n'est pas dans la guilde).
+ */
+export interface DiscordGuest {
+  discordUserId: string; name: string; firstAt: string; lastAt: string; raids: number;
+  account: { userId: string; displayName: string; member: boolean; placeholder: boolean } | null;
+}
+/** Un inscrit Discord à qui « Lier… » crée (ou réutilise) un compte sans connexion : pas de compte, ou celui d'une autre guilde. */
+export const linkable = (g: DiscordGuest) => !g.account || (g.account.placeholder && !g.account.member);
 /** Place dans la compo : un perso du site ou un inscrit sans compte (inscription libre depuis Discord). */
 export interface RaidSlot { group: number; pos: number; characterId?: string; signupId?: string }
 export const slotKey = (s: { characterId?: string; signupId?: string }) => (s.characterId ? `c:${s.characterId}` : `s:${s.signupId}`);

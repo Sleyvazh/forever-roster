@@ -128,12 +128,12 @@ type Actor = { id: string; displayName: string };
 export const MAX_LINKED = 10;
 
 /**
- * Un Discord qui a une inscription libre (✱) dans la guilde : pseudo et date de sa dernière inscription ou de son dernier vote,
- * nombre de raids. account : le compte du site qui porte ce Discord (lié par OAuth, ou compte sans connexion). Le pseudo du
+ * Un Discord qui a une inscription libre (✱) dans la guilde : pseudo, date de sa première et de sa dernière inscription ou de
+ * son dernier vote, nombre de raids. account : le compte du site qui porte ce Discord (lié par OAuth, ou compte sans connexion). Le pseudo du
  * site d'un vrai compte qui n'est pas dans la guilde n'est pas donné (displayName vide) : on dit seulement qu'il existe.
  */
 export interface DiscordGuest {
-  discordUserId: string; name: string; lastAt: string; raids: number;
+  discordUserId: string; name: string; firstAt: string; lastAt: string; raids: number;
   account: { userId: string; displayName: string; member: boolean; placeholder: boolean } | null;
 }
 
@@ -142,7 +142,7 @@ export interface DiscordGuest {
  * comprise), une inscription de sortie ou un vote de sondage libres dans la guilde ; le plus récent d'abord.
  */
 export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGuest[]> {
-  const raidRows = await db.select({ d: raidSignups.discordUserId, name: raidSignups.displayName, at: raidSignups.updatedAt }).from(raidSignups)
+  const raidRows = await db.select({ d: raidSignups.discordUserId, name: raidSignups.displayName, at: raidSignups.updatedAt, first: raidSignups.createdAt }).from(raidSignups)
     .innerJoin(raids, eq(raids.id, raidSignups.raidId))
     .where(and(eq(raids.groupId, groupId), isNull(raidSignups.userId), isNotNull(raidSignups.discordUserId)));
   const outingRows = await db.select({ d: outingSignups.discordUserId, name: outingSignups.displayName, at: outingSignups.createdAt }).from(outingSignups)
@@ -152,11 +152,13 @@ export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGue
     .innerJoin(polls, eq(polls.id, pollVotes.pollId))
     .where(and(eq(polls.groupId, groupId), isNull(pollVotes.userId), isNotNull(pollVotes.discordUserId), like(pollVotes.voterKey, "d:%")));
 
-  const byId = new Map<string, { name: string; at: Date; raids: number }>();
-  const add = (rows: { d: string | null; name: string; at: Date }[], raid: boolean) => {
+  const byId = new Map<string, { name: string; at: Date; first: Date; raids: number }>();
+  const add = (rows: { d: string | null; name: string; at: Date; first?: Date }[], raid: boolean) => {
     for (const r of rows) {
-      const e = byId.get(r.d!) ?? { name: r.name, at: r.at, raids: 0 };
+      const first = r.first ?? r.at;
+      const e = byId.get(r.d!) ?? { name: r.name, at: r.at, first, raids: 0 };
       if (r.at > e.at) { e.name = r.name; e.at = r.at; }
+      if (first < e.first) e.first = first;
       if (raid) e.raids++;
       byId.set(r.d!, e);
     }
@@ -172,7 +174,7 @@ export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGue
     const a = accountOf.get(d);
     const member = !!a?.member;
     return {
-      discordUserId: d, name: e.name, lastAt: e.at.toISOString(), raids: e.raids,
+      discordUserId: d, name: e.name, firstAt: e.first.toISOString(), lastAt: e.at.toISOString(), raids: e.raids,
       account: a ? { userId: a.id, displayName: member || a.placeholder ? a.displayName : "", member, placeholder: a.placeholder } : null,
     };
   });

@@ -58,6 +58,10 @@ export const EVENT_LABEL: Record<string, string> = {
   bet_open: N("a ouvert un pari"), bet_resolve: N("a tranché un pari"), bet_cancel: N("a annulé un pari"),
   bookmaker_set: N("a nommé un bookmaker"), bookmaker_unset: N("a retiré un bookmaker"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
+  // Inscrits Discord sans compte (16/12/2026) : lien à ses persos (compte sans connexion), retrait, reprise par le joueur,
+  // inscriptions libres rattachées au compte d'un membre
+  placeholder_linked: N("a lié un inscrit Discord à ses persos"), placeholder_removed: N("a supprimé un compte sans connexion"),
+  placeholder_claimed: N("a repris son compte sans connexion"), guest_signups_adopted: N("a rattaché des inscriptions libres (✱) à un compte"),
 };
 /** Langues du bot, chacune dans sa propre langue (comme le sélecteur FR | EN du site). */
 const BOT_LANG: Record<"fr" | "en", string> = { fr: "Français", en: "English" };
@@ -90,6 +94,28 @@ export function eventDetail(e: GroupEvent) {
     return ` · ${str("character") ?? "?"}${str("cls") || lv !== null ? ` (${[str("cls"), lv].filter(x => x !== null && x !== "").join(" ")})` : ""}${t(", pour {name}", { name: str("targetName") ?? "?" })}`;
   }
   if (e.type === "character_given") return ` · ${str("character") ?? "?"}${colon()}${str("fromName") ?? "?"} → ${str("targetName") ?? "?"}`;
+  // Inscrits Discord sans compte : inscriptions reprises (raids et sorties) d'après meta.converted
+  const converted = (k: string) => {
+    const c = m[k] as { raids?: unknown; outings?: unknown } | undefined;
+    return (typeof c?.raids === "number" ? c.raids : 0) + (typeof c?.outings === "number" ? c.outings : 0);
+  };
+  const names = (k: string) => (Array.isArray(m[k]) ? (m[k] as unknown[]).filter((x): x is string => typeof x === "string").join(", ") : "");
+  if (e.type === "placeholder_linked") {
+    const n = converted("converted");
+    return ` · ${str("discordName") ?? "?"} → ${names("characters") || "?"}${n ? tn(n, " ({n} inscription reprise)", " ({n} inscriptions reprises)") : ""}`;
+  }
+  if (e.type === "placeholder_removed") {
+    const n = typeof m.restored === "number" ? m.restored : 0;
+    return ` · ${str("name") ?? "?"}${str("discordName") ? ` (${str("discordName")})` : ""}${n ? tn(n, ", {n} inscription redevenue ✱", ", {n} inscriptions redevenues ✱") : ""}`;
+  }
+  if (e.type === "placeholder_claimed") {
+    const n = typeof m.inscriptions === "number" ? m.inscriptions : 0;
+    return ` · ${names("fiches") || "?"}${n ? tn(n, ", {n} inscription", ", {n} inscriptions") : ""}`;
+  }
+  if (e.type === "guest_signups_adopted") {
+    const n = converted("converted");
+    return ` · ${str("targetName") ?? "?"}${n ? tn(n, " ({n} inscription)", " ({n} inscriptions)") : ""}`;
+  }
   if (e.type === "signup_relayed") {
     // « · Greta : Peut-être (Onyxia, ven. 14/11) » : prénom du perso, réponse, raid et sa date (absente si le raid n'en a pas)
     const status = str("status"), at = str("at");

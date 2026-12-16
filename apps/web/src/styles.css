@@ -527,6 +527,10 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .su-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--panel-2); border: 1px dashed var(--line-2); flex: none; }
 .su-admin { display: flex; align-items: center; gap: 2px; }
 .su-admin select { width: auto; padding: 2px 6px; font-size: 12px; }
+/* Inscrits Discord sans compte (16/12/2026) : « 🔗 Lier… » des officiers, étiquette « sans compte » d'un compte sans connexion */
+.su-link { border: 1px solid color-mix(in srgb, var(--gold) 70%, var(--line)); background: none; color: var(--gold); border-radius: 5px; padding: 2px 7px; font-size: 12px; cursor: pointer; white-space: nowrap; margin-right: 4px; }
+.su-link:hover { background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.su-who b .su-ph { margin-left: 6px; font-size: 10.5px; font-weight: 500; padding: 1px 6px; vertical-align: 1px; }
 
 /* Export pour le jeu */
 .export summary { cursor: pointer; list-style: none; }
@@ -1734,6 +1738,10 @@ button.gp-acc:hover > span:last-child { color: var(--gold); text-decoration: und
 .gd-opt input { margin: 0; accent-color: var(--gold); }
 .gd-opt small { font-size: 12.5px; color: var(--ink-3); }
 .gd-group { margin: 2px 0 0; font: 600 10.5px/1.2 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+/* Persos pris (fiche, ou joueur qui a un compte) : grisés dans « 🔗 Lier… » (16/12/2026) */
+.gd-opt:has(input:disabled) { opacity: .5; cursor: not-allowed; background: transparent; }
+.ld-note { margin: 0; padding: 10px 14px; border-left: 3px solid var(--frame); border-radius: 0 6px 6px 0; background: var(--panel-2); font-size: 13.5px; color: var(--ink-2); line-height: 1.5; }
+.ld-note b { color: var(--ink); }
 /* « Est-ce ton perso ? » */
 .gm-act.yours { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px 12px; border-color: var(--gold); background: var(--panel); }
 .gm-act.yours .t { display: grid; min-width: 0; line-height: 1.3; }
