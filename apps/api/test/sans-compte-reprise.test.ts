@@ -1,8 +1,10 @@
+import type { HealLine, RaidHeals } from "@forever/game-data";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  auditEvents, characters, groupCharacters, groupMembers, groups, guildPlayers, lootCorrections, outings, outingSignups, polls, pollVotes, raids, raidSignups, users,
+  auditEvents, characters, groupCharacters, groupMembers, groups, guildPlayers, healTemplates, lootCorrections, outings, outingSignups, polls, pollVotes, raids,
+  raidSignups, users,
 } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { assignCharacter } from "../src/lib/group-characters";
@@ -131,9 +133,35 @@ describe("reprise du compte sans connexion en liant son Discord", () => {
     const res = await paste(joueur, frc("Gorrak", "WARRIOR", "Orc", 60, x.gorrak.guid, "Gorrak"));
     expect(res.results[0]).toMatchObject({ status: "created" });
     const own = res.results[0]!.characterId!;
+    // Plan des soins (raid et modèle) : Gorrbank décurse le tank Gorrak (la fiche reprise), Gorrak a sa ligne ; une ligne de sa
+    // propre fiche (en double après la reprise) ; fiche de boss : Gorrak tank principal
+    const gk = x.fiches[0]!.id, gb = x.fiches[1]!.id;
+    const line = (characterId: string, cls: string, tanks: string[]): HealLine =>
+      ({ characterId, guest: null, cls, tanks, groups: [], dispels: cls === "Mage" ? ["curse"] : [], note: "", dispelOnly: false });
+    const heals: RaidHeals = {
+      base: { lines: [line(gb, "Mage", [gk, own]), line(gk, "Warrior", []), line(own, "Warrior", [])], version: 5 },
+      bosses: [{ name: "Ragnaros", plan: { lines: [line(gb, "Mage", [gk])], version: 6 } }], updatedAt: "2026-12-15T20:00:00.000Z",
+    };
+    const prep = { instance: null, consumables: [], bosses: [{ name: "Ragnaros", encounterId: null, npcIds: [], rows: [{ label: "Tank principal", characterIds: [gk], text: "" }] }] };
+    await x.db.update(raids).set({ heals, prep }).where(eq(raids.id, x.raid.id));
+    const [tpl] = await x.db.insert(healTemplates).values({ groupId: x.s.g.id, name: "Molten Core", heals }).returning();
 
     const loc = await linkDiscord(joueur.c, D, "Gorrak_77");
     expect(loc).toBe(`${ORIGIN}/account?discord=linked&fiches=Gorrak%2C+Gorrbank&inscriptions=1&guildes=Reprise+Deux`);
+
+    // Le plan des soins garde la ligne et le tank, sur sa fiche (page du plan comprise) ; versions des plans gardées, celle
+    // de l'ensemble a bougé (une page ouverte recharge)
+    const [after] = await x.db.select({ heals: raids.heals, prep: raids.prep }).from(raids).where(eq(raids.id, x.raid.id));
+    const want = [expect.objectContaining({ characterId: gb, tanks: [own] }), expect.objectContaining({ characterId: own, cls: "Warrior" })];
+    expect(after!.heals.base).toEqual({ lines: want, version: 5 });
+    expect(after!.heals.bosses).toEqual([{ name: "Ragnaros", plan: { lines: [expect.objectContaining({ characterId: gb, tanks: [own] })], version: 6 } }]);
+    expect(after!.heals.updatedAt).not.toBe(heals.updatedAt);
+    expect(after!.prep.bosses[0]!.rows[0]!.characterIds).toEqual([own]);
+    const page = (await x.s.owner.c.get(x.url(`/raids/${x.raid.id}/heals`))).json();
+    expect(page.heals.base.lines).toEqual(want);
+    const [t] = await x.db.select({ heals: healTemplates.heals }).from(healTemplates).where(eq(healTemplates.id, tpl!.id));
+    expect(t!.heals.base.lines).toEqual(want);
+    expect(t!.heals.bosses[0]!.plan.lines[0]!.tanks).toEqual([own]);
 
     // Une seule fiche Gorrak : la sienne, rangée dans la guilde à la place de la fiche reprise, son main
     const gorraks = await x.db.select().from(characters).where(eq(characters.guid, x.gorrak.guid));
@@ -175,6 +203,8 @@ describe("reprise du compte sans connexion en liant son Discord", () => {
     const [p] = await x.db.insert(polls).values({ groupId: x.s.g.id, kind: "choice", question: "Quel soir ?", options: [{ label: "Mardi" }, { label: "Jeudi" }] as never, creatorName: "Kaeldra" }).returning();
     await x.db.insert(pollVotes).values({ pollId: p!.id, voterKey: `u:${x.ph}`, userId: x.ph, name: "Gorrak", yes: [1], maybe: [] });
     await x.db.insert(pollVotes).values({ pollId: p!.id, voterKey: `u:${jid}`, userId: jid, name: "Joueur", yes: [0], maybe: [], updatedAt: new Date(Date.now() - HOUR_MS) });
+    // Conseil du butin de Molten Core : l'officier, le compte sans connexion et lui
+    await x.db.update(raids).set({ council: [x.s.owner.user.id, x.ph, jid] }).where(eq(raids.id, x.raid.id));
 
     const loc = await linkDiscord(joueur.c, D, "Gorrak_77");
     expect(loc).toBe(`${ORIGIN}/account?discord=linked&fiches=Gorrak%2C+Gorrbank&inscriptions=3&guildes=Reprise+Trois`);
@@ -182,6 +212,9 @@ describe("reprise du compte sans connexion en liant son Discord", () => {
       .toEqual([expect.objectContaining({ userId: jid, role: "Heal", characterId: null })]);
     expect(await x.db.select().from(pollVotes).where(eq(pollVotes.pollId, p!.id)))
       .toEqual([expect.objectContaining({ voterKey: `u:${jid}`, userId: jid, yes: [1] })]);
+    // Le conseil le garde, une seule fois, à la place du compte sans connexion
+    const [mcRow] = await x.db.select({ council: raids.council }).from(raids).where(eq(raids.id, x.raid.id));
+    expect(mcRow!.council).toEqual([x.s.owner.user.id, jid]);
 
     const mc = await signupsOf(x.raid.id);
     expect(mc).toEqual([expect.objectContaining({ id: x.signup.id, userId: jid, status: "present", characterId: x.fiches[0]!.id })]);

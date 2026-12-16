@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { type HealLine, type HealPlan, lineKey, type RaidHeals, type RaidPrep } from "@forever/game-data";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbOrTx, DbTx } from "../db/client";
 import {
-  characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, lootCorrections, outings, outingSignups, polls, pollVotes, raidAsks,
-  raids, raidSignups, softReserves, tavernDuels, users, type RaidSlot,
+  characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, healTemplates, lootCorrections, outings, outingSignups, polls, pollVotes,
+  raidAsks, raids, raidSignups, softReserves, tavernDuels, users, type RaidSlot,
 } from "../db/schema";
 import { promoteMain } from "./group-characters";
 import { MAX_FICHES } from "./guild-links";
@@ -18,6 +19,10 @@ import { touchRaid } from "./signups";
  * - leave : rien à déplacer (session, jeton, appareil, auteur d'une action) ; le compte sans connexion n'a pas de ces lignes
  *   ou elles gardent leur auteur d'origine.
  * Un test lit les clés étrangères de la base : une nouvelle référence à `users` doit être classée ici, sinon il échoue.
+ * Références sans clé étrangère (jsonb), invisibles de ce test et traitées à la main dans mergePlaceholder : `raids.council`
+ * (comptes du conseil du butin) ; `raids.slots`, `raids.heals`, `raids.prep` (fiches de boss) et `heal_templates.heals`
+ * (persos, quand une fiche du même GUID est fondue dans la sienne). Une nouvelle colonne jsonb qui garde des identifiants
+ * de comptes ou de fiches doit y être ajoutée.
  */
 export type MergeRule = "move" | "special" | "leave";
 
@@ -99,7 +104,8 @@ export interface Merged { fiches: string[]; signups: number; groups: string[] }
  *  - inscriptions aux raids et aux sorties, votes : sur son compte ; s'il était aussi inscrit (ou avait voté), la plus
  *    récente reste (`status_at`, `created_at`, `updated_at`), et la place de la compo de l'autre passe au perso gardé ;
  *  - joueur de la guilde fondu dans le sien, ou repris ; adhésions en « member » s'il n'y est pas déjà ;
- *  - chaque clé « move » : `UPDATE … SET col = compte WHERE col = compte sans connexion`.
+ *  - chaque clé « move » : `UPDATE … SET col = compte WHERE col = compte sans connexion` ;
+ *  - conseil du butin des raids (jsonb) : son compte remplace le compte sans connexion, une fois.
  * 409 `discord_merge_full` si ses fiches dépasseraient MAX_FICHES : rien n'est fait.
  */
 export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUserId: string): Promise<Merged> {
@@ -208,14 +214,21 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
       await tx.execute(sql`UPDATE ${sql.identifier(table)} SET ${sql.identifier(col)} = ${into.id}::uuid WHERE ${sql.identifier(col)} = ${ph.id}::uuid`);
     }
 
-    // 9. Plus rien de « move » ou « special » ne doit le viser : sinon sa suppression effacerait (ou détacherait) une donnée
-    // oubliée, et la reprise est annulée
+    // 9. Références en jsonb (hors MERGE_PLAN) : le conseil du butin des raids (une fois chacun)
+    const inCouncil = sql`${raids.council} @> ${JSON.stringify([ph.id])}::jsonb`;
+    for (const r of await tx.select({ id: raids.id, council: raids.council }).from(raids).where(inCouncil)) {
+      await tx.update(raids).set({ council: [...new Set((r.council ?? []).map(id => (id === ph.id ? into.id : id)))] }).where(eq(raids.id, r.id));
+    }
+
+    // 10. Plus rien de « move » ou « special » ne doit le viser, ni un conseil du butin : sinon sa suppression effacerait (ou
+    // laisserait pointer vers lui) une donnée oubliée, et la reprise est annulée
     for (const [k, rule] of Object.entries(MERGE_PLAN)) {
       if (rule === "leave") continue;
       const [table, col] = k.split(".") as [string, string];
       const left = await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE ${sql.identifier(col)} = ${ph.id}::uuid LIMIT 1`);
       if (left.rows.length) throw new Error(`Reprise du compte sans connexion : ${k} le vise encore`);
     }
+    if ((await tx.select({ id: raids.id }).from(raids).where(inCouncil).limit(1)).length) throw new Error("Reprise du compte sans connexion : raids.council le vise encore");
     await tx.delete(users).where(eq(users.id, ph.id));
 
     // Annonces Discord à refaire (les pages ouvertes : prévenues par la route, après l'enregistrement)
@@ -227,8 +240,9 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
 
 /**
  * Fiche reprise du même GUID qu'une des siennes (son addon l'a synchronisée) : tout ce qui la vise passe sur la sienne (une
- * réservation ou une demande en double est retirée), la sienne prend sa place dans la guilde si elle n'est rangée nulle part,
- * puis la fiche reprise est supprimée.
+ * réservation ou une demande en double est retirée), clés étrangères comme références en jsonb (compo, plans des soins des
+ * raids et des modèles, fiches de boss) ; la sienne prend sa place dans la guilde si elle n'est rangée nulle part, puis la
+ * fiche reprise est supprimée.
  */
 async function foldFiche(tx: DbTx, fromId: string, to: { id: string; name: string }, raidsTouched: Set<string>) {
   const [ranged] = await tx.select({ g: groupCharacters.groupId }).from(groupCharacters).where(eq(groupCharacters.characterId, to.id));
@@ -254,7 +268,43 @@ async function foldFiche(tx: DbTx, fromId: string, to: { id: string; name: strin
     await tx.update(raids).set({ slots: remapSlots(r.slots, new Map([[fromId, to.id]])) }).where(eq(raids.id, r.id));
     raidsTouched.add(r.id);
   }
+  // Plans des soins et fiches de boss : ses lignes, ses tanks et ses tâches passent à la sienne. Les prénoms envoyés à l'addon
+  // ne changent pas (même perso) : la version de chaque plan et de chaque fiche reste ; celle de l'ensemble du plan
+  // (`updatedAt`) bouge, pour qu'une page ouverte sur l'ancien plan recharge au lieu de l'écraser
+  const mentions = (col: typeof raids.heals | typeof raids.prep | typeof healTemplates.heals) => sql`position(${fromId} in ${col}::text) > 0`;
+  for (const r of await tx.select({ id: raids.id, heals: raids.heals, prep: raids.prep }).from(raids).where(or(mentions(raids.heals), mentions(raids.prep)))) {
+    const heals = remapHeals(r.heals, fromId, to.id);
+    await tx.update(raids).set({
+      heals: JSON.stringify(heals) === JSON.stringify(r.heals) ? r.heals : { ...heals, updatedAt: new Date().toISOString() },
+      prep: remapPrep(r.prep, fromId, to.id),
+    }).where(eq(raids.id, r.id));
+    raidsTouched.add(r.id);
+  }
+  for (const t of await tx.select({ id: healTemplates.id, heals: healTemplates.heals }).from(healTemplates).where(mentions(healTemplates.heals))) {
+    await tx.update(healTemplates).set({ heals: remapHeals(t.heals, fromId, to.id) }).where(eq(healTemplates.id, t.id));
+  }
   await tx.delete(characters).where(eq(characters.id, fromId));
+}
+
+/** Plan des soins : le perso `from` devient `to` (lignes et tanks soignés) ; une ligne en double (même perso) n'est gardée qu'une fois. */
+function remapHeals(h: RaidHeals, from: string, to: string): RaidHeals {
+  const plan = (p: HealPlan): HealPlan => {
+    const seen = new Set<string>();
+    const lines: HealLine[] = [];
+    for (const l of p.lines) {
+      const line = { ...l, characterId: l.characterId === from ? to : l.characterId, tanks: [...new Set(l.tanks.map(t => (t === from ? to : t)))] };
+      if (seen.has(lineKey(line))) continue;
+      seen.add(lineKey(line));
+      lines.push(line);
+    }
+    return { ...p, lines };
+  };
+  return { ...h, base: plan(h.base), bosses: h.bosses.map(b => ({ ...b, plan: plan(b.plan) })) };
+}
+
+/** Fiches de boss (préparation) : le perso `from` devient `to` dans chaque tâche, sans doublon. */
+function remapPrep(p: RaidPrep, from: string, to: string): RaidPrep {
+  return { ...p, bosses: p.bosses.map(b => ({ ...b, rows: b.rows.map(r => ({ ...r, characterIds: [...new Set(r.characterIds.map(id => (id === from ? to : id)))] })) })) };
 }
 
 /** Places de la compo : un perso remplacé par un autre (null : sa place sort), sans doublon de perso. */
