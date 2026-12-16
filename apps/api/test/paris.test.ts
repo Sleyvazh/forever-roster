@@ -19,7 +19,7 @@ const T0 = new Date("2027-03-22T10:00:00Z");
 const at = (min: number) => new Date(T0.getTime() + min * 60e3);
 
 /** Guilde avec la Taverne allumée à T0 : un chef (propriétaire) et `n` joueurs, chacun avec un perso rangé. */
-async function guild(name: string, n = 3) {
+async function guild(name: string, n = 3, when = T0) {
   const gm = await signedIn(env, `${name}Chef`);
   const g = (await gm.c.post("/api/groups", { name })).json().group as { id: string };
   const inv = (await gm.c.post(`/api/groups/${g.id}/invites`, { maxUses: 100, expiresInHours: 24 })).json().invite;
@@ -38,7 +38,7 @@ async function guild(name: string, n = 3) {
   }
   // Arrivée avant T0 pour que les soldes partent de 1 000 sans mercredi
   await db().update(groupMembers).set({ joinedAt: new Date("2027-03-22T09:00:00Z") }).where(eq(groupMembers.groupId, g.id));
-  await setTavern(db(), g.id, owner.id, true, T0);
+  await setTavern(db(), g.id, owner.id, true, when);
   return { g, owner, players };
 }
 const bal = async (groupId: string, userId: string, now = at(500)) => (await balances(db(), groupId, now)).get(userId)!.balance;
@@ -161,5 +161,46 @@ describe("saisons et départs", () => {
     await db().delete(groupMembers).where(and(eq(groupMembers.groupId, g.id), eq(groupMembers.userId, a!.id)));
     const page = await betsPage(db(), g.id, owner.id, at(3));
     expect(page.bets.find(x => x.id === id)!.pot).toBe(r.cost);
+  });
+});
+
+describe("routes", () => {
+  const soon = () => new Date(Date.now() + 3600e3).toISOString();
+  it("membre : proposer oui, trancher non ; non-membre : 404", async () => {
+    const { g, players: [a] } = await guild("RouteA", 2, new Date());
+    const base = `/api/groups/${g.id}/tavern/bets`;
+    const r = await a!.c.post(base, { question: "Ragnaros au premier essai ?", closesAt: soon() });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().status).toBe("proposed");
+    expect((await a!.c.post(`${base}/${r.json().id}/cancel`)).statusCode).toBe(403);
+    const out = await signedIn(env, "RouteDehors");
+    expect((await out.c.get(base)).statusCode).toBe(404);
+  });
+
+  it("créer → acheter → fermer → trancher : le solde de la Taverne suit", async () => {
+    const { g, owner, players: [a] } = await guild("RouteB", 2, new Date());
+    const base = `/api/groups/${g.id}/tavern/bets`;
+    const id = (await owner.c.post(base, { question: "Le tank meurt-il ?", closesAt: soon(), startPct: 50 })).json().id;
+    const buy = await a!.c.post(`${base}/${id}/trade`, { action: "buy", side: "yes", amount: 100 });
+    expect(buy.statusCode).toBe(200);
+    const detail = buy.json();
+    expect(detail.mine.yes).toBeGreaterThan(0);
+    expect(detail.history.length).toBe(2);
+    expect((await owner.c.post(`${base}/${id}/close`)).statusCode).toBe(200);
+    expect((await owner.c.post(`${base}/${id}/resolve`, { outcome: "yes" })).statusCode).toBe(200);
+    const tav = (await a!.c.get(`/api/groups/${g.id}/tavern`)).json();
+    expect(tav.me.balance).toBe(1000 - detail.mine.paid + detail.mine.yes);
+    const page = (await a!.c.get(base)).json();
+    expect(page.bets[0].status).toBe("resolved");
+  });
+
+  it("bookmaker nommé par un officier : ses paris s'ouvrent ; le détail de la guilde le dit", async () => {
+    const { g, owner, players: [a, b] } = await guild("RouteC", 2, new Date());
+    expect((await a!.c.put(`/api/groups/${g.id}/members/${b!.id}/bookmaker`, { bookmaker: true })).statusCode).toBe(403);
+    expect((await owner.c.put(`/api/groups/${g.id}/members/${b!.id}/bookmaker`, { bookmaker: true })).statusCode).toBe(200);
+    const d = (await b!.c.get(`/api/groups/${g.id}`)).json();
+    expect(d.group.canBet).toBe(true);
+    expect(d.members.find((m: { userId: string }) => m.userId === b!.id).bookmaker).toBe(true);
+    expect((await b!.c.post(`/api/groups/${g.id}/tavern/bets`, { question: "Raid fini avant 23 h ?", closesAt: soon() })).json().status).toBe("open");
   });
 });

@@ -129,7 +129,7 @@ export async function groupRoutes(app: FastifyInstance) {
     const role = await membership(db, id, u.id);
     const [g] = await db.select().from(groups).where(eq(groups.id, id));
     const members = await db.select({
-      userId: users.id, displayName: users.displayName, battletag: users.battletag, avatarId: users.avatarId, role: groupMembers.role, banker: groupMembers.banker, joinedAt: groupMembers.joinedAt,
+      userId: users.id, displayName: users.displayName, battletag: users.battletag, avatarId: users.avatarId, role: groupMembers.role, banker: groupMembers.banker, bookmaker: groupMembers.bookmaker, joinedAt: groupMembers.joinedAt,
     }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
       .where(eq(groupMembers.groupId, id)).orderBy(asc(groupMembers.joinedAt));
     // game : un groupe de l'autre jeu ouvert sur cette adresse renvoie vers son site
@@ -150,7 +150,9 @@ export async function groupRoutes(app: FastifyInstance) {
     };
     // Sondages ouverts, et ceux où il n'a pas répondu (pastille de l'onglet Sondages)
     const pollsInfo = await pollCounts(db, g!.id, u.id);
-    return { group: { id: g!.id, name: g!.name, game: g!.game, lang: g!.lang, site: { name: site.name, origin: site.origin }, ...channels, creators, polls: pollsInfo, tavernEnabled: g!.tavernEnabled }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
+    return { group: { id: g!.id, name: g!.name, game: g!.game, lang: g!.lang, site: { name: site.name, origin: site.origin }, ...channels, creators, polls: pollsInfo, tavernEnabled: g!.tavernEnabled,
+      // Paris de la Taverne : je crée, ferme et tranche les paris (officier, propriétaire ou bookmaker nommé)
+      canBet: g!.tavernEnabled && (role !== "member" || members.some(m => m.userId === u.id && m.bookmaker)) }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
   });
 
   /** Langue du bot Discord pour la guilde (annonces, réponses, messages privés des joueurs sans langue choisie). */
@@ -527,6 +529,24 @@ export async function groupRoutes(app: FastifyInstance) {
       bus.group({ t: "guild", g: p.id });
     }
     return { ok: true, banker };
+  });
+
+  /** Bookmaker (paris de la Taverne) : les officiers et le propriétaire nomment ou retirent ; relu à chaque geste. */
+  app.put("/:id/members/:userId/bookmaker", async (req) => {
+    const u = currentUser(req);
+    const p = parse(z.object({ id: z.uuid(), userId: z.uuid() }), req.params);
+    const { bookmaker } = parse(z.object({ bookmaker: z.boolean() }), req.body);
+    await requireRole(db, p.id, u.id, "officer");
+    const [target] = await db.select({ bookmaker: groupMembers.bookmaker, displayName: users.displayName }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
+      .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
+    if (!target) throw notFound("Ce joueur n'est pas dans la guilde.");
+    if (target.bookmaker !== bookmaker) {
+      await db.update(groupMembers).set({ bookmaker }).where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
+      await audit(db, req, bookmaker ? "bookmaker_set" : "bookmaker_unset", { userId: u.id, groupId: p.id, meta: { target: p.userId, name: target.displayName } });
+      bus.group({ t: "group", g: p.id });
+      bus.group({ t: "tavern", g: p.id });
+    }
+    return { ok: true, bookmaker };
   });
 
   app.delete("/:id/members/:userId", async (req) => {

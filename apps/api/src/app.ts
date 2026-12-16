@@ -29,6 +29,7 @@ import { guildRoutes } from "./routes/guild";
 import { groupFeedbackRoutes } from "./routes/group-feedback";
 import { accountConsumablesRoutes, consumablesRoutes } from "./routes/consumables";
 import { tavernRoutes } from "./routes/tavern";
+import { tavernBetsRoutes } from "./routes/tavern-bets";
 import { prepRoutes } from "./routes/prep";
 import { healRoutes } from "./routes/heals";
 import { bisRoutes } from "./routes/bis";
@@ -133,6 +134,7 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(healRoutes, { prefix: "/api/groups" });
   await app.register(consumablesRoutes, { prefix: "/api/groups" });
   await app.register(tavernRoutes, { prefix: "/api/groups" });
+  await app.register(tavernBetsRoutes, { prefix: "/api/groups" });
   await app.register(accountConsumablesRoutes, { prefix: "/api/account" });
   await app.register(bisRoutes, { prefix: "/api/bis" });
   await app.register(absenceRoutes, { prefix: "/api/absences" });
