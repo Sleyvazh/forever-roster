@@ -186,6 +186,13 @@ test("fiche de boss : rotation et rappel de strat (notes de strat, addon 1.9.0)"
   const member = await sessionPage(db, browser, other);
 
   await test.step("l'officier : ligne « Kick » dans l'ordre, ordre changé, rappel de strat", async () => {
+    // Réseau inégal, comme sur la CI : le 1er enregistrement arrive après les suivants. Aucun ajout ne doit se perdre
+    // (ni par un enregistrement en retard, ni par la relecture qui suit un enregistrement)
+    let puts = 0;
+    await page.route(`**/api/groups/${group}/raids/${raid}/prep`, async r => {
+      if (r.request().method() === "PUT") await new Promise(res => setTimeout(res, ++puts === 1 ? 1200 : 100));
+      await r.continue();
+    });
     await page.goto(`/groups/${group}/raids/${raid}/preparation`);
     await page.getByRole("tab", { name: /Ragnaros/ }).click();
     await page.getByRole("button", { name: "+ Ligne" }).click();
@@ -210,6 +217,7 @@ test("fiche de boss : rotation et rappel de strat (notes de strat, addon 1.9.0)"
   });
 
   await test.step("après rechargement : ordre et rappel gardés", async () => {
+    await page.waitForLoadState("networkidle"); // enregistrements partis
     await page.reload();
     await page.getByRole("tab", { name: /Ragnaros/ }).click();
     const chips = page.getByRole("combobox", { name: "Ajouter un perso : Kick" }).locator("..").locator(".pr-pc");

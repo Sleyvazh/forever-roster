@@ -1,6 +1,6 @@
 import { classColor, bossKey, CLASSES, concerns, CONSUMABLE_TARGETS, PREP_LIMITS, sheetHasContent, type BossSheet, type ClassName, type ConsumableLine, type ConsumableTarget, type RaidPrep, type Role } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, put } from "../api";
 import { syncAge } from "../addonImport";
 import { dateLocale, ordinal, t, tn, tx } from "../i18n";
@@ -45,13 +45,23 @@ export function RaidPrepPanel({ groupId, raidId }: { groupId: string; raidId: st
   const qc = useQueryClient();
   const q = usePrep(groupId, raidId);
   const [error, setError] = useState<string | null>(null);
+  // Enregistrements l'un après l'autre (chacun envoie toute la Préparation : un envoi en retard écraserait les suivants),
+  // et la version du serveur relue seulement après le dernier (une relecture plus tôt effacerait un ajout en route)
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef(0);
   const save = async (next: RaidPrep) => {
     setError(null);
-    // Affichage immédiat, puis la version du serveur
+    // Affichage immédiat ; une relecture en cours ne doit pas le remplacer
+    await qc.cancelQueries({ queryKey: ["prep", raidId] });
     qc.setQueryData<PrepData>(["prep", raidId], d => (d ? { ...d, prep: next } : d));
-    try { await put(`/groups/${groupId}/raids/${raidId}/prep`, body(next)); }
-    catch (e) { setError(e instanceof ApiError ? e.message : t("Enregistrement impossible.")); }
-    await qc.invalidateQueries({ queryKey: ["prep", raidId] });
+    pending.current++;
+    const run = queue.current.then(async () => {
+      try { await put(`/groups/${groupId}/raids/${raidId}/prep`, body(next)); }
+      catch (e) { setError(e instanceof ApiError ? e.message : t("Enregistrement impossible.")); }
+    });
+    queue.current = run;
+    await run;
+    if (--pending.current === 0) await qc.invalidateQueries({ queryKey: ["prep", raidId] });
   };
   if (!q.data) return null;
   const d = q.data;
