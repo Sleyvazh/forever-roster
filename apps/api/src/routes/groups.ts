@@ -26,7 +26,7 @@ import { bus, charsChanged } from "../lib/events";
 import { siteForGame, siteOf } from "../lib/site";
 import { feedbackSummary } from "./group-feedback";
 import { reqLang } from "../lib/i18n";
-import { removePlaceholderAs } from "../lib/placeholders";
+import { deleteGroup, removePlaceholderAs } from "../lib/placeholders";
 
 const MAX_GROUPS_PER_USER = 20;
 const gid = z.object({ id: z.uuid() });
@@ -212,9 +212,9 @@ export async function groupRoutes(app: FastifyInstance) {
     await retireOrderMessages(db, id);
     await retireOutingMessages(db, id, { all: true });
     await retirePollMessages(db, id);
-    const members = await db.select({ u: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, id));
-    await db.delete(groups).where(eq(groups.id, id));
-    for (const m of members) await bus.membership(db, m.u);
+    // Avec elle, ses comptes sans connexion qui ne sont dans aucune autre guilde (lib/placeholders.ts)
+    const members = await deleteGroup(db, id);
+    for (const m of members) await bus.membership(db, m);
     return { ok: true };
   });
 

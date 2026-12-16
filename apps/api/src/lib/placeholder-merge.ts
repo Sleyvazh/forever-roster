@@ -8,6 +8,7 @@ import {
 import { promoteMain } from "./group-characters";
 import { MAX_FICHES } from "./guild-links";
 import { HttpError, notFound } from "./http";
+import { charKey } from "./log-names";
 import { touchOuting } from "./outings";
 import { adoptPlayer, lockDiscord } from "./placeholders";
 import { touchRaid } from "./signups";
@@ -21,7 +22,7 @@ import { touchRaid } from "./signups";
  * Un test lit les clés étrangères de la base : une nouvelle référence à `users` doit être classée ici, sinon il échoue.
  * Références sans clé étrangère (jsonb), invisibles de ce test et traitées à la main dans mergePlaceholder : `raids.council`
  * (comptes du conseil du butin) ; `raids.slots`, `raids.heals`, `raids.prep` (fiches de boss) et `heal_templates.heals`
- * (persos, quand une fiche du même GUID est fondue dans la sienne). Une nouvelle colonne jsonb qui garde des identifiants
+ * (persos, quand une fiche reprise est fondue dans la sienne). Une nouvelle colonne jsonb qui garde des identifiants
  * de comptes ou de fiches doit y être ajoutée.
  */
 export type MergeRule = "move" | "special" | "leave";
@@ -99,8 +100,10 @@ export interface Merged { fiches: string[]; signups: number; groups: string[] }
  * `intoUserId`, puis supprimé. À appeler dans la transaction de la route, qui tient déjà `lockDiscord` (pris ici aussi).
  * Règles (MERGE_PLAN) :
  *  - fiches : elles passent sur son compte, rangées où elles l'étaient ; il garde son main dans une guilde où il en a un,
- *    sinon le main repris devient le sien. Une fiche du même GUID qu'une des siennes y verse son historique (inscriptions,
- *    corrections du butin, réservations, « Demander à », duels, commandes, patrons, places de la compo), puis disparaît ;
+ *    sinon le main repris devient le sien. Une fiche du même perso qu'une des siennes (même GUID, ou la sienne faite à la
+ *    main, sans GUID : même prénom, même classe, une seule qui réponde) y verse son historique (inscriptions, corrections du
+ *    butin, réservations, « Demander à », duels, commandes, patrons, places de la compo), puis disparaît ; la sienne faite à
+ *    la main prend le GUID ;
  *  - inscriptions aux raids et aux sorties, votes : sur son compte ; s'il était aussi inscrit (ou avait voté), la plus
  *    récente reste (`status_at`, `created_at`, `updated_at`), et la place de la compo de l'autre passe au perso gardé ;
  *  - joueur de la guilde fondu dans le sien, ou repris ; adhésions en « member » s'il n'y est pas déjà ;
@@ -118,21 +121,34 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
     const [into] = await tx.select({ id: users.id, displayName: users.displayName }).from(users).where(and(eq(users.id, intoUserId), eq(users.placeholder, false)));
     if (!ph || !into) throw notFound();
 
-    const theirs = await tx.select({ id: characters.id, name: characters.name, guid: characters.guid, addonKey: characters.addonKey })
-      .from(characters).where(eq(characters.userId, ph.id)).orderBy(asc(characters.sortOrder), asc(characters.createdAt));
-    const mine = await tx.select({ id: characters.id, name: characters.name, guid: characters.guid, addonKey: characters.addonKey, sortOrder: characters.sortOrder })
-      .from(characters).where(eq(characters.userId, into.id));
+    const cols = { id: characters.id, name: characters.name, guid: characters.guid, addonKey: characters.addonKey, game: characters.game, cls: characters.cls };
+    const theirs = await tx.select(cols).from(characters).where(eq(characters.userId, ph.id)).orderBy(asc(characters.sortOrder), asc(characters.createdAt));
+    const mine = await tx.select({ ...cols, sortOrder: characters.sortOrder }).from(characters).where(eq(characters.userId, into.id));
     const mineByGuid = new Map(mine.filter(c => c.guid).map(c => [c.guid!, c]));
-    const same = theirs.filter(c => c.guid && mineByGuid.has(c.guid));
-    const moving = theirs.filter(c => !same.includes(c));
+    // Le même perso sur son compte : même GUID ; sinon une fiche faite à la main (sans GUID) du même jeu, du même prénom et de
+    // la même classe quand les deux en ont une. Si plusieurs de ses fiches répondent, on ne devine pas : les deux restent
+    const byHand = new Set<string>(); // ses fiches déjà choisies (elles prennent le GUID)
+    const sameChar = (c: typeof theirs[number]) => {
+      if (c.guid && mineByGuid.has(c.guid)) return mineByGuid.get(c.guid)!;
+      const found = mine.filter(f => !f.guid && !byHand.has(f.id) && f.game === c.game && charKey(f.game, f) === charKey(c.game, c) && (!f.cls || !c.cls || f.cls === c.cls));
+      if (found.length !== 1) return null;
+      byHand.add(found[0]!.id);
+      return found[0]!;
+    };
+    const same = theirs.flatMap(c => { const to = sameChar(c); return to ? [{ from: c, to }] : []; });
+    const moving = theirs.filter(c => !same.some(s => s.from === c));
     if (mine.length + moving.length > MAX_FICHES) {
       throw new HttpError(409, "Ce Discord porte un compte sans connexion dont les fiches dépasseraient la limite de {max} persos : supprime des fiches puis recommence.", { max: MAX_FICHES }, "discord_merge_full");
     }
     const groupIds = (await tx.select({ g: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, ph.id)).orderBy(asc(groupMembers.joinedAt))).map(r => r.g);
     const raidsTouched = new Set<string>();
 
-    // 1. Même GUID qu'une de ses fiches : l'historique va sur la sienne, la fiche reprise est supprimée
-    for (const from of same) await foldFiche(tx, from.id, mineByGuid.get(from.guid!)!, raidsTouched);
+    // 1. Le même perso qu'une de ses fiches : l'historique va sur la sienne, la fiche reprise est supprimée ; sa fiche faite à
+    // la main prend le GUID (son addon et la liste de la guilde la retrouvent)
+    for (const { from, to } of same) {
+      await foldFiche(tx, from.id, to, raidsTouched);
+      if (!to.guid && from.guid) await tx.update(characters).set({ guid: from.guid, updatedAt: new Date() }).where(eq(characters.id, to.id));
+    }
 
     // 2. Ses fiches : rangées où elles l'étaient ; il garde son main dans une guilde où il en a un
     const mains = new Set((await tx.select({ g: groupCharacters.groupId }).from(groupCharacters)
@@ -239,7 +255,7 @@ export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUs
 }
 
 /**
- * Fiche reprise du même GUID qu'une des siennes (son addon l'a synchronisée) : tout ce qui la vise passe sur la sienne (une
+ * Fiche reprise du même perso qu'une des siennes (même GUID, ou faite à la main) : tout ce qui la vise passe sur la sienne (une
  * réservation ou une demande en double est retirée), clés étrangères comme références en jsonb (compo, plans des soins des
  * raids et des modèles, fiches de boss) ; la sienne prend sa place dans la guilde si elle n'est rangée nulle part, puis la
  * fiche reprise est supprimée.

@@ -211,6 +211,7 @@ export async function createFicheFor(db: DbOrTx, groupId: string, guid: string, 
     const target = r.memberUser.get(input.userId);
     if (!target) throw notFound("Ce joueur n'est pas membre de la guilde du site.");
     await refuseFiche(tx, r, m);
+    if (target.placeholder) refuseOthersChar(r, m, input.userId);
     const cls = m.cls ?? "";
     if (input.race && cls && !isValidCombo(input.race, cls)) throw badRequest("{race} ne peut pas être {cls} dans WoW Forever.", { race: input.race, cls });
     const [{ n, top }] = await tx.select({ n: sql<number>`count(*)::int`, top: max(characters.sortOrder) }).from(characters)
@@ -234,12 +235,27 @@ export async function lockFiche(db: DbOrTx, guid: string) {
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`fiche-guid:${guid}`}))`);
 }
 
-/** Refuse un perso qui a déjà une fiche : rangée dans la guilde et retrouvée (son compte), ou synchronisée par l'addon (GUID). */
-export async function refuseFiche(db: Tx, r: Resolved, m: MemberRow) {
+/**
+ * Refuse un perso qui a déjà une fiche : rangée dans la guilde et retrouvée (son compte), ou synchronisée par l'addon (GUID).
+ * `except` : une fiche qui ne compte pas (celle qu'un lien remet dans la guilde).
+ */
+export async function refuseFiche(db: Tx, r: Resolved, m: MemberRow, except?: string) {
   const ev = r.evidence.get(m.guid);
-  if (ev) throw conflict("{name} a déjà une fiche sur le site (« {name2} », de {v}).", { name: m.name, name2: ev.name, v: r.memberUser.get(ev.userId)?.displayName ?? N("un joueur") });
-  const [taken] = await db.select({ name: characters.name }).from(characters).where(and(eq(characters.game, "forever"), eq(characters.guid, m.guid)));
+  if (ev && ev.id !== except) throw conflict("{name} a déjà une fiche sur le site (« {name2} », de {v}).", { name: m.name, name2: ev.name, v: r.memberUser.get(ev.userId)?.displayName ?? N("un joueur") });
+  const [taken] = await db.select({ name: characters.name }).from(characters)
+    .where(and(eq(characters.game, "forever"), eq(characters.guid, m.guid), except ? ne(characters.id, except) : undefined));
   if (taken) throw conflict("Une fiche synchronisée par l'addon porte déjà {name} (« {name2} »).", { name: m.name, name2: taken.name });
+}
+
+/**
+ * Compte sans connexion (16/12/2026) : on ne lui donne jamais le perso d'un joueur qui a un compte (même déclaré, sans
+ * fiche) ; c'est à ce joueur de créer sa fiche. `userId` : le compte sans connexion (ses propres persos restent libres).
+ */
+export function refuseOthersChar(r: Resolved, m: MemberRow, userId: string | undefined) {
+  const key = r.personOf.get(m.guid);
+  if (key?.startsWith("u:") && key !== `u:${userId}`) {
+    throw conflict("{name} est à {account}, qui a un compte : il crée sa fiche lui-même.", { name: m.name, account: r.memberUser.get(key.slice(2))?.displayName ?? N("un joueur") });
+  }
 }
 
 /** Lier une guilde du jeu proposée (Administration) : remplie tout de suite avec le relevé gardé. */

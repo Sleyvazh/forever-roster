@@ -415,10 +415,11 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const reminders = [];
     for (const { id } of claimed) {
       const { view: v, groupOfSignup, full } = await layout(id);
-      // Inscrits qui viennent (ou peut-être) : compte lié avec rappels activés, ou inscription libre
+      // Inscrits qui viennent (ou peut-être) : compte lié avec rappels activés, ou inscription libre. Un compte sans connexion
+      // est traité en inscrit sans compte (« Me désinscrire » arrête ses rappels : il n'a pas de page Compte & sécurité)
       const rows = await db.select({
         id: raidSignups.id, status: raidSignups.status, displayName: raidSignups.displayName, spec: raidSignups.spec, cls: raidSignups.cls,
-        characterName: characters.name, guestId: raidSignups.discordUserId, linkedId: users.discordId, wants: users.discordReminders,
+        characterName: characters.name, guestId: raidSignups.discordUserId, linkedId: users.discordId, wants: users.discordReminders, placeholder: users.placeholder,
       }).from(raidSignups)
         .leftJoin(users, eq(users.id, raidSignups.userId))
         .leftJoin(characters, eq(characters.id, raidSignups.characterId))
@@ -427,7 +428,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
         const discordUserId = r.guestId ?? (r.wants ? r.linkedId : null);
         if (!discordUserId) return [];
         return [{
-          discordUserId, status: r.status, name: r.characterName ? full(r.characterName) : r.displayName, cls: r.cls, spec: r.spec, guest: !!r.guestId,
+          discordUserId, status: r.status, name: r.characterName ? full(r.characterName) : r.displayName, cls: r.cls, spec: r.spec, guest: !!r.guestId || !!r.placeholder,
           group: v.roster ? groupOfSignup.get(r.id) ?? null : null,
         }];
       });
@@ -654,7 +655,8 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const { user, role } = await linkedMember(discordUserId, group.id);
     const [current] = await db.select({ status: raidSignups.status, characterId: raidSignups.characterId, cls: raidSignups.cls, spec: raidSignups.spec }).from(raidSignups)
       .where(and(eq(raidSignups.raidId, raidId), user && role ? eq(raidSignups.userId, user.id) : eq(raidSignups.discordUserId, discordUserId)));
-    if (!user || !role) return { mode: "guest" as const, linked: !!user, current: current ?? null, game: group.game, lang: group.lang };
+    // linked : un vrai compte lié par OAuth, pas membre de cette guilde (un compte sans connexion n'a rien lié lui-même)
+    if (!user || !role) return { mode: "guest" as const, linked: !!user && !user.placeholder, current: current ?? null, game: group.game, lang: group.lang };
     // Persos rangés dans ce groupe (main en tête), puis ceux sans groupe (s'inscrire les y range) ; pas ceux d'un autre groupe
     const all = await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1, spec2: characters.spec2, isMain: groupCharacters.isMain, groupId: groupCharacters.groupId })
       .from(characters)

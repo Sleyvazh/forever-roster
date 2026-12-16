@@ -89,7 +89,8 @@ export function outingRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpe
     const { placed, waiting } = (await signupsOf(db, [id])).get(id)!;
     const cur = [...placed, ...waiting].find(s => (user && member ? s.userId === user.id : s.discordUserId === q.discordUserId && !s.userId));
     const current = cur ? { role: cur.role, waiting: !!cur.waitingSince, characterId: cur.characterId, cls: cur.cls, spec: cur.spec } : null;
-    if (!user || !member) return { mode: "guest" as const, linked: !!user, current, levels: outing.minLevel ? `${outing.minLevel}-${outing.maxLevel}` : "", lang: group.lang };
+    // linked : un vrai compte lié par OAuth, pas membre de cette guilde (un compte sans connexion n'a rien lié lui-même)
+    if (!user || !member) return { mode: "guest" as const, linked: !!user && !user.placeholder, current, levels: outing.minLevel ? `${outing.minLevel}-${outing.maxLevel}` : "", lang: group.lang };
     const range = outing.minLevel && outing.maxLevel ? { min: outing.minLevel, max: outing.maxLevel } : null;
     const all = await charactersOf(user.id, group.id);
     const fit = all.filter(c => (!range || hasDungeonLevel(range, c.level)) && classRoles(c.cls).includes(q.role))

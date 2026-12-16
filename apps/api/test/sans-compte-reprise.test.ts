@@ -181,6 +181,48 @@ describe("reprise du compte sans connexion en liant son Discord", () => {
     expect((await joueur.c.get("/api/characters")).json().characters.map((c: { name: string }) => c.name)).toEqual(["Gorrak", "Gorrbank"]);
   });
 
+  it("il avait fait la fiche à la main (sans GUID) : la fiche reprise y est fondue et elle prend le GUID", async () => {
+    const D = "700000000000000013";
+    const x = await claimScene("Reprise Neuf", D);
+    const joueur = await signedIn(env, "Gorrakneuf");
+    // Gorrak fait à la main : sans GUID, même prénom (casse et nom de famille ignorés), Guerrier. Gorrbank fait à la main
+    // mais Prêtre : pas le même perso
+    const [own] = await x.db.insert(characters).values({ userId: joueur.user.id, name: "gorrak Hachesang", cls: "Warrior", level: 58 }).returning();
+    const [priest] = await x.db.insert(characters).values({ userId: joueur.user.id, name: "Gorrbank", cls: "Priest", level: 12, sortOrder: 1 }).returning();
+    x.ok(await x.s.owner.c.post(x.url("/loot-corrections"), { characterId: x.fiches[0]!.id, delta: 1, note: "Oubli du bilan" }), 201);
+
+    const loc = await linkDiscord(joueur.c, D, "Gorrak_77");
+    expect(loc).toBe(`${ORIGIN}/account?discord=linked&fiches=Gorrak%2C+Gorrbank&inscriptions=1&guildes=Reprise+Neuf`);
+
+    // Un seul Gorrak : le sien, avec le GUID du perso, rangé dans la guilde (son main) ; la fiche reprise n'existe plus
+    const mine = await x.db.select().from(characters).where(eq(characters.userId, joueur.user.id));
+    expect(mine.map(c => [c.id, c.name, c.guid]).sort()).toEqual([
+      [own!.id, "gorrak Hachesang", x.gorrak.guid], [priest!.id, "Gorrbank", null], [x.fiches[1]!.id, "Gorrbank", x.gorrbank.guid]].sort());
+    expect(await x.db.select().from(characters).where(eq(characters.id, x.fiches[0]!.id))).toHaveLength(0);
+    const ranged = await x.db.select().from(groupCharacters).where(eq(groupCharacters.userId, joueur.user.id));
+    expect(ranged.map(r => [r.characterId, r.isMain]).sort()).toEqual([[own!.id, true], [x.fiches[1]!.id, false]].sort());
+    // Son inscription, sa place dans la compo et la correction du butin sont sur sa fiche
+    expect(await signupsOf(x.raid.id)).toEqual([expect.objectContaining({ userId: joueur.user.id, characterId: own!.id })]);
+    expect(await slotsOf(x.raid.id)).toEqual([{ group: 1, pos: 1, characterId: own!.id }]);
+    expect(await x.db.select().from(lootCorrections).where(eq(lootCorrections.groupId, x.s.g.id)))
+      .toEqual([expect.objectContaining({ characterId: own!.id, delta: 1 })]);
+  });
+
+  it("deux fiches à la main du même prénom : aucune n'est choisie, la fiche reprise reste à part", async () => {
+    const D = "700000000000000014";
+    const x = await claimScene("Reprise Dix", D);
+    const joueur = await signedIn(env, "Gorrakdix");
+    // Deux Gorrak sans GUID et sans classe : impossible de savoir lequel
+    const twins = await x.db.insert(characters).values([
+      { userId: joueur.user.id, name: "Gorrak", level: 60 }, { userId: joueur.user.id, name: "Gorrak Hachesang", level: 40, sortOrder: 1 }]).returning();
+
+    expect(await linkDiscord(joueur.c, D, "Gorrak_77")).toBe(`${ORIGIN}/account?discord=linked&fiches=Gorrak%2C+Gorrbank&inscriptions=1&guildes=Reprise+Dix`);
+    const mine = await x.db.select().from(characters).where(eq(characters.userId, joueur.user.id));
+    expect(mine.map(c => [c.id, c.guid]).sort()).toEqual([
+      [twins[0]!.id, null], [twins[1]!.id, null], [x.fiches[0]!.id, x.gorrak.guid], [x.fiches[1]!.id, x.gorrbank.guid]].sort());
+    expect(await signupsOf(x.raid.id)).toEqual([expect.objectContaining({ userId: joueur.user.id, characterId: x.fiches[0]!.id })]);
+  });
+
   it("tous deux inscrits au même raid : la plus récente reste", async () => {
     const D = "700000000000000006";
     const x = await claimScene("Reprise Trois", D, ["Joueur"]);

@@ -1,13 +1,14 @@
 import { gameName } from "@forever/game-data";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, notExists, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type { Db, DbOrTx } from "../db/client";
 import {
-  characters, groupCharacters, groupMembers, guildLinks, guildPlayers, outings, outingSignups, polls, pollVotes, raids, raidSignups, users, type RaidSlot,
+  characters, groupCharacters, groupMembers, groups, guildLinks, guildPlayers, outings, outingSignups, polls, pollVotes, raids, raidSignups, users, type RaidSlot,
 } from "../db/schema";
 import { audit } from "./audit";
 import { bus, charsChanged } from "./events";
-import { activeMember, createFicheFor, lockFiche, refuseFiche, resolved } from "./guild-links";
+import { assignCharacter } from "./group-characters";
+import { activeMember, createFicheFor, lockFiche, refuseFiche, refuseOthersChar, resolved } from "./guild-links";
 import { badRequest, conflict, notFound } from "./http";
 import { N } from "./i18n";
 import { touchOuting } from "./outings";
@@ -46,6 +47,8 @@ export async function adoptGuestSignups(db: DbOrTx, groupId: string, user: { id:
       .where(and(eq(raids.groupId, groupId), eq(raidSignups.discordUserId, discordUserId), isNull(raidSignups.userId)));
     /** Par raid : inscription libre → fiche prise (null : la place de la compo sort). */
     const placed = new Map<string, Map<string, string | null>>();
+    /** Par raid : fiche de l'inscription du compte remplacée par un ✱ plus récent → fiche du ✱ (null : sa place sort). */
+    const moved = new Map<string, Map<string, string | null>>();
     for (const { s } of guestRaids) {
       const char = ficheOf(s.cls)?.id ?? null;
       const [mine] = await tx.select().from(raidSignups).where(and(eq(raidSignups.raidId, s.raidId), eq(raidSignups.userId, user.id)));
@@ -58,18 +61,23 @@ export async function adoptGuestSignups(db: DbOrTx, groupId: string, user: { id:
         if (mine) await tx.delete(raidSignups).where(eq(raidSignups.id, mine.id));
         await tx.update(raidSignups).set({ userId: user.id, displayName: user.displayName, discordUserId: null, characterId: char, updatedAt: now })
           .where(eq(raidSignups.id, s.id));
+        // Le ✱ prend un autre perso que l'inscription remplacée : la place de l'ancien perso passe au sien, ou sort
+        if (mine?.characterId && mine.characterId !== char) (moved.get(s.raidId) ?? moved.set(s.raidId, new Map()).get(s.raidId)!).set(mine.characterId, char);
       }
       (placed.get(s.raidId) ?? placed.set(s.raidId, new Map()).get(s.raidId)!).set(s.id, to);
     }
-    // Compo : la place d'une inscription libre passe sous la fiche, ou sort faute de fiche (sans doublon de fiche)
+    // Compo : la place d'une inscription libre passe sous la fiche, ou sort faute de fiche ; celle du perso d'une inscription
+    // remplacée aussi (sans doublon de fiche)
     for (const [raidId, byId] of placed) {
+      const byChar = moved.get(raidId);
       const [r] = await tx.select({ slots: raids.slots }).from(raids).where(eq(raids.id, raidId));
       const seen = new Set<string>();
       const slots: RaidSlot[] = [];
       for (const sl of r?.slots ?? []) {
-        const next: RaidSlot | null = sl.signupId && byId.has(sl.signupId)
-          ? (byId.get(sl.signupId) ? { group: sl.group, pos: sl.pos, characterId: byId.get(sl.signupId)! } : null)
-          : sl;
+        // undefined : la place ne bouge pas ; null : elle sort
+        const to = sl.signupId && byId.has(sl.signupId) ? byId.get(sl.signupId)
+          : sl.characterId && byChar?.has(sl.characterId) ? byChar.get(sl.characterId) : undefined;
+        const next: RaidSlot | null = to === undefined ? sl : to ? { group: sl.group, pos: sl.pos, characterId: to } : null;
         if (!next) continue;
         if (next.characterId) { if (seen.has(next.characterId)) continue; seen.add(next.characterId); }
         slots.push(next);
@@ -129,12 +137,14 @@ export const MAX_LINKED = 10;
 
 /**
  * Un Discord qui a une inscription libre (✱) dans la guilde : pseudo, date de sa première et de sa dernière inscription ou de
- * son dernier vote, nombre de raids. account : le compte du site qui porte ce Discord (lié par OAuth, ou compte sans connexion). Le pseudo du
- * site d'un vrai compte qui n'est pas dans la guilde n'est pas donné (displayName vide) : on dit seulement qu'il existe.
+ * son dernier vote, nombre de raids. account : le compte du site qui porte ce Discord (lié par OAuth, ou compte sans connexion). D'un
+ * vrai compte qui n'est pas dans la guilde, ni l'identifiant ni le pseudo du site ne sont donnés (userId nul, displayName vide) :
+ * on dit seulement qu'il existe.
  */
 export interface DiscordGuest {
   discordUserId: string; name: string; firstAt: string; lastAt: string; raids: number;
-  account: { userId: string; displayName: string; member: boolean; placeholder: boolean } | null;
+  account: { userId: string; displayName: string; member: boolean; placeholder: boolean }
+    | { userId: null; displayName: ""; member: false; placeholder: false } | null;
 }
 
 /**
@@ -155,7 +165,8 @@ export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGue
   const byId = new Map<string, { name: string; at: Date; first: Date; raids: number }>();
   const add = (rows: { d: string | null; name: string; at: Date; first?: Date }[], raid: boolean) => {
     for (const r of rows) {
-      const first = r.first ?? r.at;
+      // created_at vient de la base, updated_at parfois de l'API, un peu avant : la première n'est jamais après la dernière
+      const first = r.first && r.first < r.at ? r.first : r.at;
       const e = byId.get(r.d!) ?? { name: r.name, at: r.at, first, raids: 0 };
       if (r.at > e.at) { e.name = r.name; e.at = r.at; }
       if (first < e.first) e.first = first;
@@ -175,7 +186,9 @@ export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGue
     const member = !!a?.member;
     return {
       discordUserId: d, name: e.name, firstAt: e.first.toISOString(), lastAt: e.at.toISOString(), raids: e.raids,
-      account: a ? { userId: a.id, displayName: member || a.placeholder ? a.displayName : "", member, placeholder: a.placeholder } : null,
+      account: !a ? null
+        : member || a.placeholder ? { userId: a.id, displayName: a.displayName, member, placeholder: a.placeholder }
+        : { userId: null, displayName: "" as const, member: false as const, placeholder: false as const },
     };
   });
 }
@@ -193,11 +206,12 @@ export async function lockDiscord(db: DbOrTx, discordUserId: string) {
  * main), les autres ses alts. En une transaction :
  *  - le compte sans connexion de ce Discord est réutilisé (lié dans une autre guilde), sinon créé : prénom du perso choisi,
  *    pseudo Discord le plus récent, « créé par » l'officier ; il devient membre de la guilde ;
- *  - une fiche par perso, comme « Créer sa fiche… » (le perso choisi d'abord : il est le main) ;
+ *  - une fiche par perso, comme « Créer sa fiche… » (le perso choisi d'abord : il est le main) ; un compte réutilisé qui a déjà
+ *    sa fiche d'un de ces persos, rangée dans aucune guilde, la retrouve rangée ici ;
  *  - le joueur sans compte du perso choisi (Membres › Guilde) prend ce compte, avec ses liens et son main ;
  *  - ses inscriptions libres de la guilde sont rattachées (adoptGuestSignups).
- * Refusé si ce Discord est celui d'un vrai compte, ou si un perso n'est plus dans la guilde, a déjà une fiche, ou est à un
- * joueur qui a un compte. `discordName` : le pseudo Discord (pour le journal).
+ * Refusé si ce Discord est celui d'un vrai compte, ou si un perso n'est plus dans la guilde, a déjà une fiche (autre que
+ * celle-là), ou est à un joueur qui a un compte. `discordName` : le pseudo Discord (pour le journal).
  */
 export async function linkDiscordGuest(db: DbOrTx, groupId: string, discordUserId: string, input: { guids: string[] }, actor: Actor, now = new Date()): Promise<{
   user: { id: string; displayName: string }; characters: { id: string; name: string }[]; converted: Converted; reused: boolean; discordName: string;
@@ -223,13 +237,16 @@ export async function linkDiscordGuest(db: DbOrTx, groupId: string, discordUserI
 
     const r = await resolved(tx, groupId);
     const list = guids.map(g => activeMember(r, g));
+    // Compte réutilisé : sa propre fiche d'un de ces persos, rangée dans aucune guilde (un officier l'a retirée de la guilde,
+    // ou sa guilde a été supprimée), y revient au lieu d'être refusée
+    const unplaced = owner ? new Map((await tx.select({ id: characters.id, guid: characters.guid }).from(characters)
+      .where(and(eq(characters.userId, owner.id), eq(characters.game, "forever"), inArray(characters.guid, guids),
+        notExists(tx.select({ x: sql`1` }).from(groupCharacters).where(eq(groupCharacters.characterId, characters.id))))))
+      .map(c => [c.guid!, c.id])) : new Map<string, string>();
     for (const m of list) {
-      await refuseFiche(tx, r, m);
+      await refuseFiche(tx, r, m, unplaced.get(m.guid));
       // Le perso d'un joueur qui a un compte (même déclaré, sans fiche) : c'est à lui de créer sa fiche
-      const key = r.personOf.get(m.guid);
-      if (key?.startsWith("u:") && key !== `u:${owner?.id}`) {
-        throw conflict("{name} est à {account}, qui a un compte : il crée sa fiche lui-même.", { name: m.name, account: r.memberUser.get(key.slice(2))?.displayName ?? N("un joueur") });
-      }
+      refuseOthersChar(r, m, owner?.id);
     }
 
     const discordName = guest?.name ?? owner?.discordName ?? "";
@@ -246,6 +263,13 @@ export async function linkDiscordGuest(db: DbOrTx, groupId: string, discordUserI
 
     const created: { id: string; name: string }[] = [];
     for (const m of list) {
+      const back = unplaced.get(m.guid);
+      if (back) {
+        await assignCharacter(tx, groupId, back, user.id);
+        const [c] = await tx.select({ id: characters.id, name: characters.name }).from(characters).where(eq(characters.id, back));
+        created.push(c!);
+        continue;
+      }
       const { character } = await createFicheFor(tx, groupId, m.guid, { userId: user.id, name: m.name, race: "" }, actor, now);
       created.push({ id: character.id, name: character.name });
     }
@@ -386,6 +410,33 @@ export async function removePlaceholder(db: DbOrTx, groupId: string, userId: str
   if (done.outings.length) bus.group({ t: "outings", g: groupId });
   for (const e of ["group", "guild", "chars"] as const) bus.group({ t: e, g: groupId });
   return { restored: done.restored, fiches: done.fiches, deleted: done.deleted, name: done.name, discordName: done.discordName };
+}
+
+/**
+ * Suppression d'une guilde du site (propriétaire), en une transaction : ses comptes sans connexion perdent leurs fiches rangées
+ * dans cette guilde (tirées de sa liste du jeu), et ceux qui ne sont plus membres d'aucune autre guilde sont supprimés (sinon
+ * ils resteraient, avec leur Discord et leurs fiches, sans que personne puisse les retirer). Sous le verrou du Discord de
+ * chacun, comme le lien, le retrait et la reprise. Rend les membres de la guilde, pour prévenir leurs pages.
+ */
+export async function deleteGroup(db: DbOrTx, groupId: string): Promise<string[]> {
+  return db.transaction(async tx => {
+    const members = await tx.select({ id: users.id, placeholder: users.placeholder, discordId: users.discordId }).from(groupMembers)
+      .innerJoin(users, eq(users.id, groupMembers.userId)).where(eq(groupMembers.groupId, groupId));
+    // Verrous dans un ordre fixe : deux suppressions de guilde qui partagent des comptes ne s'attendent pas l'une l'autre
+    const phs = members.filter(m => m.placeholder && m.discordId).sort((a, b) => a.discordId!.localeCompare(b.discordId!));
+    for (const p of phs) await lockDiscord(tx, p.discordId!);
+    if (phs.length) {
+      const ranged = tx.select({ id: groupCharacters.characterId }).from(groupCharacters)
+        .where(and(eq(groupCharacters.groupId, groupId), inArray(groupCharacters.userId, phs.map(p => p.id))));
+      await tx.delete(characters).where(inArray(characters.id, ranged));
+    }
+    await tx.delete(groups).where(eq(groups.id, groupId));
+    for (const p of phs) {
+      const [other] = await tx.select({ g: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, p.id)).limit(1);
+      if (!other) await tx.delete(users).where(and(eq(users.id, p.id), eq(users.placeholder, true)));
+    }
+    return members.map(m => m.id);
+  });
 }
 
 /** Pour les routes : retrait + journal « placeholder_removed » + pages ouvertes (le compte a pu disparaître, ses autres guildes sont prévenues). */
