@@ -38,13 +38,18 @@ export const users = pgTable("users", {
   avatarId: uuid("avatar_id").references((): AnyPgColumn => images.id, { onDelete: "set null" }),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: ts("locked_until"),
+  /** Compte sans connexion (16/12/2026) : créé par un officier pour un inscrit Discord sans compte ; ni session, ni e-mail, ni mot de passe. */
+  placeholder: boolean("placeholder").notNull().default(false),
+  /** Officier qui l'a créé (null si son compte a disparu) ; son nom est gardé à part pour l'affichage. */
+  placeholderBy: uuid("placeholder_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  placeholderByName: text("placeholder_by_name"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [
   uniqueIndex("users_email_uq").on(t.email),
   uniqueIndex("users_battlenet_uq").on(t.battlenetId),
   uniqueIndex("users_discord_uq").on(t.discordId),
-  check("users_login_method", sql`${t.passwordHash} IS NOT NULL OR ${t.battlenetId} IS NOT NULL`),
+  check("users_login_method", sql`${t.passwordHash} IS NOT NULL OR ${t.battlenetId} IS NOT NULL OR (${t.placeholder} AND ${t.discordId} IS NOT NULL)`),
   check("users_lang", sql`${t.lang} IN ('auto', 'fr', 'en')`),
 ]);
 

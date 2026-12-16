@@ -129,7 +129,7 @@ export async function groupRoutes(app: FastifyInstance) {
     const role = await membership(db, id, u.id);
     const [g] = await db.select().from(groups).where(eq(groups.id, id));
     const members = await db.select({
-      userId: users.id, displayName: users.displayName, battletag: users.battletag, avatarId: users.avatarId, role: groupMembers.role, banker: groupMembers.banker, bookmaker: groupMembers.bookmaker, joinedAt: groupMembers.joinedAt,
+      userId: users.id, displayName: users.displayName, battletag: users.battletag, avatarId: users.avatarId, placeholder: users.placeholder, role: groupMembers.role, banker: groupMembers.banker, bookmaker: groupMembers.bookmaker, joinedAt: groupMembers.joinedAt,
     }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
       .where(eq(groupMembers.groupId, id)).orderBy(asc(groupMembers.joinedAt));
     // game : un groupe de l'autre jeu ouvert sur cette adresse renvoie vers son site
@@ -490,6 +490,13 @@ export async function groupRoutes(app: FastifyInstance) {
 
   /* ----- Membres ----- */
 
+  /** Un compte sans connexion ne peut ni être officier ni banquier : il n'a aucun moyen d'agir sur le site. */
+  async function refusePlaceholder(userId: string, what: "officier" | "banquier") {
+    const [t] = await db.select({ placeholder: users.placeholder }).from(users).where(eq(users.id, userId));
+    if (!t?.placeholder) return;
+    throw badRequest(what === "officier" ? "Un joueur sans compte ne peut pas être officier." : "Un joueur sans compte ne peut pas être banquier.");
+  }
+
   app.patch("/:id/members/:userId", async (req) => {
     const u = currentUser(req);
     const p = parse(z.object({ id: z.uuid(), userId: z.uuid() }), req.params);
@@ -497,6 +504,7 @@ export async function groupRoutes(app: FastifyInstance) {
     await requireRole(db, p.id, u.id, "owner");
     if (p.userId === u.id) throw badRequest("Tu ne peux pas changer ton propre rôle.");
     const target = await membership(db, p.id, p.userId);
+    if (role !== "member") await refusePlaceholder(p.userId, "officier");
     await db.transaction(async tx => {
       if (role === "owner") {
         // Transfert de propriété : l'ancien propriétaire devient officier.
@@ -522,6 +530,7 @@ export async function groupRoutes(app: FastifyInstance) {
     const [target] = await db.select({ banker: groupMembers.banker, displayName: users.displayName }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
       .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
     if (!target) throw notFound("Ce joueur n'est pas dans la guilde.");
+    if (banker) await refusePlaceholder(p.userId, "banquier");
     if (target.banker !== banker) {
       await db.update(groupMembers).set({ banker }).where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
       await audit(db, req, banker ? "banker_set" : "banker_unset", { userId: u.id, groupId: p.id, meta: { target: p.userId, name: target.displayName } });
