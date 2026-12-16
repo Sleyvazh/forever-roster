@@ -2,10 +2,13 @@ import { and, eq, gt, lt } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { discordEnabled } from "../config";
-import { oauthStates, users } from "../db/schema";
+import { groupMembers, groups, oauthStates, users } from "../db/schema";
 import { audit } from "../lib/audit";
 import { randomToken, safeEqual, sha256 } from "../lib/crypto";
+import { bus, charsChanged } from "../lib/events";
 import { HttpError, noStore, parse } from "../lib/http";
+import { mergePlaceholder } from "../lib/placeholder-merge";
+import { adoptGuestSignups, lockDiscord, type Converted } from "../lib/placeholders";
 import { requireAuth } from "../lib/session";
 import { siteOf } from "../lib/site";
 
@@ -17,6 +20,9 @@ const COOKIE_PATH = "/api/auth/discord";
  * Liaison d'un compte Discord à un compte du site (OAuth2, portée « identify » seulement :
  * on lit l'identifiant et le pseudo, jamais l'e-mail ni les serveurs). Même protection que Battle.net :
  * state aléatoire haché en base ET cookie lié au navigateur, flux lancé par un POST protégé par le jeton CSRF.
+ * Au retour (16/12/2026) : un compte sans connexion qui portait ce Discord est repris (lib/placeholder-merge.ts), et les
+ * inscriptions libres (✱) de ce Discord dans ses guildes passent sur son compte ; la page Compte reçoit fiches, inscriptions
+ * et guildes, ou `error=discord_merge_full`.
  */
 export async function discordRoutes(app: FastifyInstance) {
   const { db, cfg } = app.ctx;
@@ -54,11 +60,55 @@ export async function discordRoutes(app: FastifyInstance) {
     try { du = await fetchDiscordUser(app, q.data.code, redirectUri(req)); }
     catch (err) { req.log.warn({ err }, "Échec OAuth Discord"); return back("error=discord_exchange"); }
 
-    const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.discordId, du.id));
-    if (owner && owner.id !== req.user.id) return back("error=discord_taken");
-    await db.update(users).set({ discordId: du.id, discordUsername: du.username, updatedAt: new Date() }).where(eq(users.id, req.user.id));
-    await audit(db, req, "discord_linked", { userId: req.user.id, meta: { username: du.username } });
-    return back("discord=linked");
+    // En une transaction : la reprise du compte sans connexion qui porte ce Discord (s'il y en a un), le lien, puis ses
+    // inscriptions libres (✱) dans chacune de ses guildes. Même verrou que le lien d'un officier : un lien ou un retrait de ce
+    // Discord en cours passe avant, ou attend la fin
+    const userId = req.user.id;
+    const now = app.ctx.now?.() ?? new Date();
+    let done;
+    try {
+      done = await db.transaction(async tx => {
+        await lockDiscord(tx, du.id);
+        const [owner] = await tx.select({ id: users.id, placeholder: users.placeholder }).from(users).where(eq(users.discordId, du.id));
+        if (owner && owner.id !== userId && !owner.placeholder) return null;
+        const merged = owner?.placeholder ? await mergePlaceholder(tx, owner.id, userId) : null;
+        const [me] = await tx.update(users).set({ discordId: du.id, discordUsername: du.username, updatedAt: new Date() }).where(eq(users.id, userId))
+          .returning({ id: users.id, displayName: users.displayName });
+        const mine = await tx.select({ id: groups.id, name: groups.name }).from(groupMembers).innerJoin(groups, eq(groups.id, groupMembers.groupId))
+          .where(eq(groupMembers.userId, userId));
+        const adopted: { groupId: string; converted: Converted }[] = [];
+        for (const g of mine) adopted.push({ groupId: g.id, converted: await adoptGuestSignups(tx, g.id, me!, du.id, now) });
+        return { me: me!, merged, adopted, names: new Map(mine.map(g => [g.id, g.name])) };
+      });
+    } catch (err) {
+      if (err instanceof HttpError && err.code === "discord_merge_full") return back("error=discord_merge_full");
+      throw err;
+    }
+    if (!done) return back("error=discord_taken");
+
+    await audit(db, req, "discord_linked", { userId, meta: { username: du.username } });
+    const { merged, adopted, names } = done;
+    const adoptedN = adopted.reduce((n, a) => n + a.converted.raids + a.converted.outings, 0);
+    const guildes = merged?.groups.map(g => names.get(g) ?? "") ?? [];
+    if (merged) {
+      const meta = { fiches: merged.fiches, inscriptions: merged.signups, guildes };
+      for (const g of merged.groups) await audit(db, req, "placeholder_claimed", { userId, groupId: g, meta });
+      if (!merged.groups.length) await audit(db, req, "placeholder_claimed", { userId, meta });
+    }
+    for (const a of adopted) {
+      if (!a.converted.raids && !a.converted.outings && !a.converted.votes) continue;
+      await audit(db, req, "guest_signups_adopted", { userId, groupId: a.groupId, meta: { target: userId, targetName: done.me.displayName, converted: a.converted } });
+    }
+    // Après l'enregistrement (les événements partis pendant la transaction ont pu le précéder) : pages ouvertes à recharger
+    const touched = new Set([...(merged?.groups ?? []), ...adopted.filter(a => a.converted.raids || a.converted.outings || a.converted.votes).map(a => a.groupId)]);
+    for (const g of touched) for (const t of ["raids", "outings", "polls", "group", "guild"] as const) bus.group({ t, g });
+    if (merged) { await charsChanged(db, userId); await bus.membership(db, userId); }
+
+    const inscriptions = (merged?.signups ?? 0) + adoptedN;
+    if (merged) {
+      return back(new URLSearchParams({ discord: "linked", fiches: merged.fiches.join(", "), inscriptions: String(inscriptions), guildes: guildes.join(", ") }).toString());
+    }
+    return back(inscriptions ? `discord=linked&inscriptions=${inscriptions}` : "discord=linked");
   });
 }
 

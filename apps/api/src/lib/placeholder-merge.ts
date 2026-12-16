@@ -1,3 +1,16 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { DbOrTx, DbTx } from "../db/client";
+import {
+  characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, lootCorrections, outings, outingSignups, polls, pollVotes, raidAsks,
+  raids, raidSignups, softReserves, tavernDuels, users, type RaidSlot,
+} from "../db/schema";
+import { promoteMain } from "./group-characters";
+import { MAX_FICHES } from "./guild-links";
+import { HttpError, notFound } from "./http";
+import { touchOuting } from "./outings";
+import { adoptPlayer, lockDiscord } from "./placeholders";
+import { touchRaid } from "./signups";
+
 /**
  * Reprise d'un compte sans connexion par le vrai compte du joueur (16/12/2026) : classement de chaque référence à `users`.
  * - move : la ligne passe telle quelle au vrai compte (`UPDATE … SET col = vrai WHERE col = ancien`) ;
@@ -72,3 +85,191 @@ export const MERGE_PLAN: Record<string, MergeRule> = {
   "tavern_toggles.by": "leave",
   "users.placeholder_by": "leave",
 };
+
+/** Ce que la reprise a pris : noms des fiches, inscriptions (raids et sorties), guildes (identifiants, ordre d'adhésion). */
+export interface Merged { fiches: string[]; signups: number; groups: string[] }
+
+/**
+ * Reprise (Compte & sécurité, retour OAuth de Discord) : le compte sans connexion `placeholderId` est fondu dans le vrai compte
+ * `intoUserId`, puis supprimé. À appeler dans la transaction de la route, qui tient déjà `lockDiscord` (pris ici aussi).
+ * Règles (MERGE_PLAN) :
+ *  - fiches : elles passent sur son compte, rangées où elles l'étaient ; il garde son main dans une guilde où il en a un,
+ *    sinon le main repris devient le sien. Une fiche du même GUID qu'une des siennes y verse son historique (inscriptions,
+ *    corrections du butin, réservations, « Demander à », duels, commandes, patrons, places de la compo), puis disparaît ;
+ *  - inscriptions aux raids et aux sorties, votes : sur son compte ; s'il était aussi inscrit (ou avait voté), la plus
+ *    récente reste (`status_at`, `created_at`, `updated_at`), et la place de la compo de l'autre passe au perso gardé ;
+ *  - joueur de la guilde fondu dans le sien, ou repris ; adhésions en « member » s'il n'y est pas déjà ;
+ *  - chaque clé « move » : `UPDATE … SET col = compte WHERE col = compte sans connexion`.
+ * 409 `discord_merge_full` si ses fiches dépasseraient MAX_FICHES : rien n'est fait.
+ */
+export async function mergePlaceholder(db: DbOrTx, placeholderId: string, intoUserId: string): Promise<Merged> {
+  return db.transaction(async tx => {
+    const [peek] = await tx.select({ discordId: users.discordId }).from(users).where(and(eq(users.id, placeholderId), eq(users.placeholder, true)));
+    if (peek?.discordId) await lockDiscord(tx, peek.discordId);
+    // Verrouillé : une fiche, une inscription ou une adhésion qui le viserait en même temps attend la fin de la reprise (et
+    // échoue alors), au lieu d'être effacée avec lui
+    const [ph] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, placeholderId), eq(users.placeholder, true))).for("update");
+    const [into] = await tx.select({ id: users.id, displayName: users.displayName }).from(users).where(and(eq(users.id, intoUserId), eq(users.placeholder, false)));
+    if (!ph || !into) throw notFound();
+
+    const theirs = await tx.select({ id: characters.id, name: characters.name, guid: characters.guid, addonKey: characters.addonKey })
+      .from(characters).where(eq(characters.userId, ph.id)).orderBy(asc(characters.sortOrder), asc(characters.createdAt));
+    const mine = await tx.select({ id: characters.id, name: characters.name, guid: characters.guid, addonKey: characters.addonKey, sortOrder: characters.sortOrder })
+      .from(characters).where(eq(characters.userId, into.id));
+    const mineByGuid = new Map(mine.filter(c => c.guid).map(c => [c.guid!, c]));
+    const same = theirs.filter(c => c.guid && mineByGuid.has(c.guid));
+    const moving = theirs.filter(c => !same.includes(c));
+    if (mine.length + moving.length > MAX_FICHES) {
+      throw new HttpError(409, "Ce Discord porte un compte sans connexion dont les fiches dépasseraient la limite de {max} persos : supprime des fiches puis recommence.", { max: MAX_FICHES }, "discord_merge_full");
+    }
+    const groupIds = (await tx.select({ g: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, ph.id)).orderBy(asc(groupMembers.joinedAt))).map(r => r.g);
+    const raidsTouched = new Set<string>();
+
+    // 1. Même GUID qu'une de ses fiches : l'historique va sur la sienne, la fiche reprise est supprimée
+    for (const from of same) await foldFiche(tx, from.id, mineByGuid.get(from.guid!)!, raidsTouched);
+
+    // 2. Ses fiches : rangées où elles l'étaient ; il garde son main dans une guilde où il en a un
+    const mains = new Set((await tx.select({ g: groupCharacters.groupId }).from(groupCharacters)
+      .where(and(eq(groupCharacters.userId, into.id), eq(groupCharacters.isMain, true)))).map(r => r.g));
+    const rangedIn = [...new Set((await tx.select({ g: groupCharacters.groupId }).from(groupCharacters).where(eq(groupCharacters.userId, ph.id))).map(r => r.g))];
+    const hasMain = rangedIn.filter(g => mains.has(g));
+    if (hasMain.length) await tx.update(groupCharacters).set({ isMain: false }).where(and(eq(groupCharacters.userId, ph.id), inArray(groupCharacters.groupId, hasMain)));
+    await tx.update(groupCharacters).set({ userId: into.id }).where(eq(groupCharacters.userId, ph.id));
+    // Après les siennes dans « Mes persos » ; un lien d'addon déjà porté par une des siennes est oublié
+    const top = Math.max(-1, ...mine.map(c => c.sortOrder));
+    const keys = new Set(mine.map(c => c.addonKey).filter(Boolean));
+    for (const [i, c] of moving.entries()) {
+      await tx.update(characters).set({ userId: into.id, sortOrder: top + 1 + i, ...(c.addonKey && keys.has(c.addonKey) && { addonKey: null }), updatedAt: new Date() })
+        .where(eq(characters.id, c.id));
+    }
+    // Un main fondu dans une de ses fiches rangée ailleurs : son premier perso de la guilde le devient
+    for (const g of rangedIn) {
+      const [main] = await tx.select({ id: groupCharacters.characterId }).from(groupCharacters)
+        .where(and(eq(groupCharacters.groupId, g), eq(groupCharacters.userId, into.id), eq(groupCharacters.isMain, true)));
+      if (!main) await promoteMain(tx, g, into.id);
+    }
+
+    // 3. Inscriptions aux raids (passés compris) : s'il était aussi inscrit, la plus récente reste
+    const raidRows = await tx.select().from(raidSignups).where(eq(raidSignups.userId, ph.id));
+    const slotMoves = new Map<string, Map<string, string | null>>(); // raid → perso de l'inscription retirée → perso gardé
+    for (const s of raidRows) {
+      const [m] = await tx.select().from(raidSignups).where(and(eq(raidSignups.raidId, s.raidId), eq(raidSignups.userId, into.id)));
+      let drop: typeof s | null = null, keep = s;
+      if (m && s.statusAt <= m.statusAt) { drop = s; keep = m; await tx.delete(raidSignups).where(eq(raidSignups.id, s.id)); }
+      else {
+        if (m) { drop = m; await tx.delete(raidSignups).where(eq(raidSignups.id, m.id)); }
+        await tx.update(raidSignups).set({ userId: into.id, displayName: into.displayName }).where(eq(raidSignups.id, s.id));
+      }
+      if (drop?.characterId && drop.characterId !== keep.characterId) {
+        (slotMoves.get(s.raidId) ?? slotMoves.set(s.raidId, new Map()).get(s.raidId)!).set(drop.characterId, keep.characterId);
+      }
+      raidsTouched.add(s.raidId);
+    }
+    for (const [raidId, map] of slotMoves) {
+      const [r] = await tx.select({ slots: raids.slots }).from(raids).where(eq(raids.id, raidId));
+      if (r) await tx.update(raids).set({ slots: remapSlots(r.slots, map) }).where(eq(raids.id, raidId));
+    }
+
+    // 4. Inscriptions aux sorties : la plus récente reste
+    const outingRows = await tx.select({ s: outingSignups, o: outings }).from(outingSignups)
+      .innerJoin(outings, eq(outings.id, outingSignups.outingId)).where(eq(outingSignups.userId, ph.id));
+    for (const { s } of outingRows) {
+      const [m] = await tx.select().from(outingSignups).where(and(eq(outingSignups.outingId, s.outingId), eq(outingSignups.userId, into.id)));
+      if (m && s.createdAt <= m.createdAt) { await tx.delete(outingSignups).where(eq(outingSignups.id, s.id)); continue; }
+      if (m) await tx.delete(outingSignups).where(eq(outingSignups.id, m.id));
+      await tx.update(outingSignups).set({ userId: into.id, displayName: into.displayName }).where(eq(outingSignups.id, s.id));
+    }
+
+    // 5. Votes : u:<compte sans connexion> → u:<compte> ; s'il avait aussi voté, le plus récent reste
+    const votes = await tx.select().from(pollVotes).where(eq(pollVotes.userId, ph.id));
+    const key = `u:${into.id}`;
+    for (const v of votes) {
+      const [m] = await tx.select().from(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, key)));
+      if (m && v.updatedAt <= m.updatedAt) { await tx.delete(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, v.voterKey))); continue; }
+      if (m) await tx.delete(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, key)));
+      await tx.update(pollVotes).set({ voterKey: key, userId: into.id }).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, v.voterKey)));
+    }
+    const pollIds = [...new Set(votes.map(v => v.pollId))];
+    if (pollIds.length) await tx.update(polls).set({ discordChangedAt: new Date() }).where(inArray(polls.id, pollIds));
+
+    // 6. Joueur de la guilde (Membres › Guilde) : fondu dans le sien, ou repris
+    for (const p of await tx.select({ id: guildPlayers.id, g: guildPlayers.groupId }).from(guildPlayers).where(eq(guildPlayers.userId, ph.id))) {
+      await adoptPlayer(tx, p.g, p.id, into.id);
+    }
+
+    // 7. Adhésions : membre s'il ne l'est pas déjà (son rôle gardé sinon)
+    for (const g of groupIds) await tx.insert(groupMembers).values({ groupId: g, userId: into.id, role: "member" }).onConflictDoNothing();
+    await tx.delete(groupMembers).where(eq(groupMembers.userId, ph.id));
+
+    // 8. Clés « move » : telles quelles
+    for (const [k, rule] of Object.entries(MERGE_PLAN)) {
+      if (rule !== "move") continue;
+      const [table, col] = k.split(".") as [string, string];
+      await tx.execute(sql`UPDATE ${sql.identifier(table)} SET ${sql.identifier(col)} = ${into.id}::uuid WHERE ${sql.identifier(col)} = ${ph.id}::uuid`);
+    }
+
+    // 9. Plus rien de « move » ou « special » ne doit le viser : sinon sa suppression effacerait (ou détacherait) une donnée
+    // oubliée, et la reprise est annulée
+    for (const [k, rule] of Object.entries(MERGE_PLAN)) {
+      if (rule === "leave") continue;
+      const [table, col] = k.split(".") as [string, string];
+      const left = await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE ${sql.identifier(col)} = ${ph.id}::uuid LIMIT 1`);
+      if (left.rows.length) throw new Error(`Reprise du compte sans connexion : ${k} le vise encore`);
+    }
+    await tx.delete(users).where(eq(users.id, ph.id));
+
+    // Annonces Discord à refaire (les pages ouvertes : prévenues par la route, après l'enregistrement)
+    for (const id of raidsTouched) await touchRaid(tx, id);
+    for (const { o } of outingRows) await touchOuting(tx, o);
+    return { fiches: theirs.map(c => c.name), signups: raidRows.length + outingRows.length, groups: groupIds };
+  });
+}
+
+/**
+ * Fiche reprise du même GUID qu'une des siennes (son addon l'a synchronisée) : tout ce qui la vise passe sur la sienne (une
+ * réservation ou une demande en double est retirée), la sienne prend sa place dans la guilde si elle n'est rangée nulle part,
+ * puis la fiche reprise est supprimée.
+ */
+async function foldFiche(tx: DbTx, fromId: string, to: { id: string; name: string }, raidsTouched: Set<string>) {
+  const [ranged] = await tx.select({ g: groupCharacters.groupId }).from(groupCharacters).where(eq(groupCharacters.characterId, to.id));
+  if (!ranged) await tx.update(groupCharacters).set({ characterId: to.id }).where(eq(groupCharacters.characterId, fromId));
+  await tx.update(raidSignups).set({ characterId: to.id }).where(eq(raidSignups.characterId, fromId));
+  await tx.update(outingSignups).set({ characterId: to.id, characterName: to.name }).where(eq(outingSignups.characterId, fromId));
+  await tx.update(lootCorrections).set({ characterId: to.id }).where(eq(lootCorrections.characterId, fromId));
+  await tx.execute(sql`DELETE FROM soft_reserves s WHERE s.character_id = ${fromId}::uuid
+    AND EXISTS (SELECT 1 FROM soft_reserves o WHERE o.raid_id = s.raid_id AND o.item_id = s.item_id AND o.character_id = ${to.id}::uuid)`);
+  await tx.update(softReserves).set({ characterId: to.id }).where(eq(softReserves.characterId, fromId));
+  await tx.execute(sql`DELETE FROM raid_asks a WHERE a.character_id = ${fromId}::uuid
+    AND EXISTS (SELECT 1 FROM raid_asks o WHERE o.raid_id = a.raid_id AND o.character_id = ${to.id}::uuid)`);
+  await tx.update(raidAsks).set({ characterId: to.id }).where(eq(raidAsks.characterId, fromId));
+  await tx.update(tavernDuels).set({ winnerCharacterId: to.id }).where(eq(tavernDuels.winnerCharacterId, fromId));
+  await tx.update(tavernDuels).set({ loserCharacterId: to.id }).where(eq(tavernDuels.loserCharacterId, fromId));
+  await tx.update(craftOrders).set({ characterId: to.id }).where(eq(craftOrders.characterId, fromId));
+  const recipes = await tx.select().from(characterRecipes).where(eq(characterRecipes.characterId, fromId));
+  if (recipes.length) await tx.insert(characterRecipes).values(recipes.map(r => ({ ...r, characterId: to.id }))).onConflictDoNothing();
+  // Compo : sa place passe à la sienne (sans doublon)
+  const placed = await tx.select({ id: raids.id, slots: raids.slots }).from(raids)
+    .where(sql`${raids.slots} @> ${JSON.stringify([{ characterId: fromId }])}::jsonb`);
+  for (const r of placed) {
+    await tx.update(raids).set({ slots: remapSlots(r.slots, new Map([[fromId, to.id]])) }).where(eq(raids.id, r.id));
+    raidsTouched.add(r.id);
+  }
+  await tx.delete(characters).where(eq(characters.id, fromId));
+}
+
+/** Places de la compo : un perso remplacé par un autre (null : sa place sort), sans doublon de perso. */
+function remapSlots(slots: RaidSlot[], map: Map<string, string | null>): RaidSlot[] {
+  const seen = new Set<string>();
+  const out: RaidSlot[] = [];
+  for (const sl of slots) {
+    let next = sl;
+    if (sl.characterId && map.has(sl.characterId)) {
+      const to = map.get(sl.characterId);
+      if (!to) continue;
+      next = { group: sl.group, pos: sl.pos, characterId: to };
+    }
+    if (next.characterId) { if (seen.has(next.characterId)) continue; seen.add(next.characterId); }
+    out.push(next);
+  }
+  return out;
+}

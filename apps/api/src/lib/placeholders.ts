@@ -178,8 +178,11 @@ export async function discordGuests(db: Tx, groupId: string): Promise<DiscordGue
   });
 }
 
-/** Deux opérations sur le même Discord (lien, rattachement) passent l'une après l'autre, jusqu'à la fin de la transaction. */
-async function lockDiscord(db: DbOrTx, discordUserId: string) {
+/**
+ * Deux opérations sur le même Discord (lien, rattachement, retrait, liaison par OAuth et reprise) passent l'une après
+ * l'autre, jusqu'à la fin de la transaction.
+ */
+export async function lockDiscord(db: DbOrTx, discordUserId: string) {
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`discord-guest:${discordUserId}`}))`);
 }
 
@@ -254,8 +257,11 @@ export async function linkDiscordGuest(db: DbOrTx, groupId: string, discordUserI
   });
 }
 
-/** Un joueur sans compte de la guilde devient celui de ce compte ; s'il en a déjà un, il y est fondu (liens, main s'il n'en a pas). */
-async function adoptPlayer(db: Tx, groupId: string, playerId: string, userId: string) {
+/**
+ * Un joueur de la guilde (sans compte, ou celui d'un compte sans connexion repris) devient celui de ce compte ; s'il en a
+ * déjà un, il y est fondu (liens, main s'il n'en a pas).
+ */
+export async function adoptPlayer(db: Tx, groupId: string, playerId: string, userId: string) {
   const [mine] = await db.select().from(guildPlayers).where(and(eq(guildPlayers.groupId, groupId), eq(guildPlayers.userId, userId)));
   if (!mine) { await db.update(guildPlayers).set({ userId }).where(eq(guildPlayers.id, playerId)); return; }
   if (mine.id === playerId) return;
