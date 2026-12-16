@@ -273,6 +273,8 @@ export const groupMembers = pgTable("group_members", {
   role: text("role", { enum: ["owner", "officer", "member"] }).notNull(),
   /** Banquier (Forever) : nommé par un officier, il traite les demandes de retrait à la banque comme eux. */
   banker: boolean("banker").notNull().default(false),
+  /** Bookmaker (paris de la Taverne) : nommé par un officier, il crée, ferme et tranche les paris comme eux. */
+  bookmaker: boolean("bookmaker").notNull().default(false),
   /** Accord pour le suivi des consommables dans cette guilde : true accepte, false refuse, null pas encore répondu. */
   consumablesConsent: boolean("consumables_consent"),
   joinedAt: ts("joined_at").notNull().defaultNow(),
@@ -450,6 +452,50 @@ export const tavernDuels = pgTable("tavern_duels", {
   uniqueIndex("tavern_duels_group_duel_uq").on(t.groupId, t.duelId),
   index("tavern_duels_season_idx").on(t.seasonId, t.endedAt),
   check("tavern_duels_status", sql`${t.status} IN ('counted', 'refused')`),
+]);
+
+/**
+ * Paris de la Taverne (16/12/2026, premier essai) : question oui / non, parts achetées en jetons (prix LMSR, voir
+ * packages/game-data/src/bets.ts). `proposed` attend un bookmaker ; un pari `open` dont closes_at est passé est fermé
+ * (calculé, pas stocké). Annulé : son effet sur les soldes est nul ; tranché : chaque part gagnante rapporte 1 jeton.
+ */
+export const tavernBets = pgTable("tavern_bets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  seasonId: uuid("season_id").references(() => tavernSeasons.id, { onDelete: "set null" }),
+  question: text("question").notNull(),
+  status: text("status", { enum: ["proposed", "open", "resolved", "cancelled"] }).notNull(),
+  outcome: text("outcome", { enum: ["yes", "no"] }),
+  startPct: integer("start_pct").notNull().default(50),
+  closesAt: ts("closes_at").notNull(),
+  raidId: uuid("raid_id").references(() => raids.id, { onDelete: "set null" }),
+  /** Joueurs qui ne peuvent pas parier (concernés par la question). */
+  excluded: uuid("excluded").array().notNull().default(sql`'{}'::uuid[]`),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  proposedBy: uuid("proposed_by").references(() => users.id, { onDelete: "set null" }),
+  resolvedBy: uuid("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  resolvedAt: ts("resolved_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [
+  index("tavern_bets_group_idx").on(t.groupId, t.status),
+  index("tavern_bets_season_idx").on(t.seasonId),
+  check("tavern_bets_status", sql`${t.status} IN ('proposed', 'open', 'resolved', 'cancelled')`),
+  check("tavern_bets_outcome", sql`${t.outcome} IS NULL OR ${t.outcome} IN ('yes', 'no')`),
+]);
+
+/** Achat (shares > 0) ou revente (shares < 0) de parts d'un pari ; cost = jetons payés (négatif : reçus). */
+export const tavernBetTrades = pgTable("tavern_bet_trades", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  betId: uuid("bet_id").notNull().references(() => tavernBets.id, { onDelete: "cascade" }),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  side: text("side", { enum: ["yes", "no"] }).notNull(),
+  shares: integer("shares").notNull(),
+  cost: integer("cost").notNull(),
+  at: ts("at").notNull().defaultNow(),
+}, t => [
+  index("tavern_bet_trades_bet_idx").on(t.betId, t.at),
+  check("tavern_bet_trades_side", sql`${t.side} IN ('yes', 'no')`),
 ]);
 
 export const raidTemplates = pgTable("raid_templates", {

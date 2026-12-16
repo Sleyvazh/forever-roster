@@ -4,7 +4,7 @@ import {
 } from "@forever/game-data";
 import { and, asc, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, groupCharacters, groupMembers, groups, tavernDuels, tavernSeasons, tavernToggles } from "../db/schema";
+import { characters, groupCharacters, groupMembers, groups, tavernBets, tavernBetTrades, tavernDuels, tavernSeasons, tavernToggles } from "../db/schema";
 import { conflict, notFound } from "./http";
 import { N } from "./i18n";
 import { membership } from "./groups";
@@ -16,7 +16,7 @@ import { membership } from "./groups";
  * l'export vers le bloc FRG viennent ensuite dans ce même fichier.
  */
 
-type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
+export type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
 
 export interface Balance { balance: number; duels: number; wins: number; best: number }
 
@@ -44,6 +44,9 @@ export async function newSeason(db: Db, groupId: string, userId: string, now = n
     if (!g.on) throw conflict(N("La Taverne est coupée : allume-la avant de lancer une nouvelle saison."));
     const [last] = await tx.select({ number: tavernSeasons.number }).from(tavernSeasons).where(eq(tavernSeasons.groupId, groupId)).orderBy(desc(tavernSeasons.number)).limit(1);
     await tx.update(tavernSeasons).set({ endedAt: now }).where(and(eq(tavernSeasons.groupId, groupId), isOpen()));
+    // Paris pas encore tranchés : annulés (remboursés), la nouvelle saison repart de zéro
+    await tx.update(tavernBets).set({ status: "cancelled", resolvedBy: userId, resolvedAt: now })
+      .where(and(eq(tavernBets.groupId, groupId), inArray(tavernBets.status, ["proposed", "open"])));
     const number = (last?.number ?? 0) + 1;
     await tx.insert(tavernSeasons).values({ groupId, number, startedAt: now, startedBy: userId });
     return { number };
@@ -51,7 +54,7 @@ export async function newSeason(db: Db, groupId: string, userId: string, now = n
 }
 const isOpen = () => isNull(tavernSeasons.endedAt);
 
-async function seasonsOf(db: Tx, groupId: string) {
+export async function seasonsOf(db: Tx, groupId: string) {
   return db.select().from(tavernSeasons).where(eq(tavernSeasons.groupId, groupId)).orderBy(asc(tavernSeasons.number));
 }
 
@@ -89,6 +92,16 @@ export async function balances(db: Tx, groupId: string, now: Date, seasonNumber?
     if (w) { w.balance += d.stake; w.duels++; w.wins++; w.best = Math.max(w.best, d.stake); }
     if (l) { l.balance -= d.stake; l.duels++; }
   }
+  // Paris de la saison (16/12/2026) : ce qui a été payé ou reçu, plus les parts gagnantes des paris tranchés ; un pari annulé ne compte pas
+  const trades = await db.select({ u: tavernBetTrades.userId, side: tavernBetTrades.side, shares: tavernBetTrades.shares, cost: tavernBetTrades.cost, status: tavernBets.status, outcome: tavernBets.outcome })
+    .from(tavernBetTrades).innerJoin(tavernBets, eq(tavernBets.id, tavernBetTrades.betId))
+    .where(and(eq(tavernBets.seasonId, season.id), inArray(tavernBets.status, ["open", "resolved"])));
+  for (const t of trades) {
+    const b = t.u ? out.get(t.u) : undefined;
+    if (!b) continue;
+    b.balance -= t.cost;
+    if (t.status === "resolved" && t.outcome === t.side) b.balance += t.shares;
+  }
   return out;
 }
 
@@ -96,7 +109,7 @@ interface Who { name: string; cls: string }
 const UNKNOWN: Who = { name: "?", cls: "" };
 
 /** Le perso qui représente chaque joueur dans la guilde : son main, sinon le premier rangé ; les joueurs sans perso rangé n'y sont pas. */
-async function representatives(db: Tx, groupId: string): Promise<Map<string, Who>> {
+export async function representatives(db: Tx, groupId: string): Promise<Map<string, Who>> {
   const rows = await db.select({ userId: groupCharacters.userId, main: groupCharacters.isMain, name: characters.name, cls: characters.cls })
     .from(groupCharacters).innerJoin(characters, eq(characters.id, groupCharacters.characterId))
     .where(eq(groupCharacters.groupId, groupId)).orderBy(asc(groupCharacters.createdAt), asc(characters.name));

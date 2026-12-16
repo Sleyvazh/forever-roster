@@ -414,6 +414,13 @@
       "when": 1797260001444,
       "tag": "0058_taverne",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797429468936,
+      "tag": "0059_paris",
+      "breakpoints": true
     }
   ]
 }
