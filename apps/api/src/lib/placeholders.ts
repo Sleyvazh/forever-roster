@@ -1,10 +1,12 @@
 import { gameName } from "@forever/game-data";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, sql } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
 import type { Db, DbOrTx } from "../db/client";
 import {
   characters, groupCharacters, groupMembers, guildLinks, guildPlayers, outings, outingSignups, polls, pollVotes, raids, raidSignups, users, type RaidSlot,
 } from "../db/schema";
-import { bus } from "./events";
+import { audit } from "./audit";
+import { bus, charsChanged } from "./events";
 import { activeMember, createFicheFor, lockFiche, refuseFiche, resolved } from "./guild-links";
 import { badRequest, conflict, notFound } from "./http";
 import { N } from "./i18n";
@@ -276,4 +278,115 @@ export async function adoptMemberGuest(db: DbOrTx, groupId: string, discordUserI
     if (!u) throw notFound("Ce Discord n'a pas de compte membre de la guilde.");
     return { user: u, converted: await adoptGuestSignups(tx, groupId, u, discordUserId, now) };
   });
+}
+
+/**
+ * Retire un compte sans connexion d'une guilde (Membres › Guilde « Retirer », ou la route dédiée). Dans cette guilde seulement,
+ * en une transaction : ses inscriptions (raids passés compris, sorties à venir) redeviennent libres (✱ de son Discord), leurs
+ * places de la compo passent sous l'inscription remise (ou sortent s'il n'y en a pas), ses votes `u:` redeviennent `d:` ; puis
+ * ses fiches rangées ici sont supprimées (après les inscriptions : `character_id` est « on delete set null »), il quitte la
+ * guilde et son joueur (Membres › Guilde) n'a plus de compte. La ligne `users` n'est supprimée que s'il n'est plus membre d'aucune
+ * guilde. 404 si ce n'est pas un compte sans connexion de la guilde.
+ */
+export async function removePlaceholder(db: DbOrTx, groupId: string, userId: string, _actor: Actor, now = new Date()): Promise<{ restored: number; fiches: number; deleted: boolean; name: string; discordName: string }> {
+  const [peek] = await db.select({ discordId: users.discordId }).from(users).where(and(eq(users.id, userId), eq(users.placeholder, true)));
+  if (!peek?.discordId) throw notFound("Ce joueur n'est pas un compte sans connexion de la guilde.");
+  const done = await db.transaction(async tx => {
+    // Même verrou que le lien : un lien et un retrait du même Discord passent l'un après l'autre
+    await lockDiscord(tx, peek.discordId!);
+    const [u] = await tx.select({ id: users.id, displayName: users.displayName, discordId: users.discordId, discordUsername: users.discordUsername })
+      .from(users).innerJoin(groupMembers, and(eq(groupMembers.userId, users.id), eq(groupMembers.groupId, groupId)))
+      .where(and(eq(users.id, userId), eq(users.placeholder, true)));
+    if (!u?.discordId) throw notFound("Ce joueur n'est pas un compte sans connexion de la guilde.");
+    const discordId = u.discordId;
+    const label = u.discordUsername || u.displayName;
+    const fiches = await tx.select({ id: groupCharacters.characterId, cls: characters.cls }).from(groupCharacters)
+      .innerJoin(characters, eq(characters.id, groupCharacters.characterId))
+      .where(and(eq(groupCharacters.groupId, groupId), eq(groupCharacters.userId, userId)));
+    const ficheCls = new Map(fiches.map(f => [f.id, f.cls]));
+
+    // Raids (passés compris) : inscription libre ; fiche → inscription pour la compo
+    const mine = await tx.select({ s: raidSignups }).from(raidSignups).innerJoin(raids, eq(raids.id, raidSignups.raidId))
+      .where(and(eq(raids.groupId, groupId), eq(raidSignups.userId, userId)));
+    const byRaid = new Map<string, Map<string, string>>(); // raid → fiche → inscription remise
+    for (const { s } of mine) {
+      const [dup] = await tx.select({ id: raidSignups.id }).from(raidSignups).where(and(eq(raidSignups.raidId, s.raidId), eq(raidSignups.discordUserId, discordId)));
+      let to = s.id;
+      if (dup) { to = dup.id; await tx.delete(raidSignups).where(eq(raidSignups.id, s.id)); } // déjà un ✱ de ce Discord : on le garde
+      else {
+        await tx.update(raidSignups).set({
+          userId: null, discordUserId: discordId, displayName: label, characterId: null,
+          cls: s.cls || ficheCls.get(s.characterId ?? "") || "", updatedAt: now,
+        }).where(eq(raidSignups.id, s.id));
+      }
+      if (s.characterId) (byRaid.get(s.raidId) ?? byRaid.set(s.raidId, new Map()).get(s.raidId)!).set(s.characterId, to);
+    }
+    // Compo : toute place d'une de ses fiches (inscrite ou non) passe sous l'inscription remise, ou sort
+    const guildRaids = await tx.select({ id: raids.id, slots: raids.slots }).from(raids).where(eq(raids.groupId, groupId));
+    for (const r of guildRaids) {
+      const map = byRaid.get(r.id);
+      if (!r.slots.some(sl => sl.characterId && ficheCls.has(sl.characterId))) continue;
+      const slots: RaidSlot[] = [];
+      for (const sl of r.slots) {
+        if (!sl.characterId || !ficheCls.has(sl.characterId)) { slots.push(sl); continue; }
+        const sid = map?.get(sl.characterId);
+        if (sid && !slots.some(o => o.signupId === sid)) slots.push({ group: sl.group, pos: sl.pos, signupId: sid });
+      }
+      await tx.update(raids).set({ slots }).where(eq(raids.id, r.id));
+    }
+
+    // Sorties à venir (le perso d'une inscription sans compte est vide)
+    const mineOutings = await tx.select({ s: outingSignups, o: outings }).from(outingSignups).innerJoin(outings, eq(outings.id, outingSignups.outingId))
+      .where(and(eq(outings.groupId, groupId), gt(outings.expiresAt, now), eq(outingSignups.userId, userId)));
+    for (const { s } of mineOutings) {
+      const [dup] = await tx.select({ id: outingSignups.id }).from(outingSignups).where(and(eq(outingSignups.outingId, s.outingId), eq(outingSignups.discordUserId, discordId)));
+      if (dup) await tx.delete(outingSignups).where(eq(outingSignups.id, s.id));
+      else {
+        await tx.update(outingSignups).set({ userId: null, discordUserId: discordId, displayName: label, characterId: null, characterName: "", cls: s.cls || ficheCls.get(s.characterId ?? "") || "" })
+          .where(eq(outingSignups.id, s.id));
+      }
+    }
+
+    // Votes de la guilde : u:<compte> → d:<Discord> (s'il y a déjà un vote libre, le plus récent l'emporte)
+    const guildPolls = tx.select({ id: polls.id }).from(polls).where(eq(polls.groupId, groupId));
+    const votes = await tx.select().from(pollVotes).where(and(eq(pollVotes.voterKey, `u:${userId}`), inArray(pollVotes.pollId, guildPolls)));
+    const dkey = `d:${discordId}`;
+    for (const v of votes) {
+      const [free] = await tx.select().from(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, dkey)));
+      if (free && free.updatedAt >= v.updatedAt) { await tx.delete(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, v.voterKey))); continue; }
+      if (free) await tx.delete(pollVotes).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, dkey)));
+      await tx.update(pollVotes).set({ voterKey: dkey, userId: null, discordUserId: discordId, name: label }).where(and(eq(pollVotes.pollId, v.pollId), eq(pollVotes.voterKey, v.voterKey)));
+    }
+    const pollIds = [...new Set(votes.map(v => v.pollId))];
+    if (pollIds.length) await tx.update(polls).set({ discordChangedAt: now }).where(inArray(polls.id, pollIds));
+
+    // Fiches de la guilde (après les inscriptions), appartenance, joueur de la liste
+    if (fiches.length) await tx.delete(characters).where(inArray(characters.id, fiches.map(f => f.id)));
+    await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
+    await tx.update(guildPlayers).set({ userId: null }).where(and(eq(guildPlayers.groupId, groupId), eq(guildPlayers.userId, userId)));
+    const [other] = await tx.select({ g: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, userId)).limit(1);
+    if (!other) await tx.delete(users).where(and(eq(users.id, userId), eq(users.placeholder, true)));
+    return {
+      raidIds: [...new Set(mine.map(m => m.s.raidId))], outings: mineOutings.map(m => m.o), votes: votes.length,
+      restored: mine.length + mineOutings.length, fiches: fiches.length, deleted: !other, name: u.displayName, discordName: u.discordUsername ?? "",
+    };
+  });
+  for (const id of done.raidIds) await touchRaid(db, id);
+  for (const o of done.outings) await touchOuting(db, o);
+  if (done.votes) bus.group({ t: "polls", g: groupId });
+  bus.group({ t: "raids", g: groupId });
+  if (done.outings.length) bus.group({ t: "outings", g: groupId });
+  for (const e of ["group", "guild", "chars"] as const) bus.group({ t: e, g: groupId });
+  return { restored: done.restored, fiches: done.fiches, deleted: done.deleted, name: done.name, discordName: done.discordName };
+}
+
+/** Pour les routes : retrait + journal « placeholder_removed » + pages ouvertes (le compte a pu disparaître, ses autres guildes sont prévenues). */
+export async function removePlaceholderAs(db: Db, req: FastifyRequest, groupId: string, userId: string, actor: Actor, now = new Date()) {
+  const r = await removePlaceholder(db, groupId, userId, actor, now);
+  await audit(db, req, "placeholder_removed", {
+    userId: actor.id, groupId, meta: { target: userId, name: r.name, discordName: r.discordName, restored: r.restored, fiches: r.fiches, deleted: r.deleted },
+  });
+  if (!r.deleted) await charsChanged(db, userId);
+  await bus.membership(db, userId);
+  return { restored: r.restored, fiches: r.fiches, deleted: r.deleted };
 }

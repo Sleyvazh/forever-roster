@@ -368,4 +368,111 @@ describe("lier un inscrit Discord", () => {
     expect(Date.parse(guests[1]!.lastAt)).toBeGreaterThan(0);
     expect((await x.s.p.Membre!.c.get(x.url("/discord-guests"))).statusCode).toBe(403);
   });
+
+  describe("supprimer un compte sans connexion", () => {
+    /** Lie le ✱ (Gorrak + Gorrbank) puis rend le compte et son inscription. */
+    async function linked(name: string, discord: string) {
+      const x = await linkScene(name, discord);
+      const r = await x.link(x.s.owner, [x.gorrak.guid, x.gorrbank.guid]);
+      expect(r.statusCode, r.body).toBe(201);
+      return { ...x, uid: r.json().user.id as string };
+    }
+    const memberIds = async (x: { s: { get: <T>(s: Signed, p: string) => Promise<T>; owner: Signed } }) =>
+      (await x.s.get<{ members: { userId: string }[] }>(x.s.owner, "")).members.map(mm => mm.userId);
+
+    it("ses inscriptions redeviennent ✱, à leur place dans la compo", async () => {
+      const DISCORD = "700000000000000031";
+      const x = await linked("Retrait Un", DISCORD);
+      // Un vote de sondage fait sous son compte
+      const [p] = await x.db.insert(polls).values({ groupId: x.s.g.id, kind: "choice", question: "Quel soir ?", options: [{ label: "Mardi" }] as never, creatorName: "Gorrak" }).returning();
+      await x.db.insert(pollVotes).values({ pollId: p!.id, voterKey: `u:${x.uid}`, userId: x.uid, name: "Gorrak", yes: [0], maybe: [] });
+
+      expect((await x.s.p.Membre!.c.del(x.url(`/placeholders/${x.uid}`))).statusCode).toBe(403);
+      const r = await x.s.owner.c.del(x.url(`/placeholders/${x.uid}`));
+      expect(r.statusCode, r.body).toBe(200);
+      expect(r.json()).toEqual({ restored: 1, fiches: 2, deleted: true });
+
+      const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.raidId, x.raid.id));
+      expect(su).toMatchObject({ id: x.guest.id, userId: null, discordUserId: DISCORD, displayName: "Gorrak_77", cls: "Warrior", spec: "Protection", characterId: null });
+      const [row] = await x.db.select({ slots: raids.slots }).from(raids).where(eq(raids.id, x.raid.id));
+      expect(row!.slots).toEqual([{ group: 1, pos: 1, signupId: x.guest.id }]);
+      const raid = (await x.s.owner.c.get(x.url(`/raids/${x.raid.id}`))).json();
+      expect(raid.signups[0]).toMatchObject({ userId: null, discordUserId: DISCORD });
+      // Vote : redevenu libre
+      const [v] = await x.db.select().from(pollVotes).where(eq(pollVotes.pollId, p!.id));
+      expect(v).toMatchObject({ voterKey: `d:${DISCORD}`, userId: null, discordUserId: DISCORD });
+
+      // Plus membre, plus de fiches, Gorrak de nouveau sans fiche ; le compte n'existe plus
+      expect(await memberIds(x)).not.toContain(x.uid);
+      expect(await x.db.select().from(characters).where(eq(characters.userId, x.uid))).toHaveLength(0);
+      expect(await x.db.select().from(users).where(eq(users.id, x.uid))).toHaveLength(0);
+      const g = await x.s.guild();
+      expect(JSON.stringify(g)).not.toContain(x.uid);
+      expect((await x.db.select().from(guildPlayers).where(eq(guildPlayers.userId, x.uid)))).toHaveLength(0);
+      const [ev] = await x.db.select().from(auditEvents).where(and(eq(auditEvents.groupId, x.s.g.id), eq(auditEvents.type, "placeholder_removed")));
+      expect(ev!.meta).toMatchObject({ target: x.uid, restored: 1, fiches: 2, deleted: true });
+      // Il est de nouveau proposé
+      const guests = (await x.s.owner.c.get(x.url("/discord-guests"))).json().guests as { discordUserId: string; account: unknown }[];
+      expect(guests.find(gu => gu.discordUserId === DISCORD)).toMatchObject({ account: null });
+      // Et on peut le relier
+      expect((await x.link(x.s.owner, [x.gorrak.guid])).statusCode).toBe(201);
+    });
+
+    it("sa classe gardée quand l'inscription n'avait pas de fiche, 404 pour un vrai compte", async () => {
+      const DISCORD = "700000000000000032";
+      const x = await linked("Retrait Deux", DISCORD);
+      // Inscription sans fiche (Mage inscrit, lié à un Guerrier) : classe et spé restent
+      await x.db.update(raidSignups).set({ cls: "Mage", spec: "Feu", characterId: null }).where(eq(raidSignups.id, x.guest.id));
+      const missing = await x.s.owner.c.del(x.url(`/placeholders/${x.s.p.Membre!.user.id}`));
+      expect(missing.statusCode).toBe(404);
+      expect((await x.s.owner.c.del(x.url(`/placeholders/${randomUUID()}`))).statusCode).toBe(404);
+      expect((await x.s.owner.c.del(x.url(`/placeholders/${x.uid}`))).statusCode).toBe(200);
+      const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.id, x.guest.id));
+      expect(su).toMatchObject({ userId: null, cls: "Mage", spec: "Feu", characterId: null });
+      // Un compte déjà retiré : 404
+      expect((await x.s.owner.c.del(x.url(`/placeholders/${x.uid}`))).statusCode).toBe(404);
+    });
+
+    it("lié dans deux guildes : l'autre ne perd rien", async () => {
+      const DISCORD = "700000000000000033";
+      const a = await linked("Retrait Trois", DISCORD);
+      const b = await linkScene("Retrait Trois Bis", DISCORD);
+      const rb = await b.link(b.s.owner, [b.gorrak.guid]);
+      expect(rb.statusCode, rb.body).toBe(201);
+      expect(rb.json().user.id).toBe(a.uid);
+
+      const r = await a.s.owner.c.del(a.url(`/placeholders/${a.uid}`));
+      expect(r.statusCode, r.body).toBe(200);
+      expect(r.json()).toMatchObject({ restored: 1, fiches: 2, deleted: false });
+      // Guilde A : plus de fiches ; guilde B : membre, fiche et inscription intactes
+      expect(await a.db.select().from(groupMembers).where(and(eq(groupMembers.groupId, a.s.g.id), eq(groupMembers.userId, a.uid)))).toHaveLength(0);
+      expect(await a.db.select().from(groupCharacters).where(eq(groupCharacters.groupId, a.s.g.id))).toEqual(expect.not.arrayContaining([expect.objectContaining({ userId: a.uid })]));
+      const left = await a.db.select().from(groupCharacters).where(and(eq(groupCharacters.groupId, b.s.g.id), eq(groupCharacters.userId, a.uid)));
+      expect(left).toHaveLength(1);
+      const [ub] = await a.db.select().from(users).where(eq(users.id, a.uid));
+      expect(ub).toMatchObject({ placeholder: true, discordId: DISCORD });
+      const [sb] = await a.db.select().from(raidSignups).where(eq(raidSignups.raidId, b.raid.id));
+      expect(sb).toMatchObject({ userId: a.uid, characterId: left[0]!.characterId });
+      const [rowB] = await a.db.select({ slots: raids.slots }).from(raids).where(eq(raids.id, b.raid.id));
+      expect(rowB!.slots).toEqual([{ group: 1, pos: 1, characterId: left[0]!.characterId }]);
+      // Guilde A : inscription ✱
+      const [sa] = await a.db.select().from(raidSignups).where(eq(raidSignups.raidId, a.raid.id));
+      expect(sa).toMatchObject({ userId: null, discordUserId: DISCORD });
+      // Le retirer de B le supprime
+      const r2 = await b.s.owner.c.del(b.url(`/placeholders/${a.uid}`));
+      expect(r2.json()).toMatchObject({ restored: 1, fiches: 1, deleted: true });
+    });
+
+    it("« Retirer de la guilde » passe par la même suppression", async () => {
+      const DISCORD = "700000000000000034";
+      const x = await linked("Retrait Quatre", DISCORD);
+      const r = await x.s.owner.c.del(x.url(`/members/${x.uid}`));
+      expect(r.statusCode, r.body).toBe(200);
+      const [su] = await x.db.select().from(raidSignups).where(eq(raidSignups.raidId, x.raid.id));
+      expect(su).toMatchObject({ userId: null, discordUserId: DISCORD, displayName: "Gorrak_77", cls: "Warrior" });
+      const [row] = await x.db.select({ slots: raids.slots }).from(raids).where(eq(raids.id, x.raid.id));
+      expect(row!.slots).toEqual([{ group: 1, pos: 1, signupId: x.guest.id }]);
+      expect(await x.db.select().from(characters).where(eq(characters.userId, x.uid))).toHaveLength(0);
+    });
+  });
 });

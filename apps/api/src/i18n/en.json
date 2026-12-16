@@ -498,5 +498,6 @@
  "Ce Discord est celui de {name} : rattache ses inscriptions à son compte.": "This Discord belongs to {name}: attach their sign-ups to their account.",
  "Ce Discord n'a ni inscription ni vote dans la guilde.": "This Discord has no sign-up or vote in the guild.",
  "{name} est à {account}, qui a un compte : il crée sa fiche lui-même.": "{name} belongs to {account}, who has an account: they create the sheet themselves.",
- "Ce Discord n'a pas de compte membre de la guilde.": "This Discord has no account that is a member of the guild."
+ "Ce Discord n'a pas de compte membre de la guilde.": "This Discord has no account that is a member of the guild.",
+ "Ce joueur n'est pas un compte sans connexion de la guilde.": "This player is not a login-less account of the guild."
 }

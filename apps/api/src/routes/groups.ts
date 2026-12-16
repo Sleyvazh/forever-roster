@@ -26,6 +26,7 @@ import { bus, charsChanged } from "../lib/events";
 import { siteForGame, siteOf } from "../lib/site";
 import { feedbackSummary } from "./group-feedback";
 import { reqLang } from "../lib/i18n";
+import { removePlaceholderAs } from "../lib/placeholders";
 
 const MAX_GROUPS_PER_USER = 20;
 const gid = z.object({ id: z.uuid() });
@@ -568,6 +569,9 @@ export async function groupRoutes(app: FastifyInstance) {
       const target = await membership(db, p.id, p.userId);
       if (!outranks(myRole, target)) throw forbidden("Tu ne peux retirer que des membres de rang inférieur.");
     }
+    // Un compte sans connexion : ses inscriptions redeviennent ✱ au lieu de disparaître
+    const [ph] = await db.select({ placeholder: users.placeholder }).from(users).where(eq(users.id, p.userId));
+    if (ph?.placeholder) { await removePlaceholderAs(db, req, p.id, p.userId, u, app.ctx.now?.() ?? new Date()); return { ok: true }; }
     await db.delete(groupMembers).where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
     const gone = await db.delete(groupCharacters).where(and(eq(groupCharacters.groupId, p.id), eq(groupCharacters.userId, p.userId))).returning();
     // Niveaux fixés par un officier de cette guilde (fiche-levels.ts) : ils ne valent plus

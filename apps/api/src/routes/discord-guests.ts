@@ -6,7 +6,7 @@ import { bus, charsChanged } from "../lib/events";
 import { requireRole } from "../lib/groups";
 import { foreverGroup } from "../lib/guild";
 import { badRequest, parse } from "../lib/http";
-import { adoptMemberGuest, discordGuests, linkDiscordGuest, MAX_LINKED, type Converted } from "../lib/placeholders";
+import { adoptMemberGuest, discordGuests, linkDiscordGuest, MAX_LINKED, removePlaceholderAs, type Converted } from "../lib/placeholders";
 import { currentUser, requireAuth } from "../lib/session";
 
 /**
@@ -16,6 +16,7 @@ import { currentUser, requireAuth } from "../lib/session";
  *   POST /:id/discord-guests/:discordUserId/link    { guids } → 201 { user, characters, converted, reused } : lier à ses
  *                                                     persos de la liste du jeu (Forever ; guids[0] son main) : compte sans connexion
  *   POST /:id/discord-guests/:discordUserId/adopt   → { converted } : ce Discord est celui d'un membre : ses ✱ passent sur son compte
+ *   DELETE /:id/placeholders/:userId                → { restored, fiches, deleted } : retirer un compte sans connexion ; ses inscriptions redeviennent ✱
  * Règles dans lib/placeholders.ts.
  */
 
@@ -71,5 +72,13 @@ export async function discordGuestRoutes(app: FastifyInstance) {
     await audit(db, req, "guest_signups_adopted", { userId: u.id, groupId: p.id, meta: { target: r.user.id, targetName: r.user.displayName, converted: r.converted } });
     changed(p.id, r.converted);
     return { converted: r.converted };
+  });
+
+  /** Supprimer un compte sans connexion de la guilde : ses inscriptions redeviennent ✱, ses fiches sont supprimées. */
+  app.delete("/:id/placeholders/:userId", async (req) => {
+    const u = currentUser(req);
+    const p = parse(gid.extend({ userId: z.uuid() }), req.params);
+    await requireRole(db, p.id, u.id, "officer");
+    return removePlaceholderAs(db, req, p.id, p.userId, u, now());
   });
 }
