@@ -76,6 +76,9 @@ test("Paris : ouvrir, acheter, proposer, fermer, trancher", async ({ browser }) 
 
   await test.step("Kaelys achète 100 jetons de OUI", async () => {
     await kae.goto(`/groups/${group}/membres/taverne/paris`);
+    await kae.getByLabel("Jetons à miser").fill("1");
+    await expect(kae.getByText("Environ 1 part OUI pour 1 jeton (prix moyen 1,00). Si OUI gagne : 1 jeton.", { exact: false })).toBeVisible();
+    await kae.getByLabel("Jetons à miser").fill("100");
     await expect(kae.getByText(/Environ \d+ parts OUI pour 100 jetons/)).toBeVisible();
     await kae.getByRole("button", { name: "Acheter" }).click();
     await expect(kae.locator(".pm-mine")).toContainText("Tes parts");

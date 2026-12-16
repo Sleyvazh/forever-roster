@@ -7,8 +7,11 @@ import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /** Paris de la Taverne (16/12/2026) : règles, soldes et rôle Bookmaker. Noms fictifs ; `now` est imposé. */
 let env: TestEnv;
-beforeAll(async () => { env = await setup(); });
-afterAll(async () => { await env.close(); });
+/** Avertissements de pg pendant le fichier : une requête lancée pendant qu'une autre tourne sur le même client (erreur en pg@9). */
+const pgWarnings: string[] = [];
+const onWarning = (w: Error) => { if (/already executing a query/.test(w.message)) pgWarnings.push(w.message); };
+beforeAll(async () => { process.on("warning", onWarning); env = await setup(); });
+afterAll(async () => { process.off("warning", onWarning); await env.close(); });
 const db = () => env.app.ctx.db;
 
 const PROFS = { prof1: { name: "", skill: 0 }, prof2: { name: "", skill: 0 }, cooking: 0, fishing: 0, firstAid: 0 };
@@ -143,6 +146,21 @@ describe("refus", () => {
   });
 });
 
+describe("qui a des parts ne gère pas", () => {
+  it("un bookmaker qui a acheté ne peut ni fermer, ni trancher, ni annuler ; un autre le peut", async () => {
+    const { g, owner, players: [a, b] } = await guild("Arbitre");
+    await db().update(groupMembers).set({ bookmaker: true }).where(and(eq(groupMembers.groupId, g.id), eq(groupMembers.userId, b!.id)));
+    const { id } = await open(g.id, owner.id);
+    await tradeBet(db(), g.id, b!.id, id, { action: "buy", side: "no", amount: 50 }, at(2));
+    await expect(closeBet(db(), g.id, b!.id, id, at(3))).rejects.toMatchObject({ status: 409 });
+    await expect(cancelBet(db(), g.id, b!.id, id, at(3))).rejects.toMatchObject({ status: 409 });
+    await closeBet(db(), g.id, owner.id, id, at(3));
+    await expect(resolveBet(db(), g.id, b!.id, id, "no", at(4))).rejects.toMatchObject({ status: 409 });
+    void a;
+    await resolveBet(db(), g.id, owner.id, id, "no", at(4));
+  });
+});
+
 describe("saisons et départs", () => {
   it("nouvelle saison : les paris non tranchés sont annulés, soldes à 1 000", async () => {
     const { g, owner, players: [a] } = await guild("Saison");
@@ -203,5 +221,12 @@ describe("routes", () => {
     expect(d.group.canBet).toBe(true);
     expect(d.members.find((m: { userId: string }) => m.userId === b!.id).bookmaker).toBe(true);
     expect((await b!.c.post(`/api/groups/${g.id}/tavern/bets`, { question: "Raid fini avant 23 h ?", closesAt: soon() })).json().status).toBe("open");
+  });
+});
+
+describe("pg", () => {
+  it("aucune requête simultanée sur un même client pendant les achats (transactions)", async () => {
+    await new Promise(r => setTimeout(r, 50)); // les avertissements de Node partent au tour suivant
+    expect(pgWarnings).toEqual([]);
   });
 });

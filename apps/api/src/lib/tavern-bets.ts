@@ -176,10 +176,14 @@ export async function tradeBet(db: Db, groupId: string, userId: string, betId: s
   });
 }
 
+/** Fermer, trancher, annuler : un bookmaker qui a des parts dans le pari ne le gère pas (un autre bookmaker le fait). */
 async function manage(db: Db, groupId: string, userId: string, betId: string, fn: (tx: Tx, b: BetRecord) => Promise<void>) {
   return db.transaction(async tx => {
     if (!await isBookmaker(tx, groupId, userId)) throw forbidden(N("Réservé aux bookmakers de la guilde."));
-    await fn(tx, await betOf(tx, groupId, betId, true));
+    const b = await betOf(tx, groupId, betId, true);
+    const [mine] = await tx.select({ id: tavernBetTrades.id }).from(tavernBetTrades).where(and(eq(tavernBetTrades.betId, betId), eq(tavernBetTrades.userId, userId))).limit(1);
+    if (mine) throw conflict(N("Tu as parié sur ce pari : un autre bookmaker doit le fermer, le trancher ou l'annuler."));
+    await fn(tx, b);
   });
 }
 

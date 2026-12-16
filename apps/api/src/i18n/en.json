@@ -488,5 +488,6 @@
  "Tu n'as pas assez de jetons.": "You don't have enough tokens.",
  "Tu n'as pas autant de parts.": "You don't have that many shares.",
  "Ce pari n'est pas ouvert.": "This bet is not open.",
- "Ferme le pari avant de le trancher.": "Close the bet before settling it."
+ "Ferme le pari avant de le trancher.": "Close the bet before settling it.",
+ "Tu as parié sur ce pari : un autre bookmaker doit le fermer, le trancher ou l'annuler.": "You bet on this bet: another bookmaker has to close, settle or cancel it."
 }

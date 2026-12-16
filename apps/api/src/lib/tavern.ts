@@ -75,12 +75,11 @@ export async function balances(db: Tx, groupId: string, now: Date, seasonNumber?
   const seasons = await seasonsOf(db, groupId);
   const season = seasonNumber === undefined ? seasons.at(-1) : seasons.find(s => s.number === seasonNumber);
   if (!season) return out;
-  const [members, toggles, duels] = await Promise.all([
-    db.select({ userId: groupMembers.userId, joinedAt: groupMembers.joinedAt }).from(groupMembers).where(eq(groupMembers.groupId, groupId)),
-    db.select({ at: tavernToggles.at, enabled: tavernToggles.enabled }).from(tavernToggles).where(eq(tavernToggles.groupId, groupId)).orderBy(asc(tavernToggles.at)),
-    db.select({ w: tavernDuels.winnerUserId, l: tavernDuels.loserUserId, stake: tavernDuels.stake }).from(tavernDuels)
-      .where(and(eq(tavernDuels.seasonId, season.id), eq(tavernDuels.status, "counted"))),
-  ]);
+  // L'une après l'autre : balances() tourne aussi dans une transaction (achat d'un pari), où un seul client sert toutes les requêtes
+  const members = await db.select({ userId: groupMembers.userId, joinedAt: groupMembers.joinedAt }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
+  const toggles = await db.select({ at: tavernToggles.at, enabled: tavernToggles.enabled }).from(tavernToggles).where(eq(tavernToggles.groupId, groupId)).orderBy(asc(tavernToggles.at));
+  const duels = await db.select({ w: tavernDuels.winnerUserId, l: tavernDuels.loserUserId, stake: tavernDuels.stake }).from(tavernDuels)
+    .where(and(eq(tavernDuels.seasonId, season.id), eq(tavernDuels.status, "counted")));
   const to = season.endedAt && season.endedAt < now ? season.endedAt : now;
   for (const m of members) {
     const from = m.joinedAt > season.startedAt ? m.joinedAt : season.startedAt;

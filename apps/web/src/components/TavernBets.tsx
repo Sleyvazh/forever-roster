@@ -44,6 +44,8 @@ const hm = (iso: string) => new Date(iso).toLocaleTimeString(dateLocale(), { hou
 const when = (iso: string) => `${dayMonth(iso)} ${hm(iso)}`;
 const bookOf = (b: BetRow): BetBook => ({ yes: b.shares.yes, no: b.shares.no, startPct: b.startPct });
 const sideLabel = (s: BetSide) => (s === "yes" ? t("OUI") : t("NON"));
+/** « 1 jeton », « 0 jeton », « 1 240 jetons ». */
+const jetons = (n: number) => tn(n, "{n} jeton", "{n} jetons", { n: num(n) });
 /** Valeur d'un champ datetime-local (heure de l'appareil). */
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
 
@@ -184,6 +186,8 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
     void guard(async () => { await post(`/groups/${groupId}/tavern/bets/${b.id}/trade`, { action: "buy", side, amount: n }); await onDone(); });
   };
   const proposal = b.status === "proposed";
+  // Un bookmaker qui a parié ne gère pas ce pari (refusé par le site) : pas de menu « … » pour lui
+  const traded = b.recent.some(r => r.who.userId === myId) || b.mine.yes > 0 || b.mine.no > 0 || b.mine.paid !== 0;
   const mineAny = b.mine.yes > 0 || b.mine.no > 0;
   const delta = b.mine.value - b.mine.paid;
   return (
@@ -199,7 +203,7 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
           </div>
           {b.excluded.length > 0 && <div className="pm-sub"><span>{tx("Ne parient pas : {who}", { who: <>{b.excluded.map((w, i) => <span key={w.userId}>{i > 0 && ", "}<CharName name={w.name} cls={w.cls} /></span>)}</> })}</span></div>}
         </div>
-        {canManage && !proposal && (b.status === "open" || b.status === "closed") && (
+        {canManage && !proposal && !traded && (b.status === "open" || b.status === "closed") && (
           <RowMenu label={t("Gérer le pari")}>{close => <>
             {b.status === "open" && <button type="button" role="menuitem" onClick={() => { close(); onAsk("close"); }}>{t("Fermer maintenant")}</button>}
             {b.status === "closed" && <button type="button" role="menuitem" onClick={() => { close(); onAsk("resolve-yes"); }}>{t("Trancher : OUI")}</button>}
@@ -221,7 +225,7 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
           <div className={`pm-side n${b.outcome === "no" ? " won" : ""}`}><span className="k">{t("NON")}</span><span className="p">{price(1 - yesNow)}</span><span className="c">{t("jeton la part · {p} %", { p: 100 - pct(yesNow) })}</span></div>
         </div>
         <Chart history={b.history} />
-        <div className="pm-sub"><span>{tx("Pot : {n} jetons", { n: <b className="num">{num(b.pot)}</b> })}</span><span aria-hidden="true">·</span><span>{tn(b.bettors, "{n} parieur", "{n} parieurs")}</span><span aria-hidden="true">·</span><span>{t("Prix de OUI depuis l'ouverture ({when})", { when: when(b.createdAt) })}</span></div>
+        <div className="pm-sub"><span>{tx("Pot : {n}", { n: <b className="num">{jetons(b.pot)}</b> })}</span><span aria-hidden="true">·</span><span>{tn(b.bettors, "{n} parieur", "{n} parieurs")}</span><span aria-hidden="true">·</span><span>{t("Prix de OUI depuis l'ouverture ({when})", { when: when(b.createdAt) })}</span></div>
 
         {b.status === "open" && (b.canTrade ? (
           <form className="pm-buy" onSubmit={buy}>
@@ -235,21 +239,22 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
               <button type="submit" className="btn primary" disabled={!est || est.cost > balance}>{t("Acheter")}</button>
             </div>
             <p className="pm-sum" style={{ margin: 0 }}>{!est ? t("Pas assez pour une part.")
-              : est.cost > balance ? t("Tu n'as que {n} jetons.", { n: num(balance) })
-              : tx("Environ {n} parts {side} pour {cost} jetons (prix moyen {avg}). Si {side} gagne : {n} jetons. Le prix de {side} passerait à {next}.", {
-                n: <b>{num(est.shares)}</b>, side: sideLabel(side), cost: <b>{num(est.cost)}</b>, avg: price(est.cost / est.shares),
+              : est.cost > balance ? tn(balance, "Tu n'as que {n} jeton.", "Tu n'as que {n} jetons.", { n: num(balance) })
+              : tx("Environ {parts} pour {cost} (prix moyen {avg}). Si {side} gagne : {gain}. Le prix de {side} passerait à {next}.", {
+                parts: <b>{tn(est.shares, "{n} part {side}", "{n} parts {side}", { n: num(est.shares), side: sideLabel(side) })}</b>,
+                side: sideLabel(side), cost: <b>{jetons(est.cost)}</b>, gain: <b>{jetons(est.shares)}</b>, avg: price(est.cost / est.shares),
                 next: price(side === "yes" ? betPrice(nextBook!) : 1 - betPrice(nextBook!)),
               })}</p>
           </form>
         ) : <p className="tv-mut">{b.why === "creator" ? t("Tu as ouvert ce pari : tu ne peux pas parier dessus.") : b.why === "excluded" ? t("Tu es concerné par ce pari : tu ne peux pas parier dessus.") : null}</p>)}
-        {b.status === "closed" && <p className="tv-mut">{canManage ? t("Achats fermés : tranche le résultat avec « Gérer ».") : t("Achats fermés : le bookmaker va trancher.")}</p>}
+        {b.status === "closed" && <p className="tv-mut">{canManage && !traded ? t("Achats fermés : tranche le résultat dans le menu « … ».") : t("Achats fermés : le bookmaker va trancher.")}</p>}
         {b.status === "cancelled" && <p className="tv-mut">{t("Pari annulé : tout le monde a été remboursé.")}</p>}
 
         {mineAny && (
           <div className="pm-mine">
-            <span>{tx("Tes parts : {parts}, payées {paid} jetons · {value}", {
+            <span>{tx("Tes parts : {parts}, payées {paid} · {value}", {
               parts: <b>{[b.mine.yes > 0 && `${num(b.mine.yes)} ${t("OUI")}`, b.mine.no > 0 && `${num(b.mine.no)} ${t("NON")}`].filter(Boolean).join(" + ")}</b>,
-              paid: num(b.mine.paid),
+              paid: jetons(b.mine.paid),
               value: b.status === "resolved" ? t("rapportent {n}", { n: num(b.mine.value) }) : b.status === "cancelled" ? t("remboursées") : t("valent {n} aujourd'hui", { n: num(b.mine.value) }),
             })} {b.status !== "cancelled" && <span className={delta >= 0 ? "pm-up" : "pm-down"}>({delta >= 0 ? "+" : "−"}{num(Math.abs(delta))})</span>}</span>
             {b.status === "open" && <button type="button" className="btn sm" onClick={onSell}>{t("Revendre…")}</button>}
@@ -278,7 +283,7 @@ function SellDialog({ b, onClose, onSell }: { b: BetDetail; onClose: () => void;
       )}
       <div className="fld"><label htmlFor="pm-sell-n">{t("Parts {side} à revendre (tu en as {n})", { side: sideLabel(side), n: num(own) })}</label>
         <input id="pm-sell-n" type="number" min={1} max={own} step={1} value={count} onChange={e => setCount(e.target.value)} /></div>
-      <p className="tv-mut">{n >= 1 ? t("Tu recevrais {n} jetons au prix du moment.", { n: num(got) }) : t("Choisis au moins une part.")}</p>
+      <p className="tv-mut">{n >= 1 ? tn(got, "Tu recevrais {n} jeton au prix du moment.", "Tu recevrais {n} jetons au prix du moment.", { n: num(got) }) : t("Choisis au moins une part.")}</p>
       <div className="row tv-ask-b">
         <button type="button" className="btn sm" onClick={onClose}>{t("Retour")}</button>
         <button type="button" className="btn primary sm" disabled={n < 1} onClick={() => onSell(side, n)}>{t("Revendre")}</button>
