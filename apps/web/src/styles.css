@@ -3268,3 +3268,4 @@ p.rp-meta { margin: 0; color: var(--ink); }
   .pg-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) { .pg-kpis { grid-template-columns: 1fr; } }
+.pm-two.pg-one { grid-template-columns: 1fr; }

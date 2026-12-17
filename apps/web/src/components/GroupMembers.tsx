@@ -96,8 +96,9 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
       <tbody>{list.map(m => {
         const main = mainOf.get(m.userId);
         const rights = siteRights(myRole, myId, m);
-        const can = { ...rights, banker: !!bankers && rights.banker, bookmaker: tavernOn && rights.bookmaker, cashier: tavernOn && rights.cashier };
-        const isCashier = tavernOn && cashierId === m.userId;
+        // Caissier : même Taverne coupée, la caisse continue (relecture finale du 17/12)
+        const isCashier = cashierId === m.userId;
+        const can = { ...rights, banker: !!bankers && rights.banker, bookmaker: tavernOn && rights.bookmaker, cashier: (tavernOn || isCashier || !!cashierId) && rights.cashier };
         const asking = confirm?.userId === m.userId ? confirm.action : null;
         return (
         <tr key={m.userId} className={[sheet === m.userId ? "ps-sel" : "", m.userId === myId ? "me" : ""].filter(Boolean).join(" ") || undefined}>

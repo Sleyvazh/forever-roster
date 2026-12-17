@@ -112,5 +112,18 @@ test("Paris en or : caissière, dépôt, mise, retrait payé", async ({ browser 
     await expect(kae.getByText("Aucun retrait à payer.")).toBeVisible();
     await expect(kae.locator(".pg-kpi.main")).toContainText("150 po");
   });
+
+  await test.step("Taverne coupée : Tiblou voit toujours son or, la caissière garde l'accès à la Caisse", async () => {
+    await off.goto(`/groups/${group}/admin?section=addon`);
+    await off.getByRole("radio", { name: /^Coupée/ }).click();
+    await expect(off.getByRole("radio", { name: /^Coupée/ })).toBeChecked();
+    await tib.goto(`/groups/${group}/membres/taverne`);
+    await expect(tib.getByText("La Taverne est coupée par la guilde.")).toBeVisible();
+    await expect(tib.locator(".pg-wallet-card .tv-sol")).toContainText("125");
+    await expect(tib.getByRole("button", { name: "Retirer…" })).toBeEnabled();
+    await kae.goto(`/groups/${group}/membres/taverne`);
+    await kae.locator(".pg-wallet-card").getByRole("link", { name: /Caisse/ }).click();
+    await expect(kae.locator(".pg-kpi.main")).toContainText("150 po");
+  });
   await db.end();
 });

@@ -6,7 +6,7 @@ import { membership } from "./groups";
 import { badRequest, conflict, forbidden, notFound } from "./http";
 import { N } from "./i18n";
 import { balances, representatives, type Tx } from "./tavern";
-import { cashierOf, goldLock, goldWallets, myGold } from "./tavern-gold";
+import { cashierOf, goldLock, goldWallets, myGold, poolStakesOf } from "./tavern-gold";
 
 /**
  * Paris de la Taverne (16/12/2026, premier essai). Le pari appartient à la saison ouverte à sa création ; les jetons sont
@@ -39,7 +39,7 @@ export interface BetDetail extends BetRow {
   history: { at: string; price: number }[];
   recent: { who: Who; side: BetSide; shares: number; cost: number; at: string }[];
 }
-export interface GoldInfo { available: number; engaged: number; maxStake: number; cashier: Who | null; requested: { id: string; amount: number } | null }
+export interface GoldInfo { available: number; engaged: number; maxStake: number; maxBalance: number; cashier: Who | null; requested: { id: string; amount: number } | null }
 export interface BetsPage { enabled: boolean; canManage: boolean; balance: number; gold: GoldInfo | null; bets: BetRow[] }
 
 export type BetRecord = typeof tavernBets.$inferSelect;
@@ -306,7 +306,7 @@ export function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>
     const pool = poolOf(trades);
     const ifSide = (side: BetSide, mine: number) => (mine && pool[side] ? Math.floor(mine * pool.pot / pool[side]) : 0);
     const won = b.status === "resolved" && b.outcome
-      ? poolPayouts(trades.filter(t => t.userId).map(t => ({ userId: t.userId!, side: t.side, amount: t.cost })), b.outcome).payouts.get(userId) ?? 0
+      ? poolPayouts(poolStakesOf(trades), b.outcome).payouts.get(userId) ?? 0
       : b.status === "cancelled" ? paid : null;
     return {
       ...base, pool, price: poolShare(pool), shares: { yes: pool.yes, no: pool.no },
@@ -344,7 +344,7 @@ export async function betsPage(db: Db, groupId: string, userId: string, now = ne
   const { trades, who, raidOf } = await load(db, groupId, bets);
   const balance = (await balances(db, groupId, now)).get(userId)?.balance ?? 0;
   const mg = await myGold(db, groupId, userId);
-  const gold: GoldInfo = { available: mg.available, engaged: mg.engaged, maxStake: mg.limits.maxStake, cashier: mg.cashier, requested: mg.requested };
+  const gold: GoldInfo = { available: mg.available, engaged: mg.engaged, maxStake: mg.limits.maxStake, maxBalance: mg.limits.maxBalance, cashier: mg.cashier, requested: mg.requested };
   return { enabled: true, canManage, balance, gold, bets: bets.map(b => rowOf(b, trades.filter(t => t.betId === b.id), who, raidOf(b.raidId), userId, now)) };
 }
 

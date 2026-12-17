@@ -4,7 +4,7 @@ import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
 import { parse } from "../lib/http";
 import { currentUser, requireAuth } from "../lib/session";
-import { caisse, cancelDeposit, cancelWithdrawal, deposit, myGold, payWithdrawal, requestWithdrawal, setLimits } from "../lib/tavern-gold";
+import { caisse, cancelDeposit, cancelWithdrawal, deposit, myGold, payDirect, payWithdrawal, requestWithdrawal, setLimits } from "../lib/tavern-gold";
 
 /** Caisse en or des paris (17/12/2026) : mon or, la page Caisse, dépôts, retraits, plafonds. Voir lib/tavern-gold.ts. */
 
@@ -55,6 +55,15 @@ export async function tavernGoldRoutes(app: FastifyInstance) {
     await payWithdrawal(db, p.id, currentUser(req).id, p.moveId);
     changed(p.id);
     return { ok: true };
+  });
+
+  /** Le caissier rend l'or d'un joueur sans demande (ancien membre compris). */
+  app.post("/:id/tavern/gold/withdrawals/direct", async req => {
+    const { id } = parse(gid, req.params);
+    const body = parse(z.object({ userId: z.uuid(), amount }), req.body);
+    const r = await payDirect(db, id, currentUser(req).id, body.userId, body.amount);
+    changed(id);
+    return r;
   });
 
   app.put("/:id/tavern/gold/limits", async req => {

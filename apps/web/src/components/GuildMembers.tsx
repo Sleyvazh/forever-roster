@@ -570,7 +570,7 @@ function Players({ groupId, data, members, myRole, myId, guard, openDialog }: {
             if (m && can.role && m.role === "officer") item("mem", t("Repasser membre"), () => void setRole(m, "member"));
             if (m && can.banker) item("bq", m.banker ? t("Retirer banquier") : t("Nommer banquier"), () => void setBanker(m, !m.banker));
             if (m && tavernOn && can.bookmaker) item("bk", m.bookmaker ? t("Retirer bookmaker") : t("Nommer bookmaker"), () => void setBookmaker(m, !m.bookmaker));
-            if (m && tavernOn && can.cashier) item("cs", cashierId === m.userId ? t("Retirer le rôle de caissier") : t("Nommer caissier"), () => void setCashier(m, cashierId !== m.userId));
+            if (m && (tavernOn || !!cashierId) && can.cashier) item("cs", cashierId === m.userId ? t("Retirer le rôle de caissier") : t("Nommer caissier"), () => void setCashier(m, cashierId !== m.userId));
             if (m && can.role) item("own", t("Transférer la propriété…"), () => setAsk({ userId: m.userId, action: "owner" }));
             if (m && can.remove) item("rm", ph ? t("Supprimer ce compte sans connexion…") : t("Retirer de la guilde…"), () => setAsk({ userId: m.userId, action: "remove" }), true);
             return out;

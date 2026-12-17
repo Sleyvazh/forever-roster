@@ -524,5 +524,7 @@
  "Ce pari se joue en or : mise un montant en po.": "This bet is played in gold: stake an amount in gold.",
  "La mise doit être en po entières, au moins 1 po.": "The stake must be in whole gold, at least 1 g.",
  "Ce pari se joue en jetons.": "This bet is played in tokens.",
- "Au plus {max} po par pari : il te reste {left} po sur celui-ci.": "At most {max} g per bet: you have {left} g left on this one."
+ "Au plus {max} po par pari : il te reste {left} po sur celui-ci.": "At most {max} g per bet: you have {left} g left on this one.",
+ "Ce joueur n'a pas assez d'or disponible.": "This player doesn't have enough available gold.",
+ "Ce joueur a encore de l'or à la caisse : le caissier doit d'abord le lui rendre.": "This player still has gold in the cash box: the cashier must give it back first."
 }

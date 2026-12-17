@@ -33,7 +33,9 @@ export function goldText(copper: number, approx = false) {
 }
 const hm = (iso: string) => new Date(iso).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
 const when = (iso: string) => `${dayMonth(iso)} ${hm(iso)}`;
-export const goldKeys = (groupId: string) => [["gold-caisse", groupId], ["bets", groupId], ["group", groupId]] as const;
+export const goldKeys = (groupId: string) => [["gold-caisse", groupId], ["gold", groupId], ["bets", groupId], ["group", groupId]] as const;
+/** Un compte supprimé garde sa place dans les comptes, sans nom (userId vide). */
+const WhoName = ({ w }: { w: Who }) => (w.userId ? <CharName name={w.name} cls={w.cls} /> : <i>{t("compte supprimé")}</i>);
 
 export function TavernCaisse({ groupId, members, guard }: { groupId: string; members: Member[]; guard: Guard }) {
   const qc = useQueryClient();
@@ -79,7 +81,7 @@ export function TavernCaisse({ groupId, members, guard }: { groupId: string; mem
               <ul className="pg-todo">
                 {d.requests.map(r => (
                   <li key={r.id}>
-                    <span className="w"><span><CharName name={r.who.name} cls={r.who.cls} /> · <b className="pg-gold">{goldText(r.amount)}</b></span>
+                    <span className="w"><span><WhoName w={r.who} /> · <b className="pg-gold">{goldText(r.amount)}</b></span>
                       <small>{t("demandé le {when} · à envoyer par courrier ou par échange", { when: when(r.at) })}</small></span>
                     {d.canAct && <button type="button" className="btn primary sm" onClick={() => void act(() => post(`/groups/${groupId}/tavern/gold/withdrawals/${r.id}/paid`, {}))}>{t("Payé")}</button>}
                   </li>
@@ -89,6 +91,7 @@ export function TavernCaisse({ groupId, members, guard }: { groupId: string; mem
             {d.canAct && d.requests.length > 0 && <p className="pg-hint" style={{ marginTop: 8 }}>{t("Marque « Payé » seulement une fois l'or envoyé. Jusque-là, la somme reste bloquée chez le joueur.")}</p>}
           </section>
           {d.canAct && <Deposit groupId={groupId} members={members} act={act} />}
+          {d.canAct && <PayBack groupId={groupId} wallets={d.wallets} act={act} />}
           <section className="tv-card"><h3>{t("Journal de la caisse")}</h3>
             {d.log.length ? (
               <ul className="pg-log">
@@ -106,7 +109,7 @@ export function TavernCaisse({ groupId, members, guard }: { groupId: string; mem
                 <thead><tr><th>{t("Joueur")}</th><th className="n">{t("Disponible")}</th><th className="n">{t("Engagé")}</th><th className="n">{t("Déposé en tout")}</th></tr></thead>
                 <tbody>{d.wallets.map(w => (
                   <tr key={w.who.userId}>
-                    <td><CharName name={w.who.name} cls={w.who.cls} />{names.get(w.who.userId) && names.get(w.who.userId) !== w.who.name && <span className="pg-hint"> · {names.get(w.who.userId)}</span>}
+                    <td><WhoName w={w.who} />{names.get(w.who.userId) && names.get(w.who.userId) !== w.who.name && <span className="pg-hint"> · {names.get(w.who.userId)}</span>}
                       {w.former && <span className="tag">{t("ancien membre")}</span>}</td>
                     <td className="n">{goldText(w.available)}{w.requested > 0 && <small className="pg-hint"> {t("(+ {n} demandés)", { n: goldText(w.requested) })}</small>}</td>
                     <td className="n">{goldText(w.engaged)}</td>
@@ -127,9 +130,9 @@ export function TavernCaisse({ groupId, members, guard }: { groupId: string; mem
 function logText(l: CaisseLog) {
   const side = (s: BetSide | null) => (s === "yes" ? t("OUI") : t("NON"));
   switch (l.kind) {
-    case "deposit": return tx("{amount} · dépôt de {who}", { amount: <span className="pg-in">+{goldText(l.amount)}</span>, who: <CharName name={l.who.name} cls={l.who.cls} /> });
-    case "deposit_cancelled": return tx("Dépôt de {who} annulé ({amount})", { who: <CharName name={l.who.name} cls={l.who.cls} />, amount: goldText(l.amount) });
-    case "withdrawal_paid": return tx("{amount} · retrait payé à {who}", { amount: <span className="pg-out">−{goldText(l.amount)}</span>, who: <CharName name={l.who.name} cls={l.who.cls} /> });
+    case "deposit": return tx("{amount} · dépôt de {who}", { amount: <span className="pg-in">+{goldText(l.amount)}</span>, who: <WhoName w={l.who} /> });
+    case "deposit_cancelled": return tx("Dépôt de {who} annulé ({amount})", { who: <WhoName w={l.who} />, amount: goldText(l.amount) });
+    case "withdrawal_paid": return tx("{amount} · retrait payé à {who}", { amount: <span className="pg-out">−{goldText(l.amount)}</span>, who: <WhoName w={l.who} /> });
     case "bet_resolved": return l.refunded
       ? t("« {q} » tranché {side} : personne de ce côté, chacun a récupéré sa mise", { q: l.question, side: side(l.outcome) })
       : tn(l.winners, "« {q} » tranché {side} : {n} gagnant reçoit {pot}", "« {q} » tranché {side} : {n} gagnants se partagent {pot}", { q: l.question, side: side(l.outcome), pot: goldText(l.pot) });
@@ -142,10 +145,14 @@ function Deposit({ groupId, members, act }: { groupId: string; members: Member[]
   const [who, setWho] = useState("");
   const [g, setG] = useState("");
   const [s, setS] = useState("");
+  const [busy, setBusy] = useState(false);
   const amount = Math.floor(Number(g || 0)) * GOLD.copperPerGold + Math.floor(Number(s || 0)) * 100;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void act(async () => { await post(`/groups/${groupId}/tavern/gold/deposits`, { userId: who, amount }); setG(""); setS(""); });
+    if (busy) return;
+    // Un double clic ne crédite pas deux fois (relecture finale du 17/12)
+    setBusy(true);
+    void act(async () => { await post(`/groups/${groupId}/tavern/gold/deposits`, { userId: who, amount }); setG(""); setS(""); }).finally(() => setBusy(false));
   };
   return (
     <section className="tv-card"><h3>{t("Noter un dépôt")}</h3>
@@ -160,9 +167,43 @@ function Deposit({ groupId, members, act }: { groupId: string; members: Member[]
             <input id="pg-dep-g" type="number" min={0} step={1} value={g} onChange={e => setG(e.target.value)} style={{ width: 110 }} /></div>
           <div className="fld"><label htmlFor="pg-dep-s">{t("Pièces d'argent (pa)")}</label>
             <input id="pg-dep-s" type="number" min={0} max={99} step={1} value={s} onChange={e => setS(e.target.value)} style={{ width: 90 }} /></div>
-          <button type="submit" className="btn primary" disabled={!who || amount < 100}>{t("Noter le dépôt")}</button>
+          <button type="submit" className="btn primary" disabled={busy || !who || amount < 100}>{t("Noter le dépôt")}</button>
         </div>
         <p className="pg-hint">{t("Seulement quand l'or est dans ton sac. Le joueur le voit tout de suite dans « Ton or » ; une erreur se corrige par « Annuler » dans le journal.")}</p>
+      </form>
+    </section>
+  );
+}
+
+/** Rendre de l'or sans demande : un joueur qui a quitté la guilde n'en fait plus (relecture finale du 17/12). */
+function PayBack({ groupId, wallets, act }: { groupId: string; wallets: CaissePage["wallets"]; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const list = wallets.filter(w => w.who.userId && w.available >= GOLD.copperPerGold);
+  const [who, setWho] = useState("");
+  const [g, setG] = useState("");
+  const [busy, setBusy] = useState(false);
+  const w = list.find(x => x.who.userId === who);
+  const n = Math.floor(Number(g || 0));
+  if (!list.length) return null;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    void act(async () => { await post(`/groups/${groupId}/tavern/gold/withdrawals/direct`, { userId: who, amount: n * GOLD.copperPerGold }); setG(""); }).finally(() => setBusy(false));
+  };
+  return (
+    <section className="tv-card"><h3>{t("Rendre de l'or")}</h3>
+      <form className="pg-form" onSubmit={submit}>
+        <div className="row">
+          <div className="fld"><label htmlFor="pg-pb-who">{t("Joueur")}</label>
+            <select id="pg-pb-who" required value={who} onChange={e => setWho(e.target.value)}>
+              <option value="">{t("Choisir…")}</option>
+              {list.map(x => <option key={x.who.userId} value={x.who.userId}>{x.former ? t("{name} (ancien membre)", { name: x.who.name }) : x.who.name}</option>)}
+            </select></div>
+          <div className="fld"><label htmlFor="pg-pb-g">{t("Pièces d'or rendues (po)")}</label>
+            <input id="pg-pb-g" type="number" min={1} max={w ? Math.floor(w.available / GOLD.copperPerGold) : undefined} step={1} value={g} onChange={e => setG(e.target.value)} style={{ width: 110 }} /></div>
+          <button type="submit" className="btn" disabled={busy || !w || n < 1 || n * GOLD.copperPerGold > w.available}>{t("Noter le retrait payé")}</button>
+        </div>
+        <p className="pg-hint">{t("Quand tu as rendu de l'or en jeu sans demande : un joueur qui a quitté la guilde, par exemple.")}</p>
       </form>
     </section>
   );

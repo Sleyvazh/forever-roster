@@ -24,9 +24,21 @@ export async function goldLock(tx: Pick<Db, "execute">, groupId: string, userId:
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`gold:${groupId}:${userId}`}))`);
 }
 
+/**
+ * Compte supprimé (relecture finale du 17/12) : ses lignes restent, sans joueur (user_id NULL). Elles gardent leur place
+ * dans les comptes : ses mises restent dans le pot de chaque pari (une clé par mise : les gains des autres ne bougent
+ * pas), et tout ce qui lui revient va dans un solde « comptes supprimés » (clé DELETED).
+ */
+export const DELETED = "";
+export const stakeKey = (t: { id: string; userId: string | null }) => t.userId ?? `deleted:${t.id}`;
+const walletKey = (k: string) => (k.startsWith("deleted:") ? DELETED : k);
+/** Mises d'un pari pour le pot commun, mises sans joueur comprises. */
+export const poolStakesOf = (trades: { id: string; userId: string | null; side: BetSide; cost: number }[]): PoolStake[] =>
+  trades.map(t => ({ userId: stakeKey(t), side: t.side, amount: t.cost }));
+
 /** Mises en or des paris ouverts ou tranchés de la guilde (les annulés ne comptent pas : chacun est remboursé). */
 export async function goldStakes(db: Tx, groupId: string) {
-  return db.select({ betId: tavernBets.id, userId: tavernBetTrades.userId, side: tavernBetTrades.side, amount: tavernBetTrades.cost, status: tavernBets.status, outcome: tavernBets.outcome })
+  return db.select({ id: tavernBetTrades.id, betId: tavernBets.id, userId: tavernBetTrades.userId, side: tavernBetTrades.side, amount: tavernBetTrades.cost, status: tavernBets.status, outcome: tavernBets.outcome })
     .from(tavernBetTrades).innerJoin(tavernBets, eq(tavernBets.id, tavernBetTrades.betId))
     .where(and(eq(tavernBets.groupId, groupId), eq(tavernBets.currency, "gold"), inArray(tavernBets.status, ["open", "resolved"])));
 }
@@ -41,24 +53,25 @@ export async function goldWallets(db: Tx, groupId: string): Promise<{ wallets: M
   let mustHold = 0, kept = 0;
   const moves = await db.select().from(tavernGoldMoves).where(eq(tavernGoldMoves.groupId, groupId));
   for (const m of moves) {
-    if (m.kind === "deposit" && m.status === "done") { mustHold += m.amount; if (m.userId) { w(m.userId).available += m.amount; w(m.userId).deposited += m.amount; } }
-    if (m.kind === "withdrawal" && m.status === "paid") { mustHold -= m.amount; if (m.userId) w(m.userId).available -= m.amount; }
-    if (m.kind === "withdrawal" && m.status === "requested" && m.userId) { w(m.userId).available -= m.amount; w(m.userId).requested += m.amount; }
+    const u = m.userId ?? DELETED;
+    if (m.kind === "deposit" && m.status === "done") { mustHold += m.amount; w(u).available += m.amount; w(u).deposited += m.amount; }
+    if (m.kind === "withdrawal" && m.status === "paid") { mustHold -= m.amount; w(u).available -= m.amount; }
+    if (m.kind === "withdrawal" && m.status === "requested") { w(u).available -= m.amount; w(u).requested += m.amount; }
   }
   const stakes = await goldStakes(db, groupId);
   const bets = new Map<string, { status: string; outcome: BetSide | null; stakes: PoolStake[] }>();
   for (const s of stakes) {
-    if (!s.userId) continue;
+    const key = stakeKey(s), u = walletKey(key);
     const b = bets.get(s.betId) ?? { status: s.status, outcome: s.outcome, stakes: [] };
-    b.stakes.push({ userId: s.userId, side: s.side, amount: s.amount });
+    b.stakes.push({ userId: key, side: s.side, amount: s.amount });
     bets.set(s.betId, b);
-    w(s.userId).available -= s.amount;
-    if (s.status === "open") w(s.userId).engaged += s.amount;
+    w(u).available -= s.amount;
+    if (s.status === "open") w(u).engaged += s.amount;
   }
   for (const b of bets.values()) {
     if (b.status !== "resolved" || !b.outcome) continue;
     const r = poolPayouts(b.stakes, b.outcome);
-    for (const [u, g] of r.payouts) w(u).available += g;
+    for (const [u, g] of r.payouts) w(walletKey(u)).available += g;
     kept += r.kept;
   }
   return { wallets, kept, mustHold };
@@ -175,6 +188,29 @@ export async function payWithdrawal(db: Db, groupId: string, cashierId: string, 
   });
 }
 
+/**
+ * Le caissier rend de l'or à un joueur sans demande (relecture finale du 17/12) : un ancien membre ne peut plus en faire,
+ * et le caissier doit pouvoir le rembourser. Noté comme un retrait payé.
+ */
+export async function payDirect(db: Db, groupId: string, cashierId: string, userId: string, amount: number, now = new Date()): Promise<{ id: string }> {
+  goldOnly(amount);
+  return db.transaction(async tx => {
+    await requireCashier(tx, groupId, cashierId);
+    await goldLock(tx, groupId, userId);
+    const mine = (await goldWallets(tx, groupId)).wallets.get(userId) ?? EMPTY();
+    if (mine.available < amount) throw conflict(N("Ce joueur n'a pas assez d'or disponible."));
+    const [row] = await tx.insert(tavernGoldMoves).values({ groupId, userId, kind: "withdrawal", amount, status: "paid", byUserId: cashierId, at: now, settledAt: now, settledBy: cashierId })
+      .returning({ id: tavernGoldMoves.id });
+    return { id: row!.id };
+  });
+}
+
+/** Un compte sans connexion qui a encore de l'or à la caisse ne se supprime pas (son or serait perdu pour lui). */
+export async function refuseIfGold(db: Tx, groupId: string, userId: string) {
+  const w = (await goldWallets(db, groupId)).wallets.get(userId);
+  if (w && (w.available || w.engaged || w.requested)) throw conflict(N("Ce joueur a encore de l'or à la caisse : le caissier doit d'abord le lui rendre."));
+}
+
 /** Plafonds réglés par le caissier : de 1 à 10 000 po, en po entières. */
 export async function setLimits(db: Db, groupId: string, cashierId: string, l: GoldLimits, _now = new Date()) {
   const ok = (v: number) => Number.isInteger(v) && v >= GOLD.settingMin && v <= GOLD.settingMax && v % GOLD.copperPerGold === 0;
@@ -224,15 +260,16 @@ export async function caisse(db: Db, groupId: string, viewerId: string, _now = n
   const finished = await db.select().from(tavernBets)
     .where(and(eq(tavernBets.groupId, groupId), eq(tavernBets.currency, "gold"), inArray(tavernBets.status, ["resolved", "cancelled"])))
     .orderBy(desc(tavernBets.resolvedAt)).limit(30);
-  const stakes = finished.length ? await db.select({ betId: tavernBetTrades.betId, userId: tavernBetTrades.userId, side: tavernBetTrades.side, amount: tavernBetTrades.cost })
+  const stakes = finished.length ? await db.select({ id: tavernBetTrades.id, betId: tavernBetTrades.betId, userId: tavernBetTrades.userId, side: tavernBetTrades.side, cost: tavernBetTrades.cost })
     .from(tavernBetTrades).where(inArray(tavernBetTrades.betId, finished.map(b => b.id))) : [];
   const members = new Set((await db.select({ u: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, groupId))).map(m => m.u));
-  const ids = [...new Set([...wallets.keys(), ...moves.map(m => m.userId).filter((x): x is string => !!x), ...(cashierId ? [cashierId] : [])])];
+  const ids = [...new Set([...[...wallets.keys()].filter(k => k !== DELETED), ...moves.map(m => m.userId).filter((x): x is string => !!x), ...(cashierId ? [cashierId] : [])])];
   const who = await whoOf(db, groupId, ids);
-  const W = (id: string | null): Who => (id && who.get(id)) || { userId: id ?? "", name: "?", cls: "" };
+  // Compte supprimé : userId vide, le site l'écrit « compte supprimé »
+  const W = (id: string | null): Who => (id && who.get(id)) || { userId: "", name: "", cls: "" };
 
   const list = [...wallets.entries()]
-    .map(([u, x]) => ({ who: W(u), ...x, former: !members.has(u) }))
+    .map(([u, x]) => ({ who: W(u === DELETED ? null : u), ...x, former: !members.has(u) }))
     .filter(x => x.deposited > 0 || x.available !== 0 || x.engaged > 0 || x.requested > 0)
     .sort((a, b) => (b.available + b.engaged) - (a.available + a.engaged) || a.who.name.localeCompare(b.who.name));
   const sum = (k: "available" | "engaged" | "requested") => [...wallets.values()].reduce((a, x) => a + x[k], 0);
@@ -248,7 +285,7 @@ export async function caisse(db: Db, groupId: string, viewerId: string, _now = n
       log.push({ kind: "withdrawal_paid", at: (m.settledAt ?? m.at).toISOString(), moveId: m.id, who: W(m.userId), amount: m.amount, canCancel: false });
   }
   for (const b of finished) {
-    const st = stakes.filter(s => s.betId === b.id && s.userId).map(s => ({ userId: s.userId!, side: s.side, amount: s.amount }));
+    const st = poolStakesOf(stakes.filter(s => s.betId === b.id));
     const pot = st.reduce((a, s) => a + s.amount, 0);
     const r = b.status === "resolved" && b.outcome ? poolPayouts(st, b.outcome) : null;
     log.push({ kind: b.status === "resolved" ? "bet_resolved" : "bet_cancelled", at: (b.resolvedAt ?? b.createdAt).toISOString(), betId: b.id, question: b.question,

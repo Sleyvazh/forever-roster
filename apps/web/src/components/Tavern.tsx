@@ -10,7 +10,7 @@ import type { Member } from "../api";
 import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
 import { Modal } from "./Dialog";
-import { TavernBets } from "./TavernBets";
+import { TavernBets, TavernGoldOff } from "./TavernBets";
 import { TavernCaisse } from "./TavernCaisse";
 
 /** Mini-jeu affiché dans la Taverne : death roll (classement, duels) ou paris. */
@@ -82,10 +82,12 @@ export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", memb
   // La caisse en or reste ouverte même Taverne coupée : chacun doit pouvoir récupérer son or (17/12/2026)
   const caisse = <TavernCaisse groupId={groupId} members={members} guard={guard} />;
   if (mode === "caisse" && (!enabled || q.data?.enabled === false || q.isError)) return caisse;
-  if (!enabled) return <p className="hint tv-off">{t("La Taverne est coupée par la guilde.")}</p>;
+  // Taverne coupée : la caisse en or continue (relecture finale du 17/12)
+  const off = <div className="stack"><p className="hint tv-off">{t("La Taverne est coupée par la guilde.")}</p><TavernGoldOff groupId={groupId} guard={guard} officer={officer} myId={myId} /></div>;
+  if (!enabled) return off;
   const d = q.data;
   if (!d) return <p className="hint">{q.isError ? t("Action impossible.") : t("Chargement…")}</p>;
-  if (!d.enabled || d.season === null) return <p className="hint tv-off">{t("La Taverne est coupée par la guilde.")}</p>;
+  if (!d.enabled || d.season === null) return off;
   const season = d.seasons.find(s => s.number === d.season);
   const last = d.seasons.at(-1)?.number ?? d.season;
   const s = d.stats;

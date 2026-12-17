@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auditEvents, tavernBets, users } from "../src/db/schema";
 import { balances, newSeason, setTavern } from "../src/lib/tavern";
 import { approveBet, betsPage, cancelBet, closeBet, createBet, resolveBet, tradeBet } from "../src/lib/tavern-bets";
-import { cancelDeposit, cancelWithdrawal, caisse, deposit, goldWallets, myGold, payWithdrawal, requestWithdrawal, setLimits } from "../src/lib/tavern-gold";
+import { cancelDeposit, cancelWithdrawal, caisse, deposit, goldWallets, myGold, payDirect, payWithdrawal, requestWithdrawal, setLimits } from "../src/lib/tavern-gold";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /** Paris en or (17/12/2026) : la caisse, le caissier, les dépôts et les retraits. Noms fictifs ; `now` est imposé. */
@@ -257,5 +257,49 @@ describe("paris en or", () => {
     const w = await requestWithdrawal(db(), g.id, a!.id, po(30), at(23));
     await payWithdrawal(db(), g.id, cashier.id, w.id, at(24));
     expect((await wallet(g.id, a!.id)).available).toBe(po(80));
+  });
+});
+
+/* ---------- Relecture finale (17/12/2026) ---------- */
+
+describe("relecture finale", () => {
+  it("un compte supprimé ne change pas les gains des paris tranchés : les comptes tombent juste", async () => {
+    const { g, owner, cashier, players: [a, b] } = await goldGuild("Supprime");
+    await deposit(db(), g.id, cashier.id, a!.id, po(100), at(1));
+    await deposit(db(), g.id, cashier.id, b!.id, po(100), at(1));
+    const { id } = await openGold(g.id, owner.id);
+    await stake(g.id, a!.id, id, "yes", po(100));
+    await stake(g.id, b!.id, id, "no", po(100));
+    await resolveBet(db(), g.id, owner.id, id, "yes", at(61));
+    const w = await requestWithdrawal(db(), g.id, a!.id, po(200), at(62));
+    await payWithdrawal(db(), g.id, cashier.id, w.id, at(63));
+    // Le compte de B disparaît (droit à l'effacement) : ses lignes gardent leur place, sans joueur
+    await db().delete(users).where(eq(users.id, b!.id));
+    expect((await wallet(g.id, a!.id)).available).toBe(0);
+    const page = await caisse(db(), g.id, cashier.id, at(64));
+    const sum = page.wallets.reduce((s, x) => s + x.available + x.engaged + x.requested, 0);
+    expect(page.mustHold).toBe(sum + page.kept);
+    expect(page.mustHold).toBe(0);
+  });
+
+  it("un compte sans connexion qui a encore de l'or ne peut pas être supprimé", async () => {
+    const { g, owner, cashier, players: [a] } = await goldGuild("Fantome");
+    await db().update(users).set({ placeholder: true, discordId: `9${Date.now()}` }).where(eq(users.id, a!.id));
+    await deposit(db(), g.id, cashier.id, a!.id, po(30), at(1));
+    const r = await owner.c.del(`/api/groups/${g.id}/members/${a!.id}`);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe("Ce joueur a encore de l'or à la caisse : le caissier doit d'abord le lui rendre.");
+  });
+
+  it("le caissier rend l'or d'un joueur sans demande, ancien membre compris", async () => {
+    const { g, owner, cashier, players: [a, b] } = await goldGuild("Rendre");
+    await deposit(db(), g.id, cashier.id, b!.id, po(90), at(1));
+    expect((await owner.c.del(`/api/groups/${g.id}/members/${b!.id}`)).statusCode).toBe(200);
+    await expect(payDirect(db(), g.id, a!.id, b!.id, po(90), at(2))).rejects.toMatchObject({ status: 403 });
+    await expect(payDirect(db(), g.id, cashier.id, b!.id, po(91), at(2))).rejects.toMatchObject({ status: 409 });
+    await payDirect(db(), g.id, cashier.id, b!.id, po(90), at(3));
+    const page = await caisse(db(), g.id, cashier.id, at(4));
+    expect(page.mustHold).toBe(0);
+    expect(page.log[0]).toMatchObject({ kind: "withdrawal_paid", amount: po(90) });
   });
 });

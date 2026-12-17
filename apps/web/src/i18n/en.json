@@ -3297,7 +3297,6 @@
  "(+ {n} demandés)": "(+ {n} requested)",
  "Annuler la demande": "Cancel the request",
  "Au plus {max} par pari : il te reste {left} sur celui-ci.": "At most {max} per bet: you have {left} left on this one.",
- "Au plus {n} par pari. Tu peux reprendre ton or disponible quand tu veux avec « Retirer… ».": "At most {n} per bet. You can take back your available gold whenever you like with “Withdraw…”.",
  "Aucun retrait à payer.": "No withdrawals to pay.",
  "Blizzard ne prend pas en charge les jeux d'argent : une perte n'est jamais remboursée par le support.": "Blizzard doesn't support gambling: support never refunds a loss.",
  "Caisse en or": "Gold cash box",
@@ -3398,5 +3397,13 @@
  "a nommé le caissier des paris en or": "named the gold bets cashier",
  "a retiré le caissier des paris en or": "removed the gold bets cashier",
  "a changé les plafonds de la caisse en or": "changed the gold cash box limits",
- "La caisse en or des paris ({n}) disparaîtra avec la guilde : rends l'or aux joueurs avant.": "The gold bets cash box ({n}) will disappear with the guild: give the gold back to the players first."
+ "La caisse en or des paris ({n}) disparaîtra avec la guilde : rends l'or aux joueurs avant.": "The gold bets cash box ({n}) will disappear with the guild: give the gold back to the players first.",
+ "Fin des mises : {when}": "Stakes close: {when}",
+ "Mises fermées le {when}": "Stakes closed {when}",
+ "Ton solde est limité à {bal} et tes mises à {n} par pari. Tu peux reprendre ton or disponible quand tu veux avec « Retirer… ».": "Your balance is capped at {bal} and your stakes at {n} per bet. You can take back your available gold whenever you like with “Withdraw…”.",
+ "Rendre de l'or": "Give gold back",
+ "{name} (ancien membre)": "{name} (former member)",
+ "Pièces d'or rendues (po)": "Gold given back (g)",
+ "Noter le retrait payé": "Note the paid withdrawal",
+ "Quand tu as rendu de l'or en jeu sans demande : un joueur qui a quitté la guilde, par exemple.": "When you gave gold back in game without a request: a player who left the guild, for example."
 }

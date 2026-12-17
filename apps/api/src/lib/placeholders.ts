@@ -1,3 +1,4 @@
+import { refuseIfGold } from "./tavern-gold";
 import { gameName } from "@forever/game-data";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, notExists, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
@@ -351,6 +352,8 @@ export async function attachGuestToMember(db: DbOrTx, groupId: string, discordUs
 export async function removePlaceholder(db: DbOrTx, groupId: string, userId: string, _actor: Actor, now = new Date()): Promise<{ restored: number; fiches: number; deleted: boolean; name: string; discordName: string }> {
   const [peek] = await db.select({ discordId: users.discordId }).from(users).where(and(eq(users.id, userId), eq(users.placeholder, true)));
   if (!peek?.discordId) throw notFound("Ce joueur n'est pas un compte sans connexion de la guilde.");
+  // Paris en or : son or à la caisse lui est d'abord rendu (17/12/2026)
+  await refuseIfGold(db, groupId, userId);
   const done = await db.transaction(async tx => {
     // Même verrou que le lien : un lien et un retrait du même Discord passent l'un après l'autre
     await lockDiscord(tx, peek.discordId!);

@@ -5,7 +5,7 @@ import { discordDeletions, groups, tavernBets, tavernBetTrades, users } from "..
 import { bus } from "./events";
 import { load, rowOf, type BetPool, type BetRecord, type BetStatus } from "./tavern-bets";
 import { representatives } from "./tavern";
-import { cashierOf } from "./tavern-gold";
+import { cashierOf, poolStakesOf } from "./tavern-gold";
 
 /**
  * Paris de la Taverne sur Discord (17/12/2026, conception 2026-12-17-paris-discord-design.md) : la file des messages à
@@ -81,7 +81,7 @@ async function betViews(db: Db, rows: { bet: BetRecord; group: GroupRow }[], ori
     const name = (id: string | null) => (id ? who.get(id)?.name ?? null : null);
     let winners: BetDiscordView["winners"] = null, best: BetDiscordView["best"] = null;
     if (b.status === "resolved" && b.outcome && b.currency === "gold") {
-      const st = trades.filter(t => t.userId).map(t => ({ userId: t.userId!, side: t.side, amount: t.cost }));
+      const st = poolStakesOf(trades);
       const r = poolPayouts(st, b.outcome);
       if (!r.refunded) {
         const paidBy = new Map<string, number>();
