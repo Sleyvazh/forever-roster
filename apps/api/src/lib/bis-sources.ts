@@ -50,14 +50,14 @@ export async function catalogSources(db: Db, itemIds: number[]): Promise<Map<num
 
 /**
  * Objet que la spé peut viser : la règle du filtre SQL de la route du module BiS (armure hors relique de ses types,
- * relique de son type, armes de ses types ; qualité Inhabituel et plus ; niveau requis 40 à 60, ou aucun avec un niveau
- * d'objet de 50 et plus).
+ * relique de son type, armes de ses types ; qualité Inhabituel et plus ; niveau requis 40 à 60, ou plus bas avec un
+ * niveau d'objet de 50 et plus).
  */
 export function profileMatches(p: BisProfile, it: Pick<BisItem, "classId" | "subclassId" | "inventoryType" | "quality" | "reqLevel" | "itemLevel">): boolean {
   const armor = it.classId === 4 && it.inventoryType !== 28 && p.armor.includes(it.subclassId);
   const relic = p.relic !== undefined && it.classId === 4 && it.inventoryType === 28 && it.subclassId === p.relic;
   const weapon = it.classId === 2 && p.weapons.includes(it.subclassId);
-  const level = (it.reqLevel >= 40 && it.reqLevel <= 60) || (it.reqLevel === 0 && it.itemLevel >= 50);
+  const level = (it.reqLevel >= 40 && it.reqLevel <= 60) || (it.reqLevel < 40 && it.itemLevel >= 50);
   return (armor || relic || weapon) && it.quality >= 2 && level;
 }
 

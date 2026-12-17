@@ -32,7 +32,10 @@ beforeAll(async () => {
     { ...base, id: 220606, name: "Idol of the Dream", classId: 4, subclassId: 8, inventoryType: 28, details: { effects: [{ trigger: 1, text: "Rip +2 s." }] } },
     { ...base, id: 12796, name: "Hammer of the Titans", classId: 2, subclassId: 5, inventoryType: 17, details: { dmg: { min: 163, max: 246, speed: 3.8, dps: 53.9 } } },
     // Niveau trop bas
-    { ...base, id: 2, name: "Low Cap", reqLevel: 20, classId: 4, subclassId: 2, inventoryType: 1, details: {} },
+    { ...base, id: 2, name: "Low Cap", reqLevel: 20, itemLevel: 25, classId: 4, subclassId: 2, inventoryType: 1, details: {} },
+    // Niveau requis bas mais objet de fin de jeu (récompense de quête de Forever, ilvl 62) : gardé ; ilvl 40 : écarté
+    { ...base, id: 279910, name: "Beastslayer's Trident", reqLevel: 1, itemLevel: 62, classId: 2, subclassId: 6, inventoryType: 17, details: {} },
+    { ...base, id: 5, name: "Low Quest Spear", reqLevel: 1, itemLevel: 40, classId: 2, subclassId: 6, inventoryType: 17, details: {} },
     // Sans niveau requis (récompense de quête, set de donjon de Forever) : gardé d'après son niveau d'objet
     { ...base, id: 226788, name: "Feralheart Bands", reqLevel: 0, itemLevel: 65, classId: 4, subclassId: 2, inventoryType: 9, details: { stats: [[4, 10], [3, 8]] } },
     { ...base, id: 4, name: "Low Quest Reward", reqLevel: 0, itemLevel: 30, classId: 4, subclassId: 2, inventoryType: 9, details: {} },
@@ -72,8 +75,8 @@ describe("objets candidats", () => {
     const items = (r.json().items as any[]).filter(i => !i.web);
     const by = Object.fromEntries(items.map(i => [i.name, i]));
     expect(Object.keys(by).sort()).toEqual([
-      "Blackfury", "Bonecrusher", "Crafted Pants", "Don Julio's Band", "Feralheart Bands", "General's Leather Legguards", "Guise of the Devourer", "Hammer of the Titans",
-      "Idol of the Dream", "Mask of the Unforgiven",
+      "Beastslayer's Trident", "Blackfury", "Bonecrusher", "Crafted Pants", "Don Julio's Band", "Feralheart Bands", "General's Leather Legguards", "Guise of the Devourer",
+      "Hammer of the Titans", "Idol of the Dream", "Mask of the Unforgiven",
     ]);
     expect(by["Mask of the Unforgiven"]).toMatchObject({ seen: true, faction: null, source: { kind: "drop", where: "Stratholme", from: "seed" } });
     expect(by["Guise of the Devourer"]).toMatchObject({ seen: false, source: null });
@@ -174,6 +177,9 @@ describe("stats externes à confirmer", () => {
     expect(webItemsFor(p, new Set([990001]), [helm])).toEqual([]);
     expect(webItemsFor(p, new Set(), [{ ...helm, subclassId: 4 }])).toEqual([]);
     expect(webItemsFor(p, new Set(), [{ ...helm, quality: 1 }])).toEqual([]);
+    // Niveau requis bas : gardé dès l'ilvl 50 (comme la route)
+    expect(webItemsFor(p, new Set(), [{ ...helm, reqLevel: 1, itemLevel: 62 }])).toHaveLength(1);
+    expect(webItemsFor(p, new Set(), [{ ...helm, reqLevel: 1, itemLevel: 49 }])).toEqual([]);
     expect(webItemsFor(p, new Set(), [{ ...helm, id: 278202, classId: 2, subclassId: 6, inventoryType: 17 }])[0]?.source)
       .toMatchObject({ kind: "raid", where: "Hyjal Summit", npc: "Bandalar", from: "seed" });
     expect(RAID_ITEMS_WEB.every(i => i.site && i.ref.startsWith("https://"))).toBe(true);

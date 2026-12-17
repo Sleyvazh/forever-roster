@@ -2,7 +2,7 @@ import {
   BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, RAID_ITEMS_WEB, SKILL_LINE_NAMES, WEIGHT_KEYS,
   type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type ItemDetails, type Weights,
 } from "@forever/game-data";
-import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bisWeights, gameHotfixes, gameItems, gameRecipes, itemOverrides, users } from "../db/schema";
@@ -62,7 +62,7 @@ export async function bisRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
 
   /**
-   * Objets que la spé peut porter (niveau requis 40 à 60, ou sans niveau requis avec un niveau d'objet de 50 et plus ;
+   * Objets que la spé peut porter (niveau requis 40 à 60, ou plus bas avec un niveau d'objet de 50 et plus ;
    * qualité Inhabituel et plus), prêts pour le moteur.
    */
   app.get("/:profile/items", async (req, reply) => {
@@ -80,9 +80,9 @@ export async function bisRoutes(app: FastifyInstance) {
       unobtainable: itemOverrides.unobtainable, factionOverride: itemOverrides.faction, sourceOverride: itemOverrides.source,
     }).from(gameItems).leftJoin(itemOverrides, eq(itemOverrides.itemId, gameItems.id))
       .where(and(or(armor, relic, weapons), gte(gameItems.quality, 2),
-        // Niveau requis 40 à 60, ou aucun (la plupart des récompenses de quête et les sets de donjon de Forever) avec un
-        // niveau d'objet de fin de jeu
-        or(and(gte(gameItems.reqLevel, 40), lte(gameItems.reqLevel, 60)), and(eq(gameItems.reqLevel, 0), gte(gameItems.itemLevel, 50)))));
+        // Niveau requis 40 à 60, ou plus bas (récompenses de quête et sets de donjon de Forever : aucun niveau requis, ou 1
+        // comme Beastslayer's Trident) avec un niveau d'objet de fin de jeu
+        or(and(gte(gameItems.reqLevel, 40), lte(gameItems.reqLevel, 60)), and(lt(gameItems.reqLevel, 40), gte(gameItems.itemLevel, 50)))));
 
     // Provenance par nom (bis-sources-web) : un seul objet par nom la reçoit, celui vu en jeu (le plus récent s'il y en
     // a plusieurs), sinon le plus récent. Les autres homonymes (anciennes versions Classic) restent sans provenance ; un
