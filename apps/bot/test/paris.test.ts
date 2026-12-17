@@ -1,7 +1,7 @@
 import { MessageFlags } from "discord.js";
 import { describe, expect, it } from "vitest";
 import type { BetMine, BetQuote, BetView } from "../src/api";
-import { boughtPanel, decodeBetId, encodeBetId, isBetId, minePanel, otherAmountModal, renderBet, sellModal, ticketPanel, type BetAction } from "../src/bets-core";
+import { boughtPanel, decodeBetId, encodeBetId, isBetId, minePanel, otherAmountModal, renderBet, sellModal, ticketGuard, ticketPanel, type BetAction } from "../src/bets-core";
 
 /** Paris de la Taverne sur Discord (17/12/2026, maquette v2) : message à carte, ticket, Mes parts. Données fictives. */
 
@@ -101,6 +101,18 @@ describe("ticket", () => {
   it("acheté : parts reçues, solde ; prix bougé : la réponse le dit", () => {
     expect(texts(boughtPanel("yes", { shares: 148, cost: 100, balance: 3320, moved: false }, null, "fr"))).toContain("Pari pris");
     expect(texts(boughtPanel("yes", { shares: 140, cost: 100, balance: 3320, moved: true }, 148, "fr"))).toContain("140 parts au lieu de 148");
+    expect(texts(boughtPanel("yes", { shares: 1, cost: 1, balance: 9, moved: true }, 2, "fr"))).toContain("tu as reçu 1 part au lieu de 2");
+  });
+  it("solde vide : pas de montants ni de « Autre… », un message", () => {
+    const p = ticketPanel(ID, "yes", { balance: 0, price: 0.5, presets: [] }, "fr");
+    expect(buttons(p)).toHaveLength(0);
+    expect(texts(p)).toContain("Tu n'as plus de jetons");
+  });
+  it("un ticket ne se valide qu'une fois (double clic)", () => {
+    const g = ticketGuard();
+    expect(g.take("m1")).toBe(true);
+    expect(g.take("m1")).toBe(false);
+    expect(g.take("m2")).toBe(true);
   });
   it("fenêtre « Autre… » : montant de 1 au solde", () => {
     const m = otherAmountModal(ID, "yes", 3420, "fr") as unknown as { custom_id: string; components: { components: { label?: string; max_length?: number }[] }[] };

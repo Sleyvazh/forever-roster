@@ -1,7 +1,7 @@
 import { DiscordAPIError, MessageFlags, type ButtonInteraction, type Client, type ModalSubmitInteraction } from "discord.js";
 import { ApiError, type BetView, type InternalApi } from "./api";
 import {
-  boughtPanel, decodeBetId, minePanel, notePanel, otherAmountModal, parseCount, renderBet, sellModal, soldPanel, ticketPanel, type BetPayload,
+  boughtPanel, decodeBetId, minePanel, notePanel, otherAmountModal, parseCount, renderBet, sellModal, soldPanel, ticketGuard, ticketPanel, type BetPayload,
 } from "./bets-core";
 import { remember, tr, type Lang } from "./i18n";
 import type { Logger } from "./sync";
@@ -26,6 +26,7 @@ export function createBets({ client, api, log, replyLang }: Deps) {
   const lastSent = new Map<string, number>();
   const failures = new Map<string, number>();
   let running = false;
+  const validated = ticketGuard();
 
   async function publish(v: BetView) {
     remember(v.group.lang, v.id, v.channelId);
@@ -99,6 +100,8 @@ export function createBets({ client, api, log, replyLang }: Deps) {
       }
     }
     // Depuis le message du pari : nouvelle réponse ; depuis un ticket (déjà visible du joueur seul) : on le met à jour
+    // Double clic sur « Valider le pari » : le second ne fait rien (le ticket devient « Pari pris » juste après)
+    if (x.a === "valid" && !validated.take(i.message.id)) return i.deferUpdate();
     const update = x.a !== "side" && x.a !== "mine";
     if (update) await i.deferUpdate();
     else await i.deferReply({ flags: MessageFlags.Ephemeral });

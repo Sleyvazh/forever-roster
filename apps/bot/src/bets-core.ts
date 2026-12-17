@@ -45,6 +45,22 @@ export function decodeBetId(id: string): BetAction | null {
 
 export const isBetId = (customId: string) => customId.startsWith("bt|");
 
+/**
+ * Un ticket ne se valide qu'une fois : un double clic sur « Valider le pari » arrive avant que le ticket soit remplacé
+ * par « Pari pris ». Mémoire seulement, les tickets les plus anciens oubliés au-delà de 500.
+ */
+export function ticketGuard(max = 500) {
+  const used = new Set<string>();
+  return {
+    take(messageId: string) {
+      if (used.has(messageId)) return false;
+      used.add(messageId);
+      if (used.size > max) used.delete(used.values().next().value!);
+      return true;
+    },
+  };
+}
+
 /* ---------- Textes ---------- */
 
 const ACCENT = { open: 0xe6bf57, closed: 0xf0b232, resolved: 0x3fb950, cancelled: 0x80848e, ticket: 0x5865f2 } as const;
@@ -123,6 +139,10 @@ export const notePanel = (content: string, accent: number = ACCENT.cancelled) =>
 export function ticketPanel(betId: string, side: BetSide, q: BetQuote, L: Lang): BetPayload {
   const S = sideName(L, side);
   const parts: APIComponentInContainer[] = [text(tr(L, "Parier sur **{side}** · tu as **{balance}**", { side: S, balance: jetons(L, q.balance) }))];
+  if (q.balance < 1) {
+    parts.push(text(tr(L, "Tu n'as plus de jetons : les prochains arrivent mercredi, avec le versement de la Taverne.")));
+    return panel(ACCENT.ticket, parts);
+  }
   const chips = q.presets.map(p => btn(encodeBetId({ a: "pick", betId, side, amount: p.amount }),
     p.all ? tr(L, "Tout ({n})", { n: fmt(L, p.amount) }) : fmt(L, p.amount), q.quote?.amount === p.amount ? ButtonStyle.Success : ButtonStyle.Secondary));
   chips.push(btn(encodeBetId({ a: "other", betId, side }), tr(L, "Autre…"), q.quote && !q.presets.some(p => p.amount === q.quote!.amount) ? ButtonStyle.Success : ButtonStyle.Secondary));
@@ -148,7 +168,7 @@ export function ticketPanel(betId: string, side: BetSide, q: BetQuote, L: Lang):
 export function boughtPanel(side: BetSide, r: BetBought, expected: number | null, L: Lang): BetPayload {
   const lines = [`✅ **${tr(L, "Pari pris !")}** ${tr(L, "{parts} pour {cost}.", {
     parts: trn(L, r.shares, N("{n} part {side}"), N("{n} parts {side}"), { n: fmt(L, r.shares), side: sideName(L, side) }), cost: jetons(L, r.cost) })}`];
-  if (r.moved && expected) lines.push(tr(L, "Le prix a bougé depuis ton ticket : tu as reçu {got} parts au lieu de {expected}.", { got: fmt(L, r.shares), expected: fmt(L, expected) }));
+  if (r.moved && expected) lines.push(trn(L, r.shares, N("Le prix a bougé depuis ton ticket : tu as reçu {got} part au lieu de {expected}."), N("Le prix a bougé depuis ton ticket : tu as reçu {got} parts au lieu de {expected}."), { got: fmt(L, r.shares), expected: fmt(L, expected) }));
   lines.push(`-# ${tr(L, "Il te reste {balance}.", { balance: jetons(L, r.balance) })}`);
   return panel(ACCENT.resolved, [text(lines.join("\n"))]);
 }

@@ -12,7 +12,7 @@ import { siteForGame } from "./lib/site";
 import { betBuy, betPrice, type BetSide, type Game } from "@forever/game-data";
 import { bus } from "./lib/events";
 import { balances } from "./lib/tavern";
-import { betDetail, load, rowOf, tradeBet } from "./lib/tavern-bets";
+import { betDetail, load, openSeason, rowOf, tradeBet } from "./lib/tavern-bets";
 
 /**
  * API interne du bot pour les paris de la Taverne (17/12/2026) : messages à poser ou refaire dans le salon des paris,
@@ -39,6 +39,8 @@ export function betRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers)
     const { user, role } = await h.linkedMember(discordUserId, b.groupId);
     if (!user) throw forbidden(N("Pour parier, lie ton Discord à ton compte (Compte & sécurité), ou demande à un officier de te lier."));
     if (!role) throw forbidden(N("Tu n'es pas membre de cette guilde."));
+    // Taverne coupée (ou saison close) : pas de ticket, comme sur le site
+    await openSeason(db, b.groupId);
     return { groupId: b.groupId, userId: user.id };
   }
   const balanceOf = async (groupId: string, userId: string) => (await balances(db, groupId, new Date())).get(userId)?.balance ?? 0;

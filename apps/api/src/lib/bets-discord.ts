@@ -1,7 +1,7 @@
 import { betPrice, type BetSide, type Game } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { discordDeletions, groups, tavernBets, tavernBetTrades, users } from "../db/schema";
+import { discordDeletions, groups, tavernBets, tavernBetTrades } from "../db/schema";
 import { bus } from "./events";
 import { load, rowOf, type BetRecord, type BetStatus } from "./tavern-bets";
 
@@ -122,9 +122,11 @@ export async function betPublished(db: Db, betId: string, m: { channelId: string
  * Salon des paris lié, changé ou délié : les messages des paris en cours sont effacés (par le bot) et ces paris sont
  * reposés dans le nouveau salon s'il y en a un. Les messages des paris terminés restent où ils sont.
  */
-export async function moveBets(db: Db, groupId: string) {
+export async function moveBets(db: Db, groupId: string, target: string | null = null) {
+  // Le même salon relié : rien ne bouge
   const rows = await db.select({ id: tavernBets.id, channelId: tavernBets.discordChannelId, messageId: tavernBets.discordMessageId }).from(tavernBets)
-    .where(and(eq(tavernBets.groupId, groupId), eq(tavernBets.status, "open"), isNotNull(tavernBets.discordMessageId)));
+    .where(and(eq(tavernBets.groupId, groupId), eq(tavernBets.status, "open"), isNotNull(tavernBets.discordMessageId),
+      target ? sql`${tavernBets.discordChannelId} is distinct from ${target}` : undefined));
   if (!rows.length) return 0;
   await db.insert(discordDeletions).values(rows.map(r => ({ channelId: r.channelId!, messageId: r.messageId! })));
   await db.update(tavernBets).set({ discordChannelId: null, discordMessageId: null, discordSyncedAt: null, discordChangedAt: new Date() })
@@ -138,10 +140,4 @@ export async function retireBetMessages(db: Db, groupId: string) {
   const rows = await db.select({ channelId: tavernBets.discordChannelId, messageId: tavernBets.discordMessageId }).from(tavernBets)
     .where(and(eq(tavernBets.groupId, groupId), isNotNull(tavernBets.discordMessageId)));
   if (rows.length) await db.insert(discordDeletions).values(rows.map(r => ({ channelId: r.channelId!, messageId: r.messageId! })));
-}
-
-/** Compte lié à ce Discord (compte ou compte sans connexion). */
-export async function discordUser(db: Db, discordUserId: string) {
-  const [u] = await db.select({ id: users.id, placeholder: users.placeholder }).from(users).where(eq(users.discordId, discordUserId));
-  return u ?? null;
 }

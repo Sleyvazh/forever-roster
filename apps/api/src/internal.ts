@@ -181,9 +181,13 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     // Un salon créé par le bot pour un raid disparaît avec le raid : il ne peut servir à rien d'autre
     const [raidChannel] = await db.select({ id: raidChannels.id }).from(raidChannels).where(eq(raidChannels.channelId, body.channelId)).limit(1);
     if (raidChannel) throw badRequest("Ce salon est le salon d'un raid : il sera supprimé avec le raid. Choisis un autre salon.");
+    // Le salon des paris (17/12/2026) ne sert qu'aux paris : les autres liaisons le refusent
+    const [betsHere] = await db.select({ id: groups.id }).from(groups).where(eq(groups.betsChannelId, body.channelId)).limit(1);
+    const notBets = () => { if (betsHere) throw badRequest("Ce salon est déjà celui des paris de la Taverne : choisis un autre salon."); };
     const [g] = await db.select().from(groups).where(and(eq(groups.discordLinkCodeHash, hash), gt(groups.discordLinkCodeExpiresAt, now)));
     if (g) {
       const user = await officer(body.discordUserId, g.id);
+      notBets();
       const moved = g.discordGuildId !== body.guildId || g.discordChannelId !== body.channelId;
       await db.update(groups).set({
         discordGuildId: body.guildId, discordChannelId: body.channelId, discordChannelName: body.channelName ?? null, discordLinkCodeHash: null, discordLinkCodeExpiresAt: null,
@@ -203,6 +207,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [o] = await db.select().from(groups).where(and(eq(groups.ordersLinkCodeHash, hash), gt(groups.ordersLinkCodeExpiresAt, now)));
     if (o) {
       const user = await officer(body.discordUserId, o.id);
+      notBets();
       if (o.pollsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sondages : choisis un autre salon pour les commandes.");
       await db.update(groups).set({
         ordersGuildId: body.guildId, ordersChannelId: body.channelId, ordersChannelName: body.channelName ?? null, ordersLinkCodeHash: null, ordersLinkCodeExpiresAt: null,
@@ -218,6 +223,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [so] = await db.select().from(groups).where(and(eq(groups.outingsLinkCodeHash, hash), gt(groups.outingsLinkCodeExpiresAt, now)));
     if (so) {
       const user = await officer(body.discordUserId, so.id);
+      notBets();
       if (so.discordChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des raids de la guilde : sans salon à part, les sorties y vont déjà. Choisis un autre salon pour les sorties.");
       if (so.ordersChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des commandes d'artisanat : choisis un autre salon pour les sorties.");
       if (so.pollsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sondages : choisis un autre salon pour les sorties.");
@@ -234,6 +240,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const [sp] = await db.select().from(groups).where(and(eq(groups.pollsLinkCodeHash, hash), gt(groups.pollsLinkCodeExpiresAt, now)));
     if (sp) {
       const user = await officer(body.discordUserId, sp.id);
+      notBets();
       if (sp.discordChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des raids de la guilde : choisis un autre salon pour les sondages (sans salon à part, ceux posés sur le site y vont déjà).");
       if (sp.ordersChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des commandes d'artisanat : choisis un autre salon pour les sondages.");
       if (sp.outingsChannelId === body.channelId) throw badRequest("Ce salon est déjà celui des sorties : choisis un autre salon pour les sondages.");
@@ -264,7 +271,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
         betsGuildId: body.guildId, betsChannelId: body.channelId, betsChannelName: body.channelName ?? null, betsLinkCodeHash: null, betsLinkCodeExpiresAt: null,
       }).where(eq(groups.id, sb.id));
       // Les paris en cours quittent leur ancien salon (message effacé) et sont reposés ici
-      await moveBets(db, sb.id);
+      await moveBets(db, sb.id, body.channelId);
       await audit(db, req, "group_bets_linked", { userId: user.id, groupId: sb.id, meta: { guildId: body.guildId, channelId: body.channelId } });
       bus.group({ t: "group", g: sb.id });
       bus.group({ t: "tavern", g: sb.id });

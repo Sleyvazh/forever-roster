@@ -16,7 +16,7 @@ import { createOrderSync, renderOrder } from "./orders";
 import { createPolls } from "./polls";
 import { createLogs } from "./logs";
 import { isPollId } from "./polls-core";
-import { isBetId } from "./bets-core";
+import { isBetId, notePanel } from "./bets-core";
 import { createBets } from "./bets";
 import { createOutingSync, onOutingClass, onOutingRole, outingConfirmation, renderNotice, renderOuting, roleWord, waitChooser, type OutingStep } from "./outings";
 import { langOf, localeLang, recall, remember, tr, trn, type Lang } from "./i18n";
@@ -328,7 +328,11 @@ async function start() {
       if (!(e instanceof ApiError)) log.warn("Erreur d'interaction", e);
       if (!i.isRepliable()) return;
       try {
-        if (i.deferred || i.replied) await i.editReply({ content: `⚠️ ${msg}`, components: [] });
+        // Ticket des paris : message aux nouveaux blocs de Discord, qui n'accepte pas de texte simple
+        if ((i.isButton() || i.isModalSubmit()) && isBetId(i.customId) && (i.deferred || i.replied)) {
+          const p = notePanel(`⚠️ ${msg}`);
+          await i.editReply({ components: p.components, flags: MessageFlags.IsComponentsV2, allowedMentions: p.allowedMentions });
+        } else if (i.deferred || i.replied) await i.editReply({ content: `⚠️ ${msg}`, components: [] });
         else await i.reply({ content: `⚠️ ${msg}`, flags: MessageFlags.Ephemeral });
       } catch { /* interaction expirée */ }
     });

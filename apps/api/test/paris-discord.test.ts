@@ -207,3 +207,32 @@ describe("parier depuis Discord", () => {
     expect(mine).toMatchObject({ yes: 0, no: 0, canSell: false });
   });
 });
+
+describe("relecture finale", () => {
+  it("relier le même salon ne retire pas les messages des paris en cours", async () => {
+    const s = await scene("Échoppe");
+    const bet = await s.open();
+    const v = (await outbox()).bets.find(b => b.id === bet.id)!;
+    const msg = nextId();
+    await publish(bet.id, s.ids.bets, v.changedAt, msg);
+    await link(s.gm, s.g.id, s.ids.guild, s.ids.bets, s.ids.gm);
+    expect((await db().select().from(discordDeletions).where(eq(discordDeletions.messageId, msg))).length).toBe(0);
+    const [row] = await db().select().from(tavernBets).where(eq(tavernBets.id, bet.id));
+    expect(row!.discordMessageId).toBe(msg);
+  });
+
+  it("le salon des paris ne peut pas devenir celui des sondages ou des raids", async () => {
+    const s = await scene("Gargote");
+    const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/polls-code`)).json();
+    expect((await bot("POST", "/internal/discord/bind", { code, guildId: s.ids.guild, channelId: s.ids.bets, discordUserId: s.ids.gm })).statusCode).toBe(400);
+    const { code: raids } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/code`)).json();
+    expect((await bot("POST", "/internal/discord/bind", { code: raids, guildId: s.ids.guild, channelId: s.ids.bets, discordUserId: s.ids.gm })).statusCode).toBe(400);
+  });
+
+  it("Taverne coupée : pas de ticket", async () => {
+    const s = await scene("Cabaret");
+    const bet = await s.open();
+    await setTavern(db(), s.g.id, s.gm.user.id, false, new Date());
+    expect((await bot("POST", `/internal/discord/bets/${bet.id}/quote`, { discordUserId: s.ids.a, side: "yes" })).statusCode).toBe(409);
+  });
+});
