@@ -1,4 +1,4 @@
-import { BET_LIMITS, betBuy, betPrice, betSell, type BetBook, type BetSide } from "@forever/game-data";
+import { BET_LIMITS, betBuy, betPrice, betSell, GOLD, poolPayouts, poolTotals, type BetBook, type BetSide } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { groupMembers, groups, raids, tavernBets, tavernBetTrades, tavernSeasons, users } from "../db/schema";
@@ -6,6 +6,7 @@ import { membership } from "./groups";
 import { badRequest, conflict, forbidden, notFound } from "./http";
 import { N } from "./i18n";
 import { balances, representatives, type Tx } from "./tavern";
+import { cashierOf, goldLock, goldWallets, myGold } from "./tavern-gold";
 
 /**
  * Paris de la Taverne (16/12/2026, premier essai). Le pari appartient à la saison ouverte à sa création ; les jetons sont
@@ -15,14 +16,22 @@ import { balances, representatives, type Tx } from "./tavern";
 
 export type BetStatus = "proposed" | "open" | "closed" | "resolved" | "cancelled";
 export interface Who { userId: string; name: string; cls: string }
+export type BetCurrency = "tokens" | "gold";
+/** Pari en or (17/12/2026) : mises de chaque côté, pot et cotes (pot / côté ; côté vide : null), en pièces de cuivre. */
+export interface BetPool { yes: number; no: number; pot: number; oddsYes: number | null; oddsNo: number | null }
 export interface BetRow {
   id: string; question: string; status: BetStatus; outcome: BetSide | null; startPct: number;
+  currency: BetCurrency; pool: BetPool | null;
   price: number; pot: number; bettors: number; closesAt: string; createdAt: string;
   /** Parts nettes vendues de chaque côté : le site refait le calcul des prix (estimation avant d'acheter). */
   shares: { yes: number; no: number };
   raid: { id: string; name: string; at: string | null } | null;
   createdBy: Who | null; proposedBy: Who | null;
-  mine: { yes: number; no: number; paid: number; value: number };
+  /**
+   * Jetons : parts, payé, valeur. Or : mises de chaque côté (stakeYes/stakeNo), ce qu'elles rapporteraient si ce côté
+   * gagnait maintenant (ifYes/ifNo), et ce qui a été reçu une fois tranché (won ; null avant).
+   */
+  mine: { yes: number; no: number; paid: number; value: number; stakeYes: number; stakeNo: number; ifYes: number; ifNo: number; won: number | null };
   canTrade: boolean; why?: "creator" | "excluded" | "closed";
 }
 export interface BetDetail extends BetRow {
@@ -30,7 +39,8 @@ export interface BetDetail extends BetRow {
   history: { at: string; price: number }[];
   recent: { who: Who; side: BetSide; shares: number; cost: number; at: string }[];
 }
-export interface BetsPage { enabled: boolean; canManage: boolean; balance: number; bets: BetRow[] }
+export interface GoldInfo { available: number; engaged: number; maxStake: number; cashier: Who | null; requested: { id: string; amount: number } | null }
+export interface BetsPage { enabled: boolean; canManage: boolean; balance: number; gold: GoldInfo | null; bets: BetRow[] }
 
 export type BetRecord = typeof tavernBets.$inferSelect;
 type TradeRecord = typeof tavernBetTrades.$inferSelect;
@@ -71,7 +81,14 @@ const bookOf = (b: Pick<BetRecord, "startPct">, trades: Pick<TradeRecord, "side"
   return book;
 };
 
-interface BetInput { question: string; closesAt: Date; startPct?: number; raidId?: string | null; excluded?: string[] }
+interface BetInput { question: string; closesAt: Date; startPct?: number; raidId?: string | null; excluded?: string[]; currency?: BetCurrency }
+
+/** Pari en or : il faut un caissier (membre de la guilde). */
+async function needCashier(db: Tx, groupId: string) {
+  const c = await cashierOf(db, groupId);
+  if (!c.cashierId) throw conflict(N("Un officier doit d'abord nommer le caissier."));
+  return c;
+}
 
 async function checkInput(db: Tx, groupId: string, input: Partial<BetInput>, now: Date) {
   if (input.question !== undefined) {
@@ -105,6 +122,8 @@ export async function createBet(db: Db, groupId: string, userId: string, input: 
     const seasonId = await openSeason(tx, groupId);
     const manager = await isBookmaker(tx, groupId, userId);
     await checkInput(tx, groupId, input, now);
+    const currency = input.currency ?? "tokens";
+    if (currency === "gold") await needCashier(tx, groupId);
     if (manager) {
       if (await openCount(tx, groupId) >= BET_LIMITS.maxOpen) throw conflict(N("20 paris ouverts au plus : tranche ou annule un pari avant d'en ouvrir un autre."));
     } else {
@@ -114,7 +133,7 @@ export async function createBet(db: Db, groupId: string, userId: string, input: 
     }
     const status = manager ? "open" as const : "proposed" as const;
     const [row] = await tx.insert(tavernBets).values({
-      groupId, seasonId, question: input.question.trim(), status, startPct: input.startPct ?? 50, closesAt: input.closesAt,
+      groupId, seasonId, question: input.question.trim(), status, currency, startPct: currency === "gold" ? 50 : input.startPct ?? 50, closesAt: input.closesAt,
       raidId: input.raidId ?? null, excluded: [...new Set(input.excluded ?? [])],
       createdBy: manager ? userId : null, proposedBy: manager ? null : userId, createdAt: now, discordChangedAt: now,
     }).returning({ id: tavernBets.id });
@@ -129,6 +148,7 @@ export async function approveBet(db: Db, groupId: string, userId: string, betId:
     if (!await isBookmaker(tx, groupId, userId)) throw forbidden(N("Réservé aux bookmakers de la guilde."));
     const b = await betOf(tx, groupId, betId, true);
     if (b.status !== "proposed") throw conflict(N("Ce pari n'est plus une proposition."));
+    if (b.currency === "gold") await needCashier(tx, groupId);
     const next = { closesAt: patch.closesAt ?? b.closesAt, startPct: patch.startPct ?? b.startPct, excluded: patch.excluded ?? b.excluded };
     await checkInput(tx, groupId, next, now);
     if (await openCount(tx, groupId) >= BET_LIMITS.maxOpen) throw conflict(N("20 paris ouverts au plus : tranche ou annule un pari avant d'en ouvrir un autre."));
@@ -149,12 +169,15 @@ export async function deleteProposal(db: Db, groupId: string, userId: string, be
 
 /** Acheter pour `amount` jetons ou revendre `shares` parts, au prix du moment. Un seul mouvement à la fois par joueur. */
 export async function tradeBet(db: Db, groupId: string, userId: string, betId: string,
-  t: { action: "buy"; side: BetSide; amount: number } | { action: "sell"; side: BetSide; shares: number }, now = new Date()): Promise<{ shares: number; cost: number }> {
+  t: { action: "buy"; side: BetSide; amount: number } | { action: "sell"; side: BetSide; shares: number } | { action: "stake"; side: BetSide; amount: number },
+  now = new Date()): Promise<{ shares: number; cost: number }> {
+  if (t.action === "stake") return stakeGold(db, groupId, userId, betId, t.side, t.amount, now);
   return db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bet:${groupId}:${userId}`}))`);
     const seasonId = await openSeason(tx, groupId);
     await isBookmaker(tx, groupId, userId); // membre de la guilde, sinon 404
     const b = await betOf(tx, groupId, betId, true);
+    if (b.currency === "gold") throw conflict(N("Ce pari se joue en or : mise un montant en po."));
     if (b.status !== "open" || b.closesAt <= now || b.seasonId !== seasonId) throw conflict(N("Ce pari est fermé."));
     if (b.createdBy === userId) throw conflict(N("Tu ne peux pas parier sur un pari que tu as ouvert."));
     if (b.excluded.includes(userId)) throw conflict(N("Tu es exclu de ce pari."));
@@ -177,6 +200,37 @@ export async function tradeBet(db: Db, groupId: string, userId: string, betId: s
     // Message Discord du pari à refaire (cotes, pot)
     await tx.update(tavernBets).set({ discordChangedAt: now }).where(eq(tavernBets.id, betId));
     return { shares, cost };
+  });
+}
+
+/**
+ * Miser de l'or (pari en or, pot commun) : po entières, au plus le disponible du joueur et le plafond par pari (ses mises
+ * des deux côtés). Même verrou que ses retraits : jamais de solde négatif.
+ */
+async function stakeGold(db: Db, groupId: string, userId: string, betId: string, side: BetSide, amount: number, now: Date): Promise<{ shares: number; cost: number }> {
+  if (!Number.isInteger(amount) || amount < GOLD.copperPerGold || amount % GOLD.copperPerGold !== 0) throw badRequest(N("La mise doit être en po entières, au moins 1 po."));
+  return db.transaction(async tx => {
+    await goldLock(tx, groupId, userId);
+    const seasonId = await openSeason(tx, groupId);
+    await isBookmaker(tx, groupId, userId); // membre de la guilde, sinon 404
+    const b = await betOf(tx, groupId, betId, true);
+    if (b.currency !== "gold") throw conflict(N("Ce pari se joue en jetons."));
+    if (b.status !== "open" || b.closesAt <= now || b.seasonId !== seasonId) throw conflict(N("Ce pari est fermé."));
+    if (b.createdBy === userId) throw conflict(N("Tu ne peux pas parier sur un pari que tu as ouvert."));
+    if (b.excluded.includes(userId)) throw conflict(N("Tu es exclu de ce pari."));
+    const { limits } = await needCashier(tx, groupId);
+    const [m] = await tx.select({ n: sql<number>`coalesce(sum(${tavernBetTrades.cost}), 0)::bigint` }).from(tavernBetTrades)
+      .where(and(eq(tavernBetTrades.betId, betId), eq(tavernBetTrades.userId, userId)));
+    const already = Number(m?.n ?? 0);
+    if (already + amount > limits.maxStake) {
+      const left = Math.max(0, limits.maxStake - already);
+      throw conflict(N("Au plus {max} po par pari : il te reste {left} po sur celui-ci."), { max: limits.maxStake / GOLD.copperPerGold, left: Math.floor(left / GOLD.copperPerGold) });
+    }
+    const mine = (await goldWallets(tx, groupId)).wallets.get(userId);
+    if ((mine?.available ?? 0) < amount) throw conflict(N("Tu n'as pas assez d'or disponible."));
+    await tx.insert(tavernBetTrades).values({ betId, groupId, userId, side, shares: amount, cost: amount, at: now });
+    await tx.update(tavernBets).set({ discordChangedAt: now }).where(eq(tavernBets.id, betId));
+    return { shares: amount, cost: amount };
   });
 }
 
@@ -225,22 +279,45 @@ async function whoMap(db: Tx, groupId: string, ids: (string | null)[]): Promise<
   return out;
 }
 
+/** Pari en or : mises de chaque côté, pot, cotes. */
+export function poolOf(trades: Pick<TradeRecord, "side" | "cost">[]): BetPool {
+  const t = poolTotals(trades.map(x => ({ side: x.side, amount: x.cost })));
+  return { ...t, oddsYes: t.yes ? t.pot / t.yes : null, oddsNo: t.no ? t.pot / t.no : null };
+}
+/** Part de OUI dans le pot (pari en or) : 0,5 tant que personne n'a misé. */
+const poolShare = (p: BetPool) => (p.pot ? p.yes / p.pot : 0.5);
+
 export function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>, raid: BetRow["raid"], userId: string, now: Date): BetRow {
   const status = shown(b, now);
   const book = bookOf(b, trades);
   const mineT = trades.filter(t => t.userId === userId);
   const yes = mineT.filter(t => t.side === "yes").reduce((a, t) => a + t.shares, 0);
   const no = mineT.filter(t => t.side === "no").reduce((a, t) => a + t.shares, 0);
-  const value = b.status === "resolved" ? (b.outcome === "yes" ? yes : no)
-    : b.status === "cancelled" ? 0 : (yes ? betSell(book, "yes", yes) : 0) + (no ? betSell(book, "no", no) : 0);
+  const paid = mineT.reduce((a, t) => a + t.cost, 0);
   const why = b.createdBy === userId ? "creator" as const : b.excluded.includes(userId) ? "excluded" as const : status !== "open" ? "closed" as const : undefined;
-  return {
-    id: b.id, question: b.question, status, outcome: b.outcome, startPct: b.startPct,
-    price: betPrice(book), shares: { yes: book.yes, no: book.no }, pot: trades.reduce((a, t) => a + t.cost, 0), bettors: new Set(trades.map(t => t.userId)).size,
+  const base = {
+    id: b.id, question: b.question, status, outcome: b.outcome, startPct: b.startPct, currency: b.currency,
+    pot: trades.reduce((a, t) => a + t.cost, 0), bettors: new Set(trades.map(t => t.userId)).size,
     closesAt: b.closesAt.toISOString(), createdAt: b.createdAt.toISOString(), raid,
     createdBy: b.createdBy ? who.get(b.createdBy) ?? null : null, proposedBy: b.proposedBy ? who.get(b.proposedBy) ?? null : null,
-    mine: { yes, no, paid: mineT.reduce((a, t) => a + t.cost, 0), value },
     canTrade: !why, ...(why && { why }),
+  };
+  if (b.currency === "gold") {
+    const pool = poolOf(trades);
+    const ifSide = (side: BetSide, mine: number) => (mine && pool[side] ? Math.floor(mine * pool.pot / pool[side]) : 0);
+    const won = b.status === "resolved" && b.outcome
+      ? poolPayouts(trades.filter(t => t.userId).map(t => ({ userId: t.userId!, side: t.side, amount: t.cost })), b.outcome).payouts.get(userId) ?? 0
+      : b.status === "cancelled" ? paid : null;
+    return {
+      ...base, pool, price: poolShare(pool), shares: { yes: pool.yes, no: pool.no },
+      mine: { yes: 0, no: 0, paid, value: won ?? paid, stakeYes: yes, stakeNo: no, ifYes: ifSide("yes", yes), ifNo: ifSide("no", no), won },
+    };
+  }
+  const value = b.status === "resolved" ? (b.outcome === "yes" ? yes : no)
+    : b.status === "cancelled" ? 0 : (yes ? betSell(book, "yes", yes) : 0) + (no ? betSell(book, "no", no) : 0);
+  return {
+    ...base, pool: null, price: betPrice(book), shares: { yes: book.yes, no: book.no },
+    mine: { yes, no, paid, value, stakeYes: 0, stakeNo: 0, ifYes: 0, ifNo: 0, won: null },
   };
 }
 
@@ -258,7 +335,7 @@ export async function load(db: Tx, groupId: string, bets: BetRecord[]) {
 export async function betsPage(db: Db, groupId: string, userId: string, now = new Date()): Promise<BetsPage> {
   await membership(db, groupId, userId);
   const [g] = await db.select({ on: groups.tavernEnabled }).from(groups).where(eq(groups.id, groupId));
-  if (!g?.on) return { enabled: false, canManage: false, balance: 0, bets: [] };
+  if (!g?.on) return { enabled: false, canManage: false, balance: 0, gold: null, bets: [] };
   const seasonId = await openSeason(db, groupId);
   const canManage = await isBookmaker(db, groupId, userId);
   const live = await db.select().from(tavernBets).where(and(eq(tavernBets.seasonId, seasonId), inArray(tavernBets.status, ["proposed", "open"]))).orderBy(asc(tavernBets.closesAt));
@@ -266,7 +343,9 @@ export async function betsPage(db: Db, groupId: string, userId: string, now = ne
   const bets = [...live, ...done];
   const { trades, who, raidOf } = await load(db, groupId, bets);
   const balance = (await balances(db, groupId, now)).get(userId)?.balance ?? 0;
-  return { enabled: true, canManage, balance, bets: bets.map(b => rowOf(b, trades.filter(t => t.betId === b.id), who, raidOf(b.raidId), userId, now)) };
+  const mg = await myGold(db, groupId, userId);
+  const gold: GoldInfo = { available: mg.available, engaged: mg.engaged, maxStake: mg.limits.maxStake, cashier: mg.cashier, requested: mg.requested };
+  return { enabled: true, canManage, balance, gold, bets: bets.map(b => rowOf(b, trades.filter(t => t.betId === b.id), who, raidOf(b.raidId), userId, now)) };
 }
 
 /** Un pari : sa ligne, les exclus, la courbe du prix de OUI après chaque mouvement et les 20 derniers mouvements. */
@@ -276,8 +355,11 @@ export async function betDetail(db: Db, groupId: string, userId: string, betId: 
   const { trades, who, raidOf } = await load(db, groupId, [b]);
   const row = rowOf(b, trades, who, raidOf(b.raidId), userId, now);
   const book: BetBook = { yes: 0, no: 0, startPct: b.startPct };
-  const history = [{ at: b.createdAt.toISOString(), price: betPrice(book) }];
-  for (const t of trades) { book[t.side] += t.shares; history.push({ at: t.at.toISOString(), price: betPrice(book) }); }
+  // Or : part de OUI dans le pot après chaque mise ; jetons : prix de OUI
+  const gold = b.currency === "gold", sums = { yes: 0, no: 0 };
+  const priceNow = () => (gold ? (sums.yes + sums.no ? sums.yes / (sums.yes + sums.no) : 0.5) : betPrice(book));
+  const history = [{ at: b.createdAt.toISOString(), price: priceNow() }];
+  for (const t of trades) { book[t.side] += t.shares; sums[t.side] += t.cost; history.push({ at: t.at.toISOString(), price: priceNow() }); }
   const unknown = (id: string | null): Who => (id && who.get(id)) || { userId: id ?? "", name: "?", cls: "" };
   return {
     ...row, excluded: b.excluded.map(unknown), history,

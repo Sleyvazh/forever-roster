@@ -15,11 +15,14 @@ const when = z.iso.datetime({ offset: true }).transform(s => new Date(s));
 const newBet = z.object({
   question: z.string().max(500), closesAt: when, startPct: z.number().int().optional(),
   raidId: z.uuid().nullable().optional(), excluded: z.array(z.uuid()).max(100).optional(),
+  currency: z.enum(["tokens", "gold"]).optional(),
 });
 const approve = z.object({ closesAt: when.optional(), startPct: z.number().int().optional(), excluded: z.array(z.uuid()).max(100).optional() });
 const trade = z.discriminatedUnion("action", [
   z.object({ action: z.literal("buy"), side, amount: z.number().int().min(1).max(1_000_000) }),
   z.object({ action: z.literal("sell"), side, shares: z.number().int().min(1).max(10_000_000) }),
+  // Pari en or (17/12/2026) : une mise en pièces de cuivre (po entières)
+  z.object({ action: z.literal("stake"), side, amount: z.number().int().min(1).max(1_000_000_000) }),
 ]);
 
 export async function tavernBetsRoutes(app: FastifyInstance) {

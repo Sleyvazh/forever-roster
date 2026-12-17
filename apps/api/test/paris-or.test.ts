@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditEvents, users } from "../src/db/schema";
-import { balances, setTavern } from "../src/lib/tavern";
+import { auditEvents, tavernBets, users } from "../src/db/schema";
+import { balances, newSeason, setTavern } from "../src/lib/tavern";
+import { approveBet, betsPage, cancelBet, closeBet, createBet, resolveBet, tradeBet } from "../src/lib/tavern-bets";
 import { cancelDeposit, cancelWithdrawal, caisse, deposit, goldWallets, myGold, payWithdrawal, requestWithdrawal, setLimits } from "../src/lib/tavern-gold";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -155,5 +156,106 @@ describe("comptes", () => {
     // Un officier lit la caisse sans pouvoir agir ; un membre ne la voit pas
     expect((await caisse(db(), g.id, owner.id, at(9))).canAct).toBe(false);
     await expect(caisse(db(), g.id, a!.id, at(9))).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+/* ---------- Paris en or (tâche 3) ---------- */
+
+const openGold = (groupId: string, by: string, extra: Partial<{ excluded: string[] }> = {}) =>
+  createBet(db(), groupId, by, { question: "Le tank meurt-il sur Onyxia ?", closesAt: at(60), currency: "gold", ...extra }, at(1));
+const stake = (groupId: string, userId: string, betId: string, side: "yes" | "no", amount: number, when = at(2)) =>
+  tradeBet(db(), groupId, userId, betId, { action: "stake", side, amount }, when);
+
+describe("paris en or", () => {
+  it("il faut un caissier pour ouvrir ou proposer un pari en or", async () => {
+    const { g, owner, cashier, players: [a] } = await goldGuild("SansCaisse");
+    expect((await owner.c.put(`/api/groups/${g.id}/members/${cashier.id}/cashier`, { cashier: false })).statusCode).toBe(200);
+    await expect(openGold(g.id, owner.id)).rejects.toMatchObject({ status: 409, message: "Un officier doit d'abord nommer le caissier." });
+    await expect(openGold(g.id, a!.id)).rejects.toMatchObject({ status: 409 });
+    // Une proposition en or garde sa monnaie quand un bookmaker l'ouvre
+    expect((await owner.c.put(`/api/groups/${g.id}/members/${cashier.id}/cashier`, { cashier: true })).statusCode).toBe(200);
+    const p = await openGold(g.id, a!.id);
+    expect(p.status).toBe("proposed");
+    await approveBet(db(), g.id, owner.id, p.id, {}, at(2));
+    const [row] = await db().select({ c: tavernBets.currency }).from(tavernBets).where(eq(tavernBets.id, p.id));
+    expect(row!.c).toBe("gold");
+  });
+
+  it("une mise : au plus le disponible et le plafond, en po entières ; pas d'achat de parts en or ni de mise en jetons", async () => {
+    const { g, owner, cashier, players: [a] } = await goldGuild("Mise");
+    await deposit(db(), g.id, cashier.id, a!.id, po(200), at(1));
+    const { id } = await openGold(g.id, owner.id);
+    await stake(g.id, a!.id, id, "yes", po(50));
+    await expect(stake(g.id, a!.id, id, "yes", po(60))).rejects.toMatchObject({ status: 409, message: "Au plus 100 po par pari : il te reste 50 po sur celui-ci." });
+    await stake(g.id, a!.id, id, "no", po(50)); // les deux côtés comptent dans le plafond
+    await expect(stake(g.id, a!.id, id, "no", po(1))).rejects.toMatchObject({ status: 409 });
+    await expect(stake(g.id, a!.id, id, "yes", po(1) + 1)).rejects.toMatchObject({ status: 400 });
+    await expect(tradeBet(db(), g.id, a!.id, id, { action: "buy", side: "yes", amount: 10 }, at(3))).rejects.toMatchObject({ status: 409 });
+    const tok = await createBet(db(), g.id, owner.id, { question: "En jetons ?", closesAt: at(60) }, at(1));
+    await expect(stake(g.id, a!.id, tok.id, "yes", po(1))).rejects.toMatchObject({ status: 409 });
+    expect(await wallet(g.id, a!.id)).toMatchObject({ available: po(100), engaged: po(100) });
+  });
+
+  it("pas assez d'or ; mise et retrait en même temps ne passent jamais sous 0", async () => {
+    const { g, owner, cashier, players: [a] } = await goldGuild("Course2");
+    await deposit(db(), g.id, cashier.id, a!.id, po(60), at(1));
+    const { id } = await openGold(g.id, owner.id);
+    await expect(stake(g.id, a!.id, id, "yes", po(61))).rejects.toMatchObject({ status: 409, message: "Tu n'as pas assez d'or disponible." });
+    const r = await Promise.allSettled([stake(g.id, a!.id, id, "yes", po(60)), requestWithdrawal(db(), g.id, a!.id, po(60), at(2))]);
+    expect(r.filter(x => x.status === "fulfilled").length).toBe(1);
+    expect((await wallet(g.id, a!.id)).available).toBe(0);
+  });
+
+  it("tranché : les gagnants se partagent le pot ; personne du bon côté ou annulé : tout le monde est remboursé", async () => {
+    const { g, owner, cashier, players: [a, b, c] } = await goldGuild("Pot", 4);
+    for (const p of [a, b, c]) await deposit(db(), g.id, cashier.id, p!.id, po(100), at(1));
+    const { id } = await openGold(g.id, owner.id);
+    await stake(g.id, a!.id, id, "yes", po(60));
+    await stake(g.id, b!.id, id, "yes", po(50));
+    await stake(g.id, c!.id, id, "no", po(65));
+    const page = await betsPage(db(), g.id, a!.id, at(3));
+    const row = page.bets.find(x => x.id === id)!;
+    expect(row.currency).toBe("gold");
+    expect(row.pool).toMatchObject({ yes: po(110), no: po(65), pot: po(175) });
+    expect(row.mine).toMatchObject({ stakeYes: po(60), stakeNo: 0, ifYes: Math.floor(po(60) * po(175) / po(110)), ifNo: 0 });
+    expect(page.gold).toMatchObject({ available: po(40), engaged: po(60), maxStake: po(100) });
+    await resolveBet(db(), g.id, owner.id, id, "yes", at(61));
+    const ga = Math.floor(po(60) * po(175) / po(110)), gb = Math.floor(po(50) * po(175) / po(110));
+    expect((await wallet(g.id, a!.id)).available).toBe(po(40) + ga);
+    expect((await wallet(g.id, b!.id)).available).toBe(po(50) + gb);
+    expect((await wallet(g.id, c!.id)).available).toBe(po(35));
+    const cp = await caisse(db(), g.id, cashier.id, at(62));
+    expect(cp.kept).toBe(po(175) - ga - gb);
+    expect(cp.mustHold).toBe(po(300));
+    expect(cp.log.some(l => l.kind === "bet_resolved")).toBe(true);
+    // Personne sur NON et NON gagne : remboursé
+    const two = await createBet(db(), g.id, owner.id, { question: "Personne sur NON ?", closesAt: at(150), currency: "gold" }, at(62));
+    await stake(g.id, a!.id, two.id, "yes", po(10), at(63));
+    await closeBet(db(), g.id, owner.id, two.id, at(64));
+    await resolveBet(db(), g.id, owner.id, two.id, "no", at(65));
+    expect((await wallet(g.id, a!.id)).available).toBe(po(40) + ga);
+    // Annulé : remboursé
+    const three = await createBet(db(), g.id, owner.id, { question: "Annulé ?", closesAt: at(200), currency: "gold" }, at(66));
+    await stake(g.id, b!.id, three.id, "no", po(20), at(67));
+    await cancelBet(db(), g.id, owner.id, three.id, at(68));
+    expect((await wallet(g.id, b!.id)).available).toBe(po(50) + gb);
+  });
+
+  it("nouvelle saison : paris en or annulés et remboursés, solde gardé ; les jetons ne bougent jamais ; Taverne coupée : la caisse continue", async () => {
+    const { g, owner, cashier, players: [a] } = await goldGuild("Saison");
+    const before = (await balances(db(), g.id, at(500))).get(a!.id)!.balance;
+    await deposit(db(), g.id, cashier.id, a!.id, po(100), at(1));
+    const { id } = await openGold(g.id, owner.id);
+    await stake(g.id, a!.id, id, "yes", po(40));
+    expect((await balances(db(), g.id, at(500))).get(a!.id)!.balance).toBe(before);
+    await newSeason(db(), g.id, owner.id, at(10));
+    expect((await wallet(g.id, a!.id)).available).toBe(po(100));
+    const two = await openGold(g.id, owner.id);
+    await setTavern(db(), g.id, owner.id, false, at(20));
+    await expect(stake(g.id, a!.id, two.id, "yes", po(10), at(21))).rejects.toMatchObject({ status: 409 });
+    await deposit(db(), g.id, cashier.id, a!.id, po(10), at(22));
+    const w = await requestWithdrawal(db(), g.id, a!.id, po(30), at(23));
+    await payWithdrawal(db(), g.id, cashier.id, w.id, at(24));
+    expect((await wallet(g.id, a!.id)).available).toBe(po(80));
   });
 });
