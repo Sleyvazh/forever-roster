@@ -43,6 +43,8 @@ export const MERGE_PLAN: Record<string, MergeRule> = {
   "tavern_duels.loser_user_id": "move",
   // Paris de la Taverne (16/12/2026) : les parts d'un pari suivent le joueur
   "tavern_bet_trades.user_id": "move",
+  // Paris en or (17/12/2026) : ses dépôts et retraits suivent le joueur (son solde en or avec)
+  "tavern_gold_moves.user_id": "move",
   "soft_reserves.user_id": "move",
   "raid_asks.user_id": "move",
   "bank_requests.user_id": "move",
@@ -90,6 +92,10 @@ export const MERGE_PLAN: Record<string, MergeRule> = {
   "tavern_bets.proposed_by": "leave",
   "tavern_bets.resolved_by": "leave",
   "tavern_toggles.by": "leave",
+  // Paris en or : un compte sans connexion n'est jamais caissier, et l'auteur d'un geste de caisse le reste
+  "groups.gold_cashier_user_id": "leave",
+  "tavern_gold_moves.by_user_id": "leave",
+  "tavern_gold_moves.settled_by": "leave",
   "users.placeholder_by": "leave",
 };
 
