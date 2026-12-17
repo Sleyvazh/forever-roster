@@ -75,7 +75,7 @@ la triche**, **la caisse qui perd de l'or**.
   misés sur OUI · 62 % du pot ») ; barre du pot ; « Pot : 340 po · 9 parieurs · Les gagnants se partagent tout le pot, au
   prorata de leur mise ».
 - Mise : OUI | NON, montant en **po entières**, « Miser » ;
-  estimation « Si OUI gagne : environ 38 po 83 pa pour ta mise de 25 po (cote ×1,55 après elle). La cote bouge avec les
+  estimation « Si OUI gagne : environ 38 po 82 pa pour ta mise de 25 po (cote ×1,55 après elle). La cote bouge avec les
   mises suivantes : le gain exact est fixé quand le pari est tranché. » ; ligne « Tu as 70 po disponibles · au plus 100 po
   par pari (il te reste 50 po sur celui-ci) · pas de revente en or ».
 - « Ta mise : 50 po sur OUI · si OUI gagne maintenant : ≈ 80 po 95 pa » (plusieurs mises d'un joueur s'additionnent,
