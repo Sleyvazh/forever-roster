@@ -32,3 +32,4 @@ export * from "./instances";
 export * from "./heals";
 export * from "./tavern";
 export * from "./bets";
+export * from "./pool";
