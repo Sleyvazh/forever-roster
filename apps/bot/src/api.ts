@@ -155,9 +155,27 @@ export interface RaidChannelWork {
   remove: { id: number; channelId: string; notice: { channelId: string; messageId: string } | null }[];
 }
 /** Salon lié (celui du groupe, des commandes, des sorties ou des sondages) et le nom que le site en connaît (null : inconnu). */
-export interface LinkedChannel { kind: "group" | "orders" | "outings" | "polls"; id: string; guildId: string | null; channelId: string; name: string | null }
+export interface LinkedChannel { kind: "group" | "orders" | "outings" | "polls" | "bets"; id: string; guildId: string | null; channelId: string; name: string | null }
 /** Liaison d'un salon : raids du groupe, commandes d'artisanat, sorties donjon ou sondages. */
-export interface BindResult { group: { id: string; name: string; lang?: Lang }; kind: "raids" | "orders" | "outings" | "polls" }
+export interface BindResult { group: { id: string; name: string; lang?: Lang }; kind: "raids" | "orders" | "outings" | "polls" | "bets" }
+/** Pari de la Taverne dans le salon des paris (17/12/2026) : tout est calculé par le site. */
+export interface BetView {
+  id: string; group: { id: string; name: string; lang: Lang }; channelId: string; messageId: string | null; changedAt: string;
+  question: string; status: "open" | "closed" | "resolved" | "cancelled"; outcome: "yes" | "no" | null;
+  price: number; pot: number; bettors: number; closesAt: string; resolvedAt: string | null;
+  raid: { name: string; at: string | null } | null; createdBy: string | null; resolvedBy: string | null; excluded: string[];
+  winners: { count: number; paid: number } | null; best: { name: string; gain: number } | null; url: string;
+}
+/** Ticket : solde, montants tout prêts, et le montant choisi. */
+export interface BetQuote {
+  balance: number; price: number; presets: { amount: number; shares: number; payout: number; all?: boolean }[];
+  quote?: { amount: number; shares: number; payout: number; cost: number; priceBefore: number; priceAfter: number };
+}
+export interface BetBought { shares: number; cost: number; balance: number; moved: boolean }
+export interface BetMine {
+  balance: number; status: BetView["status"] | "proposed"; outcome: "yes" | "no" | null;
+  yes: number; no: number; paid: number; value: number; payoutYes: number; payoutNo: number; canSell: boolean;
+}
 /** Groupe du site qui suit les avis d'un serveur (Administration → Avis). */
 export interface FeedbackTrack { groupId: string; groupName: string; game: Game; site: string; url: string; lang?: Lang }
 export interface FeedbackConfig {
@@ -255,6 +273,21 @@ export class InternalApi {
     }).catch(() => null);
     return res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
   }
+  /* ----- Paris de la Taverne (17/12/2026) ----- */
+  betsOutbox() { return this.req<{ bets: BetView[] }>("GET", "/internal/discord/bets/outbox"); }
+  betView(id: string) { return this.req<BetView>("GET", `/internal/discord/bets/${id}/view`); }
+  betPublished(id: string, b: { channelId: string; messageId: string; changedAt: string }) { return this.req<{ ok: true }>("POST", `/internal/discord/bets/${id}/published`, b); }
+  /** Carte du pari (PNG), ou null si elle n'a pas pu être faite (le message part sans image). */
+  async betCard(id: string): Promise<Buffer | null> {
+    const res = await this.f(`${this.base}/internal/discord/bets/${id}/card.png`, {
+      headers: { authorization: `Bearer ${this.secret}` }, signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    return res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
+  }
+  betQuote(id: string, b: { discordUserId: string; side: "yes" | "no"; amount?: number }) { return this.req<BetQuote>("POST", `/internal/discord/bets/${id}/quote`, b); }
+  betBuy(id: string, b: { discordUserId: string; side: "yes" | "no"; amount: number; expectShares?: number }) { return this.req<BetBought>("POST", `/internal/discord/bets/${id}/buy`, b); }
+  betMine(id: string, b: { discordUserId: string }) { return this.req<BetMine>("POST", `/internal/discord/bets/${id}/mine`, b); }
+  betSell(id: string, b: { discordUserId: string; side: "yes" | "no"; shares: number }) { return this.req<{ received: number; balance: number }>("POST", `/internal/discord/bets/${id}/sell`, b); }
   deletionDone(id: number) { return this.req<{ ok: true }>("DELETE", `/internal/discord/deletions/${id}`); }
   view(raidId: string) { return this.req<RaidView>("GET", `/internal/discord/raids/${raidId}/view`); }
   choices(raidId: string, discordUserId: string) {
