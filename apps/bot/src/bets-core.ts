@@ -3,7 +3,7 @@ import {
   type APIActionRowComponent, type APIButtonComponent, type APIComponentInContainer, type APIContainerComponent, type APIModalInteractionResponseCallbackData,
   type APITextInputComponent,
 } from "discord.js";
-import type { BetBought, BetMine, BetQuote, BetView } from "./api";
+import type { BetBought, BetMine, BetQuote, BetView, GoldMine, GoldQuote, GoldStaked } from "./api";
 import { N, tr, trn, type Lang } from "./i18n";
 import { escapeMd } from "./render";
 
@@ -86,6 +86,7 @@ export interface BetPayload { flags: number; components: APIContainerComponent[]
  * carte (pièce jointe `card`, sinon rien), fin des achats en horodatage Discord (fuseau et langue de chacun), boutons.
  */
 export function renderBet(v: BetView, card: string | null): BetPayload {
+  if (v.currency === "gold") return renderGoldBet(v, card);
   const L = v.group.lang;
   const parts: APIComponentInContainer[] = [];
   parts.push(text(`-# 🎲 ${tr(L, "TAVERNE · PARI DE {guild}", { guild: escapeMd(v.group.name.toUpperCase()) })}\n### ${escapeMd(v.question)}`
@@ -228,3 +229,126 @@ export function sellModal(betId: string, m: BetMine, L: Lang): APIModalInteracti
 
 /** Saisie d'un nombre entier dans une fenêtre (« 1 240 », « 1240 ») ; null si ce n'en est pas un. */
 export const parseCount = (s: string) => { const t = s.replace(/[\s\u202f.,]/g, ""); return /^\d{1,9}$/.test(t) ? Number(t) : null; };
+
+/* ---------- Paris en or (17/12/2026, maquette or-discord) : pot commun, montants en po, pas de revente ---------- */
+
+const PO = 10_000;
+/** « 340 po », « 38 po 82 pa » ; `approx` : sans les pièces de cuivre (estimation). Pièces à zéro omises. */
+export function goldTxt(L: Lang, copper: number, approx = false) {
+  const c = Math.max(0, Math.floor(copper));
+  const g = Math.floor(c / PO), s = Math.floor(c / 100) % 100, k = c % 100;
+  const out = [g && tr(L, "{n} po", { n: fmt(L, g) }), s && tr(L, "{n} pa", { n: s }), !approx && k && tr(L, "{n} pc", { n: k })].filter(Boolean).join(" ");
+  return out || tr(L, "{n} po", { n: 0 });
+}
+const goldSigned = (L: Lang, n: number, approx = false) => (n >= 0 ? `+${goldTxt(L, n, approx)}` : `−${goldTxt(L, -n, approx)}`);
+const oddsTxt = (L: Lang, x: number | null | undefined) => (x === null || x === undefined ? "—" : `×${fmt(L, x, 2)}`);
+
+/** Message d'un pari en or : même habillage, cotes du pot commun, caissier en pied. */
+function renderGoldBet(v: BetView, card: string | null): BetPayload {
+  const L = v.group.lang;
+  const pool = v.pool ?? { yes: 0, no: 0, pot: 0, oddsYes: null, oddsNo: null };
+  const parts: APIComponentInContainer[] = [];
+  parts.push(text(`-# 🪙 ${tr(L, "TAVERNE · PARI EN OR DE {guild}", { guild: escapeMd(v.group.name.toUpperCase()) })}\n### ${escapeMd(v.question)}`
+    + (v.raid ? `\n-# ${tr(L, "Raid {name}", { name: escapeMd(v.raid.name) })}${v.raid.at ? ` · ${ts(v.raid.at, "F")}` : ""}` : "")));
+  if (card) parts.push({ type: ComponentType.MediaGallery, items: [{ media: { url: `attachment://${card}` } }] });
+  const odds = tr(L, "OUI {yes} · NON {no}", { yes: oddsTxt(L, pool.oddsYes), no: oddsTxt(L, pool.oddsNo) });
+  const pot = `${tr(L, "Pot {pot}", { pot: `**${goldTxt(L, pool.pot)}**` })} · ${trn(L, v.bettors, N("{n} parieur"), N("{n} parieurs"), { n: v.bettors })}`;
+  if (v.status === "open") {
+    parts.push(text(`⏳ ${tr(L, "Fin des mises {rel} · {at}", { rel: ts(v.closesAt, "R"), at: ts(v.closesAt, "f") })}${card ? "" : `\n${odds} · ${pot}`}`));
+  } else if (v.status === "closed") {
+    parts.push(text(`⏸ **${tr(L, "Mises fermées")}** · ${tr(L, "en attente du résultat")}\n${odds} · ${pot}`));
+  } else if (v.status === "resolved") {
+    const won = v.outcome === "no" ? tr(L, "NON gagne") : tr(L, "OUI gagne");
+    const lines = [`✅ **${won}**${v.resolvedBy ? ` · ${tr(L, "tranché par {who}", { who: escapeMd(v.resolvedBy) })}` : ""}`];
+    if (v.winners && v.winners.count > 0) {
+      lines.push(`${trn(L, v.winners.count, N("{n} gagnant reçoit {paid}"), N("{n} gagnants se partagent {paid}"), { n: v.winners.count, paid: `**${goldTxt(L, v.winners.paid)}**` })} · ${trn(L, v.bettors, N("{n} parieur"), N("{n} parieurs"), { n: v.bettors })}`);
+    } else lines.push(`${tr(L, "Personne de ce côté : chacun récupère sa mise.")} · ${pot}`);
+    if (v.best) lines.push(`🏆 ${tr(L, "Meilleur gain : {who} {gain}", { who: `**${escapeMd(v.best.name)}**`, gain: goldSigned(L, v.best.gain, true) })}`);
+    parts.push(text(lines.join("\n")));
+  } else {
+    parts.push(text(`↩️ **${tr(L, "Annulé")}** · ${tr(L, "chacun récupère sa mise")}`));
+  }
+  parts.push(sep());
+  const buttons: APIButtonComponent[] = [];
+  if (v.status === "open") {
+    buttons.push(btn(encodeBetId({ a: "side", betId: v.id, side: "yes" }), `${tr(L, "OUI")} · ${oddsTxt(L, pool.oddsYes)}`, ButtonStyle.Success));
+    buttons.push(btn(encodeBetId({ a: "side", betId: v.id, side: "no" }), `${tr(L, "NON")} · ${oddsTxt(L, pool.oddsNo)}`, ButtonStyle.Danger));
+  }
+  buttons.push(btn(encodeBetId({ a: "mine", betId: v.id }), `🪙 ${tr(L, "Ma mise")}`, ButtonStyle.Secondary));
+  buttons.push(link(v.url, tr(L, "Sur le site")));
+  parts.push(row(buttons));
+  const foot = [
+    v.createdBy ? tr(L, "Bookmaker {who}", { who: escapeMd(v.createdBy) }) : null,
+    v.cashier ? tr(L, "caissier {who}", { who: escapeMd(v.cashier) }) : null,
+    v.excluded.length ? trn(L, v.excluded.length, N("{who} ne parie pas"), N("{who} ne parient pas"), { who: v.excluded.map(escapeMd).join(", ") }) : null,
+    tr(L, "pot commun, pas de revente"),
+  ].filter(Boolean);
+  parts.push(text(`-# ${foot.join(" · ")}`));
+  return { flags: MessageFlags.IsComponentsV2, components: [{ type: ComponentType.Container, accent_color: ACCENT[v.status], components: parts }], allowedMentions: { parse: [] } };
+}
+
+/** Ticket d'un pari en or : montants en po (coupés au disponible et au plafond), puis la mise choisie et ce qu'elle rapporterait. */
+export function goldTicketPanel(betId: string, side: BetSide, q: GoldQuote, L: Lang): BetPayload {
+  const S = sideName(L, side);
+  const parts: APIComponentInContainer[] = [text(tr(L, "Miser sur **{side}** · tu as **{n}** disponibles", { side: S, n: goldTxt(L, q.available) }))];
+  if (!q.presets.length) {
+    parts.push(text(q.available < PO
+      ? tr(L, "Tu n'as pas d'or disponible. Donne tes PO à **{who}** en jeu (échange ou courrier) : il les note sur le site, puis reviens ici.", { who: escapeMd(q.cashier) })
+      : tr(L, "Tu as déjà misé le plafond sur ce pari ({max}).", { max: goldTxt(L, q.maxStake) })));
+    return panel(ACCENT.ticket, parts);
+  }
+  const chips = q.presets.map(p => btn(encodeBetId({ a: "pick", betId, side, amount: p.amount }),
+    p.max ? tr(L, "{n} (max)", { n: fmt(L, p.amount) }) : fmt(L, p.amount), q.quote?.amount === p.amount ? ButtonStyle.Success : ButtonStyle.Secondary));
+  chips.push(btn(encodeBetId({ a: "other", betId, side }), tr(L, "Autre…"), q.quote && !q.presets.some(p => p.amount === q.quote!.amount) ? ButtonStyle.Success : ButtonStyle.Secondary));
+  parts.push(row(chips.slice(0, 5)));
+  if (q.quote) {
+    const t = q.quote;
+    parts.push(sep());
+    parts.push(text([
+      `${tr(L, "Mise")} · **${goldTxt(L, t.amount * PO)}**`,
+      `${tr(L, "Cote après ta mise")} · ${oddsTxt(L, t.oddsAfter)}`,
+      `${tr(L, "Si {side} gagne (environ)", { side: S })} · **${goldTxt(L, t.gain, true)}** (${goldSigned(L, t.gain - t.amount * PO, true)})`,
+      `-# ${tr(L, "Le gain exact est fixé quand le pari est tranché.")}`,
+    ].join("\n")));
+    parts.push(row([
+      btn(encodeBetId({ a: "valid", betId, side, amount: t.amount, expect: 0 }), `✅ ${tr(L, "Valider la mise")}`, ButtonStyle.Success),
+      btn(encodeBetId({ a: "change", betId, side }), tr(L, "Changer"), ButtonStyle.Secondary),
+    ]));
+  } else parts.push(text(`-# ${tr(L, "Choisis une mise : le ticket montre ce qu'elle rapporterait avant de valider.")}`));
+  return panel(ACCENT.ticket, parts);
+}
+
+export const goldStakedPanel = (side: BetSide, r: GoldStaked, L: Lang): BetPayload => panel(ACCENT.resolved, [text(
+  `✅ **${tr(L, "Mise prise !")}** ${tr(L, "{n} sur {side}.", { n: goldTxt(L, r.staked), side: sideName(L, side) })}\n`
+  + `-# ${tr(L, "Il te reste {n} disponibles. Ta mise sur ce pari : {total}.", { n: goldTxt(L, r.available), total: goldTxt(L, r.total) })}`)]);
+
+/** Ma mise (pari en or) : ce qu'elle rapporterait maintenant, ou ce qu'elle a rapporté ; pas de revente. */
+export function goldMinePanel(m: GoldMine, L: Lang): BetPayload {
+  const stake = m.stakeYes + m.stakeNo;
+  const lines: string[] = [];
+  if (m.status === "cancelled") lines.push(`↩️ ${stake > 0 ? tr(L, "Pari annulé : ta mise de {n} t'a été rendue.", { n: goldTxt(L, stake) }) : tr(L, "Pari annulé.")}`);
+  else if (!stake) lines.push(tr(L, "Tu n'as pas misé sur ce pari."));
+  else {
+    const own = [m.stakeYes > 0 && tr(L, "{n} sur {side}", { n: goldTxt(L, m.stakeYes), side: tr(L, "OUI") }), m.stakeNo > 0 && tr(L, "{n} sur {side}", { n: goldTxt(L, m.stakeNo), side: tr(L, "NON") })].filter(Boolean).join(" + ");
+    lines.push(`🪙 ${tr(L, "Ta mise")} · **${own}**`);
+    if (m.status === "resolved") {
+      lines.push(m.won ? `🏆 ${tr(L, "Tu as reçu {n}", { n: `**${goldTxt(L, m.won)}**` })} (${goldSigned(L, m.won - stake)})` : `· ${tr(L, "Ta mise est perdue.")}`);
+    } else {
+      for (const [k, st, odds, gain] of [["yes", m.stakeYes, m.oddsYes, m.ifYes], ["no", m.stakeNo, m.oddsNo, m.ifNo]] as const) {
+        if (!st) continue;
+        const S = sideName(L, k);
+        lines.push(`${tr(L, "Cote de {side}", { side: S })} · ${oddsTxt(L, odds)}`);
+        lines.push(`${tr(L, "Si {side} gagne maintenant", { side: S })} · **≈ ${goldTxt(L, gain, true)}** (${goldSigned(L, gain - st, true)})`);
+      }
+    }
+  }
+  lines.push(`-# ${tr(L, "Pas de revente pour un pari en or · ton or : {n} disponibles · retraits sur le site", { n: goldTxt(L, m.available) })}`);
+  return panel(ACCENT.ticket, [text(lines.join("\n"))]);
+}
+
+export function goldAmountModal(betId: string, side: BetSide, maxPo: number, L: Lang): APIModalInteractionResponseCallbackData {
+  return {
+    custom_id: encodeBetId({ a: "otherSubmit", betId, side }), title: tr(L, "Miser sur {side}", { side: sideName(L, side) }).slice(0, 45),
+    components: [input("amount", tr(L, "Combien de po ? (au plus {n})", { n: fmt(L, maxPo) }), { max: 9, placeholder: tr(L, "De 1 à {n}", { n: fmt(L, maxPo) }) })],
+  };
+}

@@ -1,9 +1,11 @@
-import { betPrice, type BetSide, type Game } from "@forever/game-data";
+import { betPrice, poolPayouts, type BetSide, type Game } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { discordDeletions, groups, tavernBets, tavernBetTrades } from "../db/schema";
+import { discordDeletions, groups, tavernBets, tavernBetTrades, users } from "../db/schema";
 import { bus } from "./events";
-import { load, rowOf, type BetRecord, type BetStatus } from "./tavern-bets";
+import { load, rowOf, type BetPool, type BetRecord, type BetStatus } from "./tavern-bets";
+import { representatives } from "./tavern";
+import { cashierOf } from "./tavern-gold";
 
 /**
  * Paris de la Taverne sur Discord (17/12/2026, conception 2026-12-17-paris-discord-design.md) : la file des messages à
@@ -33,7 +35,11 @@ export interface BetDiscordView {
   createdBy: string | null;
   resolvedBy: string | null;
   excluded: string[];
-  /** Tranché : nombre de gagnants, jetons qu'ils reçoivent, et le meilleur gain (que du positif). */
+  /** Pari en or (17/12/2026) : pot commun en cuivre (`pot` aussi), et le nom du caissier. */
+  currency: "tokens" | "gold";
+  pool: BetPool | null;
+  cashier: string | null;
+  /** Tranché : nombre de gagnants, ce qu'ils reçoivent (jetons, ou cuivre en or), et le meilleur gain (que du positif). */
   winners: { count: number; paid: number } | null;
   best: { name: string; gain: number } | null;
   url: string;
@@ -74,7 +80,17 @@ async function betViews(db: Db, rows: { bet: BetRecord; group: GroupRow }[], ori
     const row = rowOf(b, trades, who, raidOf(b.raidId), "", now);
     const name = (id: string | null) => (id ? who.get(id)?.name ?? null : null);
     let winners: BetDiscordView["winners"] = null, best: BetDiscordView["best"] = null;
-    if (b.status === "resolved" && b.outcome) {
+    if (b.status === "resolved" && b.outcome && b.currency === "gold") {
+      const st = trades.filter(t => t.userId).map(t => ({ userId: t.userId!, side: t.side, amount: t.cost }));
+      const r = poolPayouts(st, b.outcome);
+      if (!r.refunded) {
+        const paidBy = new Map<string, number>();
+        for (const x of st) paidBy.set(x.userId, (paidBy.get(x.userId) ?? 0) + x.amount);
+        winners = { count: r.payouts.size, paid: [...r.payouts.values()].reduce((a, x) => a + x, 0) };
+        const top = [...r.payouts.entries()].map(([u, g]) => ({ u, gain: g - (paidBy.get(u) ?? 0) })).sort((x, y) => y.gain - x.gain)[0];
+        if (top && top.gain > 0) best = { name: name(top.u) ?? "?", gain: top.gain };
+      }
+    } else if (b.status === "resolved" && b.outcome) {
       const per = new Map<string, { paid: number; won: number }>();
       for (const t of trades) {
         if (!t.userId) continue;
@@ -96,11 +112,21 @@ async function betViews(db: Db, rows: { bet: BetRecord; group: GroupRow }[], ori
       price: row.price, pot: row.pot, bettors: row.bettors, closesAt: b.closesAt.toISOString(), resolvedAt: b.resolvedAt?.toISOString() ?? null,
       raid: row.raid ? { name: row.raid.name, at: row.raid.at } : null,
       createdBy: row.createdBy?.name ?? null, resolvedBy: name(b.resolvedBy), excluded: b.excluded.map(id => who.get(id)?.name ?? "?"),
-      winners, best,
+      winners, best, currency: b.currency, pool: row.pool, cashier: b.currency === "gold" ? await cashierName(db, g.id) : null,
       url: `${originOf(g.game)}/groups/${g.id}/membres/taverne/paris?pari=${b.id}`,
     });
   }
   return out;
+}
+
+/** Nom du caissier (son perso représentant dans la guilde), pour le pied d'un pari en or. */
+async function cashierName(db: Db, groupId: string) {
+  const { cashierId } = await cashierOf(db, groupId);
+  if (!cashierId) return null;
+  const rep = (await representatives(db, groupId)).get(cashierId);
+  if (rep) return rep.name;
+  const [u] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, cashierId));
+  return u?.name ?? null;
 }
 
 /** Prix de OUI après chaque mouvement, pour la carte. */

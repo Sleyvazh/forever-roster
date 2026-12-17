@@ -1,7 +1,7 @@
 import { MessageFlags } from "discord.js";
 import { describe, expect, it } from "vitest";
-import type { BetMine, BetQuote, BetView } from "../src/api";
-import { boughtPanel, decodeBetId, encodeBetId, isBetId, minePanel, otherAmountModal, renderBet, sellModal, ticketGuard, ticketPanel, type BetAction } from "../src/bets-core";
+import type { BetMine, BetQuote, BetView, GoldMine, GoldQuote } from "../src/api";
+import { boughtPanel, decodeBetId, goldMinePanel, goldStakedPanel, goldTicketPanel, encodeBetId, isBetId, minePanel, otherAmountModal, renderBet, sellModal, ticketGuard, ticketPanel, type BetAction } from "../src/bets-core";
 
 /** Paris de la Taverne sur Discord (17/12/2026, maquette v2) : message à carte, ticket, Mes parts. Données fictives. */
 
@@ -138,5 +138,56 @@ describe("Mes parts", () => {
   it("fenêtre de revente : une case par côté possédé", () => {
     const j = sellModal(ID, { ...m, no: 20 }, "fr") as unknown as { components: unknown[] };
     expect(j.components).toHaveLength(2);
+  });
+});
+
+describe("paris en or", () => {
+  const po = (n: number) => n * 10_000;
+  const gold: BetView = { ...base, currency: "gold", pot: po(340), price: 210 / 340, cashier: "Kaelys",
+    pool: { yes: po(210), no: po(130), pot: po(340), oddsYes: 340 / 210, oddsNo: 340 / 130 } };
+
+  it("message : bandeau or, boutons aux cotes, « Ma mise », pied avec le caissier", () => {
+    const p = renderBet(gold, "pari.png");
+    const t = texts(p);
+    expect(t).toContain("PARI EN OR DE KILL BRILL");
+    expect(t).toContain("caissier Kaelys");
+    expect(t).toContain("pot commun, pas de revente");
+    expect(buttons(p).map(b => b.label)).toEqual(["OUI · ×1,62", "NON · ×2,62", "🪙 Ma mise", "Sur le site"]);
+    const empty = renderBet({ ...gold, pool: { yes: 0, no: 0, pot: 0, oddsYes: null, oddsNo: null }, pot: 0 }, null);
+    expect(buttons(empty).map(b => b.label).slice(0, 2)).toEqual(["OUI · —", "NON · —"]);
+  });
+
+  it("tranché : les gagnants se partagent le pot en po, meilleur gain en po pa", () => {
+    const p = renderBet({ ...gold, status: "resolved", outcome: "yes", winners: { count: 5, paid: po(340) }, best: { name: "Francis", gain: 371_428 } }, null);
+    const t = texts(p);
+    expect(t).toContain("5 gagnants se partagent **340 po**");
+    expect(t).toContain("+37 po 14 pa");
+  });
+
+  it("ticket en po : montants, « (max) », récapitulatif ; sans or : le caissier", () => {
+    const q: GoldQuote = { currency: "gold", available: po(70), remaining: po(100), maxStake: po(100), cashier: "Kaelys",
+      presets: [{ amount: 10, gain: po(10), oddsAfter: 1 }, { amount: 25, gain: po(25), oddsAfter: 1 }, { amount: 50, gain: po(50), oddsAfter: 1 }, { amount: 70, gain: po(70), oddsAfter: 1, max: true }],
+      quote: { amount: 25, gain: 388_297, oddsAfter: 365 / 235, oddsBefore: 340 / 210 } };
+    const p = goldTicketPanel(ID, "yes", q, "fr");
+    expect(texts(p)).toContain("Miser sur **OUI** · tu as **70 po** disponibles");
+    expect(buttons(p).map(b => b.label)).toEqual(["10", "25", "50", "70 (max)", "Autre…", "✅ Valider la mise", "Changer"]);
+    expect(texts(p)).toContain("38 po 82 pa");
+    expect(texts(p)).toContain("×1,55");
+    const none = goldTicketPanel(ID, "yes", { ...q, available: 0, presets: [], quote: undefined }, "fr");
+    expect(texts(none)).toContain("Tu n'as pas d'or disponible. Donne tes PO à **Kaelys** en jeu");
+    expect(buttons(none)).toHaveLength(0);
+    const full = goldTicketPanel(ID, "yes", { ...q, remaining: 0, presets: [], quote: undefined }, "fr");
+    expect(texts(full)).toContain("Tu as déjà misé le plafond sur ce pari (100 po).");
+  });
+
+  it("mise prise et « Ma mise » sans revente", () => {
+    expect(texts(goldStakedPanel("yes", { currency: "gold", staked: po(25), available: po(45), total: po(75) }, "fr"))).toContain("**Mise prise !** 25 po sur OUI.");
+    const m: GoldMine = { currency: "gold", status: "open", outcome: null, stakeYes: po(50), stakeNo: 0, oddsYes: 340 / 210, oddsNo: 340 / 130, ifYes: 809_523, ifNo: 0, won: null, available: po(70), canSell: false };
+    const p = goldMinePanel(m, "fr");
+    expect(texts(p)).toContain("Ta mise · **50 po sur OUI**");
+    expect(texts(p)).toContain("≈ 80 po 95 pa");
+    expect(texts(p)).toContain("Pas de revente pour un pari en or");
+    expect(buttons(p)).toHaveLength(0);
+    expect(texts(goldMinePanel({ ...m, status: "resolved", outcome: "yes", won: 971_428 }, "fr"))).toContain("97 po 14 pa");
   });
 });

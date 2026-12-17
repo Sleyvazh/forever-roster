@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { discordDeletions, groupMembers, tavernBets, users } from "../src/db/schema";
 import { buildInternalApp } from "../src/internal";
 import { setTavern } from "../src/lib/tavern";
+import { deposit, setLimits } from "../src/lib/tavern-gold";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /** Paris de la Taverne sur Discord (17/12/2026) : salon des paris, file des messages, achats depuis Discord. Noms fictifs. */
@@ -234,5 +235,50 @@ describe("relecture finale", () => {
     const bet = await s.open();
     await setTavern(db(), s.g.id, s.gm.user.id, false, new Date());
     expect((await bot("POST", `/internal/discord/bets/${bet.id}/quote`, { discordUserId: s.ids.a, side: "yes" })).statusCode).toBe(409);
+  });
+});
+
+describe("paris en or sur Discord", () => {
+  const po = (n: number) => n * 10_000;
+  /** Scène + caissier (joueur b) ; le joueur a a 70 po disponibles ; un pari en or ouvert par le chef. */
+  async function goldScene(name: string) {
+    const s = await scene(name);
+    expect((await s.gm.c.put(`/api/groups/${s.g.id}/members/${s.b.user.id}/cashier`, { cashier: true })).statusCode).toBe(200);
+    await deposit(db(), s.g.id, s.b.user.id, s.a.user.id, po(70));
+    const bet = (await s.gm.c.post(`/api/groups/${s.g.id}/tavern/bets`, { question: "Le tank meurt-il sur Onyxia ?", closesAt: soon(), currency: "gold" })).json() as { id: string };
+    return { ...s, bet };
+  }
+
+  it("la vue : monnaie, pot, caissier ; la carte se dessine", async () => {
+    const s = await goldScene("Écu");
+    const v = (await bot("GET", `/internal/discord/bets/${s.bet.id}/view`)).json();
+    expect(v).toMatchObject({ currency: "gold", pool: { yes: 0, no: 0, pot: 0, oddsYes: null, oddsNo: null } });
+    expect(v.cashier).toBeTruthy();
+    const card = await bot("GET", `/internal/discord/bets/${s.bet.id}/card.png`);
+    expect([card.statusCode, card.headers["content-type"]]).toEqual([200, "image/png"]);
+  });
+
+  it("ticket en po : montants coupés au disponible puis au plafond ; mise ; Ma mise ; pas d'or : panneau du caissier", async () => {
+    const s = await goldScene("Ducat");
+    const q = (await bot("POST", `/internal/discord/bets/${s.bet.id}/quote`, { discordUserId: s.ids.a, side: "yes" })).json();
+    expect(q).toMatchObject({ currency: "gold", available: po(70), remaining: po(100) });
+    expect(q.presets.map((p: { amount: number; max?: boolean }) => [p.amount, !!p.max])).toEqual([[10, false], [25, false], [50, false], [70, true]]);
+    const t = (await bot("POST", `/internal/discord/bets/${s.bet.id}/quote`, { discordUserId: s.ids.a, side: "yes", amount: 25 })).json();
+    expect(t.quote).toMatchObject({ amount: 25, gain: po(25), oddsAfter: 1 });
+    const buy = await bot("POST", `/internal/discord/bets/${s.bet.id}/buy`, { discordUserId: s.ids.a, side: "yes", amount: 25 });
+    expect(buy.statusCode).toBe(200);
+    expect(buy.json()).toMatchObject({ currency: "gold", staked: po(25), available: po(45), total: po(25) });
+    await setLimits(db(), s.g.id, s.b.user.id, { maxStake: po(50), maxBalance: po(500) });
+    const q2 = (await bot("POST", `/internal/discord/bets/${s.bet.id}/quote`, { discordUserId: s.ids.a, side: "no" })).json();
+    expect(q2.presets.map((p: { amount: number; max?: boolean }) => [p.amount, !!p.max])).toEqual([[10, false], [25, true]]);
+    expect((await bot("POST", `/internal/discord/bets/${s.bet.id}/quote`, { discordUserId: s.ids.a, side: "no", amount: 30 })).statusCode).toBe(409);
+    const mine = (await bot("POST", `/internal/discord/bets/${s.bet.id}/mine`, { discordUserId: s.ids.a })).json();
+    expect(mine).toMatchObject({ currency: "gold", stakeYes: po(25), stakeNo: 0, ifYes: po(25), available: po(45), canSell: false });
+    const none = (await bot("POST", `/internal/discord/bets/${s.bet.id}/quote`, { discordUserId: s.ids.b, side: "yes" })).json();
+    expect(none).toMatchObject({ currency: "gold", available: 0, presets: [] });
+    expect(none.cashier).toBeTruthy();
+    // Un pari en jetons répond comme avant, avec sa monnaie
+    const tok = await s.open();
+    expect((await bot("POST", `/internal/discord/bets/${tok.id}/quote`, { discordUserId: s.ids.a, side: "yes" })).json()).toMatchObject({ currency: "tokens", balance: 1000 });
   });
 });

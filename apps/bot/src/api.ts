@@ -165,15 +165,29 @@ export interface BetView {
   price: number; pot: number; bettors: number; closesAt: string; resolvedAt: string | null;
   raid: { name: string; at: string | null } | null; createdBy: string | null; resolvedBy: string | null; excluded: string[];
   winners: { count: number; paid: number } | null; best: { name: string; gain: number } | null; url: string;
+  /** Pari en or (17/12/2026) : pot commun en pièces de cuivre (`pot`, `winners.paid`, `best.gain` aussi), caissier. */
+  currency?: "tokens" | "gold"; pool?: BetPoolView | null; cashier?: string | null;
+}
+export interface BetPoolView { yes: number; no: number; pot: number; oddsYes: number | null; oddsNo: number | null }
+/** Ticket d'un pari en or : montants en po ; gains en cuivre. */
+export interface GoldQuote {
+  currency: "gold"; available: number; remaining: number; maxStake: number; cashier: string;
+  presets: { amount: number; gain: number; oddsAfter: number; max?: true }[];
+  quote?: { amount: number; gain: number; oddsAfter: number; oddsBefore: number | null };
+}
+export interface GoldStaked { currency: "gold"; staked: number; available: number; total: number }
+export interface GoldMine {
+  currency: "gold"; status: BetView["status"] | "proposed"; outcome: "yes" | "no" | null; stakeYes: number; stakeNo: number;
+  oddsYes: number | null; oddsNo: number | null; ifYes: number; ifNo: number; won: number | null; available: number; canSell: false;
 }
 /** Ticket : solde, montants tout prêts, et le montant choisi. */
 export interface BetQuote {
-  balance: number; price: number; presets: { amount: number; shares: number; payout: number; all?: boolean }[];
+  currency?: "tokens"; balance: number; price: number; presets: { amount: number; shares: number; payout: number; all?: boolean }[];
   quote?: { amount: number; shares: number; payout: number; cost: number; priceBefore: number; priceAfter: number };
 }
-export interface BetBought { shares: number; cost: number; balance: number; moved: boolean }
+export interface BetBought { currency?: "tokens"; shares: number; cost: number; balance: number; moved: boolean }
 export interface BetMine {
-  balance: number; status: BetView["status"] | "proposed"; outcome: "yes" | "no" | null;
+  currency?: "tokens"; balance: number; status: BetView["status"] | "proposed"; outcome: "yes" | "no" | null;
   yes: number; no: number; paid: number; value: number; payoutYes: number; payoutNo: number; canSell: boolean;
 }
 /** Groupe du site qui suit les avis d'un serveur (Administration → Avis). */
@@ -284,9 +298,9 @@ export class InternalApi {
     }).catch(() => null);
     return res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
   }
-  betQuote(id: string, b: { discordUserId: string; side: "yes" | "no"; amount?: number }) { return this.req<BetQuote>("POST", `/internal/discord/bets/${id}/quote`, b); }
-  betBuy(id: string, b: { discordUserId: string; side: "yes" | "no"; amount: number; expectShares?: number }) { return this.req<BetBought>("POST", `/internal/discord/bets/${id}/buy`, b); }
-  betMine(id: string, b: { discordUserId: string }) { return this.req<BetMine>("POST", `/internal/discord/bets/${id}/mine`, b); }
+  betQuote(id: string, b: { discordUserId: string; side: "yes" | "no"; amount?: number }) { return this.req<BetQuote | GoldQuote>("POST", `/internal/discord/bets/${id}/quote`, b); }
+  betBuy(id: string, b: { discordUserId: string; side: "yes" | "no"; amount: number; expectShares?: number }) { return this.req<BetBought | GoldStaked>("POST", `/internal/discord/bets/${id}/buy`, b); }
+  betMine(id: string, b: { discordUserId: string }) { return this.req<BetMine | GoldMine>("POST", `/internal/discord/bets/${id}/mine`, b); }
   betSell(id: string, b: { discordUserId: string; side: "yes" | "no"; shares: number }) { return this.req<{ received: number; balance: number }>("POST", `/internal/discord/bets/${id}/sell`, b); }
   deletionDone(id: number) { return this.req<{ ok: true }>("DELETE", `/internal/discord/deletions/${id}`); }
   view(raidId: string) { return this.req<RaidView>("GET", `/internal/discord/raids/${raidId}/view`); }

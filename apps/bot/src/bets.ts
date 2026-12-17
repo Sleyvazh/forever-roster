@@ -1,7 +1,8 @@
 import { DiscordAPIError, MessageFlags, type ButtonInteraction, type Client, type ModalSubmitInteraction } from "discord.js";
-import { ApiError, type BetView, type InternalApi } from "./api";
+import { ApiError, type BetMine, type BetQuote, type BetView, type GoldMine, type GoldQuote, type InternalApi } from "./api";
 import {
-  boughtPanel, decodeBetId, minePanel, notePanel, otherAmountModal, parseCount, renderBet, sellModal, soldPanel, ticketGuard, ticketPanel, type BetPayload,
+  boughtPanel, decodeBetId, goldAmountModal, goldMinePanel, goldStakedPanel, goldTicketPanel, minePanel, notePanel, otherAmountModal, parseCount, renderBet,
+  sellModal, soldPanel, ticketGuard, ticketPanel, type BetPayload, type BetSide,
 } from "./bets-core";
 import { remember, tr, type Lang } from "./i18n";
 import type { Logger } from "./sync";
@@ -68,6 +69,9 @@ export function createBets({ client, api, log, replyLang }: Deps) {
   /** Réponse visible du joueur seul : première réponse, ou mise à jour du ticket déjà ouvert. */
   const show = (i: ButtonInteraction | ModalSubmitInteraction, p: BetPayload, update: boolean) =>
     (update ? i.editReply({ components: p.components, allowedMentions: p.allowedMentions }) : i.editReply({ components: p.components, flags: MessageFlags.IsComponentsV2, allowedMentions: p.allowedMentions }));
+  /** Ticket et « Mes parts » selon la monnaie du pari (jetons ou or, 17/12/2026). */
+  const ticket = (betId: string, side: BetSide, q: BetQuote | GoldQuote, L: Lang) => (q.currency === "gold" ? goldTicketPanel(betId, side, q, L) : ticketPanel(betId, side, q, L));
+  const mineView = (betId: string, m: BetMine | GoldMine, L: Lang) => (m.currency === "gold" ? goldMinePanel(m, L) : minePanel(betId, m, L));
   /** Refus du site (pas lié, fermé, solde…) dans le même habillage. */
   const refuse = (i: ButtonInteraction | ModalSubmitInteraction, msg: string, update: boolean) => show(i, notePanel(`⚠️ ${msg}`), update);
 
@@ -81,6 +85,11 @@ export function createBets({ client, api, log, replyLang }: Deps) {
     if (x.a === "other") {
       try {
         const q = await a.betQuote(x.betId, { discordUserId: me, side: x.side });
+        if (q.currency === "gold") {
+          const maxPo = Math.floor(Math.min(q.available, q.remaining) / 10_000);
+          if (maxPo < 1) { await i.deferUpdate(); return show(i, goldTicketPanel(x.betId, x.side, q, L), true); }
+          return await i.showModal(goldAmountModal(x.betId, x.side, maxPo, L));
+        }
         return await i.showModal(otherAmountModal(x.betId, x.side, q.balance, L));
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
@@ -91,7 +100,7 @@ export function createBets({ client, api, log, replyLang }: Deps) {
     if (x.a === "sellPart") {
       try {
         const m = await a.betMine(x.betId, { discordUserId: me });
-        if (!m.canSell) { await i.deferUpdate(); return show(i, minePanel(x.betId, m, L), true); }
+        if (m.currency === "gold" || !m.canSell) { await i.deferUpdate(); return show(i, mineView(x.betId, m, L), true); }
         return await i.showModal(sellModal(x.betId, m, L));
       } catch (e) {
         if (!(e instanceof ApiError)) throw e;
@@ -106,17 +115,18 @@ export function createBets({ client, api, log, replyLang }: Deps) {
     if (update) await i.deferUpdate();
     else await i.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      if (x.a === "side" || x.a === "change") return await show(i, ticketPanel(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side }), L), update);
-      if (x.a === "pick") return await show(i, ticketPanel(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side, amount: x.amount }), L), update);
+      if (x.a === "side" || x.a === "change") return await show(i, ticket(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side }), L), update);
+      if (x.a === "pick") return await show(i, ticket(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side, amount: x.amount }), L), update);
       if (x.a === "valid") {
-        const r = await a.betBuy(x.betId, { discordUserId: me, side: x.side, amount: x.amount, expectShares: x.expect });
+        // Pari en or : expect vaut 0 (pas de parts attendues)
+        const r = await a.betBuy(x.betId, { discordUserId: me, side: x.side, amount: x.amount, ...(x.expect > 0 && { expectShares: x.expect }) });
         soon();
-        return await show(i, boughtPanel(x.side, r, x.expect, L), update);
+        return await show(i, r.currency === "gold" ? goldStakedPanel(x.side, r, L) : boughtPanel(x.side, r, x.expect, L), update);
       }
-      if (x.a === "mine") return await show(i, minePanel(x.betId, await a.betMine(x.betId, { discordUserId: me }), L), update);
+      if (x.a === "mine") return await show(i, mineView(x.betId, await a.betMine(x.betId, { discordUserId: me }), L), update);
       if (x.a === "sellAll") {
         const m = await a.betMine(x.betId, { discordUserId: me });
-        if (!m.canSell) return await show(i, minePanel(x.betId, m, L), update);
+        if (m.currency === "gold" || !m.canSell) return await show(i, mineView(x.betId, m, L), update);
         let received = 0, balance = m.balance;
         for (const side of ["yes", "no"] as const) {
           if (m[side] <= 0) continue;
@@ -146,8 +156,8 @@ export function createBets({ client, api, log, replyLang }: Deps) {
     try {
       if (x.a === "otherSubmit") {
         const amount = parseCount(field("amount"));
-        if (!amount) return await refuse(i, tr(L, "Donne un nombre entier de jetons, par exemple 120."), update);
-        return await show(i, ticketPanel(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side, amount }), L), update);
+        if (!amount) return await refuse(i, tr(L, "Donne un nombre entier, par exemple 120."), update);
+        return await show(i, ticket(x.betId, x.side, await a.betQuote(x.betId, { discordUserId: me, side: x.side, amount }), L), update);
       }
       if (x.a === "sellSubmit") {
         const yes = parseCount(field("yes") || "0"), no = parseCount(field("no") || "0");

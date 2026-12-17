@@ -9,9 +9,10 @@ import { betDiscordView, betHistory, betPublished, betsOutbox } from "./lib/bets
 import { conflict, forbidden, notFound, parse } from "./lib/http";
 import { N } from "./lib/i18n";
 import { siteForGame } from "./lib/site";
-import { betBuy, betPrice, type BetSide, type Game } from "@forever/game-data";
+import { betBuy, betPrice, GOLD, poolEstimate, type BetSide, type Game } from "@forever/game-data";
 import { bus } from "./lib/events";
 import { balances } from "./lib/tavern";
+import { myGold } from "./lib/tavern-gold";
 import { betDetail, load, openSeason, rowOf, tradeBet } from "./lib/tavern-bets";
 
 /**
@@ -57,6 +58,7 @@ export function betRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers)
     const { groupId, userId } = await bettor(id, body.discordUserId);
     const d = await betDetail(db, groupId, userId, id);
     tradable(d);
+    if (d.currency === "gold") return goldQuote(groupId, userId, d, body.side, body.amount);
     const balance = await balanceOf(groupId, userId);
     const book = { yes: d.shares.yes, no: d.shares.no, startPct: d.startPct };
     const at = (amount: number) => { const r = betBuy(book, body.side, amount); return r && { amount, shares: r.shares, payout: r.shares, cost: r.cost }; };
@@ -73,17 +75,51 @@ export function betRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers)
       quote = { amount: body.amount, shares: r.shares, payout: r.payout, cost: r.cost,
         priceBefore: body.side === "yes" ? yesBefore : 1 - yesBefore, priceAfter: body.side === "yes" ? yesAfter : 1 - yesAfter };
     }
-    return { balance, price: d.price, presets, ...(quote && { quote }) };
+    return { currency: "tokens" as const, balance, price: d.price, presets, ...(quote && { quote }) };
   });
+
+  /**
+   * Ticket d'un pari en or (17/12/2026) : or disponible, ce qui reste du plafond sur ce pari, montants en po (10, 25, 50,
+   * 100) coupés au plus petit des deux ; le plus haut montré est marqué `max` quand la coupe tombe sous 100 po.
+   */
+  async function goldQuote(groupId: string, userId: string, d: Awaited<ReturnType<typeof betDetail>>, s: BetSide, amount?: number) {
+    const mg = await myGold(db, groupId, userId);
+    if (!mg.cashier) throw conflict(N("Un officier doit d'abord nommer le caissier."));
+    const remaining = Math.max(0, mg.limits.maxStake - d.mine.stakeYes - d.mine.stakeNo);
+    const capPo = Math.floor(Math.min(mg.available, remaining) / GOLD.copperPerGold);
+    const pool = d.pool!;
+    const stakes = [{ userId: "y", side: "yes" as const, amount: pool.yes }, { userId: "n", side: "no" as const, amount: pool.no }];
+    const at = (po: number) => { const e = poolEstimate(stakes, s, po * GOLD.copperPerGold); return { amount: po, gain: e.gain, oddsAfter: e.oddsAfter }; };
+    const amounts: number[] = GOLD.presetsGold.filter(a => a <= capPo);
+    const top = GOLD.presetsGold.at(-1)!;
+    if (capPo >= 1 && capPo < top && !amounts.includes(capPo)) amounts.push(capPo);
+    const presets = amounts.map((a, i) => ({ ...at(a), ...(capPo < top && i === amounts.length - 1 && { max: true as const }) }));
+    let quote = undefined;
+    if (amount) {
+      if (amount * GOLD.copperPerGold > mg.available) throw conflict(N("Tu n'as pas assez d'or disponible."));
+      if (amount * GOLD.copperPerGold > remaining)
+        throw conflict(N("Au plus {max} po par pari : il te reste {left} po sur celui-ci."), { max: mg.limits.maxStake / GOLD.copperPerGold, left: Math.floor(remaining / GOLD.copperPerGold) });
+      quote = { ...at(amount), oddsBefore: s === "yes" ? pool.oddsYes : pool.oddsNo };
+    }
+    return { currency: "gold" as const, available: mg.available, remaining, maxStake: mg.limits.maxStake, cashier: mg.cashier.name, presets, ...(quote && { quote }) };
+  }
 
   /** Valider le ticket : achète ce montant au prix du moment ; « moved » si les parts ne sont plus celles du ticket. */
   app.post("/internal/discord/bets/:id/buy", async (req: FastifyRequest) => {
     const { id } = parse(idParam, req.params);
     const body = parse(z.object({ ...who, side, amount: z.number().int().min(1).max(1_000_000), expectShares: z.number().int().min(1).optional() }), req.body);
     const { groupId, userId } = await bettor(id, body.discordUserId);
+    const [cur] = await db.select({ c: tavernBets.currency }).from(tavernBets).where(eq(tavernBets.id, id));
+    if (cur?.c === "gold") {
+      // Pari en or : le montant est en po ; la mise est enregistrée en cuivre
+      const r = await tradeBet(db, groupId, userId, id, { action: "stake", side: body.side, amount: body.amount * GOLD.copperPerGold });
+      bus.group({ t: "tavern", g: groupId });
+      const d = await betDetail(db, groupId, userId, id);
+      return { currency: "gold" as const, staked: r.cost, available: (await myGold(db, groupId, userId)).available, total: d.mine.stakeYes + d.mine.stakeNo };
+    }
     const r = await tradeBet(db, groupId, userId, id, { action: "buy", side: body.side, amount: body.amount });
     bus.group({ t: "tavern", g: groupId });
-    return { shares: r.shares, cost: r.cost, balance: await balanceOf(groupId, userId), moved: body.expectShares !== undefined && body.expectShares !== r.shares };
+    return { currency: "tokens" as const, shares: r.shares, cost: r.cost, balance: await balanceOf(groupId, userId), moved: body.expectShares !== undefined && body.expectShares !== r.shares };
   });
 
   /** Mes parts : par côté, payées, ce qu'elles valent, ce qu'elles rapportent si ce côté gagne. */
@@ -92,8 +128,13 @@ export function betRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers)
     const body = parse(z.object(who), req.body);
     const { groupId, userId } = await bettor(id, body.discordUserId);
     const d = await betDetail(db, groupId, userId, id);
+    if (d.currency === "gold") return {
+      currency: "gold" as const, status: d.status, outcome: d.outcome, stakeYes: d.mine.stakeYes, stakeNo: d.mine.stakeNo,
+      oddsYes: d.pool?.oddsYes ?? null, oddsNo: d.pool?.oddsNo ?? null, ifYes: d.mine.ifYes, ifNo: d.mine.ifNo, won: d.mine.won,
+      available: (await myGold(db, groupId, userId)).available, canSell: false,
+    };
     return {
-      balance: await balanceOf(groupId, userId), status: d.status, outcome: d.outcome,
+      currency: "tokens" as const, balance: await balanceOf(groupId, userId), status: d.status, outcome: d.outcome,
       yes: d.mine.yes, no: d.mine.no, paid: d.mine.paid, value: d.mine.value, payoutYes: d.mine.yes, payoutNo: d.mine.no,
       canSell: d.status === "open" && (d.mine.yes > 0 || d.mine.no > 0),
     };
@@ -134,7 +175,7 @@ export function betRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpers)
     const row = rowOf(r.bet, trades, who, raidOf(r.bet.raidId), "", new Date());
     const png = await renderBetCard({
       status: row.status === "proposed" ? "open" : row.status, outcome: r.bet.outcome, price: row.price, pot: row.pot, bettors: row.bettors,
-      history: await betHistory(db, r.bet),
+      history: r.bet.currency === "gold" ? [] : await betHistory(db, r.bet), currency: r.bet.currency, pool: row.pool,
     }, r.lang);
     return reply.type("image/png").header("cache-control", "no-store").send(png);
   });

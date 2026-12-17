@@ -39,3 +39,25 @@ describe("carte du pari", () => {
     await expect(renderBetCard({ ...base, status: "cancelled", history: [] }, "en")).resolves.toBeInstanceOf(Buffer);
   });
 });
+
+describe("carte d'un pari en or", () => {
+  const gold: BetCardInput = { ...base, currency: "gold", price: 210 / 340, pot: 3_400_000, history: [], pool: { yes: 2_100_000, no: 1_300_000, pot: 3_400_000, oddsYes: 340 / 210, oddsNo: 340 / 130 } };
+  it("PNG ; barre du pot : vert à gauche (62 %), rouge à droite ; texte dessiné", async () => {
+    const png = await renderBetCard(gold, "fr");
+    const y = Math.round(CARD_H * 0.59);
+    const left = await pixel(png, Math.round(CARD_W * 0.2), y);
+    const right = await pixel(png, Math.round(CARD_W * 0.85), y);
+    expect(left.g).toBeGreaterThan(left.r);
+    expect(right.r).toBeGreaterThan(right.g);
+    const { data, info } = await sharp(png).extract({ left: 40, top: 80, width: 220, height: 90 }).raw().toBuffer({ resolveWithObject: true });
+    let light = 0;
+    for (let i = 0; i < data.length; i += info.channels) if (data[i]! > 200 && data[i + 1]! > 200) light++;
+    expect(light).toBeGreaterThan(300);
+  });
+  it("pot vide, tranché, annulé : se dessine", async () => {
+    const empty = { ...gold, pool: { yes: 0, no: 0, pot: 0, oddsYes: null, oddsNo: null }, pot: 0, bettors: 0 };
+    await expect(renderBetCard(empty, "en")).resolves.toBeInstanceOf(Buffer);
+    await expect(renderBetCard({ ...gold, status: "resolved", outcome: "no" }, "fr")).resolves.toBeInstanceOf(Buffer);
+    await expect(renderBetCard({ ...gold, status: "cancelled" }, "fr")).resolves.toBeInstanceOf(Buffer);
+  });
+});
