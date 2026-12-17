@@ -458,7 +458,8 @@ export function PrivacyEn() {
             rolls and the time the duel ended), through your Roster Companion app or through an officer who saw it in game. Guild
             members see the ranking and the latest duels. Duels for gold or for nothing are not sent. Tavern bets happen on the
             website: each purchase or sale of shares (who, which side, how many tokens, when) is kept and visible to guild members,
-            and is deleted with the guild.
+            and is deleted with the guild. They can also be made from the
+            bets channel on Discord (Discord ID linked to the account): it is the same data.
           </li>
           <li><b>GitHub</b>: Roster Companion checks for its updates there, without sending any website data.</li>
         </ul>

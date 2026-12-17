@@ -57,6 +57,7 @@ export const EVENT_LABEL: Record<string, string> = {
   group_tavern: N("a changé le réglage de la Taverne"), tavern_season: N("a lancé une nouvelle saison de la Taverne"),
   bet_open: N("a ouvert un pari"), bet_resolve: N("a tranché un pari"), bet_cancel: N("a annulé un pari"),
   bookmaker_set: N("a nommé un bookmaker"), bookmaker_unset: N("a retiré un bookmaker"),
+  group_bets_linked: N("a lié le salon des paris"), group_bets_unlinked: N("a délié le salon des paris"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
   // Inscrits Discord sans compte (16/12/2026) : lien à ses persos (compte sans connexion), retrait, reprise par le joueur,
   // inscriptions libres rattachées au compte d'un membre
@@ -456,6 +457,41 @@ export function PollsChannel({ groupId, linked, name, hasDiscord, guard }: { gro
       </div>
       {code && <LinkCodeBox key={code.code} game={game} code={code} intro={t("Dans le salon Discord des sondages, tape cette commande")} label={t("Commande de liaison du salon des sondages")}
         footer={<span className="small muted">{t("Les sondages en cours y sont déplacés dès que le salon est lié ; les sondages clos restent où ils sont.")}</span>} />}
+    </section>
+  );
+}
+
+/**
+ * Salon des paris de la Taverne (17/12/2026) : facultatif, lié par code. Lié, chaque pari ouvert y a son message (carte,
+ * cotes, boutons pour parier, « Mes parts ») ; sinon les paris restent sur le site.
+ */
+export function BetsChannel({ groupId, linked, name, hasDiscord, tavernOn, guard }: { groupId: string; linked: boolean; name: string | null; hasDiscord: boolean; tavernOn: boolean; guard: Guard }) {
+  const game = useSite().game;
+  const qc = useQueryClient();
+  const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [wantCode, setWantCode] = useState(false);
+  return (
+    <section className="stack admin-sec" aria-labelledby="bc-title">
+      <div className="row between">
+        <h3 id="bc-title" style={{ margin: 0 }}>{t("Salon des paris")}</h3>
+        <ChannelTag linked={linked} name={name} />
+      </div>
+      <p className="hint" style={{ margin: 0 }}>{linked
+        ? t("Chaque pari ouvert de la Taverne y a son message : cotes, courbe et pot, des boutons pour parier et voir ses parts. On les crée et on les tranche sur le site.")
+        : t("Facultatif. Sans lui, les paris de la Taverne se font sur le site seulement.")}
+        {!tavernOn && ` ${t("La Taverne est coupée : rien n'y sera posté tant qu'elle ne sera pas allumée (Administration › Addon).")}`}</p>
+      {!hasDiscord && wantCode && <div className="alert info">{tx("Lie d'abord ton propre Discord dans {el} : le bot vérifie que c'est bien un officier qui tape la commande.", { el: <Link to="/account">{t("Compte & sécurité")}</Link> })}</div>}
+      <div className="row">
+        <button className="btn sm" type="button" onClick={() => { setWantCode(true); if (hasDiscord) void guard(async () => {
+          setCode(await post<{ code: string; expiresAt: string }>(`/groups/${groupId}/discord/bets-code`));
+        }); }}>{linked ? t("Changer de salon") : t("Générer un code de liaison")}</button>
+        {linked && <button className="btn ghost sm" type="button" onClick={() => void guard(async () => {
+          await del(`/groups/${groupId}/discord/bets`); setCode(null);
+          await qc.invalidateQueries({ queryKey: ["group", groupId] });
+        })}>{t("Délier le salon")}</button>}
+      </div>
+      {code && <LinkCodeBox key={code.code} game={game} code={code} intro={t("Dans le salon Discord des paris, tape cette commande")} label={t("Commande de liaison du salon des paris")}
+        footer={<span className="small muted">{t("Les paris en cours y sont reposés dès que le salon est lié ; ceux déjà tranchés restent où ils sont.")}</span>} />}
     </section>
   );
 }

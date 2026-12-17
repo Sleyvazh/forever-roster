@@ -65,6 +65,17 @@ test("Paris : ouvrir, acheter, proposer, fermer, trancher", async ({ browser }) 
     await expect(off.getByText("Version de départ : le fonctionnement des paris n'est pas encore définitif.")).toBeVisible();
   });
 
+  await test.step("Administration › Discord : code du salon des paris (17/12/2026)", async () => {
+    await db.query("UPDATE users SET discord_id = $1, discord_username = $2 WHERE id = $3", [`7${stamp}`, "thalion", thalion]);
+    await off.goto(`/groups/${group}/admin?section=discord`);
+    const sec = off.locator("section").filter({ has: off.getByRole("heading", { name: "Salon des paris" }) });
+    await expect(sec.getByText("Facultatif. Sans lui, les paris de la Taverne se font sur le site seulement.")).toBeVisible();
+    await sec.getByRole("button", { name: "Générer un code de liaison" }).click();
+    await expect(sec.getByText("Dans le salon Discord des paris, tape cette commande")).toBeVisible();
+    await expect(sec.getByRole("button", { name: "Copier" })).toBeVisible();
+    await off.goto(`/groups/${group}/membres/taverne/paris`);
+  });
+
   await test.step("« + Pari » : Tiblou ne parie pas", async () => {
     await off.getByRole("button", { name: "+ Pari" }).click();
     await off.getByLabel("Question (réponse oui ou non)").fill("Le tank meurt-il sur Onyxia ?");
