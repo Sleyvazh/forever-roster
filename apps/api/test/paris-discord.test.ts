@@ -137,3 +137,73 @@ describe("file des messages", () => {
     expect(r.rawPayload.subarray(1, 4).toString()).toBe("PNG");
   });
 });
+
+describe("parier depuis Discord", () => {
+  type Quote = { balance: number; presets: { amount: number; shares: number; payout: number; all?: boolean }[]; quote?: { amount: number; shares: number; payout: number; priceBefore: number; priceAfter: number } };
+  const quote = (id: string, discordUserId: string, side: "yes" | "no", amount?: number) =>
+    bot("POST", `/internal/discord/bets/${id}/quote`, { discordUserId, side, ...(amount ? { amount } : {}) });
+
+  it("ticket : montants tout prêts, puis un montant choisi ; achat ; Mes parts ; revente", async () => {
+    const s = await scene("Taverne du Gué");
+    const bet = await s.open();
+    const q = (await quote(bet.id, s.ids.a, "yes")).json() as Quote;
+    expect(q.balance).toBe(1000);
+    expect(q.presets.map(p => p.amount)).toEqual([50, 100, 250, 500]);
+    expect(q.presets[1]!.shares).toBeGreaterThan(100);
+    const t = (await quote(bet.id, s.ids.a, "yes", 100)).json() as Quote;
+    expect(t.quote!.priceAfter).toBeGreaterThan(t.quote!.priceBefore);
+    const buy = await bot("POST", `/internal/discord/bets/${bet.id}/buy`, { discordUserId: s.ids.a, side: "yes", amount: 100, expectShares: t.quote!.shares });
+    expect(buy.statusCode).toBe(200);
+    expect(buy.json()).toMatchObject({ shares: t.quote!.shares, moved: false });
+    expect(buy.json().balance).toBe(1000 - buy.json().cost);
+    const mine = (await bot("POST", `/internal/discord/bets/${bet.id}/mine`, { discordUserId: s.ids.a })).json();
+    expect(mine).toMatchObject({ yes: t.quote!.shares, no: 0, canSell: true, payoutYes: t.quote!.shares });
+    const sell = await bot("POST", `/internal/discord/bets/${bet.id}/sell`, { discordUserId: s.ids.a, side: "yes", shares: mine.yes });
+    expect(sell.statusCode).toBe(200);
+    expect(sell.json().received).toBeGreaterThan(90);
+  });
+
+  it("prix bougé entre le ticket et la validation : la réponse le dit", async () => {
+    const s = await scene("Auberge");
+    const bet = await s.open();
+    const t = (await quote(bet.id, s.ids.a, "yes", 200)).json() as Quote;
+    await bot("POST", `/internal/discord/bets/${bet.id}/buy`, { discordUserId: s.ids.b, side: "yes", amount: 400 });
+    const buy = (await bot("POST", `/internal/discord/bets/${bet.id}/buy`, { discordUserId: s.ids.a, side: "yes", amount: 200, expectShares: t.quote!.shares })).json();
+    expect(buy.moved).toBe(true);
+    expect(buy.shares).toBeLessThan(t.quote!.shares);
+  });
+
+  it("solde sous 50 : « Tout »", async () => {
+    const s = await scene("Relais");
+    const bet = await s.open();
+    const other = await s.open("Raid fini avant 23 h ?");
+    await bot("POST", `/internal/discord/bets/${other.id}/buy`, { discordUserId: s.ids.a, side: "no", amount: 970 });
+    const q = (await quote(bet.id, s.ids.a, "yes")).json() as Quote;
+    expect(q.presets).toHaveLength(1);
+    expect(q.presets[0]).toMatchObject({ amount: q.balance, all: true });
+  });
+
+  it("Discord sans compte, compte pas membre : refus clairs ; compte sans connexion : il parie", async () => {
+    const s = await scene("Estaminet");
+    const bet = await s.open();
+    const none = await quote(bet.id, nextId(), "yes");
+    expect(none.statusCode).toBe(403);
+    expect(none.json().error).toContain("lie ton Discord");
+    const outsider = await signedIn(env, "EstaminetDehors");
+    const out = nextId();
+    await db().update(users).set({ discordId: out }).where(eq(users.id, outsider.user.id));
+    expect((await quote(bet.id, out, "yes")).json().error).toContain("pas membre");
+    await db().update(users).set({ placeholder: true }).where(eq(users.discordId, s.ids.b));
+    expect((await bot("POST", `/internal/discord/bets/${bet.id}/buy`, { discordUserId: s.ids.b, side: "no", amount: 50 })).statusCode).toBe(200);
+  });
+
+  it("mêmes refus que le site : le bookmaker qui a ouvert le pari, un pari fermé", async () => {
+    const s = await scene("Cellier");
+    const bet = await s.open();
+    expect((await quote(bet.id, s.ids.gm, "yes")).statusCode).toBe(409);
+    await s.gm.c.post(`/api/groups/${s.g.id}/tavern/bets/${bet.id}/close`);
+    expect((await bot("POST", `/internal/discord/bets/${bet.id}/buy`, { discordUserId: s.ids.a, side: "yes", amount: 50 })).statusCode).toBe(409);
+    const mine = (await bot("POST", `/internal/discord/bets/${bet.id}/mine`, { discordUserId: s.ids.a })).json();
+    expect(mine).toMatchObject({ yes: 0, no: 0, canSell: false });
+  });
+});
