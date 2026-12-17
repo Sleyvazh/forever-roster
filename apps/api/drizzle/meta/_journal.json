@@ -428,6 +428,13 @@
       "when": 1797438349790,
       "tag": "0060_compte_sans_connexion",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797511689815,
+      "tag": "0062_paris_discord",
+      "breakpoints": true
     }
   ]
 }

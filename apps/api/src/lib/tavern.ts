@@ -45,7 +45,7 @@ export async function newSeason(db: Db, groupId: string, userId: string, now = n
     const [last] = await tx.select({ number: tavernSeasons.number }).from(tavernSeasons).where(eq(tavernSeasons.groupId, groupId)).orderBy(desc(tavernSeasons.number)).limit(1);
     await tx.update(tavernSeasons).set({ endedAt: now }).where(and(eq(tavernSeasons.groupId, groupId), isOpen()));
     // Paris pas encore tranchés : annulés (remboursés), la nouvelle saison repart de zéro
-    await tx.update(tavernBets).set({ status: "cancelled", resolvedBy: userId, resolvedAt: now })
+    await tx.update(tavernBets).set({ status: "cancelled", resolvedBy: userId, resolvedAt: now, discordChangedAt: now })
       .where(and(eq(tavernBets.groupId, groupId), inArray(tavernBets.status, ["proposed", "open"])));
     const number = (last?.number ?? 0) + 1;
     await tx.insert(tavernSeasons).values({ groupId, number, startedAt: now, startedBy: userId });

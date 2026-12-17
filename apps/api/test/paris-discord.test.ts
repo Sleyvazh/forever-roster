@@ -1,0 +1,139 @@
+import { and, eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { discordDeletions, groupMembers, tavernBets, users } from "../src/db/schema";
+import { buildInternalApp } from "../src/internal";
+import { setTavern } from "../src/lib/tavern";
+import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
+
+/** Paris de la Taverne sur Discord (17/12/2026) : salon des paris, file des messages, achats depuis Discord. Noms fictifs. */
+
+let env: TestEnv;
+let internal: FastifyInstance;
+const SECRET = "secret-interne-de-test-assez-long-0123456789";
+beforeAll(async () => { env = await setup(); internal = await buildInternalApp(env.app.ctx); await internal.ready(); });
+afterAll(async () => { await internal.close(); await env.close(); });
+const db = () => env.app.ctx.db;
+
+const bot = (method: string, url: string, payload?: object) =>
+  internal.inject({ method: method as "GET", url, headers: { authorization: `Bearer ${SECRET}` }, ...(payload ? { payload } : {}) });
+let snow = 730000000000000000n;
+const nextId = () => String(++snow);
+const PROFS = { prof1: { name: "", skill: 0 }, prof2: { name: "", skill: 0 }, cooking: 0, fishing: 0, firstAid: 0 };
+const soon = (h = 2) => new Date(Date.now() + h * 3600e3).toISOString();
+
+interface Outbox { bets: { id: string; channelId: string; messageId: string | null; changedAt: string; status: string; price: number; url: string }[] }
+const outbox = async () => (await bot("GET", "/internal/discord/bets/outbox")).json() as Outbox;
+
+/** Guilde avec la Taverne allumée, un chef (Discord lié) et deux joueurs (Discord liés), chacun avec un perso. */
+async function scene(name: string, opts: { link?: boolean } = {}) {
+  const slug = name.normalize("NFD").replace(/[^A-Za-z]/g, "");
+  const gm = await signedIn(env, `${slug}Chef`);
+  const g = (await gm.c.post("/api/groups", { name })).json().group as { id: string };
+  const inv = (await gm.c.post(`/api/groups/${g.id}/invites`, { maxUses: 10, expiresInHours: 24 })).json().invite;
+  const ids = { guild: nextId(), bets: nextId(), gm: nextId(), a: nextId(), b: nextId() };
+  const players = [];
+  for (const [k, cls] of [["a", "Mage"], ["b", "Rogue"]] as const) {
+    const p = await signedIn(env, `${slug}${k}`);
+    await p.c.post("/api/groups/invites/accept", { token: tokenFrom(inv.url) });
+    const ch = (await p.c.post("/api/characters", { name: `Perso${k}${slug}`, race: "Undead", cls, spec1: cls === "Mage" ? "Frost" : "Combat", professions: PROFS })).json().character;
+    await p.c.put(`/api/groups/${g.id}/characters/${ch.id}`, { assigned: true, main: true });
+    await db().update(users).set({ discordId: ids[k] }).where(eq(users.id, p.user.id));
+    players.push(p);
+  }
+  await db().update(users).set({ discordId: ids.gm }).where(eq(users.id, gm.user.id));
+  await db().update(groupMembers).set({ joinedAt: new Date(Date.now() - 3600e3) }).where(eq(groupMembers.groupId, g.id));
+  await setTavern(db(), g.id, gm.user.id, true, new Date(Date.now() - 60e3));
+  if (opts.link !== false) await link(gm, g.id, ids.guild, ids.bets, ids.gm);
+  const open = async (q = "Le tank meurt-il ?") => (await gm.c.post(`/api/groups/${g.id}/tavern/bets`, { question: q, closesAt: soon() })).json() as { id: string };
+  return { gm, g, ids, a: players[0]!, b: players[1]!, open };
+}
+async function link(gm: { c: { post: (u: string, b?: object) => Promise<{ json(): { code: string } }> } }, groupId: string, guild: string, channel: string, discordUserId: string) {
+  const { code } = (await gm.c.post(`/api/groups/${groupId}/discord/bets-code`)).json();
+  const r = await bot("POST", "/internal/discord/bind", { code, guildId: guild, channelId: channel, discordUserId, channelName: "paris" });
+  expect(r.json().kind).toBe("bets");
+}
+const publish = async (id: string, channelId: string, changedAt: string, messageId = nextId()) =>
+  bot("POST", `/internal/discord/bets/${id}/published`, { channelId, messageId, changedAt });
+
+describe("salon des paris", () => {
+  it("lié par code : la guilde le montre, et il apparaît dans les salons liés", async () => {
+    const s = await scene("Lanterne");
+    const d = (await s.gm.c.get(`/api/groups/${s.g.id}`)).json();
+    expect([d.group.betsLinked, d.group.betsChannelName]).toEqual([true, "paris"]);
+    const kinds = ((await bot("GET", "/internal/discord/linked-channels")).json() as { kind: string; id: string }[]).filter(c => c.id === s.g.id).map(c => c.kind);
+    expect(kinds).toContain("bets");
+  });
+
+  it("un salon déjà pris par une autre guilde est refusé", async () => {
+    const s = await scene("Brasero");
+    const t = await scene("Cendre", { link: false });
+    const { code } = (await t.gm.c.post(`/api/groups/${t.g.id}/discord/bets-code`)).json();
+    await db().update(users).set({ discordId: s.ids.gm + "9" }).where(eq(users.id, t.gm.user.id));
+    const r = await bot("POST", "/internal/discord/bind", { code, guildId: s.ids.guild, channelId: s.ids.bets, discordUserId: s.ids.gm + "9" });
+    expect(r.statusCode).toBe(400);
+  });
+});
+
+describe("file des messages", () => {
+  it("un pari ouvert est posté, pas une proposition ; publié, il quitte la file ; un achat l'y remet", async () => {
+    const s = await scene("Chope");
+    const bet = await s.open();
+    await s.a.c.post(`/api/groups/${s.g.id}/tavern/bets`, { question: "Proposition de Perso ?", closesAt: soon() });
+    let mine = (await outbox()).bets.filter(b => b.channelId === s.ids.bets);
+    expect(mine.map(b => b.id)).toEqual([bet.id]);
+    expect(mine[0]!.url).toContain(`/membres/taverne/paris?pari=${bet.id}`);
+    await publish(bet.id, s.ids.bets, mine[0]!.changedAt);
+    expect((await outbox()).bets.some(b => b.id === bet.id)).toBe(false);
+    await s.a.c.post(`/api/groups/${s.g.id}/tavern/bets/${bet.id}/trade`, { action: "buy", side: "yes", amount: 100 });
+    mine = (await outbox()).bets.filter(b => b.id === bet.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.messageId).not.toBeNull();
+    expect(mine[0]!.price).toBeGreaterThan(0.5);
+  });
+
+  it("sans salon des paris : rien n'est posté", async () => {
+    const s = await scene("Fourneau", { link: false });
+    const bet = await s.open();
+    expect((await outbox()).bets.some(b => b.id === bet.id)).toBe(false);
+  });
+
+  it("fin des achats passée après le dernier envoi : le message revient pour « Achats fermés »", async () => {
+    const s = await scene("Tonneau");
+    const bet = await s.open();
+    await db().update(tavernBets).set({ closesAt: new Date(Date.now() + 700) }).where(eq(tavernBets.id, bet.id));
+    const v = (await outbox()).bets.find(b => b.id === bet.id)!;
+    await publish(bet.id, s.ids.bets, v.changedAt);
+    expect((await outbox()).bets.some(b => b.id === bet.id)).toBe(false);
+    await new Promise(r => setTimeout(r, 900));
+    const again = (await outbox()).bets.find(b => b.id === bet.id);
+    expect(again?.status).toBe("closed");
+    await publish(bet.id, s.ids.bets, again!.changedAt);
+    expect((await outbox()).bets.some(b => b.id === bet.id)).toBe(false);
+  });
+
+  it("autre salon : le message du pari en cours est effacé puis reposé ; délier efface", async () => {
+    const s = await scene("Comptoir");
+    const bet = await s.open();
+    const v = (await outbox()).bets.find(b => b.id === bet.id)!;
+    const msg = nextId();
+    await publish(bet.id, s.ids.bets, v.changedAt, msg);
+    const other = nextId();
+    await link(s.gm, s.g.id, s.ids.guild, other, s.ids.gm);
+    expect((await db().select().from(discordDeletions).where(eq(discordDeletions.messageId, msg))).length).toBe(1);
+    expect((await outbox()).bets.find(b => b.id === bet.id)?.channelId).toBe(other);
+    expect((await s.gm.c.del(`/api/groups/${s.g.id}/discord/bets`)).statusCode).toBe(200);
+    expect((await outbox()).bets.some(b => b.id === bet.id)).toBe(false);
+    const [row] = await db().select().from(tavernBets).where(and(eq(tavernBets.id, bet.id)));
+    expect(row!.discordMessageId).toBeNull();
+  });
+
+  it("carte : PNG", async () => {
+    const s = await scene("Pinte");
+    const bet = await s.open();
+    const r = await bot("GET", `/internal/discord/bets/${bet.id}/card.png`);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-type"]).toBe("image/png");
+    expect(r.rawPayload.subarray(1, 4).toString()).toBe("PNG");
+  });
+});

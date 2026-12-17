@@ -32,11 +32,13 @@ export interface BetDetail extends BetRow {
 }
 export interface BetsPage { enabled: boolean; canManage: boolean; balance: number; bets: BetRow[] }
 
-type BetRecord = typeof tavernBets.$inferSelect;
+export type BetRecord = typeof tavernBets.$inferSelect;
 type TradeRecord = typeof tavernBetTrades.$inferSelect;
 
 const shown = (b: Pick<BetRecord, "status" | "closesAt">, now: Date): BetStatus => b.status === "open" && b.closesAt <= now ? "closed" : b.status;
 const isManager = (role: string, bookmaker: boolean) => role === "owner" || role === "officer" || bookmaker;
+
+export { openSeason };
 
 /** Officier, propriétaire ou membre nommé bookmaker. Pas membre : 404. */
 export async function isBookmaker(db: Tx, groupId: string, userId: string): Promise<boolean> {
@@ -114,7 +116,7 @@ export async function createBet(db: Db, groupId: string, userId: string, input: 
     const [row] = await tx.insert(tavernBets).values({
       groupId, seasonId, question: input.question.trim(), status, startPct: input.startPct ?? 50, closesAt: input.closesAt,
       raidId: input.raidId ?? null, excluded: [...new Set(input.excluded ?? [])],
-      createdBy: manager ? userId : null, proposedBy: manager ? null : userId, createdAt: now,
+      createdBy: manager ? userId : null, proposedBy: manager ? null : userId, createdAt: now, discordChangedAt: now,
     }).returning({ id: tavernBets.id });
     return { id: row!.id, status };
   });
@@ -130,7 +132,7 @@ export async function approveBet(db: Db, groupId: string, userId: string, betId:
     const next = { closesAt: patch.closesAt ?? b.closesAt, startPct: patch.startPct ?? b.startPct, excluded: patch.excluded ?? b.excluded };
     await checkInput(tx, groupId, next, now);
     if (await openCount(tx, groupId) >= BET_LIMITS.maxOpen) throw conflict(N("20 paris ouverts au plus : tranche ou annule un pari avant d'en ouvrir un autre."));
-    await tx.update(tavernBets).set({ ...next, excluded: [...new Set(next.excluded)], status: "open", createdBy: userId }).where(eq(tavernBets.id, betId));
+    await tx.update(tavernBets).set({ ...next, excluded: [...new Set(next.excluded)], status: "open", createdBy: userId, discordChangedAt: now }).where(eq(tavernBets.id, betId));
   });
 }
 
@@ -172,6 +174,8 @@ export async function tradeBet(db: Db, groupId: string, userId: string, betId: s
       cost = -betSell(book, t.side, t.shares);
     }
     await tx.insert(tavernBetTrades).values({ betId, groupId, userId, side: t.side, shares, cost, at: now });
+    // Message Discord du pari à refaire (cotes, pot)
+    await tx.update(tavernBets).set({ discordChangedAt: now }).where(eq(tavernBets.id, betId));
     return { shares, cost };
   });
 }
@@ -190,20 +194,20 @@ async function manage(db: Db, groupId: string, userId: string, betId: string, fn
 /** Fermer maintenant (au pull) : la fin des achats devient maintenant ; déjà fermé : rien. */
 export const closeBet = (db: Db, groupId: string, userId: string, betId: string, now = new Date()) => manage(db, groupId, userId, betId, async (tx, b) => {
   if (b.status !== "open") throw conflict(N("Ce pari n'est pas ouvert."));
-  if (b.closesAt > now) await tx.update(tavernBets).set({ closesAt: now }).where(eq(tavernBets.id, b.id));
+  if (b.closesAt > now) await tx.update(tavernBets).set({ closesAt: now, discordChangedAt: now }).where(eq(tavernBets.id, b.id));
 });
 
 /** Trancher : après la fin des achats ; chaque part gagnante rapporte 1 jeton. */
 export const resolveBet = (db: Db, groupId: string, userId: string, betId: string, outcome: BetSide, now = new Date()) => manage(db, groupId, userId, betId, async (tx, b) => {
   if (b.status !== "open") throw conflict(N("Ce pari n'est pas ouvert."));
   if (b.closesAt > now) throw conflict(N("Ferme le pari avant de le trancher."));
-  await tx.update(tavernBets).set({ status: "resolved", outcome, resolvedBy: userId, resolvedAt: now }).where(eq(tavernBets.id, b.id));
+  await tx.update(tavernBets).set({ status: "resolved", outcome, resolvedBy: userId, resolvedAt: now, discordChangedAt: now }).where(eq(tavernBets.id, b.id));
 });
 
 /** Annuler avant d'être tranché : chacun récupère ce qu'il a payé moins ce qu'il a reçu. */
 export const cancelBet = (db: Db, groupId: string, userId: string, betId: string, now = new Date()) => manage(db, groupId, userId, betId, async (tx, b) => {
   if (b.status !== "open") throw conflict(N("Ce pari n'est pas ouvert."));
-  await tx.update(tavernBets).set({ status: "cancelled", resolvedBy: userId, resolvedAt: now }).where(eq(tavernBets.id, b.id));
+  await tx.update(tavernBets).set({ status: "cancelled", resolvedBy: userId, resolvedAt: now, discordChangedAt: now }).where(eq(tavernBets.id, b.id));
 });
 
 /* ---------- Lecture ---------- */
@@ -221,7 +225,7 @@ async function whoMap(db: Tx, groupId: string, ids: (string | null)[]): Promise<
   return out;
 }
 
-function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>, raid: BetRow["raid"], userId: string, now: Date): BetRow {
+export function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>, raid: BetRow["raid"], userId: string, now: Date): BetRow {
   const status = shown(b, now);
   const book = bookOf(b, trades);
   const mineT = trades.filter(t => t.userId === userId);
@@ -240,7 +244,7 @@ function rowOf(b: BetRecord, trades: TradeRecord[], who: Map<string, Who>, raid:
   };
 }
 
-async function load(db: Tx, groupId: string, bets: BetRecord[]) {
+export async function load(db: Tx, groupId: string, bets: BetRecord[]) {
   const ids = bets.map(b => b.id);
   const trades = ids.length ? await db.select().from(tavernBetTrades).where(inArray(tavernBetTrades.betId, ids)).orderBy(asc(tavernBetTrades.at), asc(tavernBetTrades.id)) : [];
   const raidIds = [...new Set(bets.map(b => b.raidId).filter((x): x is string => !!x))];

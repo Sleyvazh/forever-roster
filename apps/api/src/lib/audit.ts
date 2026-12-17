@@ -35,6 +35,8 @@ export type AuditType =
   | "group_tavern" | "tavern_season"
   // Paris de la Taverne (16/12/2026) : pari ouvert, tranché, annulé ; bookmaker nommé ou retiré
   | "bet_open" | "bet_resolve" | "bet_cancel" | "bookmaker_set" | "bookmaker_unset"
+  // Salon des paris (17/12/2026)
+  | "group_bets_linked" | "group_bets_unlinked"
   // Inscrits Discord sans compte (16/12/2026) : lien, retrait, reprise par le joueur, inscriptions ✱ rattachées
   | "placeholder_linked" | "placeholder_removed" | "placeholder_claimed" | "guest_signups_adopted";
 

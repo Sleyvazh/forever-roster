@@ -9,9 +9,9 @@ import { discordDeletions, groups, raidChannels, raids } from "../db/schema";
 
 /**
  * Les salons qu'un officier peut lier : celui du groupe (raids), celui des commandes d'artisanat, celui des sorties
- * donjon (Forever), celui des sondages.
+ * donjon (Forever), celui des sondages, celui des paris de la Taverne (17/12/2026).
  */
-export const LINKED_KINDS = ["group", "orders", "outings", "polls"] as const;
+export const LINKED_KINDS = ["group", "orders", "outings", "polls", "bets"] as const;
 export type LinkedKind = (typeof LINKED_KINDS)[number];
 
 /** Une annonce reste synchronisée jusqu'à 12 h après l'heure du raid. */

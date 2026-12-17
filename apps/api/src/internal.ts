@@ -23,6 +23,8 @@ import { mayCreate, retireOutingMessages } from "./lib/outings";
 import { movePolls } from "./lib/polls";
 import { outingRoutes } from "./internal-outings";
 import { pollRoutes } from "./internal-polls";
+import { betRoutes } from "./internal-bets";
+import { moveBets } from "./lib/bets-discord";
 import { bankNoticeRoutes } from "./internal-bank";
 import { guildAnnounceRoutes } from "./internal-guild";
 import { fullNames } from "./lib/guild";
@@ -250,6 +252,24 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       bus.group({ t: "polls", g: sp.id });
       return { group: { id: sp.id, name: sp.name, lang: sp.lang }, kind: "polls" as const };
     }
+    // Code du salon des paris de la Taverne (17/12/2026) : chaque pari ouvert y a son message
+    const [sb] = await db.select().from(groups).where(and(eq(groups.betsLinkCodeHash, hash), gt(groups.betsLinkCodeExpiresAt, now)));
+    if (sb) {
+      const user = await officer(body.discordUserId, sb.id);
+      const [taken] = await db.select({ id: groups.id }).from(groups)
+        .where(or(eq(groups.discordChannelId, body.channelId), eq(groups.ordersChannelId, body.channelId), eq(groups.outingsChannelId, body.channelId),
+          eq(groups.pollsChannelId, body.channelId), and(ne(groups.id, sb.id), eq(groups.betsChannelId, body.channelId)))).limit(1);
+      if (taken) throw badRequest("Ce salon sert déjà à autre chose (raids, commandes, sorties, sondages ou une autre guilde) : choisis un autre salon pour les paris.");
+      await db.update(groups).set({
+        betsGuildId: body.guildId, betsChannelId: body.channelId, betsChannelName: body.channelName ?? null, betsLinkCodeHash: null, betsLinkCodeExpiresAt: null,
+      }).where(eq(groups.id, sb.id));
+      // Les paris en cours quittent leur ancien salon (message effacé) et sont reposés ici
+      await moveBets(db, sb.id);
+      await audit(db, req, "group_bets_linked", { userId: user.id, groupId: sb.id, meta: { guildId: body.guildId, channelId: body.channelId } });
+      bus.group({ t: "group", g: sb.id });
+      bus.group({ t: "tavern", g: sb.id });
+      return { group: { id: sb.id, name: sb.name, lang: sb.lang }, kind: "bets" as const };
+    }
     throw badRequest("Code invalide ou expiré. Génère un nouveau code sur la page de la guilde.");
   });
 
@@ -266,9 +286,11 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
       .from(groups).where(isNotNull(groups.outingsChannelId));
     const sp = await db.select({ id: groups.id, guildId: groups.pollsGuildId, channelId: groups.pollsChannelId, name: groups.pollsChannelName })
       .from(groups).where(isNotNull(groups.pollsChannelId));
+    const sb = await db.select({ id: groups.id, guildId: groups.betsGuildId, channelId: groups.betsChannelId, name: groups.betsChannelName })
+      .from(groups).where(isNotNull(groups.betsChannelId));
     const of = (kind: LinkedKind) => (r: { id: string; guildId: string | null; channelId: string | null; name: string | null }) =>
       ({ kind, id: r.id, guildId: r.guildId, channelId: r.channelId!, name: r.name });
-    return [...g.map(of("group")), ...o.map(of("orders")), ...so.map(of("outings")), ...sp.map(of("polls"))];
+    return [...g.map(of("group")), ...o.map(of("orders")), ...so.map(of("outings")), ...sp.map(of("polls")), ...sb.map(of("bets"))];
   });
 
   /** Le bot rapporte le nom actuel d'un salon lié (seulement s'il est toujours lié : un rapport tardif est ignoré). */
@@ -287,8 +309,11 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
         : body.kind === "outings"
         ? db.update(groups).set({ outingsChannelName: body.name })
           .where(and(eq(groups.id, body.id), eq(groups.outingsChannelId, body.channelId), differs(groups.outingsChannelName))).returning({ groupId: groups.id })
-        : db.update(groups).set({ pollsChannelName: body.name })
-          .where(and(eq(groups.id, body.id), eq(groups.pollsChannelId, body.channelId), differs(groups.pollsChannelName))).returning({ groupId: groups.id }));
+        : body.kind === "polls"
+        ? db.update(groups).set({ pollsChannelName: body.name })
+          .where(and(eq(groups.id, body.id), eq(groups.pollsChannelId, body.channelId), differs(groups.pollsChannelName))).returning({ groupId: groups.id })
+        : db.update(groups).set({ betsChannelName: body.name })
+          .where(and(eq(groups.id, body.id), eq(groups.betsChannelId, body.channelId), differs(groups.betsChannelName))).returning({ groupId: groups.id }));
     const groupId = row?.groupId;
     if (groupId) bus.group({ t: "group", g: groupId });
     return { ok: true, changed: !!groupId };
@@ -705,6 +730,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   feedbackRoutes(app, db, cfg);
   outingRoutes(app, db, cfg, { linkedMember, groupForChannel });
   pollRoutes(app, db, cfg, { linkedMember, groupForChannel, raidView: view });
+  betRoutes(app, db, cfg, { linkedMember });
   logsRoutes(app, db, cfg, { linkedMember, groupForChannel }, ctx);
   guildAnnounceRoutes(app, ctx);
   bankNoticeRoutes(app, ctx);

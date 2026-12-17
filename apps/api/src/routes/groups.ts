@@ -22,6 +22,7 @@ import { releaseRaidChannels } from "../lib/raid-channels";
 import { retireOrderMessages } from "../lib/orders";
 import { dropOutingSignups, mayCreate, retireOutingMessages } from "../lib/outings";
 import { movePolls, pollCounts, retirePollMessages } from "../lib/polls";
+import { moveBets, retireBetMessages } from "../lib/bets-discord";
 import { bus, charsChanged } from "../lib/events";
 import { siteForGame, siteOf } from "../lib/site";
 import { feedbackSummary } from "./group-feedback";
@@ -143,6 +144,7 @@ export async function groupRoutes(app: FastifyInstance) {
       ordersLinked: !!g!.ordersChannelId, ordersChannelName: g!.ordersChannelId ? g!.ordersChannelName : null,
       outingsLinked: !!g!.outingsChannelId, outingsChannelName: g!.outingsChannelId ? g!.outingsChannelName : null,
       pollsLinked: !!g!.pollsChannelId, pollsChannelName: g!.pollsChannelId ? g!.pollsChannelName : null,
+      betsLinked: !!g!.betsChannelId, betsChannelName: g!.betsChannelId ? g!.betsChannelName : null,
     };
     // Qui crée les raids et les sorties (réglage des officiers), et si ce joueur le peut
     const creators = {
@@ -212,6 +214,7 @@ export async function groupRoutes(app: FastifyInstance) {
     await retireOrderMessages(db, id);
     await retireOutingMessages(db, id, { all: true });
     await retirePollMessages(db, id);
+    await retireBetMessages(db, id);
     // Avec elle, ses comptes sans connexion qui ne sont dans aucune autre guilde (lib/placeholders.ts)
     const members = await deleteGroup(db, id);
     for (const m of members) await bus.membership(db, m);
@@ -461,6 +464,28 @@ export async function groupRoutes(app: FastifyInstance) {
     await audit(db, req, "group_polls_unlinked", { userId: u.id, groupId: id });
     bus.group({ t: "group", g: id });
     bus.group({ t: "polls", g: id });
+    return { ok: true };
+  });
+
+  /** Salon des paris de la Taverne (17/12/2026) : même principe ; sans lui, les paris restent sur le site. */
+  app.post("/:id/discord/bets-code", async (req) => {
+    const u = currentUser(req);
+    const { id } = parse(gid, req.params);
+    await requireRole(db, id, u.id, "officer");
+    const { code, hash, expiresAt } = linkCode();
+    await db.update(groups).set({ betsLinkCodeHash: hash, betsLinkCodeExpiresAt: expiresAt }).where(eq(groups.id, id));
+    return { code, expiresAt };
+  });
+
+  app.delete("/:id/discord/bets", async (req) => {
+    const u = currentUser(req);
+    const { id } = parse(gid, req.params);
+    await requireRole(db, id, u.id, "officer");
+    await db.update(groups).set({ betsGuildId: null, betsChannelId: null, betsChannelName: null, betsLinkCodeHash: null, betsLinkCodeExpiresAt: null }).where(eq(groups.id, id));
+    // Les messages des paris en cours sont effacés (sans salon des paris : site seulement)
+    await moveBets(db, id);
+    await audit(db, req, "group_bets_unlinked", { userId: u.id, groupId: id });
+    bus.group({ t: "group", g: id });
     return { ok: true };
   });
 

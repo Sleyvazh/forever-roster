@@ -246,6 +246,12 @@ export const groups = pgTable("groups", {
   pollsChannelName: text("polls_channel_name"),
   pollsLinkCodeHash: text("polls_link_code_hash"),
   pollsLinkCodeExpiresAt: ts("polls_link_code_expires_at"),
+  /** Salon des paris de la Taverne (17/12/2026) : lié par code comme celui des sondages ; sans lui, les paris restent sur le site. */
+  betsGuildId: text("bets_guild_id"),
+  betsChannelId: text("bets_channel_id"),
+  betsChannelName: text("bets_channel_name"),
+  betsLinkCodeHash: text("bets_link_code_hash"),
+  betsLinkCodeExpiresAt: ts("bets_link_code_expires_at"),
   /** Qui peut créer les raids (site et /raid) et les sorties (site et /sortie) : les officiers, ou tous les membres. */
   raidCreators: text("raid_creators").$type<Creators>().notNull().default("officers"),
   outingCreators: text("outing_creators").$type<Creators>().notNull().default("members"),
@@ -270,6 +276,7 @@ export const groups = pgTable("groups", {
   index("groups_orders_guild_idx").on(t.ordersGuildId),
   index("groups_outings_guild_idx").on(t.outingsGuildId),
   index("groups_polls_guild_idx").on(t.pollsGuildId),
+  index("groups_bets_guild_idx").on(t.betsGuildId),
 ]);
 
 export const groupMembers = pgTable("group_members", {
@@ -481,6 +488,11 @@ export const tavernBets = pgTable("tavern_bets", {
   resolvedBy: uuid("resolved_by").references(() => users.id, { onDelete: "set null" }),
   resolvedAt: ts("resolved_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
+  /** Message du pari dans le salon des paris (17/12/2026) : posé et refait par le bot quand changed > synced. */
+  discordChannelId: text("discord_channel_id"),
+  discordMessageId: text("discord_message_id"),
+  discordChangedAt: ts("discord_changed_at").notNull().defaultNow(),
+  discordSyncedAt: ts("discord_synced_at"),
 }, t => [
   index("tavern_bets_group_idx").on(t.groupId, t.status),
   index("tavern_bets_season_idx").on(t.seasonId),
