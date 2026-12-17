@@ -158,13 +158,14 @@ function goldCardSvg(v: BetCardInput, pool: NonNullable<BetCardInput["pool"]>, l
     parts.push(`<rect x="${bx}" y="${by}" width="${Math.max(bh, split - bx)}" height="${bh}" rx="12" fill="${dim("yes")}"/>`);
     if (split - bx > bh && pool.no) parts.push(`<rect x="${split - 12}" y="${by}" width="12" height="${bh}" fill="${dim("yes")}"/>`);
   }
-  const cy0 = 300, cy1 = H - 34;
-  parts.push(text(body, t.share, bx, cy0 + 40, 24, C.ink2));
-  parts.push(text(bold, t.potGold(goldStr(pool.pot, lang), v.bettors), W - P, cy0 + 40, 28, C.gold, "end"));
+  // Tranché ou annulé : le tampon entre la barre et la dernière ligne, descendue en bas de la carte
+  const lineY = done ? H - 38 : 340;
+  parts.push(text(body, t.share, bx, lineY, 24, C.ink2));
+  parts.push(text(bold, t.potGold(goldStr(pool.pot, lang), v.bettors), W - P, lineY, 28, C.gold, "end"));
   if (done) {
     const label = v.status === "cancelled" ? t.cancelled : t.won(v.outcome === "no" ? t.no : t.yes);
     const col = v.status === "cancelled" ? C.ink2 : v.outcome === "no" ? C.no : C.yes;
-    const size = 36, cx = W / 2, cy = (cy0 + cy1) / 2 + 30;
+    const size = 36, cx = W / 2, cy = 312;
     const w = disp.getAdvanceWidth(label, size, { letterSpacing: 4 / size }) + 52;
     parts.push(`<g transform="rotate(-3 ${cx} ${cy})"><rect x="${cx - w / 2}" y="${cy - 30}" width="${w}" height="56" rx="10" fill="${C.bg2}" fill-opacity=".92" stroke="${col}" stroke-width="4"/>`
       + `${text(disp, label, cx, cy + 12, size, col, "middle", 4)}</g>`);
