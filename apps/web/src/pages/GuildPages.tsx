@@ -66,6 +66,8 @@ export function GroupRoute({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub
   else if (tab === "membres" && sub === "course") return <Navigate to={`${base}/membres`} replace />;
   // Paris de la Taverne (16/12/2026) : /membres/taverne/paris
   else if (tab === "membres" && sub === "taverne-paris") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="paris" guard={guard} />;
+  // Paris en or (17/12/2026) : la caisse du caissier, /membres/taverne/paris/caisse
+  else if (tab === "membres" && sub === "taverne-caisse") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="caisse" guard={guard} />;
   else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique", "taverne"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;
   else if (tab === "admin" && d.role !== "member") page = <AdminPage groupId={groupId} d={d} guard={guard} />;
   else return <Navigate to={base} replace />;
@@ -180,7 +182,7 @@ function GuildPage({ groupId, d, view, guard, tavernMode }: { groupId: string; d
         <div className="pane">
           {view === "artisans" ? <Crafters groupId={groupId} myId={myId} />
             : view === "sondages" ? <PollsTab groupId={groupId} guard={guard} />
-            : view === "taverne" ? <TavernPage groupId={groupId} enabled={group.tavernEnabled} myId={myId} guard={guard} mode={tavernMode} members={members} />
+            : view === "taverne" ? <TavernPage groupId={groupId} enabled={group.tavernEnabled} myId={myId} guard={guard} mode={tavernMode} members={members} officer={d.role !== "member"} />
             : view === "banque" ? <GuildBank groupId={groupId} officer={officer} onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />
             : <GuildMembersTab groupId={groupId} groupName={group.name} view={view} members={members} myRole={role} myId={myId} guard={guard}
                 onAdmin={officer ? () => nav(`/groups/${groupId}/admin?section=guilde`) : undefined} />}
@@ -244,7 +246,7 @@ function AdminPage({ groupId, d, guard }: { groupId: string; d: GroupDetail; gua
         <section className="stack admin-sec danger-zone">
           <h3>{t("Zone sensible")}</h3>
           <p className="hint" style={{ margin: 0 }}>{t("Supprime la guilde du site, ses raids, ses invitations et la liaison Discord. Les persos des membres restent.")}</p>
-          <div><DeleteGroup onDelete={() => guard(async () => { await del(`/groups/${groupId}`); await qc.invalidateQueries({ queryKey: ["groups"] }); nav("/"); })} /></div>
+          <div><DeleteGroup goldHeld={d.group.goldHeld} onDelete={() => guard(async () => { await del(`/groups/${groupId}`); await qc.invalidateQueries({ queryKey: ["groups"] }); nav("/"); })} /></div>
         </section>
       ) : (
         <section className="stack admin-sec"><div><LeaveButton onLeave={() => void guard(async () => { await del(`/groups/${groupId}/members/${myId}`); await qc.invalidateQueries({ queryKey: ["groups"] }); nav("/"); })} /></div></section>

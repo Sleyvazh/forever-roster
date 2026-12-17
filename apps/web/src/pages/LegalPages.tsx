@@ -489,7 +489,10 @@ function PrivacyFr() {
             en voient le classement et les derniers duels. Les duels pour l'or ou pour rien ne sont pas envoyés. Les paris de la
             Taverne se font sur le site : chaque achat ou revente de parts (qui, quel côté, combien de jetons, quand) est gardé et
             visible des membres de la guilde, et s'efface avec la guilde. Ils peuvent aussi se faire depuis le salon des paris
-            sur Discord (identifiant Discord lié au compte) : c'est la même donnée.
+            sur Discord (identifiant Discord lié au compte) : c'est la même donnée. Paris en or : le site ne touche jamais à l'or,
+            qui passe en jeu par le caissier nommé par les officiers ; il garde seulement les comptes (dépôts notés par le caissier,
+            retraits demandés et payés, mises, avec qui, combien et quand). Ton solde en or est visible de toi, du caissier et des
+            officiers, et s'efface avec la guilde.
           </li>
           <li><b>GitHub</b> : Roster Companion y cherche ses mises à jour, sans y envoyer de données du site.</li>
         </ul>

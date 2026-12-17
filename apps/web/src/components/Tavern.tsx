@@ -11,9 +11,10 @@ import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
 import { Modal } from "./Dialog";
 import { TavernBets } from "./TavernBets";
+import { TavernCaisse } from "./TavernCaisse";
 
 /** Mini-jeu affiché dans la Taverne : death roll (classement, duels) ou paris. */
-export type TavernMode = "duels" | "paris";
+export type TavernMode = "duels" | "paris" | "caisse";
 
 /**
  * Taverne (14/12/2026, maquette-taverne-site) : la page Guilde › Membres › Taverne (jetons, classement, chiffres de la
@@ -69,8 +70,8 @@ function Card({ title, className, children }: { title: string; className?: strin
 }
 
 /** Guilde › Membres › Taverne. `enabled` : le réglage de la guilde, lu du détail de la guilde (la page n'interroge rien si coupée). */
-export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", members = [] }: {
-  groupId: string; enabled: boolean; myId: string | undefined; guard: Guard; mode?: TavernMode; members?: Member[];
+export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", members = [], officer = false }: {
+  groupId: string; enabled: boolean; myId: string | undefined; guard: Guard; mode?: TavernMode; members?: Member[]; officer?: boolean;
 }) {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -78,6 +79,9 @@ export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", memb
   const [ask, setAsk] = useState(false);
   const q = useQuery({ queryKey: tavernKey(groupId, picked), queryFn: () => get<TavernState>(`/groups/${groupId}/tavern${picked ? `?season=${picked}` : ""}`), enabled });
   const start = useMutation({ mutationFn: () => post<TavernState>(`/groups/${groupId}/tavern/seasons`, {}) });
+  // La caisse en or reste ouverte même Taverne coupée : chacun doit pouvoir récupérer son or (17/12/2026)
+  const caisse = <TavernCaisse groupId={groupId} members={members} guard={guard} />;
+  if (mode === "caisse" && (!enabled || q.data?.enabled === false || q.isError)) return caisse;
   if (!enabled) return <p className="hint tv-off">{t("La Taverne est coupée par la guilde.")}</p>;
   const d = q.data;
   if (!d) return <p className="hint">{q.isError ? t("Action impossible.") : t("Chargement…")}</p>;
@@ -99,13 +103,13 @@ export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", memb
           {/* Mini-jeux de la Taverne (16/12/2026) : Death roll | Paris, d'autres viendront ici */}
           <div className="pm-switch" role="group" aria-label={t("Mini-jeux de la Taverne")}>
             <button type="button" aria-pressed={mode === "duels"} onClick={() => nav(`/groups/${groupId}/membres/taverne`)}>{t("Death roll")}</button>
-            <button type="button" aria-pressed={mode === "paris"} onClick={() => nav(`/groups/${groupId}/membres/taverne/paris`)}>{t("Paris")}</button>
+            <button type="button" aria-pressed={mode === "paris" || mode === "caisse"} onClick={() => nav(`/groups/${groupId}/membres/taverne/paris`)}>{t("Paris")}</button>
           </div>
           {mode === "duels" && <p className="tv-lead">{t("Death roll en jeu, dans l'onglet Taverne de l'addon. Chaque joueur reçoit 1 000 jetons à chaque reset du mercredi, sans plafond. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin.")}</p>}
         </div>
         {d.canManage && <button type="button" className="btn" onClick={() => setAsk(true)}>{t("Nouvelle saison…")}</button>}
       </div>
-      {mode === "paris" ? <TavernBets groupId={groupId} myId={myId} members={members} guard={guard} /> : <>
+      {mode === "caisse" ? caisse : mode === "paris" ? <TavernBets groupId={groupId} myId={myId} members={members} guard={guard} officer={officer} /> : <>
       {d.seasons.length > 1 && (
         <div className="row tv-seasons" role="group" aria-label={t("Saisons")}>
           {[...d.seasons].reverse().map(x => (

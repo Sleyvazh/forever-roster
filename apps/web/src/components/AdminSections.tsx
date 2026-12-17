@@ -1,3 +1,4 @@
+import { goldText } from "./TavernCaisse";
 import { gameName, SKILL_LINE_NAMES, type RaidChannelError, type SignupStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -58,6 +59,8 @@ export const EVENT_LABEL: Record<string, string> = {
   bet_open: N("a ouvert un pari"), bet_resolve: N("a tranché un pari"), bet_cancel: N("a annulé un pari"),
   bookmaker_set: N("a nommé un bookmaker"), bookmaker_unset: N("a retiré un bookmaker"),
   group_bets_linked: N("a lié le salon des paris"), group_bets_unlinked: N("a délié le salon des paris"),
+  gold_cashier_set: N("a nommé le caissier des paris en or"), gold_cashier_unset: N("a retiré le caissier des paris en or"),
+  gold_limits_set: N("a changé les plafonds de la caisse en or"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
   // Inscrits Discord sans compte (16/12/2026) : lien à ses persos (compte sans connexion), retrait, reprise par le joueur,
   // inscriptions libres rattachées au compte d'un membre
@@ -159,10 +162,10 @@ export function GroupName({ name, onSave }: { name: string; onSave: (name: strin
   );
 }
 
-export function DeleteGroup({ onDelete }: { onDelete: () => void }) {
+export function DeleteGroup({ onDelete, goldHeld = 0 }: { onDelete: () => void; goldHeld?: number }) {
   const [confirm, setConfirm] = useState(false);
   return confirm
-    ? <span className="row small">{t("Supprimer la guilde, ses raids et ses invitations ?")} <button className="btn danger sm" type="button" onClick={onDelete}>{t("Supprimer")}</button><button className="btn ghost sm" type="button" onClick={() => setConfirm(false)}>{t("Annuler")}</button></span>
+    ? <span className="row small">{t("Supprimer la guilde, ses raids et ses invitations ?")}{goldHeld > 0 && <> {t("La caisse en or des paris ({n}) disparaîtra avec la guilde : rends l'or aux joueurs avant.", { n: goldText(goldHeld) })}</>} <button className="btn danger sm" type="button" onClick={onDelete}>{t("Supprimer")}</button><button className="btn ghost sm" type="button" onClick={() => setConfirm(false)}>{t("Annuler")}</button></span>
     : <button className="btn ghost sm" type="button" onClick={() => setConfirm(true)}>{t("Supprimer la guilde")}</button>;
 }
 

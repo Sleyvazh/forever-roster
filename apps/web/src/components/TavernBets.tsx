@@ -1,7 +1,7 @@
-import { BET_LIMITS, betBuy, betPrice, betSell, type BetBook, type BetSide } from "@forever/game-data";
+import { BET_LIMITS, betBuy, betPrice, betSell, GOLD, poolEstimate, type BetBook, type BetSide } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { del, get, post, type Member } from "../api";
 import { dayMonth } from "../guild";
 import { dateLocale, t, tn, tx } from "../i18n";
@@ -9,6 +9,7 @@ import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
 import { DialogHead, Modal } from "./Dialog";
 import { RowMenu } from "./RowMenu";
+import { BLIZZARD_NOTE, goldKeys, goldText } from "./TavernCaisse";
 
 /**
  * Paris de la Taverne (16/12/2026, premier essai, maquette-paris) : vue Paris de Guilde › Taverne. Liste à gauche
@@ -17,12 +18,15 @@ import { RowMenu } from "./RowMenu";
  */
 export type BetStatus = "proposed" | "open" | "closed" | "resolved" | "cancelled";
 export interface BetWho { userId: string; name: string; cls: string }
+/** Pari en or (17/12/2026) : mises de chaque côté, pot et cotes, en pièces de cuivre. */
+export interface BetPool { yes: number; no: number; pot: number; oddsYes: number | null; oddsNo: number | null }
 export interface BetRow {
   id: string; question: string; status: BetStatus; outcome: BetSide | null; startPct: number;
+  currency: "tokens" | "gold"; pool: BetPool | null;
   price: number; shares: { yes: number; no: number }; pot: number; bettors: number; closesAt: string; createdAt: string;
   raid: { id: string; name: string; at: string | null } | null;
   createdBy: BetWho | null; proposedBy: BetWho | null;
-  mine: { yes: number; no: number; paid: number; value: number };
+  mine: { yes: number; no: number; paid: number; value: number; stakeYes: number; stakeNo: number; ifYes: number; ifNo: number; won: number | null };
   canTrade: boolean; why?: "creator" | "excluded" | "closed";
 }
 export interface BetDetail extends BetRow {
@@ -30,7 +34,8 @@ export interface BetDetail extends BetRow {
   history: { at: string; price: number }[];
   recent: { who: BetWho; side: BetSide; shares: number; cost: number; at: string }[];
 }
-interface BetsPage { enabled: boolean; canManage: boolean; balance: number; bets: BetRow[] }
+interface GoldInfo { available: number; engaged: number; maxStake: number; cashier: BetWho | null; requested: { id: string; amount: number } | null }
+interface BetsPage { enabled: boolean; canManage: boolean; balance: number; gold: GoldInfo | null; bets: BetRow[] }
 interface RaidSummary { id: string; name: string; scheduledAt: string | null }
 
 type Filter = "open" | "closed" | "done" | "proposed";
@@ -47,15 +52,17 @@ const sideLabel = (s: BetSide) => (s === "yes" ? t("OUI") : t("NON"));
 /** « 1 jeton », « 0 jeton », « 1 240 jetons ». */
 const jetons = (n: number) => tn(n, "{n} jeton", "{n} jetons", { n: num(n) });
 /** Valeur d'un champ datetime-local (heure de l'appareil). */
+/** Cote « ×1,62 ». */
+const odds = (x: number | null) => (x === null ? "—" : `×${new Intl.NumberFormat(dateLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x)}`);
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
 
 export const betsKey = (groupId: string) => ["bets", groupId] as const;
 
-export function TavernBets({ groupId, myId, members, guard }: { groupId: string; myId: string | undefined; members: Member[]; guard: Guard }) {
+export function TavernBets({ groupId, myId, members, guard, officer = false }: { groupId: string; myId: string | undefined; members: Member[]; guard: Guard; officer?: boolean }) {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<Filter>("open");
-  const [dialog, setDialog] = useState<null | { kind: "new" } | { kind: "approve"; bet: BetDetail } | { kind: "sell"; bet: BetDetail } | { kind: "confirm"; bet: BetDetail; action: "resolve-yes" | "resolve-no" | "cancel" | "close" }>(null);
+  const [dialog, setDialog] = useState<null | { kind: "new" } | { kind: "approve"; bet: BetDetail } | { kind: "sell"; bet: BetDetail } | { kind: "confirm"; bet: BetDetail; action: "resolve-yes" | "resolve-no" | "cancel" | "close" } | { kind: "deposit" } | { kind: "withdraw" }>(null);
   const page = useQuery({ queryKey: betsKey(groupId), queryFn: () => get<BetsPage>(`/groups/${groupId}/tavern/bets`) });
   const d = page.data;
   const bets = d?.bets ?? [];
@@ -67,9 +74,11 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
     queryKey: [...betsKey(groupId), selected?.id], enabled: !!selected,
     queryFn: () => get<BetDetail>(`/groups/${groupId}/tavern/bets/${selected!.id}`),
   });
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: betsKey(groupId) }), qc.invalidateQueries({ queryKey: ["tavern", groupId] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: betsKey(groupId) }), qc.invalidateQueries({ queryKey: ["tavern", groupId] }),
+    ...goldKeys(groupId).map(queryKey => qc.invalidateQueries({ queryKey }))]);
   const pick = (id: string) => setParams(p => { p.set("pari", id); return p; }, { replace: true });
   const act = (path: string, body: unknown = {}) => guard(async () => { await post(`/groups/${groupId}/tavern/bets/${path}`, body); setDialog(null); await refresh(); });
+  const act2 = (fn: () => Promise<unknown>) => guard(async () => { await fn(); setDialog(null); await refresh(); });
 
   if (!d) return <p className="hint">{page.isError ? t("Action impossible.") : t("Chargement…")}</p>;
   const b = detail.data && detail.data.id === selected?.id ? detail.data : undefined;
@@ -78,8 +87,11 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
   return (
     <div className="stack pm">
       <div className="pm-hd">
-        <p className="tv-lead">{t("Achète des parts OUI ou NON avec tes jetons. Une part gagnante rapporte 1 jeton ; le prix bouge à chaque achat. Tu peux revendre tes parts au prix du moment tant que le pari est ouvert.")}</p>
-        <button type="button" className={`btn${d.canManage ? " primary" : ""}`} onClick={() => setDialog({ kind: "new" })}>{d.canManage ? t("+ Pari") : t("Proposer un pari")}</button>
+        <p className="tv-lead">{t("Mise tes jetons, ou ton or déposé chez le caissier. En jetons, le prix bouge et tu peux revendre. En or, c'est un pot commun : les gagnants se partagent toutes les mises.")}</p>
+        <div className="row">
+          {(officer || (!!myId && d.gold?.cashier?.userId === myId)) && <Link className="btn" to={`/groups/${groupId}/membres/taverne/paris/caisse`}>{t("🪙 Caisse")}</Link>}
+          <button type="button" className={`btn${d.canManage ? " primary" : ""}`} onClick={() => setDialog({ kind: "new" })}>{d.canManage ? t("+ Pari") : t("Proposer un pari")}</button>
+        </div>
       </div>
       <div className="pm-wip">{t("Version de départ : le fonctionnement des paris n'est pas encore définitif.")}</div>
       <div className="pm-grid">
@@ -94,7 +106,9 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
                   <button type="button" className="pm-item" aria-current={x.id === selected?.id} onClick={() => pick(x.id)}>
                     <span className="q">{x.question}</span>
                     <span className="pm-mini" aria-hidden="true"><span className="y" style={{ width: `${pct(x.price)}%` }} /><span className="n" style={{ width: `${100 - pct(x.price)}%` }} /></span>
-                    <span className="m"><span>{t("OUI {p} %", { p: pct(x.price) })} · {tn(x.bettors, "{n} parieur", "{n} parieurs")}</span><StatusTag b={x} /></span>
+                    <span className="m"><span className="l">{x.currency === "gold"
+                      ? <><span className="pg-cur or">{t("Or")}</span>{t("Pot {pot}", { pot: goldText(x.pot) })} · {tn(x.bettors, "{n} parieur", "{n} parieurs")}</>
+                      : <><span className="pg-cur jt">{t("Jetons")}</span>{t("OUI {p} %", { p: pct(x.price) })} · {tn(x.bettors, "{n} parieur", "{n} parieurs")}</>}</span><StatusTag b={x} /></span>
                   </button>
                 </li>
               ))}
@@ -104,16 +118,18 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
         <div className="stack" style={{ gap: 16 }}>
           {!selected ? <section className="pm-card"><p className="tv-mut">{d.canManage ? t("Ouvre un premier pari avec « + Pari ».") : t("Pas encore de pari : propose-en un au bookmaker.")}</p></section>
             : !b ? <section className="pm-card"><p className="tv-mut">{detail.isError ? t("Action impossible.") : t("Chargement…")}</p></section>
-            : <BetCard b={b} canManage={d.canManage} myId={myId} balance={d.balance} groupId={groupId} guard={guard} onDone={refresh}
+            : <BetCard b={b} canManage={d.canManage} myId={myId} balance={d.balance} gold={d.gold} groupId={groupId} guard={guard} onDone={refresh}
                 onSell={() => setDialog({ kind: "sell", bet: b })} onApprove={() => setDialog({ kind: "approve", bet: b })}
                 onAsk={action => setDialog({ kind: "confirm", bet: b, action })} />}
           {b && (
             <div className="pm-two">
-              <section className="tv-card"><h3>{t("Derniers mouvements")}</h3>
+              <section className="tv-card"><h3>{b.currency === "gold" ? t("Dernières mises") : t("Derniers mouvements")}</h3>
                 {b.recent.length ? (
                   <ul className="pm-who">
                     {b.recent.map((r, i) => (
-                      <li key={i}><span>{r.shares > 0
+                      <li key={i}><span>{b.currency === "gold"
+                        ? tx("{who} · {amount} sur {side}", { who: <CharName name={r.who.name} cls={r.who.cls} />, amount: goldText(r.cost), side: sideLabel(r.side) })
+                        : r.shares > 0
                         ? tx("{who} · {n} {side} pour {cost}", { who: <CharName name={r.who.name} cls={r.who.cls} />, n: num(r.shares), side: sideLabel(r.side), cost: num(r.cost) })
                         : tx("{who} a revendu {n} {side} pour {cost}", { who: <CharName name={r.who.name} cls={r.who.cls} />, n: num(-r.shares), side: sideLabel(r.side), cost: num(-r.cost) })}</span>
                         <span className="d">{when(r.at)}</span></li>
@@ -121,10 +137,12 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
                   </ul>
                 ) : <p className="tv-mut">{t("Personne n'a encore parié.")}</p>}
               </section>
+              {b.currency === "gold" && d.gold ? <GoldCard gold={d.gold} groupId={groupId} guard={guard} onDone={refresh}
+                onDeposit={() => setDialog({ kind: "deposit" })} onWithdraw={() => setDialog({ kind: "withdraw" })} /> : (
               <section className="tv-card"><h3>{t("Tes jetons")}</h3>
                 <div className="tv-sol">{num(d.balance)}<small>{t("jetons")}</small></div>
                 <p className="tv-mut" style={{ marginTop: 8 }}>{t("Les mêmes que pour le death roll.")}</p>
-              </section>
+              </section>)}
             </div>
           )}
         </div>
@@ -133,6 +151,9 @@ export function TavernBets({ groupId, myId, members, guard }: { groupId: string;
         onClose={() => setDialog(null)} onDone={async id => { setDialog(null); await refresh(); setFilter(d.canManage ? "open" : "proposed"); pick(id); }} />}
       {dialog?.kind === "approve" && <NewBet groupId={groupId} canManage members={members} myId={myId} guard={guard} approve={dialog.bet}
         onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); setFilter("open"); }} />}
+      {dialog?.kind === "deposit" && d.gold && <DepositInfo gold={d.gold} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "withdraw" && d.gold && <WithdrawDialog gold={d.gold} onClose={() => setDialog(null)}
+        onAsk={amount => act2(() => post(`/groups/${groupId}/tavern/gold/withdrawals`, { amount }))} />}
       {dialog?.kind === "sell" && <SellDialog b={dialog.bet} onClose={() => setDialog(null)} onSell={(side, shares) => act(`${dialog.bet.id}/trade`, { action: "sell", side, shares })} />}
       {dialog?.kind === "confirm" && (
         <Modal label="pm-ask-t" className="tv-ask" onClose={() => setDialog(null)}>
@@ -171,8 +192,8 @@ function Chart({ history }: { history: BetDetail["history"] }) {
   );
 }
 
-function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, onApprove, onAsk }: {
-  b: BetDetail; canManage: boolean; myId: string | undefined; balance: number; groupId: string; guard: Guard; onDone: () => Promise<unknown>;
+function BetCard({ b, canManage, myId, balance, gold, groupId, guard, onDone, onSell, onApprove, onAsk }: {
+  b: BetDetail; canManage: boolean; myId: string | undefined; balance: number; gold: GoldInfo | null; groupId: string; guard: Guard; onDone: () => Promise<unknown>;
   onSell: () => void; onApprove: () => void; onAsk: (a: "resolve-yes" | "resolve-no" | "cancel" | "close") => void;
 }) {
   const [side, setSide] = useState<BetSide>("yes");
@@ -196,6 +217,7 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
         <div className="stack" style={{ gap: 4 }}>
           <h3>{b.question}</h3>
           <div className="pm-sub">
+            {b.currency === "gold" && <span className="pg-cur or">{t("Pari en or · pot commun")}</span>}
             {b.raid && <><span>{b.raid.at ? t("Raid {name} · {when}", { name: b.raid.name, when: when(b.raid.at) }) : t("Raid {name}", { name: b.raid.name })}</span><span aria-hidden="true">·</span></>}
             <span>{b.status === "open" || b.status === "proposed" ? t("Fin des achats : {when}", { when: when(b.closesAt) }) : t("Achats fermés le {when}", { when: when(b.closesAt) })}</span>
             {b.createdBy && <><span aria-hidden="true">·</span><span>{tx("Bookmaker : {who}", { who: <CharName name={b.createdBy.name} cls={b.createdBy.cls} /> })}</span></>}
@@ -219,7 +241,7 @@ function BetCard({ b, canManage, myId, balance, groupId, guard, onDone, onSell, 
           {canManage && <button type="button" className="btn primary sm" onClick={onApprove}>{t("Valider…")}</button>}
           {(canManage || b.proposedBy?.userId === myId) && <button type="button" className="btn sm" onClick={() => void guard(async () => { await del(`/groups/${groupId}/tavern/bets/${b.id}`); await onDone(); })}>{canManage && b.proposedBy?.userId !== myId ? t("Refuser") : t("Retirer")}</button>}
         </div>
-      ) : <>
+      ) : b.currency === "gold" ? <GoldBody b={b} gold={gold} canManage={canManage} traded={traded} groupId={groupId} guard={guard} onDone={onDone} /> : <>
         <div className="pm-odds">
           <div className={`pm-side y${b.outcome === "yes" ? " won" : ""}`}><span className="k">{t("OUI")}</span><span className="p">{price(yesNow)}</span><span className="c">{t("jeton la part · {p} %", { p: pct(yesNow) })}</span></div>
           <div className={`pm-side n${b.outcome === "no" ? " won" : ""}`}><span className="k">{t("NON")}</span><span className="p">{price(1 - yesNow)}</span><span className="c">{t("jeton la part · {p} %", { p: 100 - pct(yesNow) })}</span></div>
@@ -304,6 +326,7 @@ function NewBet({ groupId, canManage, members, myId, guard, approve, onClose, on
   const [closes, setCloses] = useState(localInput(approve ? new Date(approve.closesAt) : tomorrow));
   const [start, setStart] = useState(String(approve?.startPct ?? 50));
   const [excluded, setExcluded] = useState<string[]>(approve?.excluded.map(w => w.userId) ?? []);
+  const [currency, setCurrency] = useState<"tokens" | "gold">(approve?.currency ?? "tokens");
   const chooseRaid = (id: string) => {
     setRaidId(id);
     const r = upcoming.find(x => x.id === id);
@@ -315,11 +338,11 @@ function NewBet({ groupId, canManage, members, myId, guard, approve, onClose, on
     void guard(async () => {
       const closesAt = new Date(closes).toISOString();
       if (approve) {
-        await post(`/groups/${groupId}/tavern/bets/${approve.id}/approve`, { closesAt, startPct: Number(start), excluded });
+        await post(`/groups/${groupId}/tavern/bets/${approve.id}/approve`, { closesAt, ...(currency === "tokens" && { startPct: Number(start) }), excluded });
         await onDone(approve.id);
       } else {
         const r = await post<BetDetail>(`/groups/${groupId}/tavern/bets`, {
-          question, closesAt, raidId: raidId || null, ...(canManage && { startPct: Number(start), excluded }),
+          question, closesAt, raidId: raidId || null, currency, ...(canManage && { excluded, ...(currency === "tokens" && { startPct: Number(start) }) }),
         });
         await onDone(r.id);
       }
@@ -333,6 +356,14 @@ function NewBet({ groupId, canManage, members, myId, guard, approve, onClose, on
         <div className="fld"><label htmlFor="pm-q">{t("Question (réponse oui ou non)")}</label>
           <input id="pm-q" type="text" required minLength={BET_LIMITS.questionMin} maxLength={BET_LIMITS.questionMax} value={question} disabled={!!approve}
             placeholder={t("Le tank meurt-il sur Onyxia ?")} onChange={e => setQuestion(e.target.value)} /></div>
+        <div className="fld"><span className="lbl" id="pm-cur-l">{t("Monnaie")}</span>
+          {approve ? <p className="tv-mut" style={{ margin: 0 }}>{currency === "gold" ? t("Or : pot commun, l'or est tenu par le caissier.") : t("Jetons de la Taverne : le prix bouge.")}</p> : <>
+            <div className="pm-seg" role="group" aria-labelledby="pm-cur-l">
+              <button type="button" aria-pressed={currency === "tokens"} onClick={() => setCurrency("tokens")}>{t("Jetons")}</button>
+              <button type="button" aria-pressed={currency === "gold"} onClick={() => setCurrency("gold")}>{t("Or")}</button>
+            </div>
+            <small className="tv-mut">{currency === "gold" ? t("Pot commun : les gagnants se partagent toutes les mises ; l'or est tenu par le caissier.") : t("Le prix bouge à chaque achat ; on peut revendre.")}</small></>}
+        </div>
         {!approve && (
           <div className="fld"><label htmlFor="pm-raid">{t("Lié à un raid (facultatif)")}</label>
             <select id="pm-raid" value={raidId} onChange={e => chooseRaid(e.target.value)}>
@@ -343,7 +374,7 @@ function NewBet({ groupId, canManage, members, myId, guard, approve, onClose, on
         <div className="pm-r2">
           <div className="fld"><label htmlFor="pm-end">{t("Fin des achats")}</label>
             <input id="pm-end" type="datetime-local" required value={closes} onChange={e => setCloses(e.target.value)} /></div>
-          {canManage && <div className="fld"><label htmlFor="pm-start">{t("Cote de départ de OUI (%)")}</label>
+          {canManage && currency === "tokens" && <div className="fld"><label htmlFor="pm-start">{t("Cote de départ de OUI (%)")}</label>
             <input id="pm-start" type="number" min={BET_LIMITS.startMin} max={BET_LIMITS.startMax} step={1} value={start} onChange={e => setStart(e.target.value)} /></div>}
         </div>
         {canManage && (
@@ -363,6 +394,133 @@ function NewBet({ groupId, canManage, members, myId, guard, approve, onClose, on
           <button type="submit" className="btn primary sm">{approve ? t("Ouvrir le pari") : canManage ? t("Ouvrir le pari") : t("Envoyer la proposition")}</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/* ---------- Paris en or (17/12/2026, maquette or-site-membre) ---------- */
+
+/** Le corps d'un pari en or : cotes du pot commun, mise, ta mise. */
+function GoldBody({ b, gold, canManage, traded, groupId, guard, onDone }: {
+  b: BetDetail; gold: GoldInfo | null; canManage: boolean; traded: boolean; groupId: string; guard: Guard; onDone: () => Promise<unknown>;
+}) {
+  const [side, setSide] = useState<BetSide>("yes");
+  const [amount, setAmount] = useState("25");
+  const pool = b.pool ?? { yes: 0, no: 0, pot: 0, oddsYes: null, oddsNo: null };
+  const n = Math.floor(Number(amount));
+  const copper = n >= 1 ? n * GOLD.copperPerGold : 0;
+  const mineTotal = b.mine.stakeYes + b.mine.stakeNo;
+  const left = gold ? Math.max(0, gold.maxStake - mineTotal) : 0;
+  const est = copper ? poolEstimate([{ userId: "y", side: "yes", amount: pool.yes }, { userId: "n", side: "no", amount: pool.no }], side, copper) : null;
+  const short = !!gold && copper > gold.available, over = copper > left;
+  const share = (x: number) => (pool.pot ? Math.round(x / pool.pot * 100) : 0);
+  const stake = (e: FormEvent) => {
+    e.preventDefault();
+    void guard(async () => { await post(`/groups/${groupId}/tavern/bets/${b.id}/trade`, { action: "stake", side, amount: copper }); await onDone(); });
+  };
+  const mineParts = [b.mine.stakeYes > 0 && t("{n} sur OUI", { n: goldText(b.mine.stakeYes) }), b.mine.stakeNo > 0 && t("{n} sur NON", { n: goldText(b.mine.stakeNo) })].filter(Boolean).join(" + ");
+  return <>
+    <div className="pm-odds">
+      <div className={`pm-side y${b.outcome === "yes" ? " won" : ""}`}><span className="k">{t("Si OUI gagne")}</span><span className="pg-x">{odds(pool.oddsYes)}</span>
+        <span className="c">{tx("{n} misés sur OUI · {p} % du pot", { n: <b className="pg-gold">{goldText(pool.yes)}</b>, p: share(pool.yes) })}</span></div>
+      <div className={`pm-side n${b.outcome === "no" ? " won" : ""}`}><span className="k">{t("Si NON gagne")}</span><span className="pg-x">{odds(pool.oddsNo)}</span>
+        <span className="c">{tx("{n} misés sur NON · {p} % du pot", { n: <b className="pg-gold">{goldText(pool.no)}</b>, p: share(pool.no) })}</span></div>
+    </div>
+    <div className="pm-bar" aria-hidden="true"><span className="y" style={{ width: `${pool.pot ? share(pool.yes) : 50}%` }} /><span className="n" style={{ width: `${pool.pot ? 100 - share(pool.yes) : 50}%` }} /></div>
+    <div className="pm-sub"><span>{tx("Pot : {n}", { n: <b className="pg-gold">{goldText(pool.pot)}</b> })}</span><span aria-hidden="true">·</span><span>{tn(b.bettors, "{n} parieur", "{n} parieurs")}</span><span aria-hidden="true">·</span><span>{t("Les gagnants se partagent tout le pot, au prorata de leur mise")}</span></div>
+
+    {b.status === "open" && (!gold?.cashier ? <p className="tv-mut">{t("Un officier doit d'abord nommer le caissier.")}</p> : b.canTrade ? (
+      <form className="pm-buy" onSubmit={stake}>
+        <div className="row">
+          <div className="pm-seg" role="group" aria-label={t("Côté")}>
+            <button type="button" className="y" aria-pressed={side === "yes"} onClick={() => setSide("yes")}>{t("OUI")}</button>
+            <button type="button" className="n" aria-pressed={side === "no"} onClick={() => setSide("no")}>{t("NON")}</button>
+          </div>
+          <input type="number" min={1} step={1} value={amount} onChange={e => setAmount(e.target.value)} aria-label={t("Pièces d'or à miser")} style={{ width: 100 }} />
+          <span>{t("po")}</span>
+          <button type="submit" className="btn primary" disabled={!est || short || over}>{t("Miser")}</button>
+        </div>
+        <p className="pm-sum" style={{ margin: 0 }}>{!est ? t("Mise au moins 1 po.")
+          : short ? t("Tu n'as que {n} disponibles.", { n: goldText(gold!.available) })
+          : over ? t("Au plus {max} par pari : il te reste {left} sur celui-ci.", { max: goldText(gold!.maxStake), left: goldText(left) })
+          : tx("Si {side} gagne : environ {gain} pour ta mise de {stake} (cote {odds} après elle). La cote bouge avec les mises suivantes : le gain exact est fixé quand le pari est tranché.", {
+            side: sideLabel(side), gain: <b>{goldText(est.gain, true)}</b>, stake: goldText(copper), odds: odds(est.oddsAfter),
+          })}</p>
+        <p className="pg-hint">{tx("Tu as {n} disponibles · au plus {max} par pari{left} · pas de revente en or", {
+          n: <b className="pg-gold">{goldText(gold.available)}</b>, max: goldText(gold.maxStake),
+          left: mineTotal > 0 ? t(" (il te reste {n} sur celui-ci)", { n: goldText(left) }) : "",
+        })}</p>
+      </form>
+    ) : <p className="tv-mut">{b.why === "creator" ? t("Tu as ouvert ce pari : tu ne peux pas parier dessus.") : b.why === "excluded" ? t("Tu es concerné par ce pari : tu ne peux pas parier dessus.") : null}</p>)}
+    {b.status === "closed" && <p className="tv-mut">{canManage && !traded ? t("Mises fermées : tranche le résultat dans le menu « … ».") : t("Mises fermées : le bookmaker va trancher.")}</p>}
+    {b.status === "cancelled" && <p className="tv-mut">{t("Pari annulé : chacun a récupéré sa mise.")}</p>}
+
+    {mineTotal > 0 && (
+      <div className="pm-mine">
+        <span>{tx("Ta mise : {stake}", { stake: <b>{mineParts}</b> })}{" · "}
+          {b.status === "resolved" ? (b.mine.won ? tx("tu as reçu {n}", { n: <b className="pg-gold">{goldText(b.mine.won)}</b> }) : t("perdue"))
+            : b.status === "cancelled" ? t("remboursée")
+            : <>{b.mine.stakeYes > 0 && tx("si OUI gagne maintenant : {n}", { n: <b className="pg-gold">≈ {goldText(b.mine.ifYes, true)}</b> })}
+              {b.mine.stakeYes > 0 && b.mine.stakeNo > 0 && " · "}
+              {b.mine.stakeNo > 0 && tx("si NON gagne maintenant : {n}", { n: <b className="pg-gold">≈ {goldText(b.mine.ifNo, true)}</b> })}</>}</span>
+      </div>
+    )}
+  </>;
+}
+
+/** Carte « Ton or » à côté d'un pari en or. */
+function GoldCard({ gold, groupId, guard, onDone, onDeposit, onWithdraw }: {
+  gold: GoldInfo; groupId: string; guard: Guard; onDone: () => Promise<unknown>; onDeposit: () => void; onWithdraw: () => void;
+}) {
+  const whole = Math.floor(gold.available / GOLD.copperPerGold);
+  return (
+    <section className="tv-card pg-wallet-card"><h3>{t("Ton or")}</h3>
+      <div className="tv-sol">{num(whole)}<small>{t("po disponibles")}</small></div>
+      {gold.available % GOLD.copperPerGold > 0 && <p className="pg-hint">{t("{n} en tout", { n: goldText(gold.available) })}</p>}
+      <div className="pg-wallet" style={{ marginTop: 8 }}>
+        <div className="l"><span>{t("Engagé dans des paris")}</span><b>{goldText(gold.engaged)}</b></div>
+        {gold.requested && <div className="l"><span>{t("Retrait demandé : {n}", { n: goldText(gold.requested.amount) })}</span>
+          <button type="button" className="ps-link" onClick={() => void guard(async () => { await post(`/groups/${groupId}/tavern/gold/withdrawals/${gold.requested!.id}/cancel`, {}); await onDone(); })}>{t("Annuler la demande")}</button></div>}
+        <div className="l"><span>{t("Caissier")}</span><b>{gold.cashier ? <CharName name={gold.cashier.name} cls={gold.cashier.cls} /> : t("pas encore nommé")}</b></div>
+      </div>
+      <div className="pg-btns">
+        <button type="button" className="btn sm" disabled={!gold.cashier} onClick={onDeposit}>{t("Déposer…")}</button>
+        <button type="button" className="btn sm" disabled={!gold.cashier || !!gold.requested || gold.available < GOLD.copperPerGold} onClick={onWithdraw}>{t("Retirer…")}</button>
+      </div>
+      <p className="tv-mut" style={{ marginTop: 8 }}>{gold.cashier
+        ? t("Déposer : donne tes PO à {who} en jeu, il les note ici. Retirer : il te les renvoie en jeu.", { who: gold.cashier.name })
+        : t("Un officier doit d'abord nommer le caissier.")}</p>
+    </section>
+  );
+}
+
+function DepositInfo({ gold, onClose }: { gold: GoldInfo; onClose: () => void }) {
+  return (
+    <Modal label="pg-dep-t" className="tv-ask" onClose={onClose}>
+      <DialogHead id="pg-dep-t" title={t("Déposer de l'or")} onClose={onClose} />
+      <p>{t("Donne tes PO à {who} en jeu, par échange ou par courrier. Il les note sur le site : elles arrivent alors dans « Ton or ».", { who: gold.cashier?.name ?? "?" })}</p>
+      <p className="tv-mut">{t("Au plus {n} par pari. Tu peux reprendre ton or disponible quand tu veux avec « Retirer… ».", { n: goldText(gold.maxStake) })}</p>
+      <div className="pg-warn">{BLIZZARD_NOTE()}</div>
+      <div className="row tv-ask-b"><button type="button" className="btn primary sm" onClick={onClose}>{t("Compris")}</button></div>
+    </Modal>
+  );
+}
+
+function WithdrawDialog({ gold, onClose, onAsk }: { gold: GoldInfo; onClose: () => void; onAsk: (amount: number) => void }) {
+  const max = Math.floor(gold.available / GOLD.copperPerGold);
+  const [count, setCount] = useState(String(max));
+  const n = Math.floor(Number(count));
+  const ok = n >= 1 && n <= max;
+  return (
+    <Modal label="pg-wd-t" className="tv-ask" onClose={onClose}>
+      <DialogHead id="pg-wd-t" title={t("Retirer de l'or")} onClose={onClose} />
+      <div className="fld"><label htmlFor="pg-wd-n">{t("Pièces d'or à retirer")}</label>
+        <input id="pg-wd-n" type="number" min={1} max={max} step={1} value={count} onChange={e => setCount(e.target.value)} /></div>
+      <p className="tv-mut">{t("Tu as {n} disponibles. La somme reste bloquée jusqu'à ce que {who} te l'envoie en jeu.", { n: goldText(gold.available), who: gold.cashier?.name ?? "?" })}</p>
+      <div className="row tv-ask-b">
+        <button type="button" className="btn sm" onClick={onClose}>{t("Retour")}</button>
+        <button type="button" className="btn primary sm" disabled={!ok} onClick={() => onAsk(n * GOLD.copperPerGold)}>{t("Demander le retrait")}</button>
+      </div>
     </Modal>
   );
 }

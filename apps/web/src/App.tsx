@@ -57,6 +57,7 @@ export function App() {
             <Route path="/groups/:groupId/raids/:raidId/:tab?" element={<RequireAuth><RaidPage /></RequireAuth>} />
             {/* « + Sortie » : /groups/:id/sorties/nouvelle ; Guilde : /groups/:id/membres/course… */}
             <Route path="/groups/:groupId/membres/taverne/paris" element={<RequireAuth><GroupRoute tab="membres" sub="taverne-paris" /></RequireAuth>} />
+            <Route path="/groups/:groupId/membres/taverne/paris/caisse" element={<RequireAuth><GroupRoute tab="membres" sub="taverne-caisse" /></RequireAuth>} />
             <Route path="/groups/:groupId/:tab/:sub" element={<RequireAuth><GroupRoute /></RequireAuth>} />
             <Route path="/account" element={<RequireAuth><AccountPage /></RequireAuth>} />
             <Route path="/addon" element={<RequireAuth><AddonPage /></RequireAuth>} />

@@ -173,6 +173,9 @@ export interface GroupDetail {
     tavernEnabled: boolean;
     /** Paris de la Taverne : je crée, ferme et tranche les paris (officier, propriétaire ou bookmaker nommé). */
     canBet: boolean;
+    /** Paris en or (17/12/2026) : le caissier (membre de la guilde) et l'or que tient la caisse, en cuivre (0 pour un membre). */
+    goldCashierId: string | null;
+    goldHeld: number;
   };
   role: GroupRole;
   /** Je suis banquier (Forever) : je traite les demandes de retrait à la banque, comme les officiers. */

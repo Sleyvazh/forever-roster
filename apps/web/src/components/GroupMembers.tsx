@@ -28,6 +28,8 @@ export const siteRights = (myRole: GroupRole, myId: string | undefined, m: Pick<
   banker: RANK[myRole] >= 1 && (m.role === "member" || m.banker) && !m.placeholder,
   /** Paris de la Taverne (16/12/2026) : les officiers nomment les bookmakers parmi les membres (pas un compte sans connexion). */
   bookmaker: RANK[myRole] >= 1 && (m.role === "member" || m.bookmaker) && !m.placeholder,
+  /** Paris en or (17/12/2026) : les officiers nomment le caissier, n'importe quel membre qui a un vrai compte. */
+  cashier: RANK[myRole] >= 1 && !m.placeholder,
 });
 /** Après le lien d'un inscrit Discord, un rattachement ou un retrait : la guilde, ses membres, ses fiches et ses raids sont à relire. */
 export const refreshLinked = (qc: QueryClient, groupId: string) => Promise.all([
@@ -42,6 +44,12 @@ export const placeholderRemoveText = (name: string) =>
 /** La Taverne est allumée (détail de la guilde, déjà chargé par la page) : le rôle Bookmaker n'a de sens que dans ce cas. */
 export const useTavernOn = (groupId: string) =>
   useQuery({ queryKey: ["group", groupId], queryFn: () => get<GroupDetail>(`/groups/${groupId}`) }).data?.group.tavernEnabled ?? false;
+
+/** Le caissier des paris en or (détail de la guilde, déjà chargé par la page). */
+export const useGoldCashier = (groupId: string) =>
+  useQuery({ queryKey: ["group", groupId], queryFn: () => get<GroupDetail>(`/groups/${groupId}`) }).data?.group.goldCashierId ?? null;
+/** « Nommer caissier » / « Retirer le rôle de caissier » : un seul caissier, nommer quelqu'un remplace l'ancien. */
+export const setCashierOf = (groupId: string, m: Member, cashier: boolean) => put(`/groups/${groupId}/members/${m.userId}/cashier`, { cashier });
 
 /** « Nommer bookmaker » / « Retirer bookmaker » ; la page se recharge par l'événement « group ». */
 export const setBookmakerOf = (groupId: string, m: Member, bookmaker: boolean) => put(`/groups/${groupId}/members/${m.userId}/bookmaker`, { bookmaker });
@@ -77,6 +85,8 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
   const setBanker = (m: Member, banker: boolean) => guard(async () => { await put(`/groups/${groupId}/members/${m.userId}/banker`, { banker }); await refresh(); });
   const tavernOn = useTavernOn(groupId);
   const setBookmaker = (m: Member, on: boolean) => guard(async () => { await setBookmakerOf(groupId, m, on); await refresh(); });
+  const cashierId = useGoldCashier(groupId);
+  const setCashier = (m: Member, on: boolean) => guard(async () => { await setCashierOf(groupId, m, on); await refresh(); });
   const list = only ? members.filter(m => only.has(m.userId)) : members;
   return (
     <div className="stack">
@@ -86,7 +96,8 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
       <tbody>{list.map(m => {
         const main = mainOf.get(m.userId);
         const rights = siteRights(myRole, myId, m);
-        const can = { ...rights, banker: !!bankers && rights.banker, bookmaker: tavernOn && rights.bookmaker };
+        const can = { ...rights, banker: !!bankers && rights.banker, bookmaker: tavernOn && rights.bookmaker, cashier: tavernOn && rights.cashier };
+        const isCashier = tavernOn && cashierId === m.userId;
         const asking = confirm?.userId === m.userId ? confirm.action : null;
         return (
         <tr key={m.userId} className={[sheet === m.userId ? "ps-sel" : "", m.userId === myId ? "me" : ""].filter(Boolean).join(" ") || undefined}>
@@ -94,9 +105,9 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
             <button type="button" className="ps-link stretch" aria-expanded={sheet === m.userId} onClick={() => setSheet(s => (s === m.userId ? null : m.userId))}>{m.displayName}</button>{m.userId === myId && <span className="tag gold">{t("Toi")}</span>}
             {m.placeholder && <span className="tag" title={t("Compte sans connexion créé par un officier")}>{t("sans compte")}</span>}</span></td>
           <td>{main ? <b style={{ color: classColor(main.cls) }}>{main.name}</b> : <span className="muted">—</span>}</td>
-          <td>{m.role === "member" ? (bankers && m.banker) || (tavernOn && m.bookmaker)
-            ? <span className="row" style={{ gap: 4 }}>{bankers && m.banker && <span className="tag">{t("Banquier")}</span>}{tavernOn && m.bookmaker && <span className="tag">{t("Bookmaker")}</span>}</span>
-            : <span className="muted">{roleLabel(m.role)}</span> : <span className={`tag ${m.role === "owner" ? "gold" : ""}`}>{roleLabel(m.role)}</span>}</td>
+          <td>{m.role === "member" ? (bankers && m.banker) || (tavernOn && m.bookmaker) || isCashier
+            ? <span className="row" style={{ gap: 4 }}>{bankers && m.banker && <span className="tag">{t("Banquier")}</span>}{tavernOn && m.bookmaker && <span className="tag">{t("Bookmaker")}</span>}{isCashier && <span className="tag gold">{t("Caissier")}</span>}</span>
+            : <span className="muted">{roleLabel(m.role)}</span> : <span className="row" style={{ gap: 4 }}><span className={`tag ${m.role === "owner" ? "gold" : ""}`}>{roleLabel(m.role)}</span>{isCashier && <span className="tag gold">{t("Caissier")}</span>}</span>}</td>
           <td className="nowrap">{nRaids ? (() => { const n = presence(m.userId), pct = Math.round(n / nRaids * 100); return <><span className="rl-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} className={pct < 50 ? "low" : ""} /></span><span className="num small">{n}/{nRaids}</span></>; })() : <span className="muted">—</span>}</td>
           <td className="nowrap" title={new Date(m.joinedAt).toLocaleString(dateLocale())}>{shortDate(m.joinedAt)}</td>
           <td className="mb-act">
@@ -104,12 +115,13 @@ export function SiteMembers({ groupId, members, myRole, myId, guard, only, hint,
             {asking === "remove" && (m.placeholder
               ? <span className="row small">{placeholderRemoveText(m.displayName)} <button type="button" className="btn danger sm" onClick={() => void remove(m)}>{t("Supprimer")}</button><button type="button" className="btn ghost sm" onClick={() => setConfirm(null)}>{t("Annuler")}</button></span>
               : <span className="row small">{t("Retirer {name} ?", { name: m.displayName })} <button type="button" className="btn danger sm" onClick={() => void remove(m)}>{t("Retirer")}</button><button type="button" className="btn ghost sm" onClick={() => setConfirm(null)}>{t("Annuler")}</button></span>)}
-            {!asking && (can.role || can.remove || can.banker || can.bookmaker) && (
+            {!asking && (can.role || can.remove || can.banker || can.bookmaker || can.cashier) && (
               <RowMenu label={t("Actions pour {name}", { name: m.displayName })}>{close => <>
                 {can.role && m.role === "member" && <button type="button" role="menuitem" onClick={() => { close(); void setRole(m, "officer"); }}>{t("Nommer officier")}</button>}
                 {can.role && m.role === "officer" && <button type="button" role="menuitem" onClick={() => { close(); void setRole(m, "member"); }}>{t("Repasser membre")}</button>}
                 {can.banker && <button type="button" role="menuitem" onClick={() => { close(); void setBanker(m, !m.banker); }}>{m.banker ? t("Retirer banquier") : t("Nommer banquier")}</button>}
                 {can.bookmaker && <button type="button" role="menuitem" onClick={() => { close(); void setBookmaker(m, !m.bookmaker); }}>{m.bookmaker ? t("Retirer bookmaker") : t("Nommer bookmaker")}</button>}
+                {can.cashier && <button type="button" role="menuitem" onClick={() => { close(); void setCashier(m, !isCashier); }}>{isCashier ? t("Retirer le rôle de caissier") : t("Nommer caissier")}</button>}
                 {can.role && <button type="button" role="menuitem" onClick={() => { close(); setConfirm({ userId: m.userId, action: "owner" }); }}>{t("Transférer la propriété…")}</button>}
                 {can.remove && <button type="button" role="menuitem" className="bad" onClick={() => { close(); setConfirm({ userId: m.userId, action: "remove" }); }}>{m.placeholder ? t("Supprimer ce compte sans connexion…") : t("Retirer de la guilde…")}</button>}
               </>}</RowMenu>

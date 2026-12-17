@@ -459,7 +459,10 @@ export function PrivacyEn() {
             members see the ranking and the latest duels. Duels for gold or for nothing are not sent. Tavern bets happen on the
             website: each purchase or sale of shares (who, which side, how many tokens, when) is kept and visible to guild members,
             and is deleted with the guild. They can also be made from the
-            bets channel on Discord (Discord ID linked to the account): it is the same data.
+            bets channel on Discord (Discord ID linked to the account): it is the same data. Gold bets: the website never touches
+            the gold, which changes hands in game through the cashier named by the officers; it only keeps the books (deposits noted
+            by the cashier, withdrawals requested and paid, stakes, with who, how much and when). Your gold balance is visible to
+            you, the cashier and the officers, and is deleted with the guild.
           </li>
           <li><b>GitHub</b>: Roster Companion checks for its updates there, without sending any website data.</li>
         </ul>
