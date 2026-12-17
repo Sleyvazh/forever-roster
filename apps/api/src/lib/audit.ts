@@ -37,6 +37,8 @@ export type AuditType =
   | "bet_open" | "bet_resolve" | "bet_cancel" | "bookmaker_set" | "bookmaker_unset"
   // Salon des paris (17/12/2026)
   | "group_bets_linked" | "group_bets_unlinked"
+  // Paris en or (17/12/2026) : caissier nommé ou retiré, plafonds
+  | "gold_cashier_set" | "gold_cashier_unset" | "gold_limits_set"
   // Inscrits Discord sans compte (16/12/2026) : lien, retrait, reprise par le joueur, inscriptions ✱ rattachées
   | "placeholder_linked" | "placeholder_removed" | "placeholder_claimed" | "guest_signups_adopted";
 

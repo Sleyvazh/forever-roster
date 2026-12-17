@@ -506,5 +506,18 @@
  "Un joueur sans compte ne peut pas être bookmaker.": "A player without an account cannot be a bookmaker.",
  "Ce Discord a déjà un compte sans connexion « {name} », créé dans une autre guilde : lie-le à son perso.": "This Discord already has a login-less account “{name}”, created in another guild: link it to their character.",
  "Pour parier, lie ton Discord à ton compte (Compte & sécurité), ou demande à un officier de te lier.": "To bet, link your Discord to your account (Account & security), or ask an officer to link you.",
- "Ce salon sert déjà à autre chose (raids, commandes, sorties, sondages ou une autre guilde) : choisis un autre salon pour les paris.": "This channel is already used for something else (raids, orders, outings, polls or another guild): pick another channel for bets."
+ "Ce salon sert déjà à autre chose (raids, commandes, sorties, sondages ou une autre guilde) : choisis un autre salon pour les paris.": "This channel is already used for something else (raids, orders, outings, polls or another guild): pick another channel for bets.",
+ "Réservé au caissier de la guilde.": "Only the guild's cashier can do this.",
+ "Le montant doit être en po entières, au moins 1 po.": "The amount must be in whole gold, at least 1 g.",
+ "Le montant doit être d'au moins 1 pa, sans pièces de cuivre.": "The amount must be at least 1 s, with no copper.",
+ "Ce dépôt dépasserait le solde maximal de ce joueur ({max} po).": "This deposit would exceed this player's maximum balance ({max} g).",
+ "Dépôt introuvable.": "Deposit not found.",
+ "Ce dépôt est déjà annulé.": "This deposit is already cancelled.",
+ "Ce joueur n'a plus assez d'or disponible pour annuler ce dépôt.": "This player no longer has enough available gold to cancel this deposit.",
+ "Tu as déjà une demande de retrait en cours.": "You already have a withdrawal request pending.",
+ "Tu n'as pas assez d'or disponible.": "You don't have enough available gold.",
+ "Cette demande n'est plus en attente.": "This request is no longer pending.",
+ "Les plafonds vont de 1 à 10 000 po, en po entières.": "Limits go from 1 to 10,000 g, in whole gold.",
+ "Réservé au caissier et aux officiers.": "Only the cashier and officers can see this.",
+ "Un joueur sans compte ne peut pas être caissier.": "A player without an account can't be the cashier."
 }

@@ -94,7 +94,8 @@ export async function balances(db: Tx, groupId: string, now: Date, seasonNumber?
   // Paris de la saison (16/12/2026) : ce qui a été payé ou reçu, plus les parts gagnantes des paris tranchés ; un pari annulé ne compte pas
   const trades = await db.select({ u: tavernBetTrades.userId, side: tavernBetTrades.side, shares: tavernBetTrades.shares, cost: tavernBetTrades.cost, status: tavernBets.status, outcome: tavernBets.outcome })
     .from(tavernBetTrades).innerJoin(tavernBets, eq(tavernBets.id, tavernBetTrades.betId))
-    .where(and(eq(tavernBets.seasonId, season.id), inArray(tavernBets.status, ["open", "resolved"])));
+    // Paris en jetons seulement : un pari en or ne touche jamais aux jetons (17/12/2026)
+    .where(and(eq(tavernBets.seasonId, season.id), eq(tavernBets.currency, "tokens"), inArray(tavernBets.status, ["open", "resolved"])));
   for (const t of trades) {
     const b = t.u ? out.get(t.u) : undefined;
     if (!b) continue;

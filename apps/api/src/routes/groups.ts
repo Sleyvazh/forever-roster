@@ -10,6 +10,7 @@ import { audit } from "../lib/audit";
 import { cancelOpenRequests } from "../lib/bank-requests";
 import { linkCode, randomToken, sha256 } from "../lib/crypto";
 import { membership, outranks, requireRole } from "../lib/groups";
+import { goldHeld } from "../lib/tavern-gold";
 import { guildFicheMatches, levelLocks } from "../lib/fiche-levels";
 import { giveFiche, givePreview } from "../lib/fiche-transfer";
 import { foreverGroup } from "../lib/guild";
@@ -155,7 +156,10 @@ export async function groupRoutes(app: FastifyInstance) {
     const pollsInfo = await pollCounts(db, g!.id, u.id);
     return { group: { id: g!.id, name: g!.name, game: g!.game, lang: g!.lang, site: { name: site.name, origin: site.origin }, ...channels, creators, polls: pollsInfo, tavernEnabled: g!.tavernEnabled,
       // Paris de la Taverne : je crée, ferme et tranche les paris (officier, propriétaire ou bookmaker nommé)
-      canBet: g!.tavernEnabled && (role !== "member" || members.some(m => m.userId === u.id && m.bookmaker)) }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
+      canBet: g!.tavernEnabled && (role !== "member" || members.some(m => m.userId === u.id && m.bookmaker)),
+      // Paris en or (17/12/2026) : le caissier (s'il est encore membre) et l'or que tient la caisse (fenêtre de suppression)
+      goldCashierId: g!.goldCashierUserId && members.some(m => m.userId === g!.goldCashierUserId) ? g!.goldCashierUserId : null,
+      goldHeld: role === "member" ? 0 : await goldHeld(db, g!.id) }, role, banker: members.some(m => m.userId === u.id && m.banker), members, feedback };
   });
 
   /** Langue du bot Discord pour la guilde (annonces, réponses, messages privés des joueurs sans langue choisie). */
@@ -517,11 +521,12 @@ export async function groupRoutes(app: FastifyInstance) {
   /* ----- Membres ----- */
 
   /** Un compte sans connexion ne peut être ni officier, ni banquier, ni bookmaker : il n'a aucun moyen d'agir sur le site. */
-  async function refusePlaceholder(userId: string, what: "officier" | "banquier" | "bookmaker") {
+  async function refusePlaceholder(userId: string, what: "officier" | "banquier" | "bookmaker" | "caissier") {
     const [t] = await db.select({ placeholder: users.placeholder }).from(users).where(eq(users.id, userId));
     if (!t?.placeholder) return;
     throw badRequest(what === "officier" ? "Un joueur sans compte ne peut pas être officier."
-      : what === "banquier" ? "Un joueur sans compte ne peut pas être banquier." : "Un joueur sans compte ne peut pas être bookmaker.");
+      : what === "banquier" ? "Un joueur sans compte ne peut pas être banquier."
+      : what === "caissier" ? "Un joueur sans compte ne peut pas être caissier." : "Un joueur sans compte ne peut pas être bookmaker.");
   }
 
   app.patch("/:id/members/:userId", async (req) => {
@@ -584,6 +589,34 @@ export async function groupRoutes(app: FastifyInstance) {
       bus.group({ t: "tavern", g: p.id });
     }
     return { ok: true, bookmaker };
+  });
+
+  /**
+   * Caissier des paris en or (17/12/2026) : un seul par guilde, nommé ou retiré par les officiers et le propriétaire. Le
+   * nouveau reprend la caisse telle quelle (l'ancien lui remet l'or en jeu) ; relu à chaque geste.
+   */
+  app.put("/:id/members/:userId/cashier", async (req) => {
+    const u = currentUser(req);
+    const p = parse(z.object({ id: z.uuid(), userId: z.uuid() }), req.params);
+    const { cashier } = parse(z.object({ cashier: z.boolean() }), req.body);
+    await requireRole(db, p.id, u.id, "officer");
+    const [target] = await db.select({ displayName: users.displayName }).from(groupMembers).innerJoin(users, eq(users.id, groupMembers.userId))
+      .where(and(eq(groupMembers.groupId, p.id), eq(groupMembers.userId, p.userId)));
+    if (!target) throw notFound("Ce joueur n'est pas dans la guilde.");
+    const [g] = await db.select({ c: groups.goldCashierUserId }).from(groups).where(eq(groups.id, p.id));
+    if (cashier) {
+      await refusePlaceholder(p.userId, "caissier");
+      if (g!.c !== p.userId) {
+        await db.update(groups).set({ goldCashierUserId: p.userId }).where(eq(groups.id, p.id));
+        await audit(db, req, "gold_cashier_set", { userId: u.id, groupId: p.id, meta: { target: p.userId, name: target.displayName, previous: g!.c } });
+      }
+    } else if (g!.c === p.userId) {
+      await db.update(groups).set({ goldCashierUserId: null }).where(eq(groups.id, p.id));
+      await audit(db, req, "gold_cashier_unset", { userId: u.id, groupId: p.id, meta: { target: p.userId, name: target.displayName } });
+    }
+    bus.group({ t: "group", g: p.id });
+    bus.group({ t: "tavern", g: p.id });
+    return { ok: true, cashier };
   });
 
   app.delete("/:id/members/:userId", async (req) => {

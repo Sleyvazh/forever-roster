@@ -252,6 +252,13 @@ export const groups = pgTable("groups", {
   betsChannelName: text("bets_channel_name"),
   betsLinkCodeHash: text("bets_link_code_hash"),
   betsLinkCodeExpiresAt: ts("bets_link_code_expires_at"),
+  /**
+   * Paris en or (17/12/2026) : le caissier unique, nommé par un officier, tient l'or en jeu ; le site fait les comptes.
+   * Plafonds en pièces de cuivre : mise par joueur et par pari, solde par joueur.
+   */
+  goldCashierUserId: uuid("gold_cashier_user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  goldMaxStake: integer("gold_max_stake").notNull().default(1_000_000),
+  goldMaxBalance: integer("gold_max_balance").notNull().default(5_000_000),
   /** Qui peut créer les raids (site et /raid) et les sorties (site et /sortie) : les officiers, ou tous les membres. */
   raidCreators: text("raid_creators").$type<Creators>().notNull().default("officers"),
   outingCreators: text("outing_creators").$type<Creators>().notNull().default("members"),
@@ -476,6 +483,8 @@ export const tavernBets = pgTable("tavern_bets", {
   groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
   seasonId: uuid("season_id").references(() => tavernSeasons.id, { onDelete: "set null" }),
   question: text("question").notNull(),
+  /** Jetons (prix LMSR) ou or (pot commun, en pièces de cuivre ; 17/12/2026). */
+  currency: text("currency", { enum: ["tokens", "gold"] }).notNull().default("tokens"),
   status: text("status", { enum: ["proposed", "open", "resolved", "cancelled"] }).notNull(),
   outcome: text("outcome", { enum: ["yes", "no"] }),
   startPct: integer("start_pct").notNull().default(50),
@@ -498,9 +507,13 @@ export const tavernBets = pgTable("tavern_bets", {
   index("tavern_bets_season_idx").on(t.seasonId),
   check("tavern_bets_status", sql`${t.status} IN ('proposed', 'open', 'resolved', 'cancelled')`),
   check("tavern_bets_outcome", sql`${t.outcome} IS NULL OR ${t.outcome} IN ('yes', 'no')`),
+  check("tavern_bets_currency", sql`${t.currency} IN ('tokens', 'gold')`),
 ]);
 
-/** Achat (shares > 0) ou revente (shares < 0) de parts d'un pari ; cost = jetons payés (négatif : reçus). */
+/**
+ * Achat (shares > 0) ou revente (shares < 0) de parts d'un pari ; cost = jetons payés (négatif : reçus). Pari en or : une
+ * mise, shares = cost = la mise en pièces de cuivre (jamais de revente).
+ */
 export const tavernBetTrades = pgTable("tavern_bet_trades", {
   id: uuid("id").primaryKey().defaultRandom(),
   betId: uuid("bet_id").notNull().references(() => tavernBets.id, { onDelete: "cascade" }),
@@ -513,6 +526,30 @@ export const tavernBetTrades = pgTable("tavern_bet_trades", {
 }, t => [
   index("tavern_bet_trades_bet_idx").on(t.betId, t.at),
   check("tavern_bet_trades_side", sql`${t.side} IN ('yes', 'no')`),
+]);
+
+/**
+ * Caisse en or des paris (17/12/2026) : dépôts notés par le caissier (`done`, ou `cancelled` s'il les annule) et retraits
+ * demandés par le joueur (`requested`, puis `paid` par le caissier ou `cancelled` par le joueur). Montants en cuivre.
+ * Le solde de chacun se recalcule (lib/tavern-gold.ts) ; rien n'est stocké en dur.
+ */
+export const tavernGoldMoves = pgTable("tavern_gold_moves", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  kind: text("kind", { enum: ["deposit", "withdrawal"] }).notNull(),
+  amount: integer("amount").notNull(),
+  status: text("status", { enum: ["done", "requested", "paid", "cancelled"] }).notNull(),
+  byUserId: uuid("by_user_id").references(() => users.id, { onDelete: "set null" }),
+  at: ts("at").notNull().defaultNow(),
+  settledAt: ts("settled_at"),
+  settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
+}, t => [
+  index("tavern_gold_moves_group_at_idx").on(t.groupId, t.at),
+  index("tavern_gold_moves_group_user_idx").on(t.groupId, t.userId),
+  check("tavern_gold_moves_kind", sql`${t.kind} IN ('deposit', 'withdrawal')`),
+  check("tavern_gold_moves_status", sql`${t.status} IN ('done', 'requested', 'paid', 'cancelled')`),
+  check("tavern_gold_moves_amount", sql`${t.amount} > 0`),
 ]);
 
 export const raidTemplates = pgTable("raid_templates", {
