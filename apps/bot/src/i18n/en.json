@@ -464,6 +464,8 @@
  "Pari pris !": "Bet placed!",
  "{parts} pour {cost}.": "{parts} for {cost}.",
  "Le prix a bougé depuis ton ticket : tu as reçu {got} parts au lieu de {expected}.": "The price moved since your ticket: you got {got} shares instead of {expected}.",
+ "Le prix a bougé depuis ton ticket : tu as reçu {got} part au lieu de {expected}.": "The price moved since your ticket: you got {got} share instead of {expected}.",
+ "Tu n'as plus de jetons : les prochains arrivent mercredi, avec le versement de la Taverne.": "You're out of tokens: more arrive on Wednesday with the Tavern's payout.",
  "Il te reste {balance}.": "You have {balance} left.",
  "Pari annulé : tu as été remboursé de {n}.": "Bet cancelled: you were refunded {n}.",
  "Pari annulé.": "Bet cancelled.",
