@@ -245,6 +245,56 @@ Exemple de lignes `Y` (celles de `addon/tests/sample.frg`, écrit par `packages/
 
 
 
+# Bloc du Journal (FRJ), version 1 : Journal de raid, du site vers le jeu (addon 1.12.0)
+
+Le bloc FRG est plein (59 000 octets) : ce qui est propre à la guilde ou qui bouge dans le Journal de raid (Barrow Deeps,
+Hyjal Summit, Onyxia's Lair) part dans un **second bloc signé**, un par groupe qui a quelque chose à dire. Les données de
+base (boss, butin, tactiques) sont dans l'addon (`JournalData.lua`), pas dans ce bloc.
+
+```
+FRJ;1;<groupe>;<généré le>;<nom du groupe>
+P;<raid>;<n>;<clé du boss>;<version>
+Q;<raid>;<n>;<marqueur 1-8>;<rôle t|m|r|h|a>;<x>;<y>;<nom de la position>;<prénom>,<prénom>
+K;<clé du boss>;<feuille>;<x>;<y>;<cadre x>;<cadre y>;<cadre l>;<cadre h>
+C;<clé du boss>;<kills>;<objet>:<n>,<objet>:<n>
+E;<clé du boss>;<bloc>;<version>;<point>|<point>
+M;<prénoms des persos du groupe>
+Z;<keyId>;<signature base64>
+END;<nombre de lignes P, Q, K, C et E>
+```
+
+- **Place dans le texte** : dans tout texte servi (`GET /api/groups/:id/addon-export`, `GET /api/addon/export`,
+  `GET /api/sync/frg`), **tous les blocs FRJ d'abord, puis tous les blocs FRG**. `F.ParseFRG` (addon 1.11.0 et avant)
+  n'écoute rien avant le premier en-tête `FRG` : le bloc est ignoré et les groupes se chargent comme avant (test
+  « parseur actuel » de `addon/tests/format_test.lua`). Placé **après** un FRG, il casserait le compte du dernier bloc
+  (« Texte incomplet ») : jamais.
+- **Clé du boss** : clé du Journal (`ony:onyxia`, `bd:del lynar songwood` : espaces et `:`, jamais `;`).
+- **P et Q** : un plan de salle par boss d'un raid (`<n>` : numéro du plan dans le raid, à partir de 1) et ses positions
+  (8 au plus, nom de 24 caractères, 10 persos, prénoms en jeu). Coordonnées entières de 0 à 1000. `<version>` : secondes Unix.
+- **K** : place du boss sur la carte du raid (feuille de tuiles, x, y) et cadre du zoom ; sans cadre, les quatre derniers
+  champs sont vides (`K;ony:onyxia;1;500;400;;;;`).
+- **C** : chances de butin, comptées sur `<kills>` kills de la guilde ; objets par numéro, triés.
+- **E** : retouche d'un bloc de la tactique (`tank`, `heal`, `melee`, `ranged`, `spells`) par la guilde, points séparés
+  par `|` (le site retire `;` et `|` de chaque point : `sanitizeTacticBlock`). Seulement les boss des raids du Journal à
+  venir que le bloc FRG liste déjà, le raid le plus proche d'abord ; aucun raid à venir dans ces instances : aucune ligne E.
+- **M, Z** : comme pour le FRG (mêmes persos ; même règle de signature). La forme canonique est celle du FRG, sans champ
+  personnel (pas de ligne `R`) : `canonicalGroupBlock(text, "FRJ")`, `Sh.Parse(text, "FRJ")` côté addon. Un groupe dont
+  le FRG n'est pas signé (soft reserve cachée) n'a pas de FRJ signé non plus.
+- **Rien à dire** (ni plan, ni retouche, ni place, ni chance) : pas de bloc.
+- **Taille** : 59 000 octets au plus (UTF-8, signature et END compris : `MAX_JOURNAL_BYTES`). Bloc trop gros, dans cet
+  ordre : plans du raid le plus proche (un plan entier, P et ses Q, ou rien), puis K, puis C, puis E, puis les plans des
+  autres raids, du plus proche au plus lointain ; ce qui ne tient plus est laissé de côté, jamais coupé.
+- **Générateur** : `journalAddonExport` (`packages/game-data/src/journal-export.ts`), données de l'API
+  `journalExportData` (`apps/api/src/lib/journal.ts`). Le test du site écrit `addon/tests/sample.frj`, signé avec la clé
+  de test (comme `sample.frg`), relu par les tests Lua.
+- **ETag de `/api/sync/frg`** : la date de génération du FRJ et sa signature n'en font pas partie (`frgEtag`), comme
+  pour le FRG.
+- **Roster Companion** : le texte est écrit tel quel dans `ForeverRoster_Data`. La notification « nouveautés prêtes »
+  (`frg::changes`) ignore, à partir de la version qui suit la 0.4.0, tout ce qui n'est pas dans un bloc FRG. **Une
+  Roster Companion 0.4.0 déjà installée** range les lignes du FRJ sous un groupe sans nom : quand le contenu du Journal
+  change vraiment, sa notification dit « groupe « ? » » (les notifications sont coupées par défaut). Le texte, lui,
+  arrive intact à l'addon.
+
 # FRB, versions 1 et 2 : bilan d'un raid (jeu → site)
 
 Pendant un raid prévu sur le site (raid chargé en jeu avec « Copier pour le jeu », heure prévue passée depuis moins de 3 h ou dans moins de 2 h), l'addon relève chaque minute les membres du groupe de raid, et note le butin vu dans le chat (`CHAT_MSG_LOOT`) à partir d'une qualité réglable (épique par défaut), avec le dernier boss vaincu (`ENCOUNTER_END`, 15 min). Le bilan suit les blocs FRC dans l'export de la synchro.

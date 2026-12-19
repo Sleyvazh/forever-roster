@@ -1,4 +1,4 @@
-import { bossKey, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, knownBosses, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
+import { bossKey, dpsType, GEAR_SLOTS, gameName, groupAddonExport, IMPORT_PARTS, journalAddonExport, knownBosses, instanceMapId, outingDays, specDef, type Game, type GearSlot, type GroupExportBis, type GroupExportBisList, type GroupExportSource, type GroupExportOuting, type GroupExportPattern, type GroupExportSignup } from "@forever/game-data";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
 import { tavernExport } from "../lib/tavern";
 import { exportHeals, HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "../lib/heals";
+import { journalExportData } from "../lib/journal";
 import { groupNames } from "../lib/prep";
 import { bankExport } from "../lib/bank-requests";
 import { catalogSources, staticSource } from "../lib/bis-sources";
@@ -65,6 +66,8 @@ export async function bisSourcesFor(db: Db, itemIds: number[]): Promise<GroupExp
  * et objets BiS que ces persos n'ont pas encore. Partage entre joueurs : persos du groupe (M) et signature du site
  * (Z, avec `signer`), sauf si le bloc contient des données propres au joueur au-delà de son inscription (ci-dessous).
  * Tous les textes FRG servis passent par ici (« Copier pour le jeu », un seul groupe, Roster Companion).
+ * `journal` : le bloc du Journal de raid (FRJ, addon 1.12.0), à part ("" s'il n'y a rien à dire), signé comme le FRG ; à
+ * placer AVANT les blocs FRG du texte servi (un addon plus ancien l'ignore) : `servedText`.
  */
 export async function groupExport(db: Db, groupId: string, userId: string, signer: SyncSigner | null) {
   const [g] = await db.select({ id: groups.id, name: groups.name, game: groups.game }).from(groups).where(eq(groups.id, groupId));
@@ -166,6 +169,10 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     const empty = soon ? knownBosses(r.prep.instance).filter(k => !mine.some(b => bossKey(b.name) === bossKey(k.name))).map(k => ({ ...k, rows: [] })) : [];
     return { bosses: [...mine, ...empty], keepEmptySheets: soon };
   };
+  // Soft reserve cachée : chacun reçoit des réservations différentes (un membre, les siennes ; un officier, toutes),
+  // qui ne doivent pas passer à d'autres joueurs. Bloc non signé : l'addon ne le partage pas (chacun colle le sien).
+  // Le bloc du Journal suit la même règle : jamais signé quand le FRG ne l'est pas.
+  const share = { members: played.map(c => c.name), sign: signer && !raidRows.some(r => r.lootMode === "softres" && r.srHidden) ? signer.sign : undefined };
   const text = groupAddonExport(g, Math.floor(now / 1000),
     raidRows.map(r => {
       const m = myByRaid.get(r.id);
@@ -183,9 +190,7 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     [...bis.values()].sort((a, b) => a.itemId - b.itemId),
     council,
     { short: counts.summary.short, label: counts.summary.label, entries },
-    // Soft reserve cachée : chacun reçoit des réservations différentes (un membre, les siennes ; un officier, toutes),
-    // qui ne doivent pas passer à d'autres joueurs. Bloc non signé : l'addon ne le partage pas (chacun colle le sien).
-    { members: played.map(c => c.name), sign: signer && !raidRows.some(r => r.lootMode === "softres" && r.srHidden) ? signer.sign : undefined },
+    share,
     await outingsExport(db, groupId, new Date(now)),
     // Demandes de retrait à la banque (Q) et banquiers (H), addon 1.6.4 : les mêmes pour tous les membres, signées
     await bankExport(db, groupId, new Date(now)),
@@ -194,8 +199,14 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     { bisLists, sources, ...(await trackingOf(db, groupId) && { consumableSharers: (await sharingCharacters(db, groupId)).map(c => c.name) }),
       // Taverne (1.10.0) : TB et TC, les mêmes pour tous les membres (le bloc reste signé) ; rien quand elle est coupée
       ...await tavernExport(db, groupId, new Date(now)).then(tavern => tavern && { tavern }) });
-  return { text, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };
+  // Journal de raid (addon 1.12.0) : bloc FRJ à part, même date de génération et mêmes persos (M) que le FRG
+  const journal = journalAddonExport(g, Math.floor(now / 1000), await journalExportData(db, groupId, raidRows, new Date(now)), share);
+  return { text, journal, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };
 }
+
+/** Texte servi : tous les blocs FRJ d'abord, puis tous les blocs FRG (un addon 1.11.0 ignore ce qui précède le premier FRG). */
+export const servedText = (parts: { text: string; journal: string }[]) =>
+  [...parts.map(p => p.journal).filter(Boolean), ...parts.map(p => p.text)].join("\n");
 
 /**
  * Liste des inscrits de chaque raid pour la ligne Y du FRG (même liste pour tous les joueurs : rien de personnel, le bloc
@@ -264,11 +275,11 @@ export async function addonRoutes(app: FastifyInstance) {
     const u = currentUser(req);
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     await membership(db, id, u.id);
-    const { text, raids: r, patterns, bis } = await groupExport(db, id, u.id, syncSigner(app.ctx.cfg));
-    return { text, raids: r, patterns, bis };
+    const part = await groupExport(db, id, u.id, syncSigner(app.ctx.cfg));
+    return { text: servedText([part]), raids: part.raids, patterns: part.patterns, bis: part.bis };
   });
 
-  /** Tous mes groupes d'un coup (« Copier pour le jeu ») : un bloc FRG par groupe, RRG sur Roster. */
+  /** Tous mes groupes d'un coup (« Copier pour le jeu ») : un bloc FRG par groupe (et leurs blocs FRJ avant), RRG sur Roster. */
   app.get("/addon/export", async (req) => {
     const u = currentUser(req);
     return allGroupsExport(db, u.id, siteOf(app.ctx.cfg, req).game, syncSigner(app.ctx.cfg));
@@ -298,7 +309,8 @@ export async function addonRoutes(app: FastifyInstance) {
 
 /**
  * Tous les groupes du joueur dans ce jeu, un bloc FRG chacun (RRG pour Roster) : « Copier pour le jeu », Roster Companion.
- * Blocs signés avec `signer` (partage entre joueurs), sauf exception de groupExport.
+ * Blocs signés avec `signer` (partage entre joueurs), sauf exception de groupExport. Les blocs du Journal (FRJ) de tous
+ * les groupes passent avant tous les blocs FRG.
  */
 export async function allGroupsExport(db: Db, userId: string, game: Game, signer: SyncSigner | null) {
   const mine = await db.select({ id: groupMembers.groupId }).from(groupMembers).innerJoin(groups, eq(groups.id, groupMembers.groupId))
@@ -307,7 +319,7 @@ export async function allGroupsExport(db: Db, userId: string, game: Game, signer
   for (const g of mine) parts.push(await groupExport(db, g.id, userId, signer));
   parts.sort((a, b) => a.name.localeCompare(b.name));
   return {
-    text: parts.map(p => p.text).join("\n"),
+    text: servedText(parts),
     groups: parts.map(p => ({ name: p.name, raids: p.raids, patterns: p.patterns, bis: p.bis })),
   };
 }

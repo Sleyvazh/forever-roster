@@ -34,3 +34,4 @@ export * from "./tavern";
 export * from "./bets";
 export * from "./pool";
 export * from "./journal";
+export * from "./journal-export";

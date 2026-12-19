@@ -1,0 +1,14 @@
+FRJ;1;4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b;1794000000;Les Veilleurs
+P;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;ony:onyxia;1765000000
+Q;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;1;t;500;120;Tank d'Onyxia;Gorrak
+Q;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;2;t;520;760;Adds de l'entrée;Brakka
+Q;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;3;h;480;300;Soins;Ysalis,Thalion
+Q;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;4;r;250;400;Distance gauche;Vex,Pikou,Orvane
+Q;7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e;1;5;m;560;180;Mêlée au flanc;Greta,Nyssaël
+K;ony:onyxia;1;512;430;300;250;420;360
+C;ony:onyxia;12;17078:1,18205:3
+E;ony:onyxia;tank;1765000100;Gorrak tient Onyxia dos au mur|Phase 3 : la ramener au nord
+E;ony:onyxia;spells;1765000200;Souffle de flammes : jamais devant elle
+M;Brindille,Greta,Thalwen,Tournicoti
+Z;a3de5db8;mGcDfeX8GEeEdb58iDpcGf2fnd7f0snf9t2F/6kgwynPpThQVWUt5F4qxe/EK0Do8y4uhdzrWrcqt3IH1Jn08RB7NszQ24e8itVEJPxfH2PcaNstCozRLjQRA73FlhhtCG3s97fjHgYeXYpqci9yATcfqJZojChEPIOiudPGhBkbe4kdF1+gQn9+o0aSKL94813U3+QZspkKaNJMYYo1fK8HYTWeNWDrHQEIuTV75JstPU/2nI95DLVIg+oi2gu2DA79PU7O+T1y7kUbL5/yUHKfo5eg69NjkJurIvWy7pXCEBVy2oD7b4VEt3A2n3BgQvh2pMMOMTVC0hnBy7MWhw==
+END;10

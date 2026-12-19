@@ -485,5 +485,44 @@ local one = F.HealLine({ "A", "1", "Mirelle", "Gorrak", "2", "pd", "", "Totem" }
 check(one and one.name == "Mirelle" and one.tanks[1] == "Gorrak" and one.groups[1] == 2 and one.dispels.poison and one.dispels.disease and one.note == "Totem", "HealLine")
 check(F.HealLine({ "A", "1", "" }, 3) == nil, "HealLine sans prénom")
 
+-- Journal de raid (1.12.0), « parseur actuel » : le bloc FRJ du site est placé AVANT les blocs FRG dans le même texte. Le
+-- parseur d'aujourd'hui (et donc un addon 1.11.0) l'ignore : toutes ses branches attendent un en-tête FRG (cur), et les
+-- lignes P, Q, K, C, E, M, Z et END du FRJ tombent avant. Les groupes lus sont les mêmes, champ par champ, avec ou sans lui.
+local function same(a, b, path)
+  if type(a) ~= type(b) then return false, path end
+  if type(a) ~= "table" then return a == b, path end
+  for k, v in pairs(a) do local ok, at = same(v, b[k], path .. "." .. tostring(k)) if not ok then return false, at end end
+  for k in pairs(b) do if a[k] == nil then return false, path .. "." .. tostring(k) end end
+  return true, path
+end
+local FRJ_INLINE = table.concat({
+  "FRJ;1;4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b;1794000000;Les Veilleurs",
+  "P;6b3a4f5e-d6c7-48b9-ac9d-8e7f6a5b4c3d;1;ony:onyxia;1765000000",
+  "Q;6b3a4f5e-d6c7-48b9-ac9d-8e7f6a5b4c3d;1;1;t;500;120;Tank;Gorrak",
+  "K;ony:onyxia;1;500;400;;;;",
+  "C;ony:onyxia;12;18205:3,17078:1",
+  "E;ony:onyxia;tank;1765000000;Dos au mur|Retourner à la phase 3",
+  "R;piège;0;Faux raid;;",
+  "P;15090;Warbear Woolies;Greta;",
+  "B;16866;Greta",
+  "M;Greta,Thalwen",
+  "Z;a3de5db8;c2lnbmF0dXJl",
+  "END;5",
+}, "\n")
+if siteFRG then
+  local frjs = { FRJ_INLINE }
+  local siteFRJ = read("addon/tests/sample.frj")
+  if siteFRJ then frjs[#frjs + 1] = siteFRJ end
+  local alone = F.ParseFRG(siteFRG)
+  for i, frj in ipairs(frjs) do
+    local with, e = F.ParseFRG(frj .. "\n" .. siteFRG)
+    local ok, at = same(alone, with, "groupes")
+    check(with and ok, "parseur actuel : FRJ " .. i .. " avant les FRG ignoré (" .. tostring(e or at) .. ")")
+  end
+  check(F.ParseFRG(FRJ_INLINE) == nil, "parseur actuel : un FRJ seul n'est pas lu comme des données de groupe")
+else
+  check(false, "parseur actuel : addon/tests/sample.frg manquant")
+end
+
 if failures > 0 then os.exit(1) end
 print("format_test : tout est bon" .. (verified > 0 and (" ; signature du site vérifiée (" .. verified .. " groupes de sample.frg)") or ""))

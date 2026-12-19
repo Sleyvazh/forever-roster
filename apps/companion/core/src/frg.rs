@@ -15,16 +15,31 @@ struct Parsed {
     raid_names: BTreeMap<(String, String), String>,
 }
 
+/// En-tête d'un bloc d'un autre format (FRJ : Journal de raid, FRR, RRG…) : ses lignes ne sont pas celles d'un groupe.
+fn other_header(kind: &str) -> bool {
+    let b = kind.as_bytes();
+    kind != "FRG" && b.len() == 3 && (kind.starts_with("FR") || kind.starts_with("RR")) && b[2].is_ascii_uppercase()
+}
+
 fn parse(text: &str) -> Parsed {
     let mut p = Parsed::default();
-    let mut group = String::new();
+    // Groupe en cours : rien avant le premier en-tête FRG, rien dans un bloc d'un autre format (le Journal, FRJ, placé
+    // avant les FRG, change avec ses propres données : ce n'est pas une nouveauté d'un groupe à charger)
+    let mut group: Option<String> = None;
     for line in text.lines() {
         let fields: Vec<&str> = line.split(';').collect();
+        if other_header(fields[0]) {
+            group = None;
+            continue;
+        }
+        if fields[0] == "FRG" {
+            let id = fields.get(2).unwrap_or(&"").to_string();
+            p.group_names.insert(id.clone(), fields.get(4..).map(|f| f.join(";")).unwrap_or_default());
+            group = Some(id);
+            continue;
+        }
+        let Some(group) = group.as_ref() else { continue };
         match fields[0] {
-            "FRG" => {
-                group = fields.get(2).unwrap_or(&"").to_string();
-                p.group_names.insert(group.clone(), fields.get(4..).map(|f| f.join(";")).unwrap_or_default());
-            }
             // Z : signature du site (partage entre joueurs), qui change à chaque génération comme la date : jamais une nouveauté
             "END" | "Z" => {}
             kind if RAID_LINES.contains(&kind) && fields.len() > 1 => {
@@ -109,6 +124,47 @@ mod tests {
         assert_eq!(changes(OLD, &new, 3), vec!["raid « Blackwing Lair »"]);
         let new = OLD.replace("R;r2;1790200000;Onyxia;;;journal\n", "");
         assert!(changes(OLD, &new, 3).is_empty(), "un raid retiré n'est pas une nouveauté à charger");
+    }
+
+    /// Bloc du Journal (FRJ, addon 1.12.0), placé par le site AVANT les blocs FRG dans le même texte.
+    const FRJ: &str = "FRJ;1;g1;1790000000;Les Veilleurs\nP;r2;1;ony:onyxia;1765000000\nQ;r2;1;1;t;500;120;Tank;Greta\nK;ony:onyxia;1;500;400;;;;\nC;ony:onyxia;12;18205:3\nE;ony:onyxia;tank;1765000000;Dos au mur\nM;Greta,John\nZ;a3de5db8;QUJD\nEND;5";
+
+    #[test]
+    fn bloc_frj_avant_les_frg_ignore() {
+        let with = format!("{FRJ}\n{OLD}");
+        // Nouvelle génération : dates et signature du FRJ changent, rien d'autre
+        let regenerated = with.replace("1790000000", "1790009999").replace("Z;a3de5db8;QUJD", "Z;a3de5db8;REVG");
+        assert!(changes(&with, &regenerated, 3).is_empty(), "{:?}", changes(&with, &regenerated, 3));
+        // Premier texte avec Journal après un texte sans : rien de nouveau dans les groupes
+        assert!(changes(OLD, &with, 3).is_empty(), "{:?}", changes(OLD, &with, 3));
+        // Données du Journal changées (retouche, chance, plan) : pas une nouveauté d'un groupe
+        let edited = with
+            .replace("Dos au mur", "Dos au mur, toujours")
+            .replace("18205:3", "18205:4")
+            .replace(";500;120;", ";510;130;");
+        assert!(changes(&with, &edited, 3).is_empty(), "{:?}", changes(&with, &edited, 3));
+        // Un bloc FRJ entre deux FRG est ignoré lui aussi, et le groupe suivant reste lu
+        let between = OLD.replace("FRG;1;g2;", &format!("{FRJ}\nFRG;1;g2;"));
+        assert!(changes(OLD, &between, 3).is_empty(), "{:?}", changes(OLD, &between, 3));
+        assert_eq!(
+            changes(&between, &between.replace("Zul'Gurub", "Zul'Gurub héroïque"), 3),
+            vec!["raid « Zul'Gurub héroïque »"]
+        );
+    }
+
+    #[test]
+    fn frg_modifie_derriere_un_bloc_frj() {
+        let with = format!("{FRJ}\n{OLD}");
+        let new = with.replace("S;r1;16901;John:0", "S;r1;16901;John:1");
+        assert_eq!(changes(&with, &new, 3), vec!["raid « Molten Core »"]);
+        let new = with
+            .replace("P;15090;Warbear;Greta;", "P;15090;Warbear;Greta,Sley;")
+            .replace("1790000000", "1790009999");
+        assert_eq!(changes(&with, &new, 3), vec!["groupe « Les Veilleurs »"]);
+        // Les lignes du FRJ ne sont jamais rangées dans un groupe : P du Journal ≠ P (patron) du groupe
+        let parsed = parse(&with);
+        assert!(parsed.parts.keys().all(|(g, _)| g == "g1" || g == "g2"));
+        assert!(!parsed.parts.values().flatten().any(|l| l.contains("ony:onyxia")));
     }
 
     #[test]

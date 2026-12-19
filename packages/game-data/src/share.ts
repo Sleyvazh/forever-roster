@@ -13,7 +13,8 @@
  * fourni par l'API (apps/api/src/lib/sync-signing.ts).
  */
 
-export type GroupBlockKind = "FRG";
+/** FRG : données d'une guilde ; FRJ : son Journal de raid (addon 1.12.0), bloc à part placé avant les FRG. */
+export type GroupBlockKind = "FRG" | "FRJ";
 
 /** Signature d'un bloc : identifiant de la clé (8 caractères hexadécimaux) et signature en base64. */
 export interface GroupBlockSignature { keyId: string; signature: string }
@@ -22,9 +23,9 @@ export type GroupBlockSigner = (canonical: string) => GroupBlockSignature | null
 
 /**
  * Champs personnels des lignes R, vidés dans la forme canonique (numérotés à partir de 1, le champ 1 étant « R ») :
- * FRG `R;<raid>;<date>;<nom>;<mon statut>;<mon perso>;<butin>` → 5 et 6.
+ * FRG `R;<raid>;<date>;<nom>;<mon statut>;<mon perso>;<butin>` → 5 et 6. FRJ : aucun (pas de ligne R, rien de personnel).
  */
-export const PERSONAL_FIELDS: Record<GroupBlockKind, readonly number[]> = { FRG: [5, 6] };
+export const PERSONAL_FIELDS: Record<GroupBlockKind, readonly number[]> = { FRG: [5, 6], FRJ: [] };
 
 const KEY_ID = /^[0-9a-f]{8}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;

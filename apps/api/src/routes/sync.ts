@@ -19,11 +19,11 @@ import { CACHE_MAX_BYTES, receiveCache } from "../gamedata/cache-store";
 const key = z.string().trim().min(3).max(100);
 
 /**
- * Empreinte du FRG (RRG sur Roster) sans ses dates de génération ni ses signatures (qui portent sur la date) : change
- * seulement quand les données changent, ou la clé qui signe (keyId gardé).
+ * Empreinte du FRG (RRG sur Roster) et du bloc du Journal (FRJ) sans leurs dates de génération ni leurs signatures (qui
+ * portent sur la date) : change seulement quand les données changent, ou la clé qui signe (keyId gardé).
  */
 export const frgEtag = (text: string) => sha256(text
-  .replace(/^((?:FRG|RRG);\d+;[^;\n]*;)\d+;/gm, "$1;")
+  .replace(/^((?:FRG|RRG|FRJ);\d+;[^;\n]*;)\d+;/gm, "$1;")
   .replace(/^(Z;[^;\n]*);[^\n]*$/gm, "$1")).slice(0, 32);
 
 /**

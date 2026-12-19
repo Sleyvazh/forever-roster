@@ -47,6 +47,8 @@ jobs:
       # Texte du site relu par les tests Lua (sample.frg signé avec la clé de test) : il ne doit pas changer sans que
       # l'addon le sache
       - run: git diff --exit-code addon/tests/sample.frg
+      # Bloc du Journal (FRJ) signé avec la clé de test, écrit par journal-export.test.ts et relu par les tests Lua
+      - run: git diff --exit-code addon/tests/sample.frj
       # Données du Journal de raid générées pour l'addon (journal.ts)
       - run: git diff --exit-code addon/ForeverRoster/JournalData.lua
       - run: npm run build
