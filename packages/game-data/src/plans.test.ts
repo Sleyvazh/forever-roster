@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  EMPTY_PLANS, fillPlanFromCompo, PLAN_LIMITS, PLAN_ROLE_LETTER, PLAN_ROLES, sanitizePlans, stampPlanVersions,
+  copyPlan, EMPTY_PLANS, fillPlanFromCompo, PLAN_LIMITS, PLAN_ROLE_LETTER, PLAN_ROLES, sanitizePlans, stampPlanVersions,
   type BossPlan, type PlanPosition, type RaidPlans,
 } from "./plans";
 
@@ -96,5 +96,23 @@ describe("plan de salle (modèle)", () => {
     const out = fillPlanFromCompo(plan, people);
     expect(out.positions[0]!.characterIds).toHaveLength(10);
     expect(out.positions[1]!.characterIds).toEqual(["m10", "m11"]);
+  });
+
+  it("copyPlan : les positions et les joueurs recopiés sur d'autres boss, la version de la cible gardée, la source intacte", () => {
+    const src = plans([
+      { boss: "hyjal:bandalar", version: 10, positions: [P(1, { role: "tank", characterIds: ["gorrak"] }), P(4, { characterIds: ["orvane", "pikou"] })] },
+      { boss: "hyjal:ancient of decay", version: 20, positions: [P(8)] },
+    ]);
+    const out = copyPlan(src, "hyjal:bandalar", ["hyjal:ancient of decay", "hyjal:nemesis", "hyjal:bandalar"]);
+    const of = (k: string) => out.bosses.find(b => b.boss === k)!;
+    expect(of("hyjal:ancient of decay")).toEqual({ boss: "hyjal:ancient of decay", version: 20, positions: src.bosses[0]!.positions });
+    expect(of("hyjal:nemesis")).toEqual({ boss: "hyjal:nemesis", version: 0, positions: src.bosses[0]!.positions });
+    expect(of("hyjal:bandalar")).toEqual(src.bosses[0]);
+    expect(out.bosses).toHaveLength(3);
+    // Copie profonde : changer la copie ne change pas la source
+    of("hyjal:nemesis").positions[0]!.characterIds.push("vex");
+    expect(src.bosses[0]!.positions[0]!.characterIds).toEqual(["gorrak"]);
+    // Source sans plan : rien ne change
+    expect(copyPlan(src, "hyjal:inconnu", ["hyjal:nemesis"])).toBe(src);
   });
 });

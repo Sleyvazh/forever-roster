@@ -3,6 +3,7 @@ import { EMPTY_PLANS, journalAddonExport, type PlanPosition, type RaidPlans } fr
 import { eq } from "drizzle-orm";
 import { raids as raidsTable } from "../src/db/schema";
 import { journalExportData } from "../src/lib/journal";
+import { writePlans } from "../src/routes/plans";
 import { groupExport } from "../src/routes/addon";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -167,4 +168,25 @@ describe("plan de salle", () => {
     expect((await gm.c.get(url(g, r))).json().plans).toEqual(EMPTY_PLANS);
     expect((await put(r, "ony:onyxia", [gorrak.id])).statusCode).toBe(200);
   });
+
+  it("deux officiers en même temps : l'écriture est conditionnelle, le second reçoit 409 et le plan du premier reste", async () => {
+    const { gm, g, gorrak, ysalis } = await group("Course");
+    const r = await newRaid(gm.c, g, "Onyxia", 2);
+    const db = env.app.ctx.db;
+    // Les deux officiers ont lu le plan vide (base null) ; le premier enregistre
+    const mine: RaidPlans = { ...plansOf([{ boss: "ony:onyxia", version: 1, positions: [pos(1, { characterIds: [gorrak.id] })] }]), updatedAt: "2026-12-19T20:00:00.000Z" };
+    expect(await writePlans(db, r, null, mine)).toBe(true);
+    // Le second avait passé la vérification avec la même base (null) avant cette écriture : la sienne ne passe pas
+    const theirs: RaidPlans = { ...plansOf([{ boss: "ony:onyxia", version: 2, positions: [pos(2, { characterIds: [ysalis.id] })] }]), updatedAt: "2026-12-19T20:00:01.000Z" };
+    expect(await writePlans(db, r, null, theirs)).toBe(false);
+    const [row] = await db.select({ plans: raidsTable.plans }).from(raidsTable).where(eq(raidsTable.id, r));
+    expect(row!.plans).toEqual(mine);
+    // Avec la bonne base, elle passe
+    expect(await writePlans(db, r, mine.updatedAt, theirs)).toBe(true);
+    // Par la route : base périmée → 409, plan intact
+    const stale = await gm.c.put(url(g, r), { base: mine.updatedAt, plans: mine });
+    expect(stale.statusCode).toBe(409);
+    expect((await gm.c.get(url(g, r))).json().plans).toEqual(theirs);
+  });
 });
+

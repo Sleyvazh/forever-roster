@@ -84,14 +84,16 @@ describe("textes servis", () => {
     const s = await guild("B", [["Onyxia", 1]]);
     const signer = syncSigner(env.cfg);
     // Même instant de génération pour les deux exports (la date est dans l'en-tête signé, et la fenêtre de la soirée en
-    // dépend) : l'horloge est figée, sans quoi un passage à la seconde suivante entre les deux changerait le FRG
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    // dépend) : l'horloge (Date.now et new Date()) est figée, sans quoi un passage à la seconde suivante entre les deux
+    // changerait le FRG. Seul Date est simulé : les minuteries (pilote Postgres, Fastify) restent réelles.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
     let before, after;
     try {
       before = await groupExport(env.app.ctx.db, s.g.id, s.mem.user.id, signer);
       await s.edit("ony:onyxia", "tank", ["Gorrak tient Onyxia"]);
       after = await groupExport(env.app.ctx.db, s.g.id, s.mem.user.id, signer);
-    } finally { clock.mockRestore(); }
+    } finally { vi.useRealTimers(); }
     expect(before.journal).toBe("");
     expect(after.text).toBe(before.text);
     expect(after.journal).toMatch(/^FRJ;1;/);

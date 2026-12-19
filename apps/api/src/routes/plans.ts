@@ -2,8 +2,9 @@ import {
   dpsType, journalBosses, PLAN_LIMITS, PLAN_ROLES, sanitizePlans, sanitizePositions, stampPlanVersions,
   type PlanPerson, type PlanPosition, type RaidPlans,
 } from "@forever/game-data";
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import type { Db } from "../db/client";
 import { z } from "zod";
 import { characters, groupCharacters, planTemplates, raids } from "../db/schema";
 import { audit } from "../lib/audit";
@@ -42,6 +43,14 @@ const templateInput = z.object({ name: z.string().trim().min(1).max(60), positio
 /** Modèle : positions nettoyées, sans persos. */
 const templatePositions = (list: PlanPosition[]) => sanitizePositions(list).map(p => ({ ...p, characterIds: [] }));
 const ROLE: Record<string, PlanPerson["role"]> = { Tank: "tank", Heal: "heal", DPS: "dps" };
+
+/** Écrit les plans d'un raid si ceux en base sont encore à la version `base` ; false sinon (un autre a écrit entre-temps). */
+export async function writePlans(db: Db, raidId: string, base: string | null, plans: RaidPlans, now = new Date()): Promise<boolean> {
+  const rows = await db.update(raids).set({ plans, updatedAt: now })
+    // La vérification et l'écriture en une seule requête : deux officiers partis de la même base ne passent pas tous les deux
+    .where(and(eq(raids.id, raidId), sql`${raids.plans}->>'updatedAt' IS NOT DISTINCT FROM ${base}`)).returning({ id: raids.id });
+  return rows.length > 0;
+}
 
 export async function planRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
@@ -94,7 +103,7 @@ export async function planRoutes(app: FastifyInstance) {
     const next = sanitizePlans({ bosses: body.plans.bosses.map(b => ({ boss: b.boss, version: b.version ?? 0, positions: b.positions })), updatedAt: null });
     const now = new Date();
     const plans: RaidPlans = { ...stampPlanVersions(r.plans, next, Math.floor(now.getTime() / 1000)), updatedAt: now.toISOString() };
-    await db.update(raids).set({ plans, updatedAt: now }).where(eq(raids.id, r.id));
+    if (!await writePlans(db, r.id, body.base ?? null, plans, now)) throw conflict("Un autre officier a modifié le plan : recharge.");
     bus.group({ t: "raid", g: p.id, r: r.id });
     return { plans };
   });

@@ -121,3 +121,21 @@ export function fillPlanFromCompo(plan: BossPlan, people: PlanPerson[]): BossPla
   }
   return { ...plan, positions };
 }
+
+/**
+ * « Copier vers… » : le plan du boss `from` (positions et joueurs, copie profonde) recopié sur les boss `targets` ; chaque
+ * cible garde sa version (le serveur la change si le contenu change). Une cible égale à la source est ignorée ; sans
+ * plan pour la source, rien ne change.
+ */
+export function copyPlan(plans: RaidPlans, from: string, targets: string[]): RaidPlans {
+  const src = plans.bosses.find(b => b.boss === from);
+  if (!src) return plans;
+  let bosses = plans.bosses;
+  for (const boss of targets) {
+    if (boss === from) continue;
+    const old = bosses.find(b => b.boss === boss);
+    const copy: BossPlan = { boss, positions: structuredClone(src.positions), version: old?.version ?? 0 };
+    bosses = old ? bosses.map(b => (b.boss === boss ? copy : b)) : [...bosses, copy];
+  }
+  return { ...plans, bosses };
+}
