@@ -8,19 +8,18 @@ import { sealText } from "../packages/game-data/src/seal";
  * (à remettre, en attente, gardé), un officier change le receveur d'un objet puis annule son changement ; le changement
  * compte dans Raids › Présence. Noms inventés.
  */
-const test = base.extend<{ page: Page }>({
-  page: async ({ page }, use) => {
-    const problems: string[] = [];
-    page.on("pageerror", e => problems.push(`Erreur JS : ${e.message}`));
-    page.on("console", m => {
-      if (m.type() !== "error") return;
-      if ((m.location().url ?? "").includes("/icons/")) return; // icônes du jeu absentes en test
-      problems.push(`Console : ${m.text().slice(0, 200)}`);
-    });
-    await use(page);
-    expect(problems, "erreurs ou violations CSP pendant le test").toEqual([]);
-  },
-});
+const test = base;
+/** Erreurs JS et violations CSP de la page du test : relevées sur la page réellement utilisée (créée avec son cookie de session). */
+function watch(page: Page) {
+  const problems: string[] = [];
+  page.on("pageerror", e => problems.push(`Erreur JS : ${e.message}`));
+  page.on("console", m => {
+    if (m.type() !== "error") return;
+    if ((m.location().url ?? "").includes("/icons/")) return; // icônes du jeu absentes en test
+    problems.push(`Console : ${m.text().slice(0, 200)}`);
+  });
+  return problems;
+}
 
 const DB = process.env.DATABASE_URL_E2E ?? "postgres://forever:forever@localhost:5432/forever_e2e";
 const PROFS = JSON.stringify({ prof1: { name: "", skill: 0 }, prof2: { name: "", skill: 0 }, cooking: 0, fishing: 0, firstAid: 0 });
@@ -53,6 +52,7 @@ test("bilan : objet à remettre, puis receveur changé par un officier", async (
   const ctx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1360, height: 1000 } });
   await ctx.addCookies([{ name: "fr_sid", value: token, url: "http://localhost:4173" }]);
   const page = await ctx.newPage();
+  const problems = watch(page);
 
   await test.step("bilan relevé par l'addon, avec trois objets gardés par le maître du butin, collé en jeu", async () => {
     // Warblade : à remettre à Pikou (jet MS 87) ; Seal : en attente ; Aegis : vieux de plus de 2 h, donc gardé
@@ -110,7 +110,6 @@ test("bilan : objet à remettre, puis receveur changé par un officier", async (
     await dialog.getByRole("searchbox").fill("");
     await expect(dialog.getByRole("button", { name: "Changer", exact: true })).toBeDisabled();
     await dialog.getByLabel("Pikou").check();
-    await page.screenshot({ path: ".superpowers/sdd/2026-12-19-suivi-butin/task-3-bilan.png" });
     await dialog.getByRole("button", { name: "Changer", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const hand = row("Warblade");
@@ -132,5 +131,6 @@ test("bilan : objet à remettre, puis receveur changé par un officier", async (
     await expect(row("Warblade")).toContainText("à remettre à Pikou · jet MS 87");
     await expect(row("Warblade")).not.toContainText("changé par");
   });
+  expect(problems, "erreurs ou violations CSP pendant le test").toEqual([]);
   await db.end();
 });
