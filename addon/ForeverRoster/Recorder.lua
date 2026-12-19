@@ -358,7 +358,8 @@ ns.on("CHAT_MSG_LOOT", function(...) ns.safe(N("butin"), R.OnLoot, ...) end)
 -- Boss vaincu pendant un relevé : nom du jeu, heure, essais (ceux du Journal, kill compris). Rien hors relevé.
 function R.NoteKill(encounterId, name, at)
   local log = R.Current()
-  if not log or name == "" then return end
+  name = ns.Format.cut(name, 60) -- mêmes limites que le site : 60 caractères (UTF-8 entier), 60 boss
+  if not log or name == "" or #(log.kills or {}) >= 60 then return end
   local J, tries = ns.Journal, 1
   local raidKey = J and J.Here()
   local bossKey = raidKey and J.Match(raidKey, encounterId, name)

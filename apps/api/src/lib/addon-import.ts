@@ -367,7 +367,7 @@ export async function importRaidLogs(db: Db, user: User, logs: RaidLogExport[], 
     try {
       const body = logInput.parse({
         raidId: l.raidId, start: l.start, end: l.end, recorder: l.recorder, instance: l.instance, lead: l.lead,
-        attendees: l.attendees, loot: l.loot, consumableCall: l.consumableCall,
+        attendees: l.attendees, loot: l.loot, kills: l.kills, consumableCall: l.consumableCall,
       });
       const r = await saveRaidLog(db, user.id, body, opts);
       if (r.status === "kept") { out.push({ ...base, status: "kept", message: tr(lang, "le bilan du chef de raid est déjà enregistré") }); continue; }

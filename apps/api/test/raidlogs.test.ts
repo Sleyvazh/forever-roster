@@ -1,3 +1,4 @@
+import { sealText } from "@forever/game-data";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { raidLogs } from "../src/db/schema";
@@ -88,6 +89,19 @@ describe("bilan de raid relevé par l'addon", () => {
     const [again] = await env.app.ctx.db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
     expect(again!.kills).toEqual([]);
     expect((await gm.c.post("/api/raid-logs", { ...log, kills: [{ boss: "Onyxia", at: -1, tries: 1 }] })).statusCode).toBe(400);
+  });
+
+  it("garde les boss vaincus d'un bilan collé ou envoyé par Companion (FRB avec lignes B)", async () => {
+    const gm = await signedIn(env, "OfficierCollage");
+    const g = (await gm.c.post("/api/groups", { name: "Les Colleurs" })).json().group;
+    const at = 1_790_000_000;
+    const raid = (await gm.c.post(`/api/groups/${g.id}/raids`, { name: "Onyxia", scheduledAt: new Date(at * 1000).toISOString() })).json().raid;
+    const text = sealText([`FRB;2;${raid.id};${at};${at + 3600};Thalion;Onyxia;Onyxia's Lair;1`, `A;Thalion;${at};${at + 3600};60`,
+      `L;17068;Thalion;${at + 100};Onyxia`, `B;Onyxia;${at + 900};2`, "END;2"].join("\n"));
+    const r = (await gm.c.post("/api/addon/import", { text })).json();
+    expect(r.errors).toEqual([]);
+    const [row] = await env.app.ctx.db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+    expect(row!.kills).toEqual([{ boss: "Onyxia", at: at + 900, tries: 2 }]);
   });
 
   it("refuse un bilan pour un raid inconnu ou mal formé", async () => {

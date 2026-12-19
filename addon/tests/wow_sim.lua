@@ -5591,6 +5591,15 @@ local function journalLoot()
   eq(#log.kills, 1, "hors relevé : rien de noté")
   R.current = "r-journal"
 
+  -- Limites du site : nom du boss coupé à 60 caractères sans casser une lettre, 60 boss au plus par relevé
+  local long = string.rep("é", 70)
+  log.kills = nil
+  fire("ENCOUNTER_END", 9001, long, 9, 40, 1)
+  eq(#log.kills[1].boss, 120, "nom de boss coupé à 60 caractères (UTF-8 entier)")
+  for i = 1, 70 do fire("ENCOUNTER_END", 9100 + i, "Boss " .. i, 9, 40, 1) end
+  eq(#log.kills, 60, "60 boss au plus dans un relevé")
+  log.kills = { { boss = "Onyxia", at = NOW, tries = 2 } }
+
   -- Butin : deux objets sur Onyxia (dont un gardé à remettre), un sur un autre boss
   log.loot = {
     { id = 17068, who = "Thalion", at = NOW, boss = "Onyxia", method = "sr", response = "", detail = "85" },
