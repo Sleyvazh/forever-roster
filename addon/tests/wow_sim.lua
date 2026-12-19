@@ -7485,6 +7485,33 @@ local function journalReview()
   outside() fire("PLAYER_ENTERING_WORLD")
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F7. Esprit relâché pendant un wipe : ENCOUNTER_END manqué ; au retour (PLAYER_ENTERING_WORLD), le Journal ne se croit plus
+  -- en rencontre et montre le plan envoyé par le chef entre deux tentatives
+  ------------------------------------------------------------------------------------------------------------------
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+  roster[1][2] = 0 -- simple membre
+  inOny() fire("PLAYER_ENTERING_WORLD")
+  plan()
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  outside() fire("PLAYER_ENTERING_WORLD") -- relâché : au cimetière, pas d'ENCOUNTER_END
+  inOny() fire("PLAYER_ENTERING_WORLD") -- de retour dans le raid, entre deux tentatives
+  check(not P.InEncounter() and not ns.Strat.InEncounter(), "F7 : retour dans le monde : les plans et les fiches ne se croient plus en rencontre")
+  plan()
+  local dW = JU.Draws()
+  receive("Gorrak", 3)
+  check(JU.Draws() > dW, "F7 : le plan envoyé par le chef entre deux tentatives redessine le volet")
+  local pmW = JU.Model().plan
+  check(holds(pmW, 3, "Gorrak") and JP.Row(3) and JP.Row(3).plain:GetText():find("Gorrak", 1, true), "F7 : le volet montre Gorrak à sa nouvelle place")
+  roster[1][2] = 2
+  check(not JU.Model().plan.inEncounter and JU.Model().plan.canAnnounce, "F7 : chef : « Annoncer » permis de nouveau")
+  outside() fire("PLAYER_ENTERING_WORLD")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil

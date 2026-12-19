@@ -667,7 +667,20 @@ local function entering(isInitialLogin, isReloadingUi)
   openedFor[raidKey] = true
   JU.Open(sel.raid, sel.boss)
 end
-ns.on("PLAYER_ENTERING_WORLD", function(isInitialLogin, isReloadingUi) ns.safe(LABEL, entering, isInitialLogin, isReloadingUi) end)
+ns.on("PLAYER_ENTERING_WORLD", function(isInitialLogin, isReloadingUi)
+  ns.safe(LABEL, function()
+    -- Un écran de chargement : on n'est plus dans une rencontre (esprit relâché pendant un wipe : ENCOUNTER_END n'arrive pas) ;
+    -- le dessin reporté a lieu maintenant
+    if inEnc then
+      inEnc, enc = false, nil
+      if dirty then
+        dirty = false
+        if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+      end
+    end
+    entering(isInitialLogin, isReloadingUi)
+  end)
+end)
 ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 
 -- (c) Hors combat, cibler un boss vivant du raid où l'on se trouve : sa page (un clic du joueur l'emporte jusqu'au prochain

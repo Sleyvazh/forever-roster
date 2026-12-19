@@ -332,7 +332,14 @@ function RD.New(spec)
     if C_Timer then C_Timer.After(5, function() D.AskEdits() end) end
     changed()
   end)
-  ns.on("PLAYER_ENTERING_WORLD", function() if C_Timer then C_Timer.After(8, function() D.AskEdits() end) end end)
+  ns.on("PLAYER_ENTERING_WORLD", function()
+    -- Écran de chargement : plus de rencontre en cours (esprit relâché pendant un wipe : ENCOUNTER_END n'arrive pas)
+    if session.inEncounter or session.encounterK then
+      session.inEncounter, session.encounterK = false, nil
+      changed()
+    end
+    if C_Timer then C_Timer.After(8, function() D.AskEdits() end) end
+  end)
   RA().On(codes.edit, onEdit)
   RA().On(codes.pick, onPick)
   RA().On(codes.ask, onAsk)
