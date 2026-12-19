@@ -409,6 +409,107 @@ function F.ParseFRG(text)
   return groups
 end
 
+-- Bloc du Journal de raid (FRJ v1, 1.12.0) : placé par le site AVANT les blocs FRG dans le même texte (docs/addon-format.md).
+--   FRJ;1;<groupe>;<généré le>;<nom>   puis P (plan d'un boss), Q (position d'un plan), K (place d'un boss sur la carte),
+--   C (chances de butin), E (retouche d'un bloc de la tactique), M (persos du groupe), Z (signature), END;<P+Q+K+C+E>.
+-- Une ligne inconnue est ignorée (des versions futures en ajouteront) et ne compte pas dans END ; un nombre illisible fait
+-- sauter la ligne ; une Q sans son P est sautée. Ne lève jamais : texte illisible → nil, erreur.
+-- Résultat : liste de blocs { id, at, name, plans[raid][n] = { boss, version, positions }, edits[boss][bloc] = { version, lines },
+-- places[boss] = { sheet, x, y, frame }, chances[boss] = { kills, items[objet] = n }, members, sig, text (texte signé) }.
+local FRJ_BLOCKS = { tank = 5, heal = 5, melee = 5, ranged = 5, spells = 8 } -- points au plus par bloc de tactique
+local FRJ_ROLES = { t = true, m = true, r = true, h = true, a = true }
+local function coord(v)
+  local n = tonumber(v)
+  if not n then return nil end
+  return math.max(0, math.min(1000, n))
+end
+local function parseFRJ(text)
+  local blocks, cur, count, n, lines, seen = {}, nil, nil, 0, nil, false
+  local function close() -- bloc ouvert fini : compte de END juste, sinon refusé
+    if not cur then return true end
+    if count ~= n then return false end
+    if cur.sig then cur.text = table.concat(lines, "\n") end
+    blocks[#blocks + 1] = cur
+    cur = nil
+    return true
+  end
+  for line in plain(text):gmatch("[^\r\n]+") do
+    line = line:gsub("^%s+", ""):gsub("%s+$", "")
+    local f = split(line)
+    local head = f[1]
+    if head == "FRJ" or head == "FRG" then
+      if cur then return nil, "incomplet" end -- nolocale
+      if head == "FRJ" then
+        seen = true
+        if tonumber(f[2]) == 1 then
+          cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = txt(f[5], 60), plans = {}, edits = {}, places = {},
+            chances = {}, members = {} }, nil, 0, { line }
+        end
+      end
+    elseif cur then
+      if count == nil then lines[#lines + 1] = line end
+      if count ~= nil then
+        -- après END : rien
+      elseif head == "P" then
+        n = n + 1
+        local raid, num, version = txt(f[2], 40), tonumber(f[3]), tonumber(f[5])
+        if raid ~= "" and num and version and txt(f[4], 80) ~= "" then
+          per(cur.plans, raid)[num] = { boss = txt(f[4], 80), version = version, positions = {} }
+        end
+      elseif head == "Q" then
+        n = n + 1
+        local plan = cur.plans[txt(f[2], 40)]
+        plan = plan and plan[tonumber(f[3]) or -1]
+        local marker, x, y, role = tonumber(f[4]), coord(f[6]), coord(f[7]), plain(f[5])
+        if plan and #plan.positions < 8 and marker and marker >= 1 and marker <= 8 and x and y and FRJ_ROLES[role] then
+          plan.positions[#plan.positions + 1] = { marker = marker, role = role, x = x, y = y, name = txt(f[8], 24), names = names(f[9], 10) }
+        end
+      elseif head == "K" then
+        n = n + 1
+        local boss, sheet, x, y = txt(f[2], 80), tonumber(f[3]), coord(f[4]), coord(f[5])
+        if boss ~= "" and sheet and x and y then
+          local fx, fy, fw, fh = coord(f[6]), coord(f[7]), coord(f[8]), coord(f[9])
+          cur.places[boss] = { sheet = sheet, x = x, y = y, frame = (fx and fy and fw and fh) and { x = fx, y = fy, w = fw, h = fh } or nil }
+        end
+      elseif head == "C" then
+        n = n + 1
+        local boss, kills = txt(f[2], 80), tonumber(f[3])
+        if boss ~= "" and kills then
+          local items = {}
+          for id, qty in plain(f[4]):gmatch("(%d+):(%d+)") do items[tonumber(id)] = tonumber(qty) end
+          cur.chances[boss] = { kills = kills, items = items }
+        end
+      elseif head == "E" then
+        n = n + 1
+        local boss, block, version = txt(f[2], 80), plain(f[3]), tonumber(f[4])
+        if boss ~= "" and FRJ_BLOCKS[block] and version then
+          local points = {}
+          for point in plain(f[5]):gmatch("[^|]+") do
+            point = txt(point, 160):gsub("^%s+", ""):gsub("%s+$", "")
+            if point ~= "" and #points < FRJ_BLOCKS[block] then points[#points + 1] = point end
+          end
+          per(cur.edits, boss)[block] = { version = version, lines = points }
+        end
+      elseif head == "M" then
+        cur.members = names(f[2], 1000)
+      elseif head == "Z" then
+        cur.sig = { key = txt(f[2], 16) }
+      elseif head == "END" then
+        count = tonumber(f[2]) or -1
+        if not close() then return nil, "faux" end -- nolocale
+      end
+    end
+  end
+  if cur then return nil, "incomplet" end -- nolocale
+  if not seen then return nil, "absent" end -- nolocale
+  return blocks
+end
+function F.ParseFRJ(text)
+  local ok, blocks, err = pcall(parseFRJ, text)
+  if not ok then return nil, "illisible" end -- nolocale
+  return blocks, err
+end
+
 -- Jets de dés : motif tiré du texte du jeu (RANDOM_ROLL_RESULT, « %s obtient un %d (%d-%d). » en français),
 -- pour lire les jets quelle que soit la langue du client. Renvoie une fonction : message → nom, jet, min, max.
 function F.RollParser(fmt)

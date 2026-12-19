@@ -524,5 +524,89 @@ else
   check(false, "parseur actuel : addon/tests/sample.frg manquant")
 end
 
+-- Journal de raid (1.12.0) : bloc FRJ du site (sample.frj, signé avec la clé de test). Signature vérifiée par Share.lua
+-- (aucun champ personnel), refusée dès qu'un octet change.
+local siteFRJ = read("addon/tests/sample.frj")
+check(siteFRJ ~= nil, "addon/tests/sample.frj présent")
+local JNS = {}
+for _, path in ipairs({ "addon/shared/Crypto.lua", "addon/shared/SiteKey.lua", "addon/tests/fixtures/SiteKeyTest.lua", "addon/ForeverRoster/Share.lua" }) do
+  assert(loadfile(path))("ForeverRoster", JNS)
+end
+if siteFRJ and JNS.Crypto and JNS.Crypto.VerifyRSA then
+  local ok, why = JNS.Share.Verify(siteFRJ, "FRJ")
+  check(ok, "signature du site de sample.frj vérifiée : " .. tostring(why))
+  check(not JNS.Share.Verify((siteFRJ:gsub("ony:onyxia;12;", "ony:onyxia;13;", 1)), "FRJ"), "sample.frj modifié (C) : signature refusée")
+  check(not JNS.Share.Verify((siteFRJ:gsub("Gorrak tient", "Gorrak tiens", 1)), "FRJ"), "sample.frj modifié (E) : signature refusée")
+end
+
+-- F.ParseFRJ : sample.frj = 1 plan de 5 positions, 2 retouches, 1 place, 1 chance
+local RAID = "7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e"
+if siteFRJ then
+  local list, e = F.ParseFRJ(siteFRJ)
+  local b = list and list[1]
+  check(b and #list == 1, "ParseFRJ : sample.frj lu : " .. tostring(e))
+  if b then
+    check(b.id == "4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b" and b.at == 1794000000 and b.name == "Les Veilleurs", "ParseFRJ : en-tête")
+    local plan = b.plans[RAID] and b.plans[RAID][1]
+    check(plan and plan.boss == "ony:onyxia" and plan.version == 1765000000 and #plan.positions == 5, "ParseFRJ : plan de 5 positions")
+    local p1, p4 = plan and plan.positions[1], plan and plan.positions[4]
+    check(p1 and p1.marker == 1 and p1.role == "t" and p1.x == 500 and p1.y == 120 and p1.name == "Tank d'Onyxia" and p1.names[1] == "Gorrak" and #p1.names == 1, "ParseFRJ : position 1")
+    check(p4 and p4.marker == 4 and p4.role == "r" and #p4.names == 3 and p4.names[3] == "Orvane", "ParseFRJ : position 4 (3 persos, dans l'ordre)")
+    check(plan and plan.positions[5].name == "Mêlée au flanc", "ParseFRJ : ordre des lignes Q")
+    local t = b.edits["ony:onyxia"] and b.edits["ony:onyxia"].tank
+    check(t and t.version == 1765000100 and #t.lines == 2 and t.lines[2] == "Phase 3 : la ramener au nord", "ParseFRJ : retouche tank")
+    check(b.edits["ony:onyxia"].spells and b.edits["ony:onyxia"].spells.lines[1] == "Souffle de flammes : jamais devant elle", "ParseFRJ : retouche spells")
+    local k = b.places["ony:onyxia"]
+    check(k and k.sheet == 1 and k.x == 512 and k.y == 430 and k.frame and k.frame.x == 300 and k.frame.y == 250 and k.frame.w == 420 and k.frame.h == 360, "ParseFRJ : place et cadre")
+    local c = b.chances["ony:onyxia"]
+    check(c and c.kills == 12 and c.items[17078] == 1 and c.items[18205] == 3 and c.items["17078"] == nil, "ParseFRJ : chances (objets en nombres)")
+    check(#b.members == 4 and b.members[4] == "Tournicoti" and b.sig and b.sig.key == "a3de5db8", "ParseFRJ : M et Z")
+    check(type(b.text) == "string" and b.text:sub(1, 4) == "FRJ;" and b.text:find("\nZ;a3de5db8;", 1, true) and b.text:match("\nEND;10$"), "ParseFRJ : texte signé gardé, de l'en-tête à END")
+  end
+end
+
+-- ParseFRJ : refus, ignorés, robustesse
+do
+  local H = "FRJ;1;g1;100;Les Veilleurs\n"
+  local function parse(body, head) return F.ParseFRJ((head or H) .. body) end
+  local l, e = parse("K;ony:onyxia;1;500;400;;;;\nEND;2")
+  check(l == nil and e, "ParseFRJ : END faux refusé, avec une erreur")
+  l, e = F.ParseFRJ("FRJ;2;g1;100;X\nK;ony:onyxia;1;500;400;;;;\nEND;1")
+  check(l and #l == 0 and e == nil, "ParseFRJ : version 2 ignorée sans erreur")
+  l, e = F.ParseFRJ("FRJ;1;g1;100;X\nK;ony:onyxia;1;500;400;;;;")
+  check(l == nil and e, "ParseFRJ : sans END, refusé")
+  l, e = F.ParseFRJ("n'importe quoi")
+  check(l == nil and e, "ParseFRJ : texte sans FRJ")
+  check(select(1, pcall(F.ParseFRJ, nil)) and select(1, pcall(F.ParseFRJ, 12)) and select(1, pcall(F.ParseFRJ, "FRJ;1")), "ParseFRJ : ne lève jamais")
+  l = parse("K;ony:onyxia;1;500;400;;;;\nX;futur;1\nEND;1")
+  check(l and l[1] and l[1].places["ony:onyxia"] and l[1].places["ony:onyxia"].frame == nil, "ParseFRJ : ligne inconnue ignorée, hors du compte ; cadre vide = nil")
+  l = parse("Q;r1;1;1;t;500;120;Seul;Gorrak\nEND;1")
+  check(l and l[1] and next(l[1].plans) == nil, "ParseFRJ : Q sans son P : dropée")
+  l = parse("P;r1;1;ony:onyxia;5\nQ;r1;1;1;t;abc;120;Mauvais;Gorrak\nQ;r1;1;2;t;500;120;Bon;Gorrak\nK;ony:onyxia;x;1;1;;;;\nC;ony:onyxia;zz;1:1\nE;ony:onyxia;tank;pas;a|b\nEND;6")
+  local b = l and l[1]
+  check(b and #b.plans.r1[1].positions == 1 and b.plans.r1[1].positions[1].name == "Bon", "ParseFRJ : nombre illisible : ligne Q dropée")
+  check(b and next(b.places) == nil and next(b.chances) == nil and next(b.edits) == nil, "ParseFRJ : nombres illisibles : K, C, E droppées")
+  -- plafonds : 8 positions, 24 car., 10 noms, 5 points de 160 (8 pour spells), clé de 80, « | » retiré
+  local body = { "P;r1;1;" .. ("b"):rep(100) .. ";5" }
+  for i = 1, 10 do body[#body + 1] = "Q;r1;1;" .. (i % 8 + 1) .. ";h;1;2;" .. ("n"):rep(40) .. ";" .. (("Nom,"):rep(14)) end
+  local pts = {}
+  for i = 1, 9 do pts[i] = ("p"):rep(200) .. "|x" end
+  body[#body + 1] = "E;k;tank;1;" .. table.concat(pts, "|")
+  body[#body + 1] = "E;k;spells;1;" .. table.concat(pts, "|")
+  body[#body + 1] = "END;" .. (#body)
+  l = parse(table.concat(body, "\n"))
+  b = l and l[1]
+  local plan
+  if b then for _, byN in pairs(b.plans) do plan = byN[1] end end
+  check(plan and #plan.positions == 8 and #plan.boss == 80 and #plan.positions[1].name == 24 and #plan.positions[1].names == 10, "ParseFRJ : plafonds des plans")
+  check(b and #b.edits.k.tank.lines == 5 and #b.edits.k.spells.lines == 8 and #b.edits.k.tank.lines[1] == 160 and not b.edits.k.tank.lines[1]:find("|", 1, true), "ParseFRJ : plafonds des retouches")
+  -- plusieurs blocs, FRG derrière
+  l = F.ParseFRJ("FRJ;1;g1;100;A\nK;a:b;1;1;1;;;;\nEND;1\nFRJ;1;g2;200;B\nEND;0\nFRG;1;g1;1;A\nEND;0")
+  check(l and #l == 2 and l[1].id == "g1" and l[2].id == "g2" and next(l[2].places) == nil, "ParseFRJ : deux blocs, FRG ensuite ignoré")
+  -- clé avec espaces et deux-points
+  l = parse("K;bd:del lynar songwood;2;10;20;;;;\nEND;1")
+  check(l and l[1].places["bd:del lynar songwood"] and l[1].places["bd:del lynar songwood"].sheet == 2, "ParseFRJ : clé de boss avec espaces et « : »")
+end
+
 if failures > 0 then os.exit(1) end
 print("format_test : tout est bon" .. (verified > 0 and (" ; signature du site vérifiée (" .. verified .. " groupes de sample.frg)") or ""))

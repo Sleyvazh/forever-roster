@@ -5658,6 +5658,112 @@ local function journalLoot()
 end
 journalLoot()
 
+-- 8 quindecies quater. Journal de raid, données de guilde (1.12.0) : le bloc FRJ du site lu au collage et par Roster
+-- Companion (Format.ParseFRJ), gardé dans ForeverRosterDB.journal (J.Load), fusionné par J.Data.
+local function journalLoad()
+  local J, C = ns.Journal, ns.Companion
+  assert(J and J.Load, "Journal.lua : Load")
+  local keep = { journal = ForeverRosterDB.journal, groups = ForeverRosterDB.groups, lastLoad = ForeverRosterDB.lastLoad,
+    comp = ForeverRosterDB.companion, data = rawget(_G, "ForeverRosterData"), time = time }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function readAll(path) local f = assert(io.open(path)) local t = f:read("*a") f:close() return t end
+  local FRJ, FRG = readAll("addon/tests/sample.frj"), readAll("addon/tests/sample.frg")
+  local GID = "4f1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1b"
+  local function fresh() ForeverRosterDB.journal = nil ForeverRosterDB.groups = {} ForeverRosterDB.lastLoad = nil ForeverRosterDB.companion = nil end
+
+  -- Collage d'un texte FRJ + FRG : le groupe ET le Journal sont chargés ; chiffres lisibles par J.Chance
+  fresh()
+  local fired = 0
+  J.OnChange(function() fired = fired + 1 end)
+  local ok = ns.UI.LoadFromSite(FRJ .. "\n" .. FRG)
+  check(ok, "collage FRJ + FRG accepté")
+  check(#ns.Group.List() == 2, "collage FRJ + FRG : les deux groupes chargés comme avant")
+  local blk = ForeverRosterDB.journal and ForeverRosterDB.journal[GID]
+  check(blk and blk.at == 1794000000 and blk.sig and blk.sig.key == "a3de5db8" and blk.text and blk.text:match("^FRJ;1;") and blk.text:match("END;10$"), "bloc gardé avec sa date, sa signature et son texte signé")
+  eq(fired, 1, "écouteur de J.OnChange appelé une fois")
+  local n, kills = J.Chance("ony:onyxia", 18205)
+  check(n == 3 and kills == 12, "J.Chance rend les chiffres du bloc : " .. tostring(n) .. "/" .. tostring(kills))
+  local d = J.Data()
+  check(d.edits["ony:onyxia"].tank.version == 1765000100 and #d.edits["ony:onyxia"].tank.lines == 2, "J.Data : retouche du bloc")
+  check(d.plans["7c4b5a6f-e7d8-49ca-bdae-9f8a7b6c5d4e"][1].positions[3].names[2] == "Thalion", "J.Data : plan du bloc")
+  check(d.places["ony:onyxia"].frame.w == 420, "J.Data : place du bloc")
+  local tac = J.Tactic("ony", "ony:onyxia")
+  check(tac and tac.blocks.tank and tac.blocks.tank.edited and tac.blocks.tank.lines[1] == "Gorrak tient Onyxia dos au mur", "J.Tactic lit la retouche chargée")
+
+  -- Texte FRG seul : le Journal reste intact ; même texte rejoué : rien de neuf, pas d'écouteur
+  ok = ns.UI.LoadFromSite(FRG)
+  check(ok and ForeverRosterDB.journal[GID] == blk and J.Chance("ony:onyxia", 18205) == 3, "texte FRG seul : Journal inchangé")
+  eq(fired, 1, "texte FRG seul : écouteur non appelé")
+  eq(J.Load(FRJ, "paste"), 0, "même bloc rejoué : rien de pris")
+  eq(fired, 1, "même bloc rejoué : écouteur non appelé")
+
+  -- Bloc plus ancien ignoré ; plus récent pris ; un bloc sans ligne (END;0) plus récent remplace le mien
+  local older = FRJ:gsub("^FRJ;1;" .. GID .. ";1794000000", "FRJ;1;" .. GID .. ";1793999999", 1)
+  eq(J.Load(older, "paste"), 0, "bloc plus ancien : ignoré")
+  eq(ForeverRosterDB.journal[GID].at, 1794000000, "bloc plus ancien : le mien reste")
+  local newer = "FRJ;1;" .. GID .. ";1794000500;Les Veilleurs\nK;ony:onyxia;1;100;200;;;;\nC;ony:onyxia;40;17078:9\nEND;2"
+  eq(J.Load(newer, "paste"), 1, "bloc plus récent : pris")
+  eq(fired, 2, "bloc plus récent : écouteur appelé")
+  check(J.Data().places["ony:onyxia"].x == 100 and next(J.Data().edits) == nil, "bloc plus récent : remplace le mien (les retouches s'en vont)")
+  eq(select(1, J.Chance("ony:onyxia", 17078)), 9, "bloc plus récent : nouvelles chances")
+  eq(J.Load("FRJ;1;" .. GID .. ";1794000900;Les Veilleurs\nEND;0", "paste"), 1, "bloc sans ligne, plus récent : remplace le mien")
+  check(next(J.Data().places) == nil and J.Chance("ony:onyxia", 17078) == nil, "bloc sans ligne : Journal vidé de ce groupe")
+  -- Texte abîmé ou version inconnue : rien ne bouge, pas d'erreur
+  eq(J.Load("FRJ;1;" .. GID .. ";1799999999;X\nK;ony:onyxia;1;1;1;;;;\nEND;5", "paste"), 0, "END faux : refusé")
+  eq(J.Load("FRJ;2;" .. GID .. ";1799999999;X\nEND;0", "paste"), 0, "version 2 : ignorée")
+  eq(J.Load(nil), 0, "J.Load(nil) : 0")
+  eq(J.Load("rien du tout"), 0, "J.Load sans bloc : 0")
+  eq(ForeverRosterDB.journal[GID].at, 1794000900, "textes abîmés : mon bloc reste")
+
+  -- Roster Companion : le texte de l'appli met aussi le Journal à jour ; sans FRJ, rien n'est effacé
+  ForeverRosterDB.journal = nil
+  local t0 = 1794100000
+  time = function() return t0 end
+  ForeverRosterData = { v = 1, at = t0, app = "0.5.0", frgAt = t0 + 5, frg = FRJ .. "\n" .. FRG }
+  C.Apply()
+  check(ForeverRosterDB.journal and ForeverRosterDB.journal[GID] and #ns.Group.List() == 2, "Companion : FRJ + FRG chargés")
+  check(ForeverRosterDB.journal[GID].origin and ForeverRosterDB.journal[GID].origin.how == "companion", "Companion : origine notée")
+  ForeverRosterData = { v = 1, at = t0 + 10, app = "0.5.0", frgAt = t0 + 20, frg = FRG }
+  C.Apply()
+  check(ForeverRosterDB.journal[GID] and J.Chance("ony:onyxia", 18205) == 3, "Companion : texte sans FRJ, le Journal n'est pas effacé")
+  ForeverRosterData = { v = 1, at = t0 + 30, app = "0.5.0", frgAt = t0 + 40, frg = "" }
+  C.Apply()
+  check(ForeverRosterDB.journal[GID] ~= nil, "Companion : plus aucun groupe, le Journal reste")
+
+  -- Un Journal qui plante ne gêne pas les groupes (collage et Companion)
+  local realLoad = J.Load
+  J.Load = function() error("boum") end
+  fresh()
+  ok = ns.UI.LoadFromSite(FRJ .. "\n" .. FRG)
+  check(ok and #ns.Group.List() == 2, "collage : Journal en erreur, groupes chargés")
+  ForeverRosterData = { v = 1, at = t0 + 50, app = "0.5.0", frgAt = t0 + 60, frg = FRJ .. "\n" .. FRG }
+  fresh()
+  C.Apply()
+  check(#ns.Group.List() == 2, "Companion : Journal en erreur, groupes chargés")
+  J.Load = realLoad
+
+  -- Fusion de plusieurs groupes : retouche la plus haute, places et chances du bloc le plus récent, plans par raid
+  ForeverRosterDB.journal = {
+    a = { at = 100, edits = { b1 = { tank = { version = 50, lines = { "vieux" } }, heal = { version = 10, lines = { "soin a" } } } },
+      places = { b1 = { sheet = 1, x = 1, y = 1 } }, chances = { b1 = { kills = 11, items = {} } }, plans = { r1 = { { boss = "b1", version = 1, positions = {} } } } },
+    b = { at = 200, edits = { b1 = { tank = { version = 40, lines = { "récent mais version basse" } }, heal = { version = 20, lines = { "soin b" } } } },
+      places = { b1 = { sheet = 2, x = 2, y = 2 } }, chances = { b1 = { kills = 22, items = {} } }, plans = { r2 = { { boss = "b1", version = 1, positions = {} } } } },
+  }
+  d = J.Data()
+  eq(d.edits.b1.tank.lines[1], "vieux", "fusion : version la plus haute (tank)")
+  eq(d.edits.b1.heal.lines[1], "soin b", "fusion : version la plus haute (heal)")
+  check(d.places.b1.sheet == 2 and d.chances.b1.kills == 22, "fusion : places et chances du bloc le plus récent")
+  check(d.plans.r1 and d.plans.r2, "fusion : plans de tous les raids")
+
+  check(errors() == before, "aucune erreur Lua (Journal, chargement)")
+  ForeverRosterDB.journal, ForeverRosterDB.groups, ForeverRosterDB.lastLoad, ForeverRosterDB.companion = keep.journal, keep.groups, keep.lastLoad, keep.comp
+  ForeverRosterData, time = keep.data, keep.time
+  assert(#failed == 0, "section 8 quindecies quater (Journal, chargement) :\n  " .. table.concat(failed, "\n  "))
+end
+journalLoad()
+
 -- 8 quindecies ter. Journal de raid, écran (JournalUI.lua, 1.12.0) : l'onglet « Journal » (raid, liste des boss, page du boss),
 -- le volet Butin (tombé ce soir, peut tomber), l'ouverture automatique en entrant dans un raid, rien de dessiné avant la
 -- première ouverture, aucun redessin pendant une rencontre.

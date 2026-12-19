@@ -132,7 +132,7 @@ Sh.JOURNAL = 40      -- lignes du journal de la session
 
 local CHANNELS = { GUILD = true, RAID = true }
 -- Champs personnels vidés dans le texte canonique (lignes R ; champ 1 = « R »)
-local PERSONAL = { RRG = { 7, 8 }, FRG = { 5, 6 } }
+local PERSONAL = { RRG = { 7, 8 }, FRG = { 5, 6 }, FRJ = {} }
 
 local cfg -- adaptateur de l'addon (Setup)
 local N = ns.N or function(text) return text end -- marque un texte à traduire (L(texte, …) plus loin)

@@ -166,26 +166,77 @@ function J.Progress(raidKey)
 end
 
 -- Données de guilde du Journal (sauvegarde ForeverRosterDB.journal : un bloc par groupe, avec plans, retouches, places
--- et chances). Fusion simple : pour chaque champ, les entrées de tous les blocs, un bloc plus tard l'emportant pour la
--- même clé (la tâche 10 affinera le « plus récent l'emporte »).
+-- et chances ; J.Load les range). Fusion de mes groupes : retouches, la version la plus haute pour un même boss et un
+-- même bloc ; places et chances, celles du bloc le plus récemment généré (at) ; plans, par id de raid (aucun conflit).
 function J.Data()
   local out = { plans = {}, edits = {}, places = {}, chances = {} }
   local blocks = ForeverRosterDB and ForeverRosterDB.journal
   if type(blocks) ~= "table" then return out end
-  local ids = {}
-  for id in pairs(blocks) do ids[#ids + 1] = id end
-  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
-  for _, id in ipairs(ids) do
-    local block = blocks[id]
-    if type(block) == "table" then
-      for field, dest in pairs(out) do
-        if type(block[field]) == "table" then
-          for k, v in pairs(block[field]) do dest[k] = v end
+  local list = {}
+  for id, block in pairs(blocks) do
+    if type(block) == "table" then list[#list + 1] = { id = tostring(id), at = tonumber(block.at) or 0, block = block } end
+  end
+  -- Du plus ancien au plus récent : à égalité de date, l'id le plus grand ; le dernier l'emporte pour une même clé
+  table.sort(list, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.id < b.id end)
+  for _, e in ipairs(list) do
+    local block = e.block
+    if type(block.plans) == "table" then
+      for raid, byN in pairs(block.plans) do
+        if type(byN) == "table" and type(out.plans[raid]) == "table" then
+          for n, plan in pairs(byN) do out.plans[raid][n] = plan end
+        elseif type(byN) == "table" then
+          out.plans[raid] = {}
+          for n, plan in pairs(byN) do out.plans[raid][n] = plan end
+        else
+          out.plans[raid] = byN
         end
+      end
+    end
+    if type(block.edits) == "table" then
+      for boss, byBlock in pairs(block.edits) do
+        if type(byBlock) ~= "table" or type(out.edits[boss]) ~= "table" then
+          -- première retouche de ce boss (ou valeur inattendue : la plus récente l'emporte, telle quelle)
+          out.edits[boss] = type(byBlock) == "table" and {} or byBlock
+        end
+        if type(byBlock) == "table" then
+          local dest = out.edits[boss]
+          for name, edit in pairs(byBlock) do
+            local old = dest[name]
+            if type(edit) == "table" and (not old or (tonumber(edit.version) or 0) >= (tonumber(old.version) or 0)) then dest[name] = edit end
+          end
+        end
+      end
+    end
+    for _, field in ipairs({ "places", "chances" }) do
+      if type(block[field]) == "table" then
+        for boss, v in pairs(block[field]) do out[field][boss] = v end
       end
     end
   end
   return out
+end
+
+-- Charge le ou les blocs FRJ d'un texte venu du site (collage, Roster Companion) : un bloc strictement plus récent (at)
+-- que celui que je garde pour ce groupe le remplace, même vide ; un texte sans bloc FRJ ne change rien (le site n'envoie
+-- pas de bloc quand il n'a rien à dire : un ancien site ou un export sans signature n'efface pas le Journal). Le texte
+-- signé est gardé pour le partage entre joueurs. Ne lève jamais. Renvoie le nombre de blocs pris.
+function J.Load(text, how)
+  if type(text) ~= "string" or not text:find("FRJ;", 1, true) then return 0 end
+  local ok, blocks = pcall(ns.Format.ParseFRJ, text)
+  if not ok or type(blocks) ~= "table" or #blocks == 0 then return 0 end
+  ForeverRosterDB = ForeverRosterDB or {}
+  if type(ForeverRosterDB.journal) ~= "table" then ForeverRosterDB.journal = {} end
+  local store, taken = ForeverRosterDB.journal, 0
+  for _, block in ipairs(blocks) do
+    local old = store[block.id]
+    if block.id ~= "" and not (type(old) == "table" and (tonumber(old.at) or 0) >= block.at) then
+      block.origin = { at = time(), how = how }
+      store[block.id] = block
+      taken = taken + 1
+    end
+  end
+  if taken > 0 then J.Notify() end
+  return taken
 end
 
 -- Butin du Journal ------------------------------------------------------------------------------------------------------

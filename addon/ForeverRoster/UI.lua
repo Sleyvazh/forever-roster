@@ -313,6 +313,8 @@ function U.LoadFromSite(text)
   local ok, err
   if text:find("FRG;", 1, true) then
     ok, err = ns.Group.Load(text)
+    -- Bloc du Journal (FRJ, placé avant les FRG) : à part, une erreur ici ne gêne jamais les groupes
+    if ns.Journal and ns.Journal.Load then pcall(ns.Journal.Load, text, "paste") end
     if ok then
       local raids, patterns = 0, 0
       for _, g in ipairs(ok) do raids = raids + #g.raids for _ in pairs(g.patterns) do patterns = patterns + 1 end end

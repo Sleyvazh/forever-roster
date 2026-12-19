@@ -118,6 +118,8 @@ function C.Apply()
       taken = 0
     else
       local ok, n = ns.Group.LoadNewer(d.frg, "companion")
+      -- Bloc du Journal (FRJ) : à part, une erreur ici ne gêne jamais les groupes
+      if ns.Journal and ns.Journal.Load then pcall(ns.Journal.Load, d.frg, "companion") end
       if ok then
         local raids, patterns = 0, 0
         for _, g in ipairs(ok) do raids = raids + #g.raids for _ in pairs(g.patterns) do patterns = patterns + 1 end end
