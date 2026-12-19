@@ -5672,6 +5672,9 @@ local function journalScreen()
   local function check(ok, what) if not ok then failed[#failed + 1] = what end end
   local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
   local NOW = 1790000000
+  -- Ce que le dernier dessin a posé (et non un texte posé un jour : TEXTS ne dit pas ce qui est affiché maintenant)
+  local function section(s) for _, t in ipairs(JU.Drawn().sections) do if t == s then return true end end return false end
+  local function pill(s) for _, x in ipairs(JU.Drawn().pills) do if x.text == s then return x end end end
   time = function() return NOW end
   GetServerTime = function() return NOW end
   ns.charDB().journalRun = nil
@@ -5693,11 +5696,11 @@ local function journalScreen()
   local boss = J.Boss("ony", "ony:onyxia")
   check(m and m.key == "ony" and m.bossKey == "ony:onyxia" and m.tab == "loot" and m.title == "Onyxia", "Model : Onyxia, volet Butin")
   eq(#m.possible, #boss.loot, "Peut tomber : un par objet du catalogue")
-  check(TEXTS["Peut tomber · " .. #boss.loot] ~= nil, "titre « Peut tomber · n »")
+  check(section("PEUT TOMBER · " .. #boss.loot), "titre de section en capitales : PEUT TOMBER · n")
   local anyChance = false
   for _, e in ipairs(m.possible) do if e.n or e.kills then anyChance = true end end
   check(not anyChance and m.showChances == false, "sans données : aucun n / N")
-  check(m.dropped == nil and TEXTS["Pas de relevé pour ce raid"] ~= nil, "sans relevé : « Pas de relevé pour ce raid »")
+  check(m.dropped == nil and section("PAS DE RELEVÉ POUR CE RAID"), "sans relevé : « Pas de relevé pour ce raid »")
   check(TEXTS["Moins de 10 kills connus du site : la liste seule, sans chiffres."] ~= nil, "note des moins de 10 kills")
   eq(m.raidLabel, "Onyxia's Lair", "raid choisi")
   eq(ForeverRosterDB.journalLast, "ony", "dernier raid consulté gardé")
@@ -5749,9 +5752,11 @@ local function journalScreen()
   m = JU.Model()
   check(m.bosses[1].killed and m.subtitle:find("tué", 1, true), "la ligne du boss porte la coche, le sous-titre dit tué")
   eq(#m.dropped, 2, "deux objets d'Onyxia (pas celui de l'autre boss)")
-  check(TEXTS["Tombé ce soir · 2"] ~= nil, "« Tombé ce soir · 2 »")
-  check(TEXTS["conseil · BiS · 3 voix"] ~= nil, "pastille du conseil : méthode, réponse, voix")
-  check(TEXTS["à remettre à Pikou · jet OS 41"] ~= nil, "pastille « à remettre à Pikou · jet OS 41 »")
+  check(section("TOMBÉ CE SOIR · 2"), "« TOMBÉ CE SOIR · 2 » (capitales accentuées)")
+  check(pill("conseil · BiS · 3 voix") and not pill("conseil · BiS · 3 voix").dashed, "pastille du conseil : méthode, réponse, voix")
+  local hand = pill("à remettre à Pikou · jet OS 41")
+  check(hand and hand.dashed and #hand.pill.dashes > 8 and hand.pill.dashes[1]:IsShown(), "pastille « à remettre à Pikou · jet OS 41 » : contour en pointillés (petits traits)")
+  check(pill("conseil · BiS · 3 voix") and #pill("conseil · BiS · 3 voix").pill.dashes == 0 or not pill("conseil · BiS · 3 voix").pill.dashes[1]:IsShown(), "pastille pleine : pas de traits")
   check(m.dropped[2].hand == "Pikou" and m.dropped[1].who == "Thalion", "objet à remettre : le porteur est Thalion, le receveur Pikou")
   check(m.progress == "1 boss tué sur 1 ce soir" or m.progress:find("1 boss tué sur 1", 1, true), "progression : 1 sur 1")
 
@@ -5766,16 +5771,23 @@ local function journalScreen()
   -- En anglais
   ForeverRosterDB.lang = "en"
   JU.Open("ony", "ony:onyxia", "loot")
-  check(TEXTS["Dropped tonight · 2"] ~= nil and TEXTS["Can drop · " .. #boss.loot] ~= nil, "anglais : Dropped tonight, Can drop")
-  check(TEXTS["to hand over to Pikou · roll OS 41"] ~= nil and TEXTS["council · BiS · 3 votes"] ~= nil, "anglais : pastilles de méthode")
+  check(section("DROPPED TONIGHT · 2") and section("CAN DROP · " .. #boss.loot), "anglais : Dropped tonight, Can drop")
+  check(pill("to hand over to Pikou · roll OS 41") and pill("council · BiS · 3 votes"), "anglais : pastilles de méthode")
   R.current = nil
   ForeverRosterDB.raidLogs = {}
   JU.Open("ony", "ony:onyxia", "loot")
-  check(TEXTS["No record for this raid"] ~= nil, "anglais : No record for this raid")
+  check(section("NO RECORD FOR THIS RAID"), "anglais : No record for this raid")
   JU.Open("ony", "ony:onyxia", "plan")
   check(TEXTS["No plan for this boss"] ~= nil, "anglais : No plan for this boss")
   JU.Open("ony", nil, "map")
   check(TEXTS["No map for this raid"] ~= nil and TEXTS["Raid map"] ~= nil, "anglais : No map for this raid, Raid map")
+  eq(JU.Model().subtitle, "1 boss", "anglais : la carte d'Onyxia dit « 1 boss » (pas « 1 bosses »)")
+  eq(JU.Model().progress, "1 of 1 boss killed tonight", "anglais : « 1 of 1 boss killed tonight » (pas « 1 bosses »)")
+  J.Kill("bd", "bd:chillhowl", NOW - 60) J.Kill("bd", "bd:elder tangleclaw", NOW - 30)
+  JU.Open("bd", nil, "map")
+  eq(JU.Model().subtitle, "8 bosses", "anglais : « 8 bosses »")
+  eq(JU.Model().progress, "2 of 8 bosses killed tonight", "anglais : « 2 of 8 bosses killed tonight »")
+  JU.Open("ony", nil, "map")
   ForeverRosterDB.lang = nil
 
   -- Ouverture automatique : en entrant dans le raid, hors combat, une fois par entrée
@@ -5789,11 +5801,29 @@ local function journalScreen()
   InCombatLockdown = function() return true end
   fire("PLAYER_ENTERING_WORLD")
   check(not U.IsOpen(), "en combat : rien ne s'ouvre")
+  fire("PLAYER_REGEN_ENABLED") -- toujours en combat pour le jeu : rien
+  check(not U.IsOpen(), "fin de combat annoncée mais combat encore là : rien")
   InCombatLockdown = keep.combat
+  fire("PLAYER_REGEN_ENABLED")
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "ouverture bloquée par un combat : retentée à la fin du combat")
+  closeAll()
+  fire("PLAYER_REGEN_ENABLED")
+  check(not U.IsOpen(), "ouverte une fois par entrée : la fin d'un autre combat ne la rouvre pas")
   outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
+  -- Option décochée : le Journal choisit quand même le raid et le boss, sans s'ouvrir ; un raid pris à la main reste pris
   ForeverRosterDB.journalAutoOpen = false
+  JU.Open("bd", nil, "loot")
+  closeAll()
   fire("PLAYER_ENTERING_WORLD")
   check(not U.IsOpen(), "option décochée : rien ne s'ouvre")
+  check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "option décochée : le raid d'ici et le prochain boss sont tout de même choisis")
+  JU.Open("bd", nil, "loot")
+  closeAll()
+  fire("PLAYER_ENTERING_WORLD")
+  eq(JU.Model().key, "bd", "raid pris à la main : il reste pris jusqu'à la prochaine entrée")
+  outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
+  fire("PLAYER_ENTERING_WORLD")
+  eq(JU.Model().key, "ony", "nouvelle entrée : le raid d'ici est de nouveau choisi")
   ForeverRosterDB.journalAutoOpen = nil
   outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
   fire("PLAYER_ENTERING_WORLD")
@@ -5832,6 +5862,22 @@ local function journalScreen()
   check(added.buttons[1][1] == "Coupé", "Options : case décochée")
   added.buttons[1][3]()
   eq(ForeverRosterDB.journalAutoOpen, nil, "Options : un second clic la remet")
+
+  -- Journal ouvert ou cliqué par le joueur pendant une rencontre : dessiné ; ce que les données déclenchent attend la fin
+  U.Show("accueil")
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  local d1 = JU.Draws()
+  JU.Open("ony", "ony:onyxia", "loot")
+  eq(JU.Draws(), d1 + 1, "Journal ouvert pendant une rencontre : dessiné (pas de page vide)")
+  J.Try("ony", "ony:onyxia")
+  J.Notify()
+  eq(JU.Draws(), d1 + 1, "rencontre : un changement de données ne redessine pas")
+  local mapRow = JU.BossRow(1)
+  rawget(mapRow, "scripts").OnClick(mapRow)
+  eq(JU.Draws(), d1 + 2, "rencontre : un clic du joueur dans la liste redessine")
+  eq(JU.Model().tab, "map", "rencontre : le clic a bien changé la page")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  eq(JU.Draws(), d1 + 3, "fin de rencontre : le redessin reporté a lieu une fois")
 
   -- Fenêtre au minimum (640 × 480) : rien ne casse
   for _, raidKey in ipairs({ "bd", "hyjal", "ony" }) do

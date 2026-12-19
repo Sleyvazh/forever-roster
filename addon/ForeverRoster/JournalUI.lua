@@ -20,7 +20,9 @@ local SUBTABS = { { "tactic", N("Tactique") }, { "plan", N("Plan") }, { "loot", 
 local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du raid ; tab : dernier volet d'un boss
 local view -- le dessin, créé à la première ouverture
 local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
-local entered -- raid où l'ouverture automatique a déjà eu lieu (une fois par entrée)
+local selectedFor, openedFor -- raids où la sélection, puis l'ouverture automatique, ont déjà eu lieu (une fois par entrée)
+local force, stale = false, true -- action du joueur (dessin permis en rencontre) ; page cachée depuis le dernier dessin
+local drawn = { sections = {}, pills = {} } -- ce que le dernier dessin a posé (pour les tests)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Choix du raid et du boss
@@ -64,22 +66,29 @@ function JU.Open(raidKey, bossKey, tab)
       if tab == "tactic" or tab == "plan" or tab == "loot" then sel.tab = tab end
     end
   end
+  force = true
   ns.UI.Show("journal")
+  force = false
+end
+local function refreshByHand()
+  force = true
+  ns.UI.Refresh()
+  force = false
 end
 
 local function pickRaid(raidKey)
   if raidKey == sel.raid then return end
   sel.raid, sel.boss = raidKey, J.Next(raidKey) or firstBoss(raidKey)
   ForeverRosterDB.journalLast = raidKey
-  ns.UI.Refresh()
+  refreshByHand()
 end
 local function pickBoss(bossKey)
   sel.boss = bossKey
-  ns.UI.Refresh()
+  refreshByHand()
 end
 local function pickTab(tab)
   sel.tab = tab
-  ns.UI.Refresh()
+  refreshByHand()
 end
 
 --------------------------------------------------------------------------------------------------------------------
@@ -87,7 +96,10 @@ end
 --------------------------------------------------------------------------------------------------------------------
 local function tries(n) return n == 1 and L("%d essai", n) or L("%d essais", n) end
 local function progressText(killed, total, tonight)
-  local s = killed <= 1 and L("%d boss tué sur %d", killed, total) or L("%d boss tués sur %d", killed, total)
+  local s
+  if total == 1 then s = killed == 0 and L["0 boss tué sur 1"] or L["1 boss tué sur 1"]
+  elseif killed <= 1 then s = L("%d boss tué sur %d", killed, total)
+  else s = L("%d boss tués sur %d", killed, total) end
   return tonight and (s .. " " .. L["ce soir"]) or s
 end
 -- Un kill repris du verrou du jeu n'a pas d'heure (lu directement : Journal.lua ne l'expose pas)
@@ -145,7 +157,7 @@ function JU.Model()
   local boss = sel.boss and J.Boss(raid.key, sel.boss)
   if not boss then
     m.bossKey, m.tab = nil, "map"
-    m.title, m.subtitle = raid.name, L("%d boss", #m.bosses)
+    m.title, m.subtitle = raid.name, (#m.bosses == 1 and L["1 boss"] or L("%d boss", #m.bosses))
     return m
   end
   m.boss = boss
@@ -176,6 +188,15 @@ end
 --------------------------------------------------------------------------------------------------------------------
 -- Dessin
 --------------------------------------------------------------------------------------------------------------------
+-- Majuscules, accents français compris (string.upper ne touche pas aux lettres accentuées en UTF-8)
+local ACCENTS = { -- nolocale
+  ["é"] = "É", ["è"] = "È", ["ê"] = "Ê", ["ë"] = "Ë", ["à"] = "À", ["â"] = "Â", ["î"] = "Î", ["ï"] = "Ï", -- nolocale
+  ["ô"] = "Ô", ["û"] = "Û", ["ù"] = "Ù", ["ç"] = "Ç", ["œ"] = "Œ" } -- nolocale
+local function upper(s)
+  local out = s:gsub("[\195-\197][\128-\191]", function(c) return ACCENTS[c] or c end):upper()
+  if ns.Laudit then ns.Laudit.out[out] = true end -- texte rendu par L, seulement mis en capitales
+  return out
+end
 local function fs(parent, font)
   local f = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
   f:SetJustifyH("LEFT")
@@ -192,15 +213,38 @@ local function newPill(parent)
   local p = CreateFrame("Frame", nil, parent)
   p:SetHeight(18)
   p.edges = K.edges(p, C.line2)
+  p.dashes = {}
   p.text = fs(p, "GameFontHighlightSmall")
   p.text:SetPoint("CENTER", 0, 0)
-  function p:Set(text, c)
+  -- Contour en pointillés (à remettre) : petits traits posés sur les quatre côtés, à la place du contour plein
+  local function dash(self, k)
+    local t = self.dashes[k]
+    if not t then t = self:CreateTexture(nil, "BORDER") self.dashes[k] = t end
+    return t
+  end
+  function p:Set(text, c, dashed)
     self.text:SetText(text)
     color(self.text, c)
     K.recolor(self.edges, c)
     local w = self.text.GetStringWidth and self.text:GetStringWidth()
-    self:SetWidth(math.max(28, (type(w) == "number" and w or 70) + 16))
+    w = math.max(28, (type(w) == "number" and w or 70) + 16)
+    self:SetWidth(w)
+    self.dashed = dashed and true or false
+    for _, e in ipairs(self.edges) do if dashed then e:Hide() else e:Show() end end
+    local k = 0
+    local function place(x, y, dw, dh)
+      k = k + 1
+      local t = dash(self, k)
+      t:ClearAllPoints() t:SetPoint("TOPLEFT", self, "TOPLEFT", x, -y) t:SetSize(dw, dh)
+      K.solid(t, c) t:Show()
+    end
+    if dashed then
+      for x = 0, w - 4, 7 do place(x, 0, 4, 1) place(x, 17, 4, 1) end
+      for y = 0, 14, 6 do place(0, y, 1, 3) place(w - 1, y, 1, 3) end
+    end
+    for i = k + 1, #self.dashes do self.dashes[i]:Hide() end
     self:Show()
+    drawn.pills[#drawn.pills + 1] = { text = text, dashed = self.dashed, pill = self }
   end
   return p
 end
@@ -255,6 +299,7 @@ local function build(p)
   local v = { page = p, pool = { rows = {}, texts = {}, lines = {} }, rows = {}, segs = {} }
   view = v
   -- En haut : le raid (menu) et la progression
+  p:SetScript("OnHide", function() stale = true end)
   v.pick = K.button(p, "", 200, function(self)
     local items = {}
     for _, raid in ipairs(J.Raids()) do
@@ -315,6 +360,8 @@ local function build(p)
   function v.section(title, note, y)
     local t = taken(v.pool.texts, function() return fs(v.body) end)
     t:ClearAllPoints() t:SetPoint("TOPLEFT", 0, -(y + 8)) t:SetWidth(v.width)
+    title = upper(title)
+    drawn.sections[#drawn.sections + 1] = title
     t:SetText(title)
     color(t, GOLDC)
     if note then
@@ -411,7 +458,7 @@ function JU.Panes.loot(v, m)
       local cls = classOf(e.who)
       r.who:SetText(cls and K.colored(cls, e.who) or e.who) r.who:Show()
       if e.tag then
-        r.tag:Set(e.tag, e.warn and WARNC or INKC)
+        r.tag:Set(e.tag, e.warn and WARNC or INKC, e.warn)
         r.tag:SetPoint("RIGHT", 0, 0)
         r.who:SetPoint("RIGHT", r.tag, "LEFT", -8, 0)
       else
@@ -448,6 +495,7 @@ end
 
 local function draw(v, m)
   draws = draws + 1
+  stale = false
   local raid = m.raid
   v.pick:SetText(raid.name .. ARROW)
   v.progress:SetText(m.progress) color(v.progress, INKC)
@@ -468,6 +516,7 @@ local function draw(v, m)
   if m.bossKey then v.segRule:Show() else v.segRule:Hide() end
   -- Contenu : le volet choisi (ou la carte)
   releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
+  drawn.sections, drawn.pills = {}, {}
   local sw = width(v.sf, 400)
   v.width = sw - 4
   v.body:SetWidth(v.width)
@@ -477,7 +526,9 @@ local function draw(v, m)
 end
 
 function JU.Refresh(p)
-  if inEnc then dirty = true return end
+  -- Pendant une rencontre : seuls se dessinent le premier affichage, l'ouverture de l'onglet et un clic du joueur dans l'écran ;
+  -- un changement de données ou un événement attend la fin du combat
+  if inEnc and view and not force and not stale then dirty = true return end
   if not validRaid(sel.raid) then JU.Select() end
   if not validRaid(sel.raid) then return end
   local v = view or build(p)
@@ -485,6 +536,8 @@ function JU.Refresh(p)
   if m then draw(v, m) end
 end
 function JU.IsBuilt() return view ~= nil end
+function JU.Drawn() return drawn end
+function JU.BossRow(i) return view and view.rows[i] end -- ligne de la colonne des boss (1 : la carte), pour les tests
 function JU.Draws() return draws end
 
 -- Données du Journal changées (kill, essai, remise à zéro, données reçues) : l'écran se redessine s'il est affiché
@@ -514,21 +567,27 @@ ns.on("ENCOUNTER_END", function()
   end)
 end)
 
--- Entrée dans un des trois raids : le Journal s'ouvre sur le raid et le prochain boss, hors combat, une fois par entrée
--- (pas au /reload) ; Options : « Ouvrir le Journal en entrant dans un raid »
-ns.on("PLAYER_ENTERING_WORLD", function(_, isReloadingUi)
-  ns.safe(LABEL, function()
-    local raidKey = J.Here()
-    if not raidKey then entered = nil return end
-    if entered == raidKey then return end
-    if isReloadingUi == true then entered = raidKey return end
-    if InCombatLockdown and InCombatLockdown() then return end
-    entered = raidKey
-    if ForeverRosterDB.journalAutoOpen == false then return end
-    local r, b = JU.Select()
-    if r then JU.Open(r, b) end
-  end)
-end)
+-- Entrée dans un des trois raids : le Journal choisit ce raid et le prochain boss (toujours), puis s'ouvre si la case des
+-- Options le permet, hors combat, une fois par entrée (pas au /reload). Bloquée par un combat, l'ouverture est retentée à
+-- sa fin (PLAYER_REGEN_ENABLED) tant qu'on est dans le raid. Un raid choisi à la main ensuite reste choisi jusqu'à la
+-- prochaine entrée.
+local function entering(isReloadingUi)
+  local raidKey = J.Here()
+  if not raidKey then selectedFor, openedFor = nil, nil return end
+  if isReloadingUi == true then selectedFor, openedFor = raidKey, raidKey return end
+  if selectedFor ~= raidKey then
+    selectedFor = raidKey
+    JU.Select()
+    if view and ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+  end
+  if openedFor == raidKey then return end
+  if ForeverRosterDB.journalAutoOpen == false then openedFor = raidKey return end
+  if InCombatLockdown and InCombatLockdown() then return end
+  openedFor = raidKey
+  JU.Open(sel.raid, sel.boss)
+end
+ns.on("PLAYER_ENTERING_WORLD", function(_, isReloadingUi) ns.safe(LABEL, entering, isReloadingUi) end)
+ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 
 function JU.FillOptions(rows)
   local on = ForeverRosterDB.journalAutoOpen ~= false
