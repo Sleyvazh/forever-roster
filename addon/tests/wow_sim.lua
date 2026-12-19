@@ -1009,6 +1009,19 @@ do
   e = entries(31026)[1]
   assert(#s == 1 and s[1].msg == "LM;31026" and e.method == "ml" and e.detail == "pour lui" and not e.state, "Pour moi : LM envoyé, objet à moi")
   assert(#handoverOf(31026) == 0 and chat("noté pour toi : il compte dans tes objets reçus%."), "Pour moi : entrée retirée, ligne de chat")
+  -- mes propres messages qui reviennent (je suis le maître du butin) : ignorés, le 2e exemplaire reste en attente
+  loot(31030, "Tournicoti") loot(31030, "Tournicoti")
+  msg("LG;31030;Pikou;sr;;85;1", "Tournicoti")
+  two = entries(31030)
+  assert(two[1].state == "wait" and two[2].state == "wait" and not two[1].want and not two[2].want, "mon LG gardé revenu : rien ne devient à remettre")
+  msg("LM;31030", "Tournicoti")
+  assert(two[1].state == "wait" and two[2].state == "wait" and not two[1].method, "mon LM revenu : rien ne devient à moi")
+  loot(31031, "Tournicoti") loot(31031, "Tournicoti")
+  R.Handed(31031, "Tournicoti", "Greta")
+  RA.ReportTrade(31031, "Tournicoti", "Greta", 1)
+  msg("LT;31031;Tournicoti;Greta;2", "Tournicoti")
+  two = entries(31031)
+  assert(two[1].who == "Greta" and two[2].who == "Tournicoti", "mon LT revenu : rien de plus ne bouge")
   mlIdx = 1
 
   GetLootMethod, GetRaidRosterInfo, GetNumGroupMembers, IsInRaid, IsInGroup, IsInGuild, time = keep.GetLootMethod, keep.GetRaidRosterInfo, keep.GetNumGroupMembers, keep.IsInRaid, keep.IsInGroup, keep.IsInGuild, keep.time
