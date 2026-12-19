@@ -24,6 +24,11 @@ local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, red
 local selectedFor, openedFor -- raids où la sélection, puis l'ouverture automatique, ont déjà eu lieu (une fois par entrée)
 local force, stale = false, true -- action du joueur (dessin permis en rencontre) ; page cachée depuis le dernier dessin
 local drawing = false -- dessin en cours (le crochet OnSizeChanged du défilant ne relance rien pendant un dessin)
+-- Boss choisi à la main (clic dans la liste, sur la carte, autre raid) depuis la dernière sélection automatique : un kill ou la
+-- cible ne changent alors plus la page, jusqu'au prochain début de rencontre ou kill
+local manual = false
+-- Rencontre en cours : notre drapeau, ou celui des plans (Plans.lua reçoit ENCOUNTER_START avant nous et prévient le volet Plan)
+local function encounter() return inEnc or (ns.Plans ~= nil and ns.Plans.InEncounter ~= nil and ns.Plans.InEncounter() == true) end
 local drawn = { sections = {}, pills = {}, chances = {} } -- ce que le dernier dessin a posé (pour les tests)
 
 --------------------------------------------------------------------------------------------------------------------
@@ -53,12 +58,14 @@ function JU.Select()
   if here == raidKey then boss = enc or targetBoss(raidKey) end
   boss = boss or J.Next(raidKey) or firstBoss(raidKey)
   sel.raid, sel.boss = raidKey, boss
+  manual = false
   ForeverRosterDB.journalLast = raidKey
   return raidKey, boss
 end
 
 -- Ouvre le Journal sur un raid, un boss et un volet (tab : "tactic", "plan", "loot" ou "map" ; « map » : la carte du raid)
 function JU.Open(raidKey, bossKey, tab)
+  local was, wasBoss = sel.raid, sel.boss
   if not validRaid(raidKey) then JU.Select() else
     sel.raid = raidKey
     ForeverRosterDB.journalLast = raidKey
@@ -67,6 +74,7 @@ function JU.Open(raidKey, bossKey, tab)
       sel.boss = (bossKey and J.Boss(raidKey, bossKey)) and bossKey or J.Next(raidKey) or firstBoss(raidKey)
       if tab == "tactic" or tab == "plan" or tab == "loot" then sel.tab = tab end
     end
+    if sel.raid ~= was or sel.boss ~= wasBoss then manual = true end -- un autre boss demandé (carte, lien) : choix à la main
   end
   force = true
   ns.UI.Show("journal")
@@ -81,10 +89,12 @@ end
 local function pickRaid(raidKey)
   if raidKey == sel.raid then return end
   sel.raid, sel.boss = raidKey, J.Next(raidKey) or firstBoss(raidKey)
+  manual = true
   ForeverRosterDB.journalLast = raidKey
   refreshByHand()
 end
 local function pickBoss(bossKey)
+  if bossKey ~= sel.boss then manual = true end
   sel.boss = bossKey
   refreshByHand()
 end
@@ -371,7 +381,7 @@ local function build(p)
   v.body:SetSize(400, 10)
   sf:SetScrollChild(v.body)
   -- Taille du défilant changée (fenêtre agrandie, pied montré ou caché) : redessin, jamais depuis un dessin en cours
-  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if not drawing and p:IsVisible() and not inEnc then JU.Refresh(p) end end) end
+  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if not drawing and p:IsVisible() and not encounter() then JU.Refresh(p) end end) end
 
   -- Outils des volets : texte posé, titre de section, ligne
   function v.text(s, x, y, w, c)
@@ -563,7 +573,7 @@ end
 function JU.Refresh(p)
   -- Pendant une rencontre : seuls se dessinent le premier affichage, l'ouverture de l'onglet et un clic du joueur dans l'écran ;
   -- un changement de données ou un événement attend la fin du combat
-  if inEnc and view and not force and not stale then dirty = true return end
+  if encounter() and view and not force and not stale then dirty = true return end
   if not validRaid(sel.raid) then JU.Select() end
   if not validRaid(sel.raid) then return end
   local v = view or build(p)
@@ -582,23 +592,53 @@ function JU.Draws() return draws end
 -- Données du Journal changées (kill, essai, remise à zéro, données reçues) : l'écran se redessine s'il est affiché
 J.OnChange(function()
   if not view then return end
-  if inEnc then dirty = true return end
+  if encounter() then dirty = true return end
   if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
 end)
 
 --------------------------------------------------------------------------------------------------------------------
--- Rencontre : l'écran se tait pendant le combat ; ouverture automatique en entrant dans un raid
+-- Rencontre : l'écran se tait pendant le combat ; la page suit la rencontre, le kill et la cible ; ouverture automatique en
+-- entrant dans un raid
 --------------------------------------------------------------------------------------------------------------------
+-- Page choisie par le jeu (rencontre, kill, cible) : posée tout de suite, dessinée au prochain dessin permis
+local function follow(raidKey, bossKey)
+  if sel.raid == raidKey and sel.boss == bossKey then return false end
+  sel.raid, sel.boss = raidKey, bossKey
+  ForeverRosterDB.journalLast = raidKey
+  if view then dirty = true end
+  return true
+end
+-- Premier boss pas encore tué, sans compter celui qui vient de tomber (quel que soit l'ordre des écouteurs d'ENCOUNTER_END)
+local function nextAfter(raidKey, killed)
+  local raid = J.Raid(raidKey)
+  for _, b in ipairs(raid and raid.bosses or {}) do
+    if b.key ~= killed and not J.Killed(raidKey, b.key) then return b.key end
+  end
+  return nil
+end
+
+-- (a) Une rencontre qui commence choisit toujours son boss (même après un choix à la main), sans rien dessiner
 ns.on("ENCOUNTER_START", function(id, name)
   ns.safe(LABEL, function()
     inEnc = true
     local raidKey = J.Here()
     enc = raidKey and J.Match(raidKey, id, name) or nil
+    if enc then
+      follow(raidKey, enc)
+      manual = false
+    end
   end)
 end)
-ns.on("ENCOUNTER_END", function()
+-- (b) Un kill fait passer au boss suivant (le même s'il n'y en a plus), sauf choix à la main depuis la dernière sélection automatique
+ns.on("ENCOUNTER_END", function(id, name, _, _, success)
   ns.safe(LABEL, function()
     inEnc, enc = false, nil
+    local raidKey = not ns.secret(success) and (success == 1 or success == true) and J.Here() or nil
+    local killed = raidKey and J.Match(raidKey, id, name) or nil
+    if killed then
+      if not manual then follow(raidKey, nextAfter(raidKey, killed) or killed) end
+      manual = false
+    end
     if dirty then
       dirty = false
       if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
@@ -626,6 +666,25 @@ local function entering(isReloadingUi)
   JU.Open(sel.raid, sel.boss)
 end
 ns.on("PLAYER_ENTERING_WORLD", function(_, isReloadingUi) ns.safe(LABEL, entering, isReloadingUi) end)
+
+-- (c) Hors combat, cibler un boss vivant du raid où l'on se trouve : sa page (un clic du joueur l'emporte jusqu'au prochain
+-- début de rencontre ou kill). Valeurs illisibles : rien.
+ns.on("PLAYER_TARGET_CHANGED", function()
+  ns.safe(LABEL, function()
+    if manual or encounter() then return end
+    if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
+    if UnitIsDead then
+      local ok, isDead = pcall(UnitIsDead, "target")
+      if not ok or ns.secret(isDead) or isDead then return end
+    end
+    local raidKey = J.Here()
+    local boss = raidKey and targetBoss(raidKey)
+    if boss and follow(raidKey, boss) then
+      dirty = false
+      if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+    end
+  end)
+end)
 ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 
 function JU.FillOptions(rows)

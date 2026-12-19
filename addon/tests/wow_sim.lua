@@ -7316,6 +7316,79 @@ local function journalReview()
   site()
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F2. Barrow Deeps (plusieurs boss) : la page suit la rencontre, le kill et la cible ; un choix à la main est respecté
+  ------------------------------------------------------------------------------------------------------------------
+  local function outside() GetInstanceInfo = function() return "Orgrimmar", "none", 1, "", 0, 0, false, 1 end end
+  local function inBD() GetInstanceInfo = function() return "Barrow Deeps", "raid", 1, "", 20, 0, false, 9001 end end
+  local target = nil
+  UnitExists = function(u) return u == "target" and target ~= nil end
+  UnitName = function(u) if u == "target" then return target end return keep.UnitName(u) end
+  local dead = false
+  UnitIsDead = function(u) return u == "target" and dead end
+  local function aim(name) target = name fire("PLAYER_TARGET_CHANGED") end
+  local function page() return JU.Model().bossKey end
+  local function title() return view.title:GetText() end
+  ns.charDB().journalRun = nil
+  ForeverRosterDB.journalAutoOpen = false
+  outside() fire("PLAYER_ENTERING_WORLD")
+  inBD() fire("PLAYER_ENTERING_WORLD")
+  U.Show("journal")
+  eq(page(), "bd:chillhowl", "F2 : entrée dans Barrow Deeps : page du premier boss")
+  -- (b) kill de Chillhowl : page du boss suivant
+  fire("ENCOUNTER_START", 0, "Chillhowl", 14, 20)
+  fire("ENCOUNTER_END", 0, "Chillhowl", 14, 20, 1)
+  eq(page(), "bd:elder tangleclaw", "F2 (b) : Chillhowl tué : la page passe à Elder Tangleclaw")
+  eq(title(), "Elder Tangleclaw", "F2 (b) : la page dessinée est celle d'Elder Tangleclaw")
+  -- (a) un boss choisi à la main, puis la rencontre d'Elder Tangleclaw : sa page, sans dessin pendant la rencontre
+  click(JU.BossRow(6)) -- Amethrax
+  eq(page(), "bd:amethrax", "F2 : clic sur Amethrax : sa page")
+  local dA = JU.Draws()
+  fire("ENCOUNTER_START", 0, "Elder Tangleclaw", 14, 20)
+  eq(JU.Draws(), dA, "F2 (a) : début de rencontre : rien n'est dessiné")
+  eq(page(), "bd:elder tangleclaw", "F2 (a) : la rencontre qui commence choisit son boss (même après un choix à la main)")
+  fire("ENCOUNTER_END", 0, "Elder Tangleclaw", 14, 20, 0)
+  eq(JU.Draws(), dA + 1, "F2 (a) : fin de rencontre ratée : un dessin")
+  eq(title(), "Elder Tangleclaw", "F2 (a) : la page dessinée à la fin est celle de la rencontre")
+  -- (b) un choix à la main pendant la rencontre l'emporte sur le kill
+  fire("ENCOUNTER_START", 0, "Elder Tangleclaw", 14, 20)
+  click(JU.BossRow(9)) -- Sonya Darkhallow, à la main pendant la rencontre
+  fire("ENCOUNTER_END", 0, "Elder Tangleclaw", 14, 20, 1)
+  check(J.Killed("bd", "bd:elder tangleclaw") ~= nil, "F2 : Elder Tangleclaw noté tué")
+  eq(page(), "bd:sonya darkhallow", "F2 (b) : choix à la main depuis la dernière sélection automatique : le kill ne change pas la page")
+  -- (c) hors combat, cibler un boss du raid choisit sa page
+  aim("Amethrax")
+  eq(page(), "bd:amethrax", "F2 (c) : cibler Amethrax hors combat : sa page")
+  eq(title(), "Amethrax", "F2 (c) : la page dessinée est celle d'Amethrax")
+  aim(nil)
+  aim("Gorrak")
+  eq(page(), "bd:amethrax", "F2 (c) : cibler un joueur ne change rien")
+  -- (c) un clic l'emporte sur la cible jusqu'au prochain début de rencontre ou kill
+  click(JU.BossRow(4)) -- Khalith
+  aim("Well of Sorrow")
+  eq(page(), "bd:khalith the dreadspinner", "F2 (c) : après un clic, la cible ne change plus la page")
+  fire("ENCOUNTER_START", 0, "Khalith the Dreadspinner", 14, 20)
+  fire("ENCOUNTER_END", 0, "Khalith the Dreadspinner", 14, 20, 1)
+  eq(page(), "bd:well of sorrow", "F2 (b) : Khalith tué : boss suivant (Well of Sorrow)")
+  -- en combat, ou sur un boss mort : rien
+  UnitAffectingCombat = function() return true end
+  aim("Amethrax")
+  eq(page(), "bd:well of sorrow", "F2 (c) : en combat, cibler un boss ne change rien")
+  UnitAffectingCombat = keep.UnitAffectingCombat
+  dead = true
+  aim("Khalith the Dreadspinner")
+  eq(page(), "bd:well of sorrow", "F2 (c) : cibler un boss mort (le corps) ne change rien")
+  dead = false
+  aim("Amethrax")
+  eq(page(), "bd:amethrax", "F2 (c) : hors combat, de nouveau : la page suit la cible")
+  -- Hors du raid : cibler un nom de boss ne change rien
+  outside() fire("PLAYER_ENTERING_WORLD")
+  JU.Open("ony", "ony:onyxia", "loot")
+  aim("Amethrax")
+  eq(page(), "ony:onyxia", "F2 (c) : hors du raid, la cible ne change rien")
+  aim(nil)
+  ns.charDB().journalRun = nil
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil
