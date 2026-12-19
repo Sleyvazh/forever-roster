@@ -1,5 +1,6 @@
 import { gameName, type GroupExportShare } from "./addon";
 import { sanitizeTacticBlock, type TacticBlock } from "./journal";
+import { PLAN_LIMITS, type PlanRoleLetter } from "./plans";
 import { sealGroupBlock } from "./share";
 
 /**
@@ -22,14 +23,10 @@ import { sealGroupBlock } from "./share";
 export const JOURNAL_FORMAT_VERSION = 1;
 /** Taille au plus du bloc entier (signature et END compris) : sous la limite du partage de l'addon (60 000 octets). */
 export const MAX_JOURNAL_BYTES = 59_000;
-/** Plafonds d'un plan de salle (design) : 8 positions, nom de 24 caractères, 10 persos par position. */
-export const PLAN_LIMITS = { positions: 8, name: 24, names: 10 } as const;
-
-export type PlanRole = "t" | "m" | "r" | "h" | "a";
 const PLAN_ROLES: readonly string[] = ["t", "m", "r", "h", "a"];
 
 export interface JournalPlace { boss: string; sheet: number; x: number; y: number; frame: { x: number; y: number; w: number; h: number } | null }
-export interface JournalPlanPosition { marker: number; role: PlanRole; x: number; y: number; name: string; names: string[] }
+export interface JournalPlanPosition { marker: number; role: PlanRoleLetter; x: number; y: number; name: string; names: string[] }
 export interface JournalExport {
   /** Plans de salle par raid (`at` : date du raid, secondes Unix, 0 sans date), un par boss. */
   plans: { raidId: string; at: number; bosses: { boss: string; version: number; positions: JournalPlanPosition[] }[] }[];
@@ -56,7 +53,7 @@ function planLines(raidId: string, n: number, plan: JournalExport["plans"][numbe
   return [
     ["P", raid, n, clean(plan.boss), int(plan.version)].join(";"),
     ...plan.positions.filter(p => PLAN_ROLES.includes(p.role)).slice(0, PLAN_LIMITS.positions).map(p => ["Q", raid, n, clamp(p.marker, 1, 8), p.role,
-      coord(p.x), coord(p.y), Array.from(clean(p.name)).slice(0, PLAN_LIMITS.name).join("").trim(), names(p.names).slice(0, PLAN_LIMITS.names).join(",")].join(";")),
+      coord(p.x), coord(p.y), Array.from(clean(p.name)).slice(0, PLAN_LIMITS.name).join("").trim(), names(p.names).slice(0, PLAN_LIMITS.characters).join(",")].join(";")),
   ];
 }
 const placeLine = (p: JournalPlace) => ["K", clean(p.boss), int(p.sheet), coord(p.x), coord(p.y),
