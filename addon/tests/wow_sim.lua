@@ -969,6 +969,7 @@ do
     assert(ns.TradeWatch and ns.TradeWatch.Done, "TradeWatch chargé")
     local function lastPrinted(pat) for i = #printed, math.max(1, #printed - 6), -1 do if printed[i]:find(pat) then return true end end return false end
     local function handoverOf(id) local out = {} for _, h in ipairs(RA.Handover()) do if h.itemId == id then out[#out + 1] = h end end return out end
+    local function trades() local c = 0 for _, l in ipairs(printed) do if l:find("remis à") or l:find("reçu de") then c = c + 1 end end return c end
     local function who(id) local out = {} for _, x in ipairs(entries(id)) do out[#out + 1] = x.who end return table.concat(out, ",") end
     -- à la main : Thalion donne à Vex
     loot(32001, "Thalion")
@@ -988,6 +989,19 @@ do
     e = entries(32002)[1]
     assert(e.who == "Greta" and e.method == "sr" and e.detail == "85" and #handoverOf(32002) == 0 and RA.trading == nil, "bouton : attribution gardée, entrée retirée")
     assert(lastPrinted("remis à Greta%."), "bouton : « remis à Greta. »")
+    -- bouton, objet absent du relevé (ajouté à la main, banque) ou de qualité non suivie : l'entrée part quand même, sans LT
+    for _, c in ipairs({ { 32020, "a335ee" }, { 32021, "ffffff" } }) do
+      local id = c[1]
+      RA.AddHandover({ itemId = id, link = link(id), winner = "Greta" }, "Greta", "sr", "", "85")
+      RA.trading = RA.Handover()[#RA.Handover()]
+      assert(#handoverOf(id) == 1, "entrée à remettre posée")
+      n = mark()
+      local before = trades()
+      tradeSim("Greta", { tradeLink(id, c[2]) }, {})
+      assert(#handoverOf(id) == 0 and RA.trading == nil, "bouton, objet hors relevé : entrée retirée")
+      assert(trades() == before + 1 and lastPrinted("remis à Greta%."), "bouton, objet hors relevé : « remis à Greta. » une fois")
+      assert(#sentSince(n, "^LT;") == 0 and not R.Block(log):find("\nL;" .. id .. ";"), "bouton, objet hors relevé : rien envoyé, rien écrit")
+    end
     -- objet reçu : Greta reçoit de Thalion
     loot(32003, "Thalion")
     ME = "Greta"
@@ -999,7 +1013,6 @@ do
     assert(lastPrinted("reçu de Thalion : noté pour toi au bilan"), "objet reçu : ligne de chat")
     -- objet pas du raid, qualité basse, échange annulé : rien
     n = mark()
-    local function trades() local c = 0 for _, l in ipairs(printed) do if l:find("remis à") or l:find("reçu de") then c = c + 1 end end return c end
     local p0 = trades()
     tradeSim("Vex", { tradeLink(32004) }, {})
     assert(#sentSince(n, "^LT;") == 0 and trades() == p0 and not R.Block(log):find("\nL;32004;"), "objet pas du raid : rien envoyé, rien écrit")
@@ -4955,8 +4968,7 @@ local function bisInGame()
     LootButton1, LootButton2 = CreateFrame(), CreateFrame()
     GetNumLootItems = function() return 2 end
     GetLootSlotLink = function(i) return link(i == 1 and 13340 or 2589) end
-    local function trades() local c = 0 for _, l in ipairs(printed) do if l:find("remis à") or l:find("reçu de") then c = c + 1 end end return c end
-    local p0 = trades()
+    local p0 = #printed
     fire("LOOT_OPENED")
     check(H.LootMark(1) and H.LootMark(1):IsShown() and not (H.LootMark(2) and H.LootMark(2):IsShown()), "fenêtre de butin : « BiS ! » sur la cape seulement")
     check(said(L("%s est dans ta BiS : %d / %d", link(13340), 2, 4), p0 + 1), "butin : ligne dans le chat")

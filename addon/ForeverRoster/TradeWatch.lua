@@ -23,15 +23,19 @@ local function trackedId(link)
   if color and (COLOR_QUALITY[color:lower()] or 0) < ns.Recorder.MinQuality() then return nil end
   return id
 end
+-- Numéros des objets posés (qualité suivie seulement), et tous les numéros lus quelle que soit la qualité
 local function readSlots(getter)
-  local out = {}
-  if type(getter) ~= "function" then return out end
+  local out, raw = {}, {}
+  if type(getter) ~= "function" then return out, raw end
   for i = 1, SLOTS do
     local ok, link = pcall(getter, i)
     local id = ok and trackedId(link) or nil
     if id then out[#out + 1] = id end
+    local str = ok and ns.str(link) or nil
+    local any = str and tonumber(str:match("|Hitem:(%d+)"))
+    if any then raw[#raw + 1] = any end
   end
-  return out
+  return out, raw
 end
 local function group(ids)
   local counts, order = {}, {}
@@ -59,12 +63,19 @@ local function move(RA, id, from, to, count)
 end
 
 -- btn : l'objet à remettre de l'échange lancé par « Échanger » (par défaut, celui de RA.trading)
-function TW.Done(given, received, partner, btn)
+-- rawGiven : tous les numéros posés de mon côté, quelle que soit la qualité (pour l'objet du bouton)
+function TW.Done(given, received, partner, btn, rawGiven)
   local RA = raid()
   partner = ns.str(partner) and short(partner) or ""
   local moi = me()
   if not RA or RA.test or partner == "" or moi == "" or not ns.Recorder then return end
   btn = btn or RA.trading
+  local function dropEntry(entry)
+    local list = RA.Handover()
+    for i = #list, 1, -1 do if list[i] == entry then table.remove(list, i) return true end end
+    return false
+  end
+  local btnDone = false
   local counts, order = group(given or {})
   for _, id in ipairs(order) do
     local covered, k, entry, prev = move(RA, id, moi, partner, counts[id])
@@ -75,10 +86,22 @@ function TW.Done(given, received, partner, btn)
       if byButton and entry and (prev == "wait" or not entry.method) then
         entry.method, entry.response, entry.detail = btn.method, btn.response, btn.detail
       end
-      for _ = 1, total do RA.DropHandover(id, partner) end
+      local drops = total
+      if byButton and not btnDone then btnDone = true dropEntry(btn) drops = total - 1 end -- l'entrée du bouton, par identité
+      for _ = 1, drops do RA.DropHandover(id, partner) end
       local link = (byButton and btn.link) or ns.Group.displayLink(id)
       if byButton then ns.print(L("%s remis à %s.", link, partner))
       else ns.print(L("%s remis à %s (échange à la main) : noté à son nom au bilan.", link, partner)) end
+    end
+  end
+  -- Objet du bouton absent du relevé (ajouté à la main, banque, qualité basse) : il quitte quand même la liste, sans LT
+  if not btnDone and btn and btn.winner and short(btn.winner) == partner then
+    for _, id in ipairs(rawGiven or {}) do
+      if id == btn.itemId then
+        dropEntry(btn)
+        ns.print(L("%s remis à %s.", btn.link or ns.Group.displayLink(id), partner))
+        break
+      end
     end
   end
   counts, order = group(received or {})
@@ -93,7 +116,8 @@ end
 -- L'échange en cours : partenaire, ce que chacun a posé (relevé à chaque changement), fin réussie
 local cur, closing
 local function readTrade(tr)
-  tr.given, tr.received = readSlots(GetTradePlayerItemLink), readSlots(GetTradeTargetItemLink)
+  tr.given, tr.rawGiven = readSlots(GetTradePlayerItemLink)
+  tr.received = readSlots(GetTradeTargetItemLink)
 end
 ns.on("TRADE_SHOW", function()
   local ok, n = pcall(UnitName, "NPC")
@@ -125,6 +149,6 @@ ns.on("TRADE_CLOSED", function()
     if closing == tr then closing = nil end
     local RA = raid()
     if RA and RA.trading and RA.trading == tr.btn then RA.trading = nil end
-    if tr.done and tr.partner ~= "" then ns.safe(N("échange"), TW.Done, tr.given, tr.received, tr.partner, tr.btn) end
+    if tr.done and tr.partner ~= "" then ns.safe(N("échange"), TW.Done, tr.given, tr.received, tr.partner, tr.btn, tr.rawGiven) end
   end)
 end)
