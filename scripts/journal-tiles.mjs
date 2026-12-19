@@ -1,27 +1,33 @@
 #!/usr/bin/env node
 // Journal de raid : relevé des tuiles de la carte d'un raid et assemblage en feuille.
 //   node scripts/journal-tiles.mjs <clé du raid> [--listfile <dossier cloné ou world-minimaps.csv>] [--groupes groupes.json]
-//                                  [--taille 256] [--dossier <dossier du jeu>] [--sortie <dossier>]
+//                                  [--taille 256] [--dossier <dossier du jeu>] [--sortie <dossier>] [--apercu]
+//   --apercu : seul réglage qui ouvre une connexion (téléchargement des tuiles sur wago.tools, puis aperçu). Sans lui,
+//   le script ne touche jamais au réseau et n'écrit que le JSON. --sortie : dossier d'écriture ; par défaut un dossier neuf
+//   sous le dossier temporaire du système (affiché à la fin). Avec --apercu, une sortie dans le dépôt est refusée (les
+//   tuiles du jeu ne doivent jamais finir dans Git) ; le JSON seul peut aller n'importe où.
 //
-// ÉTAT : seule la partie « liste des fichiers » a été essayée (Onyxia : 26 tuiles .blp dans 18 groupes ; les 26 autres des 52 fichiers de la liste sont des `.blp.meta`). TOUT LE RESTE N'A JAMAIS
-// ÉTÉ LANCÉ : wago.tools est bloqué depuis la session de Claude (403). C'est la fonction `partieJeu()` ci-dessous :
-// téléchargement des tuiles et aperçu. L'adresse de téléchargement (`/api/casc/<n>`) et le fait que le fichier soit
-// lisible par un navigateur sont des suppositions NON VÉRIFIÉES. Le lecteur du fichier racine (WMO) qui donnerait la
-// place de chaque groupe n'est PAS écrit (disposition binaire inconnue, rien n'est inventé) : on donne les origines
-// à la main avec --groupes.
+// ÉTAT : la lecture de la liste des fichiers et l'assemblage ont été lancés (Onyxia : 26 tuiles .blp dans 18 groupes ;
+// les 26 autres des 52 fichiers de la liste sont des `.blp.meta`). La partie jeu (`partieJeu()`, option --apercu) a été
+// essayée UNE fois depuis l'environnement de Claude, dont le réseau refuse wago.tools : aucune réponse, donc elle n'a
+// JAMAIS abouti. L'adresse de téléchargement (`/api/casc/<n>`) et le format des fichiers reçus (lisibles par un
+// navigateur ?) sont des suppositions NON VÉRIFIÉES. Le lecteur du fichier racine (WMO) qui donnerait la place de chaque
+// groupe n'est PAS écrit (disposition binaire inconnue, rien n'est inventé) : on donne les origines à la main avec
+// --groupes.
 //
 // Étapes :
 //  1. liste des fichiers (git clone --depth 1 https://github.com/wowdev/wow-listfile ; `parts/world-minimaps.csv`,
 //     lignes `<numéro>;<chemin>`), dossier du raid, noms lus par parseTileName (journal-maps.ts) ;
 //  2. origines des groupes, en pixels de la feuille : `--groupes groupes.json` = { "000": { "x": 0, "y": 0 }, "A_004": … } ;
 //  3. assembleSheets → `<sortie>/journal-<raid>.json` = { sheets: MapSheet[] } à reporter dans JOURNAL_SHEETS ;
-//  4. aperçu `apercu-<raid>-<feuille>.html` (tuiles posées, jamais lancé : voir partieJeu).
+//  4. seulement avec --apercu : aperçu `apercu-<raid>-<feuille>.html` (tuiles posées ; jamais abouti : voir partieJeu).
 // Sans --groupes, le script s'arrête après l'étape 1 en disant ce qu'il manque.
 //
 // Le dossier de la liste vient de --listfile ou de la variable WOW_LISTFILE. Le dossier du jeu d'Onyxia est connu ;
 // pour bd et hyjal, donner --dossier (nom d'instance de la tâche 1), p. ex. `World/Minimaps/WMO/Dungeon/KL_OnyxiasLair/`.
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -57,8 +63,18 @@ function lireListe(source, dossier) {
   return out;
 }
 
+/** Vrai si `cible` est le dépôt ou dedans (liens résolus pour la partie qui existe déjà). */
+function dansLeDepot(cible) {
+  let p = path.resolve(cible);
+  const reste = [];
+  while (!existsSync(p) && path.dirname(p) !== p) { reste.unshift(path.basename(p)); p = path.dirname(p); }
+  const reel = path.join(realpathSync(p), ...reste);
+  const rel = path.relative(realpathSync(root), reel);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
 /**
- * PARTIE JAMAIS LANCÉE (wago.tools bloqué depuis la session de Claude) : télécharge les tuiles de la feuille et écrit un
+ * PARTIE JAMAIS ABOUTIE (une seule tentative, refusée : wago.tools est bloqué depuis la session de Claude) : télécharge les tuiles de la feuille et écrit un
  * aperçu HTML (tuiles posées en absolu). Adresse `https://wago.tools/api/casc/<numéro>` et format lisible par un
  * navigateur : NON VÉRIFIÉS ; si les fichiers restent en .blp, il faut les convertir avant d'ouvrir l'aperçu.
  */
@@ -85,10 +101,10 @@ async function partieJeu(raid, feuille, index, sortie) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { listfile: { type: "string" }, groupes: { type: "string" }, taille: { type: "string", default: "256" }, dossier: { type: "string" }, sortie: { type: "string", default: "." } },
+    options: { listfile: { type: "string" }, groupes: { type: "string" }, taille: { type: "string", default: "256" }, dossier: { type: "string" }, sortie: { type: "string" }, apercu: { type: "boolean", default: false } },
   });
   const raid = positionals[0];
-  if (!raid) fin("Usage : node scripts/journal-tiles.mjs <clé du raid : bd, hyjal ou ony> [--listfile …] [--groupes groupes.json]");
+  if (!raid) fin("Usage : node scripts/journal-tiles.mjs <clé du raid : bd, hyjal ou ony> [--listfile …] [--groupes groupes.json] [--apercu]");
   const dossier = values.dossier ?? DOSSIERS[raid];
   if (!dossier) fin(`Dossier des tuiles inconnu pour « ${raid} » : donnez --dossier <dossier du jeu, p. ex. World/Minimaps/WMO/Dungeon/…/>.`);
   const source = values.listfile ?? process.env.WOW_LISTFILE;
@@ -96,6 +112,9 @@ async function main() {
   const taille = Number(values.taille);
   if (!Number.isInteger(taille) || taille <= 0) fin("--taille : un entier positif (pixels d'une tuile).");
 
+  if (values.apercu && values.sortie && dansLeDepot(values.sortie)) {
+    fin(`--apercu télécharge des fichiers du jeu : refusé dans le dépôt (${values.sortie}). Choisissez un dossier hors du dépôt, ou omettez --sortie (dossier temporaire).`);
+  }
   const { parseTileName, assembleSheets } = await chargerCarte();
   const tuiles = [];
   const ignores = [];
@@ -113,11 +132,14 @@ async function main() {
   }
   const origines = JSON.parse(readFileSync(values.groupes, "utf8"));
   const feuilles = assembleSheets(tuiles, origines, taille, "Carte");
-  mkdirSync(values.sortie, { recursive: true });
-  const json = path.join(values.sortie, `journal-${raid}.json`);
+  const sortie = values.sortie ?? mkdtempSync(path.join(tmpdir(), `journal-tiles-${raid}-`));
+  mkdirSync(sortie, { recursive: true });
+  const json = path.join(sortie, `journal-${raid}.json`);
   writeFileSync(json, JSON.stringify({ sheets: feuilles }, null, 2) + "\n");
   console.log(`Feuilles écrites : ${json} (${feuilles.map(f => `${f.w} × ${f.h}`).join(", ")})`);
-  for (const [i, f] of feuilles.entries()) await partieJeu(raid, f, i, values.sortie);
+  if (values.apercu) for (const [i, f] of feuilles.entries()) await partieJeu(raid, f, i, sortie);
+  else console.log("Sans --apercu : aucune connexion ouverte, aucune tuile téléchargée.");
+  console.log(`Dossier de sortie : ${sortie}`);
 }
 
 main().catch(e => fin(e instanceof Error ? e.message : String(e)));
