@@ -8128,12 +8128,12 @@ local function plansSim()
   local GID = "8a1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1c"
   local at = 1798000000
   -- Bloc FRJ du site : plan d'Onyxia (5 positions), version v ; at croît à chaque chargement
-  local function site(v, who3)
+  local function site(v, who3, who2)
     at = at + 1
     local text = table.concat({ "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
       "P;" .. RID .. ";1;ony:onyxia;" .. v,
       "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak",
-      "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta",
+      "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;" .. (who2 or "Tournicoti,Greta"),
       "Q;" .. RID .. ";1;3;h;480;300;Soins;" .. (who3 or "Ysalis,Thalion"),
       "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou",
       "Q;" .. RID .. ";1;5;a;520;760;Adds;Brakka",
@@ -8164,9 +8164,15 @@ local function plansSim()
   local mine = P.Mine(n)
   assert(mine and mine.name == "Mêlée gauche" and mine.marker == 2, "ma place : Mêlée gauche, marqueur 2")
   assert(P.Mine(99) == nil, "pas de plan, pas de place")
-  site(clock - 3600, "Tournicoti Tournicoton,Ysalis")
-  local mine3 = P.Mine(n)
-  assert(mine3 and mine3.marker == 2, "le premier trouvé : position 2 ; prénom + nom aussi accepté")
+  -- « prénom + nom » : Tournicoti n'est que dans la position 3, écrit avec son nom de famille → c'est ma place
+  site(clock - 3600, "Tournicoti Tournicoton,Ysalis", "Greta")
+  local full = P.Mine(n)
+  assert(full and full.marker == 3 and full.name == "Soins", "plan « Tournicoti Tournicoton » : ma place, position 3")
+  -- l'autre sens : le plan a le prénom seul, le joueur du raid s'appelle « Tournicoti Tournicoton »
+  site(clock - 3600, "Ysalis,Thalion", "Tournicoti,Greta")
+  local long = P.Mine(n, "Tournicoti Tournicoton")
+  assert(long and long.marker == 2 and P.Mine(n, "Tournicoti-Forever EU").marker == 2, "nom complet du raid : la position du prénom")
+  assert(P.Mine(n, "Tournicotin") == nil, "un autre prénom : pas ma place")
   site(clock - 3600, "Ysalis,Thalion")
   assert(P.Mine(n).marker == 2, "retour au plan d'origine")
   assert(P.Pending() == 0 and not P.Send(), "rien à envoyer sans retouche")
