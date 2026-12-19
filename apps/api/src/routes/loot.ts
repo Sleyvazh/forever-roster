@@ -5,7 +5,7 @@ import {
 import { and, asc, count, desc, eq, gte, ilike, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { characters, gameItems, groupCharacters, groups, lootCatalog, lootCorrections, lootExclusions, raidLogs, raids, softReserves, users } from "../db/schema";
+import { characters, gameItems, groupCharacters, groups, lootCatalog, lootCorrections, lootExclusions, lootReceivers, raidLogs, raids, softReserves, users } from "../db/schema";
 import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
 import { ensureInGroup } from "../lib/group-characters";
@@ -14,6 +14,7 @@ import { badRequest, forbidden, notFound, parse } from "../lib/http";
 import { groupLootSettings, softReserveView, srClosesAt } from "../lib/loot";
 import { groupGame, nameIndex } from "../lib/log-names";
 import { groupLootCounts, seasonStartDate } from "../lib/loot-count";
+import { findDrop } from "../lib/loot-receivers";
 import { currentUser, requireAuth } from "../lib/session";
 import { likeContains } from "./gamedata";
 import { N, reqLang } from "../lib/i18n";
@@ -182,7 +183,8 @@ export async function lootRoutes(app: FastifyInstance) {
     const r = await loadRaid(p.id, p.raidId);
     const [log] = await db.select({ loot: raidLogs.loot }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
     const recipient = gameName(body.name).toLowerCase();
-    if (!log?.loot.some(l => l.itemId === body.itemId && l.at === body.at && gameName(l.name).toLowerCase() === recipient)) throw notFound("Objet introuvable dans le bilan de ce raid.");
+    // L'exclusion suit l'objet (heure à 2 s près) ; le prénom ne sert qu'à départager deux exemplaires
+    if (findDrop(log?.loot ?? [], body.itemId, body.at, recipient) < 0) throw notFound("Objet introuvable dans le bilan de ce raid.");
     const k = and(eq(lootExclusions.raidId, r.id), eq(lootExclusions.itemId, body.itemId), eq(lootExclusions.recipient, recipient), eq(lootExclusions.at, body.at));
     if (body.excluded) {
       const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, u.id));
@@ -193,6 +195,48 @@ export async function lootRoutes(app: FastifyInstance) {
     await audit(db, req, "loot_count_corrected", { userId: u.id, groupId: p.id, meta: { raidId: r.id, itemId: body.itemId, excluded: body.excluded } });
     bus.group({ t: "raid", g: p.id, r: r.id });
     return { excluded: body.excluded };
+  });
+
+  /**
+   * Officiers : changer le receveur d'un objet du bilan (characterId null : annuler le changement). Gardé à part du bilan,
+   * il l'emporte sur tout nouvel envoi. Coche la case BiS « obtenu » du nouveau receveur.
+   */
+  app.put("/:id/raids/:raidId/loot-receiver", async (req) => {
+    const u = currentUser(req);
+    const p = parse(rid, req.params);
+    await requireRole(db, p.id, u.id, "officer");
+    const body = parse(z.object({ itemId: z.int().min(1), at: z.int().min(0), name: z.string().trim().min(1).max(64), characterId: z.uuid().nullable() }), req.body);
+    const r = await loadRaid(p.id, p.raidId);
+    const [log] = await db.select({ loot: raidLogs.loot }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
+    const i = findDrop(log?.loot ?? [], body.itemId, body.at, body.name);
+    if (i < 0) throw notFound("Objet introuvable dans le bilan de ce raid.");
+    // Le receveur est noté par le prénom que le bilan porte pour cet objet (sa clé ne bouge pas si le bilan est renvoyé)
+    const drop = log!.loot[i]!;
+    const at = drop.at, recipient = gameName(drop.name).toLowerCase();
+    const k = and(eq(lootReceivers.raidId, r.id), eq(lootReceivers.itemId, drop.itemId), eq(lootReceivers.at, at), eq(lootReceivers.recipient, recipient));
+    let bisChecked = false;
+    if (body.characterId === null) {
+      await db.delete(lootReceivers).where(k);
+    } else {
+      const [c] = await db.select({ id: characters.id, gear: characters.gear }).from(characters)
+        .innerJoin(groupCharacters, and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, p.id)))
+        .where(eq(characters.id, body.characterId));
+      if (!c) throw badRequest("Ce perso n'est pas dans la guilde.");
+      const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, u.id));
+      const row = { characterId: c.id, createdBy: u.id, createdByName: me?.name ?? "?", createdAt: new Date() };
+      await db.insert(lootReceivers).values({ raidId: r.id, itemId: drop.itemId, at, recipient, ...row }).onConflictDoUpdate({
+        target: [lootReceivers.raidId, lootReceivers.itemId, lootReceivers.at, lootReceivers.recipient], set: row });
+      // Case BiS « obtenu » du nouveau receveur (le site coche, il ne décoche jamais tout seul)
+      const gear = { ...c.gear };
+      for (const [slot, g] of Object.entries(gear)) {
+        if (g?.bisId === drop.itemId && !g.got) { gear[slot] = { ...g, got: true }; bisChecked = true; }
+      }
+      if (bisChecked) await db.update(characters).set({ gear, updatedAt: new Date() }).where(eq(characters.id, c.id));
+    }
+    await audit(db, req, "loot_receiver_changed", { userId: u.id, groupId: p.id, meta: { raidId: r.id, itemId: drop.itemId, characterId: body.characterId } });
+    bus.group({ t: "raid", g: p.id, r: r.id });
+    if (bisChecked) bus.group({ t: "chars", g: p.id });
+    return { characterId: body.characterId };
   });
 
   async function loadRaid(groupId: string, raidId: string) {

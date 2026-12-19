@@ -1430,6 +1430,23 @@ export const lootExclusions = pgTable("loot_exclusions", {
   createdAt: ts("created_at").notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.raidId, t.itemId, t.recipient, t.at] })]);
 
+/**
+ * Suivi du butin : changement de receveur d'un objet du bilan, fait par un officier sur le site. Gardé à part du bilan
+ * (comme les exclusions) pour l'emporter sur tout nouvel envoi. Repéré par l'objet, l'heure notée par l'addon (à 2 s près)
+ * et le prénom en jeu que le bilan portait au moment du changement.
+ */
+export const lootReceivers = pgTable("loot_receivers", {
+  raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
+  itemId: integer("item_id").notNull(),
+  at: integer("at").notNull(),
+  /** Prénom en jeu du bilan au moment du changement, en minuscules. */
+  recipient: text("recipient").notNull(),
+  characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.raidId, t.itemId, t.at, t.recipient] })]);
+
 /** Corrections manuelles du compte (± avec motif) sur un perso du groupe ; comptées si elles tombent dans la période. */
 export const lootCorrections = pgTable("loot_corrections", {
   id: uuid("id").primaryKey().defaultRandom(),

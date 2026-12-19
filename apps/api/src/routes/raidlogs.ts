@@ -1,14 +1,15 @@
-import { ATTENDED, attendanceStatus, GEAR_SLOTS, gearStats, LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
+import { ATTENDED, attendanceStatus, GEAR_SLOTS, gearStats, LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, lootHeld, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, lootExclusions, raidLogs, raids, raidSignups, users, type Gear } from "../db/schema";
+import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, raidLogs, raids, raidSignups, users, type Gear } from "../db/schema";
 import { filterCall } from "../lib/consumables";
 import { bus } from "../lib/events";
 import { membership } from "../lib/groups";
 import { learnLoot } from "../lib/loot";
-import { exclusionKey, groupLootCounts, raidExclusions } from "../lib/loot-count";
+import { groupLootCounts, isExcluded, raidExclusions } from "../lib/loot-count";
+import { effectiveLoot, raidReceivers } from "../lib/loot-receivers";
 import { sheetAbsences } from "./absences";
 import { badRequest, forbidden, notFound, parse } from "../lib/http";
 import { charKey, groupGame, logKey, nameIndex, sameLogName } from "../lib/log-names";
@@ -66,7 +67,7 @@ function pick(find: (name: string) => GroupChar[], name: string, signedUp: Set<s
 }
 
 /** Bilan d'un raid pour sa page : présence (avec les inscrits jamais vus) et butin. */
-export async function raidLogView(db: Db, raid: { id: string; groupId: string; scheduledAt: Date | null }) {
+export async function raidLogView(db: Db, raid: { id: string; groupId: string; scheduledAt: Date | null }, now = new Date()) {
   const [log] = await db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
   if (!log) return null;
   const { rows, find } = await groupCharacters(db, raid.groupId);
@@ -92,12 +93,15 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
   const ORDER: AttendanceStatus[] = ["present", "late", "left", "bench", "absent"];
   attendance.sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || x.name.localeCompare(y.name));
 
+  // Receveurs changés par les officiers : le bilan tel qu'il compte
+  const effective = effectiveLoot(log.loot, (await raidReceivers(db, [raid.id])).get(raid.id) ?? []);
+  const nowSec = Math.floor(now.getTime() / 1000);
   const ids = [...new Set(log.loot.map(l => l.itemId))];
   const items = ids.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, ids)) : [];
   const itemOf = new Map(items.map(i => [i.id, i]));
-  const excluded = await raidExclusions(db, raid.id);
-  const loot = log.loot.map(l => {
-    const c = pick(find, l.name, signedUp);
+  const excluded = await raidExclusions(db, [{ raidId: raid.id, loot: log.loot }]);
+  const loot = effective.map(l => {
+    const c = l.characterId ? rows.find(r => r.id === l.characterId) ?? null : pick(find, l.name, signedUp);
     const it = itemOf.get(l.itemId);
     return {
       itemId: l.itemId, itemName: it?.name ?? `Objet ${l.itemId}`, quality: it?.quality ?? 4, boss: l.boss, at: l.at,
@@ -105,10 +109,14 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
       name: c?.name ?? l.name, gameName: l.name, characterId: c?.id ?? null, cls: c?.cls ?? "",
       bis: !!c && Object.values(c.gear ?? {}).some(g => g?.bisId === l.itemId),
       // Lot I : compte des objets reçus (spé principale), sauf exclusion par un officier
-      skip: lootSkipReason(l), excluded: excluded.has(exclusionKey(raid.id, l.itemId, l.name, l.at)),
+      // Suivi du butin : objet gardé par le maître du butin (en attente, à remettre, gardé), receveur changé sur le site
+      held: lootHeld(l, nowSec), want: l.want ?? null, from: l.from ?? null, reassigned: l.reassigned ?? null,
+      skip: lootSkipReason(l, nowSec), excluded: isExcluded(raid.id, l, excluded),
     };
   });
-  return { recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot };
+  // Persos de la guilde, pour « Changer le receveur » (ceux du raid d'abord côté site)
+  const guildCharacters = rows.map(c => ({ id: c.id, name: c.name, cls: c.cls, inRaid: seen.has(c.id) }));
+  return { recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot, guildCharacters };
 }
 
 /**
@@ -142,12 +150,15 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   await db.insert(raidLogs).values({ raidId: raid.id, ...values }).onConflictDoUpdate({ target: raidLogs.raidId, set: values });
 
   // Objectifs BiS reçus pendant le raid : cochés « obtenu » sur la fiche du perso
-  const { find } = await groupCharacters(db, raid.groupId);
+  const { find, rows } = await groupCharacters(db, raid.groupId);
   const signed = new Set((await db.select({ id: raidSignups.characterId }).from(raidSignups).where(eq(raidSignups.raidId, raid.id))).flatMap(s => (s.id ? [s.id] : [])));
   let bis = 0;
   const updated = new Map<string, Gear>();
-  for (const l of body.loot) {
-    const c = pick(find, l.name, signed);
+  const receivers = (await raidReceivers(db, [raid.id])).get(raid.id) ?? [];
+  for (const l of effectiveLoot(body.loot, receivers)) {
+    // Un objet gardé par le maître du butin (en attente, à remettre) n'est pas encore à son receveur
+    if (l.state) continue;
+    const c = l.characterId ? rows.find(r => r.id === l.characterId) : pick(find, l.name, signed);
     if (!c) continue;
     const gear = updated.get(c.id) ?? { ...c.gear };
     for (const [slot, g] of Object.entries(gear)) {
@@ -185,6 +196,8 @@ export async function raidLogRoutes(app: FastifyInstance) {
       .from(raidSignups).where(inArray(raidSignups.raidId, recent.map(l => l.raidId))) : [];
     const signupOf = new Map(signups.filter(s => s.characterId).map(s => [`${s.raidId}:${s.characterId}`, s.status as SignupStatus]));
 
+    const receivers = await raidReceivers(db, logs.map(l => l.raidId));
+    const effective = logs.map(l => ({ ...l, loot: effectiveLoot(l.loot, receivers.get(l.raidId) ?? []) }));
     const counts = await groupLootCounts(db, id, undefined, new Date(), reqLang(req));
     const countOf = new Map(counts.rows.map(r => [r.characterId, r]));
     const itemIds = [...new Set(logs.flatMap(l => l.loot.map(x => x.itemId)))];
@@ -197,7 +210,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
         const span = { start: Math.floor(l.startedAt.getTime() / 1000), end: Math.floor(l.endedAt.getTime() / 1000) };
         return attendanceStatus(a, span, l.scheduledAt ? Math.floor(l.scheduledAt.getTime() / 1000) : null, signupOf.get(`${l.raidId}:${c.id}`) ?? null);
       });
-      const got = logs.flatMap(l => l.loot.filter(x => sameLogName(game, x.name, c)).map(x => ({ ...x, raidName: l.name }))).sort((a, b) => b.at - a.at);
+      const got = effective.flatMap(l => l.loot.filter(x => (x.characterId ? x.characterId === c.id : sameLogName(game, x.name, c))).map(x => ({ ...x, raidName: l.name }))).sort((a, b) => b.at - a.at);
       const last = got[0];
       const kept = countOf.get(c.id);
       return {
@@ -252,9 +265,13 @@ export async function raidLogRoutes(app: FastifyInstance) {
       const status = seen.length ? seen.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0]! : attendanceStatus(null, span, ref, signupOf.get(l.raidId) ?? null);
       return { raidId: l.raidId, name: l.name, scheduledAt: l.scheduledAt ?? l.startedAt, status };
     });
-    const got = logs.flatMap(l => l.loot.filter(x => isMine(x.name)).map(x => ({ ...x, raidName: l.name, raidId: l.raidId }))).sort((a, b) => b.at - a.at).slice(0, 12);
-    const excl = got.length ? new Set((await db.select().from(lootExclusions).where(inArray(lootExclusions.raidId, [...new Set(got.map(g => g.raidId))])))
-      .map(e => exclusionKey(e.raidId, e.itemId, e.recipient, e.at))) : new Set<string>();
+    const receivers = await raidReceivers(db, logs.map(l => l.raidId));
+    const mineIds = new Set(mine.map(r => r.c.id));
+    const got = logs.flatMap(l => effectiveLoot(l.loot, receivers.get(l.raidId) ?? []).filter(x => (x.characterId ? mineIds.has(x.characterId) : isMine(x.name)))
+      .map(x => ({ ...x, raidName: l.name, raidId: l.raidId }))).sort((a, b) => b.at - a.at).slice(0, 12);
+    const gotRaids = new Set(got.map(g => g.raidId));
+    const excl = await raidExclusions(db, logs.filter(l => gotRaids.has(l.raidId)));
+    const nowSec = Math.floor(Date.now() / 1000);
     const counts = await groupLootCounts(db, p.id, undefined, new Date(), reqLang(req));
     const myCounts = counts.rows.filter(r => r.userId === p.userId);
     // Détail du compte du joueur : par joueur, la ligne de n'importe lequel de ses persos ; par perso, leur somme (comme player)
@@ -275,7 +292,8 @@ export async function raidLogRoutes(app: FastifyInstance) {
       absences: await sheetAbsences(db, p.userId, { id: u.id, officer: myRole !== "member" }),
       loot: got.map(g => ({ itemId: g.itemId, name: itemOf.get(g.itemId)?.name ?? `Objet ${g.itemId}`, quality: itemOf.get(g.itemId)?.quality ?? 4, character: g.name, boss: g.boss,
         raidName: g.raidName, raidId: g.raidId, at: g.at, bis: bisOf.has(`${logKey(game, g.name)}:${g.itemId}`),
-        skip: lootSkipReason(g), excluded: excl.has(exclusionKey(g.raidId, g.itemId, g.name, g.at)) })),
+        held: lootHeld(g, nowSec), reassigned: g.reassigned ?? null,
+        skip: lootSkipReason(g, nowSec), excluded: isExcluded(g.raidId, g, excl) })),
       // Lot I : objets reçus sur la période du groupe (par joueur ou par perso), corrections des officiers
       lootCount: {
         ...counts.summary,

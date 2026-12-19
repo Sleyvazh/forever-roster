@@ -2,7 +2,7 @@ import { type HealLine, type HealPlan, lineKey, type RaidHeals, type RaidPrep } 
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbOrTx, DbTx } from "../db/client";
 import {
-  characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, healTemplates, lootCorrections, outings, outingSignups, polls, pollVotes,
+  characterRecipes, characters, craftOrders, groupCharacters, groupMembers, guildPlayers, healTemplates, lootCorrections, lootReceivers, outings, outingSignups, polls, pollVotes,
   raidAsks, raids, raidSignups, softReserves, tavernBets, tavernDuels, users, type RaidSlot,
 } from "../db/schema";
 import { promoteMain } from "./group-characters";
@@ -76,6 +76,7 @@ export const MERGE_PLAN: Record<string, MergeRule> = {
   "item_overrides.updated_by": "leave",
   "loot_corrections.created_by": "leave",
   "loot_exclusions.created_by": "leave",
+  "loot_receivers.created_by": "leave",
   "oauth_states.user_id": "leave",
   "outings.created_by": "leave",
   "polls.created_by": "leave",
@@ -281,6 +282,7 @@ async function foldFiche(tx: DbTx, fromId: string, to: { id: string; name: strin
   await tx.update(raidSignups).set({ characterId: to.id }).where(eq(raidSignups.characterId, fromId));
   await tx.update(outingSignups).set({ characterId: to.id, characterName: to.name }).where(eq(outingSignups.characterId, fromId));
   await tx.update(lootCorrections).set({ characterId: to.id }).where(eq(lootCorrections.characterId, fromId));
+  await tx.update(lootReceivers).set({ characterId: to.id }).where(eq(lootReceivers.characterId, fromId));
   await tx.execute(sql`DELETE FROM soft_reserves s WHERE s.character_id = ${fromId}::uuid
     AND EXISTS (SELECT 1 FROM soft_reserves o WHERE o.raid_id = s.raid_id AND o.item_id = s.item_id AND o.character_id = ${to.id}::uuid)`);
   await tx.update(softReserves).set({ characterId: to.id }).where(eq(softReserves.characterId, fromId));
