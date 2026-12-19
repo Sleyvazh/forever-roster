@@ -7238,12 +7238,12 @@ local function journalReview()
   SendChatMessage = function(text) said[#said + 1] = text end
   for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
   local RID, GID, at = "5c2e43ea-54e8-4b49-888f-5e19b5754f66", "6b1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d", 1798500000
-  local function site(extra)
+  local function site(extra, left)
     at = at + 1
     local lines = { "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
       "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
       "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak",
-      "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta",
+      "Q;" .. RID .. ";1;2;m;250;400;" .. (left or "Mêlée gauche") .. ";Tournicoti,Greta",
       "Q;" .. RID .. ";1;3;h;480;300;Soins;Lysia,Thalion",
       "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou" }
     for _, l in ipairs(extra or {}) do lines[#lines + 1] = l end
@@ -7290,6 +7290,30 @@ local function journalReview()
   eq(JU.Draws() - d2, 1, "F1 : un clic dans le volet Plan, puis 10 images : un seul dessin")
   click(JP.Button("move"))
   SIM_LAYOUT = nil
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- F3. Nom de position de 24 caractères accentués (accepté par le site) : entier à l'écran, dans une retouche reçue et à l'annonce
+  ------------------------------------------------------------------------------------------------------------------
+  local R8 = RID:sub(1, 8)
+  local NAME24 = "Mêlée côté entrée gauche"
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site(nil, NAME24)
+  roster[1][2] = 2
+  local pm = plan()
+  eq(pm.positions[2] and pm.positions[2].name, NAME24, "F3 : nom de position du site, 24 caractères accentués, entier")
+  clock = clock + 100
+  local forged = ns.RaidDocs.copy(P.Doc(1))
+  forged.positions[2].names = { "Tournicoti", "Greta", "Vex" }
+  forged.positions[4].names = { "Pikou" }
+  for _, msg in ipairs(P.Pack(R8, clock, { [1] = forged })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  pm = plan()
+  check(pm.positions[2] and #pm.positions[2].players == 3 and pm.positions[2].name == NAME24 and JP.Row(2) and JP.Row(2).name:GetText() == NAME24,
+    "F3 : retouche reçue (Vex en position 2) : le nom de la position reste entier à l'écran")
+  eq((P.AnnounceText(1) or {})[2], "{rt2} " .. NAME24 .. " : Tournicoti, Greta, Vex", "F3 : « Annoncer » : le nom entier part au chat")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
 
   ------------------------------------------------------------------------------------------------------------------
   -- Fin

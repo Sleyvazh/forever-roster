@@ -424,11 +424,11 @@ local function coord(v)
   return math.max(0, math.min(1000, n))
 end
 -- Une position d'un plan de salle lue dans les champs d'une ligne Q, à partir du marqueur (champ i) : marqueur 1 à 8, rôle,
--- x, y, nom (24 octets), prénoms (10 au plus). nil si un champ est illisible. Aussi lue pour les retouches du raid (Plans.lua).
+-- x, y, nom (24 caractères, comme le site), prénoms (10 au plus). nil si un champ est illisible. Aussi lue pour les retouches du raid (Plans.lua).
 function F.PlanPosition(f, i)
   local marker, x, y, role = tonumber(f[i]), coord(f[i + 2]), coord(f[i + 3]), plain(f[i + 1])
   if marker and marker >= 1 and marker <= 8 and x and y and FRJ_ROLES[role] then
-    return { marker = marker, role = role, x = x, y = y, name = txt(f[i + 4], 24), names = names(f[i + 5], 10) }
+    return { marker = marker, role = role, x = x, y = y, name = cut(f[i + 4], 24), names = names(f[i + 5], 10) }
   end
   return nil
 end
@@ -451,7 +451,7 @@ local function parseFRJ(text)
       if head == "FRJ" then
         seen = true
         if tonumber(f[2]) == 1 then
-          cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = txt(f[5], 60), plans = {}, edits = {}, places = {},
+          cur, count, n, lines = { id = txt(f[3], 40), at = tonumber(f[4]) or 0, name = cut(f[5], 60), plans = {}, edits = {}, places = {},
             chances = {}, members = {} }, nil, 0, { line }
         end
       end
@@ -462,8 +462,8 @@ local function parseFRJ(text)
       elseif head == "P" then
         n = n + 1
         local raid, num, version = txt(f[2], 40), tonumber(f[3]), tonumber(f[5])
-        if raid ~= "" and num and version and txt(f[4], 80) ~= "" then
-          per(cur.plans, raid)[num] = { boss = txt(f[4], 80), version = version, positions = {} }
+        if raid ~= "" and num and version and cut(f[4], 80) ~= "" then
+          per(cur.plans, raid)[num] = { boss = cut(f[4], 80), version = version, positions = {} }
         end
       elseif head == "Q" then
         n = n + 1
@@ -473,14 +473,14 @@ local function parseFRJ(text)
         if position then plan.positions[#plan.positions + 1] = position end
       elseif head == "K" then
         n = n + 1
-        local boss, sheet, x, y = txt(f[2], 80), tonumber(f[3]), coord(f[4]), coord(f[5])
+        local boss, sheet, x, y = cut(f[2], 80), tonumber(f[3]), coord(f[4]), coord(f[5])
         if boss ~= "" and sheet and x and y then
           local fx, fy, fw, fh = coord(f[6]), coord(f[7]), coord(f[8]), coord(f[9])
           cur.places[boss] = { sheet = sheet, x = x, y = y, frame = (fx and fy and fw and fh) and { x = fx, y = fy, w = fw, h = fh } or nil }
         end
       elseif head == "C" then
         n = n + 1
-        local boss, kills = txt(f[2], 80), tonumber(f[3])
+        local boss, kills = cut(f[2], 80), tonumber(f[3])
         if boss ~= "" and kills then
           local items = {}
           for id, qty in plain(f[4]):gmatch("(%d+):(%d+)") do items[tonumber(id)] = tonumber(qty) end
@@ -488,11 +488,11 @@ local function parseFRJ(text)
         end
       elseif head == "E" then
         n = n + 1
-        local boss, block, version = txt(f[2], 80), plain(f[3]), tonumber(f[4])
+        local boss, block, version = cut(f[2], 80), plain(f[3]), tonumber(f[4])
         if boss ~= "" and FRJ_BLOCKS[block] and version then
           local points = {}
           for point in plain(f[5]):gmatch("[^|]+") do
-            point = txt(point, 160):gsub("^%s+", ""):gsub("%s+$", "")
+            point = cut(point, 160):gsub("^%s+", ""):gsub("%s+$", "")
             if point ~= "" and #points < FRJ_BLOCKS[block] then points[#points + 1] = point end
           end
           per(cur.edits, boss)[block] = { version = version, lines = points }

@@ -608,5 +608,43 @@ do
   check(l and l[1].places["bd:del lynar songwood"] and l[1].places["bd:del lynar songwood"].sheet == 2, "ParseFRJ : clé de boss avec espaces et « : »")
 end
 
+-- ParseFRJ : les limites du site sont en caractères, pas en octets (relecture finale, F3) : un nom de position de 24 caractères
+-- accentués et un point de tactique de 160 caractères accentués arrivent entiers ; au-delà, la coupe ne tombe jamais au milieu
+-- d'une lettre (aucun octet UTF-8 invalide ne part au chat par « Annoncer »).
+do
+  local function valid(s)
+    local i, n = 1, #s
+    while i <= n do
+      local c = s:byte(i)
+      local len = c < 0x80 and 1 or (c >= 0xC2 and c < 0xE0) and 2 or (c >= 0xE0 and c < 0xF0) and 3 or (c >= 0xF0 and c < 0xF5) and 4 or nil
+      if not len or i + len - 1 > n then return false end
+      for k = i + 1, i + len - 1 do local b = s:byte(k) if b < 0x80 or b >= 0xC0 then return false end end
+      i = i + len
+    end
+    return true
+  end
+  local function chars(s) local _, n = s:gsub("[^\128-\191]", "") return n end
+  local name24 = "Mêlée côté entrée gauche"
+  check(chars(name24) == 24 and #name24 > 24, "F3 : le nom d'essai fait 24 caractères et plus de 24 octets")
+  local point160 = ("é"):rep(160)
+  local point159a = ("a"):rep(159) .. "é" -- 160 caractères, 161 octets : la coupe à 160 octets tombait au milieu du « é »
+  local point161 = ("é"):rep(161)
+  local group48 = ("é"):rep(48) -- nom de groupe : 48 caractères au plus sur le site
+  local l = F.ParseFRJ(table.concat({ "FRJ;1;g1;100;" .. group48, "P;r1;1;ony:onyxia;5", "Q;r1;1;1;m;250;400;" .. name24 .. ";Gorrak",
+    "Q;r1;1;2;m;250;400;" .. name24 .. "x;Greta", "E;ony:onyxia;tank;7;" .. point160 .. "|" .. point159a .. "|" .. point161, "END;4" }, "\n"))
+  local b = l and l[1]
+  local pos = b and b.plans.r1 and b.plans.r1[1] and b.plans.r1[1].positions
+  check(pos and pos[1].name == name24, "F3 : nom de position de 24 caractères accentués lu entier (obtenu « " .. tostring(pos and pos[1].name) .. " »)")
+  check(pos and pos[2].name == name24 and valid(pos[2].name), "F3 : nom de 25 caractères coupé à 24 caractères, UTF-8 valide")
+  local lines = b and b.edits["ony:onyxia"] and b.edits["ony:onyxia"].tank and b.edits["ony:onyxia"].tank.lines or {}
+  check(lines[1] == point160, "F3 : point de 160 caractères accentués lu entier")
+  check(lines[2] == point159a and valid(lines[2] or ""), "F3 : point de 160 caractères (161 octets) lu entier, sans octet coupé")
+  check(lines[3] == point160 and valid(lines[3] or ""), "F3 : point de 161 caractères coupé à 160 caractères, UTF-8 valide")
+  check(b and b.name == group48, "F3 : nom de groupe de 48 caractères accentués lu entier")
+  -- La même position relue dans une retouche du raid (Plans.lua lit ses lignes Q par F.PlanPosition)
+  local q = F.PlanPosition(F.split("Q;1;2;m;250;400;" .. name24 .. ";Gorrak"), 3)
+  check(q and q.name == name24, "F3 : F.PlanPosition (retouche du raid) : nom de 24 caractères accentués entier")
+end
+
 if failures > 0 then os.exit(1) end
 print("format_test : tout est bon" .. (verified > 0 and (" ; signature du site vérifiée (" .. verified .. " groupes de sample.frg)") or ""))

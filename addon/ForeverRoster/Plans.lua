@@ -85,7 +85,7 @@ local function decode(text)
     local f = ns.Format.split(line)
     local n = tonumber(f[2])
     if f[1] == "P" then
-      local boss, version = ns.Format.txt(f[3], 80), tonumber(f[4])
+      local boss, version = ns.Format.cut(f[3], 80), tonumber(f[4])
       if n and boss ~= "" and version then
         last = { n = n, boss = boss, version = version, positions = {} }
         read[n] = last
