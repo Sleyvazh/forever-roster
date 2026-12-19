@@ -33,3 +33,4 @@ export * from "./heals";
 export * from "./tavern";
 export * from "./bets";
 export * from "./pool";
+export * from "./journal";

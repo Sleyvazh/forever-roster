@@ -37,6 +37,7 @@ HealsUI.lua
 Strat.lua
 StratUI.lua
 Bis.lua
+JournalData.lua
 Hooks.lua
 Test.lua
 Guild.lua
