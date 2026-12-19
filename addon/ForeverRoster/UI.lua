@@ -40,6 +40,7 @@ local TABS = {
   { key = "compo", label = N("Compo"), icon = "Interface\\Icons\\Ability_Warrior_RallyingCry", sub = true },
   { key = "soins", label = N("Soins"), icon = "Interface\\Icons\\Spell_Holy_FlashHeal", sub = true }, -- plan des soins (1.8.0)
   { key = "strat", label = N("Strat"), icon = "Interface\\Icons\\INV_Misc_Note_01", sub = true }, -- notes de strat (1.9.0)
+  { key = "journal", label = N("Journal"), icon = "Interface\\Icons\\INV_Misc_Book_07" }, -- Journal de raid (1.12.0, JournalUI.lua)
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
   { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
   { key = "taverne", label = N("Taverne"), icon = "Interface\\Icons\\INV_Misc_Dice_02" }, -- death roll et jetons (1.10.0)
@@ -678,6 +679,8 @@ refreshers.options = function(p)
   if ns.HealsUI then ns.HealsUI.FillOptions(rows) end
   -- Notes de strat (1.9.0) : le cadre « Strat », son contenu et son apparence
   if ns.StratUI then ns.StratUI.FillOptions(rows) end
+  -- Journal de raid (1.12.0) : ouverture en entrant dans un raid
+  if ns.JournalUI then ns.JournalUI.FillOptions(rows) end
   -- Taverne (1.10.0) : défis reçus, spectateur, sons, clic droit par l'ancienne méthode
   if ns.TavernUI then ns.TavernUI.FillOptions(rows) end
   rows.Done()
@@ -800,6 +803,11 @@ end
 refreshers.strat = function(p)
   if ns.StratUI then ns.StratUI.RefreshTab(p) end
 end
+-- Onglet « Journal » (1.12.0, JournalUI.lua) : rien n'est créé avant la première ouverture de l'onglet
+local function buildJournal() end
+refreshers.journal = function(p)
+  if ns.JournalUI then ns.JournalUI.Refresh(p) end
+end
 -- Onglet « Taverne » (1.10.0, TavernUI.lua) : mes jetons, défier, derniers duels, carnet de l'or, classement, envoi au site
 local function buildTaverne(p)
   pageHint(p, L["Death roll entre joueurs. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin."])
@@ -808,7 +816,7 @@ end
 refreshers.taverne = function(p)
   if ns.TavernUI then ns.TavernUI.RefreshTab(p) end
 end
-local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins, strat = buildStrat,
+local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins, strat = buildStrat, journal = buildJournal,
   patrons = buildPatrons, options = buildOptions, bis = buildBis, taverne = buildTaverne }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
@@ -971,6 +979,12 @@ function U.RefreshStrat()
   if not main or not main:IsShown() or ForeverRosterDB.tab ~= "strat" or not pages.strat then return end -- nolocale
   ns.safe(N("affichage"), refreshers.strat, pages.strat)
 end
+-- Journal de raid : données changées, rencontre finie : l'onglet « Journal » se redessine s'il est affiché
+function U.RefreshJournal()
+  if not main or not main:IsShown() or ForeverRosterDB.tab ~= "journal" or not pages.journal then return end -- nolocale
+  ns.safe(N("affichage"), refreshers.journal, pages.journal)
+end
+function U.IsOpen() return main ~= nil and main:IsShown() or false end
 -- Taverne : duel fini, registre, carnet, données du site : l'onglet « Taverne » se redessine s'il est affiché
 function U.RefreshTaverne()
   if not main or not main:IsShown() or ForeverRosterDB.tab ~= "taverne" or not pages.taverne then return end -- nolocale

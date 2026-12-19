@@ -39,6 +39,7 @@ StratUI.lua
 Bis.lua
 JournalData.lua
 Journal.lua
+JournalUI.lua
 Hooks.lua
 Test.lua
 Guild.lua

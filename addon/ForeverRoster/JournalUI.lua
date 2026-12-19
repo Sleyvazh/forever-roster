@@ -1,0 +1,538 @@
+-- Journal de raid (1.12.0), l'écran : l'onglet « Journal » de la fenêtre. En haut le choix du raid et « N boss tués sur M » ;
+-- à gauche « Carte du raid » puis les boss dans l'ordre du run (coche : tué, « prochain ») ; à droite la page du boss, avec
+-- ses trois volets Tactique, Plan et Butin. Le volet Butin dit ce qui est tombé ce soir (et à qui) puis ce que le boss peut
+-- donner. Les volets Tactique, Plan et la Carte ne montrent qu'un texte d'attente : chacun est une fonction de JU.Panes
+-- (fn(v, m) → hauteur) qu'une tâche suivante remplace sans toucher au reste. Rien n'est créé avant la première ouverture
+-- de l'onglet ; aucun redessin pendant une rencontre (reporté à sa fin). Aucune logique de données ici : tout vient de Journal.lua.
+local _, ns = ...
+local L, N = ns.L, ns.N
+local JU = {}
+ns.JournalUI = JU
+local J, K = ns.Journal, ns.Kit
+local C, INK = K.C, K.INK
+local LABEL = N("Journal")
+local GOLDC, INKC = { C.gold[1], C.gold[2], C.gold[3] }, { C.ink[1], C.ink[2], C.ink[3] }
+local GREENC, WARNC, BLUEC, DEADC = { 0.31, 0.83, 0.37 }, { 0.94, 0.71, 0.24 }, { 0.44, 0.72, 1 }, { 0.62, 0.71, 0.64 }
+local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
+local LIST_W, ROW_H = 166, 27 -- colonne des boss (largeur de la maquette), hauteur d'une ligne
+local SUBTABS = { { "tactic", N("Tactique") }, { "plan", N("Plan") }, { "loot", N("Butin") } }
+
+local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du raid ; tab : dernier volet d'un boss
+local view -- le dessin, créé à la première ouverture
+local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
+local entered -- raid où l'ouverture automatique a déjà eu lieu (une fois par entrée)
+
+--------------------------------------------------------------------------------------------------------------------
+-- Choix du raid et du boss
+--------------------------------------------------------------------------------------------------------------------
+local function firstBoss(raidKey)
+  local raid = J.Raid(raidKey)
+  return raid and raid.bosses and raid.bosses[1] and raid.bosses[1].key or nil
+end
+local function validRaid(key) return key and J.Raid(key) and key or nil end
+
+-- Le boss ciblé, s'il est de ce raid
+local function targetBoss(raidKey)
+  if not (UnitExists and UnitName and UnitExists("target")) then return nil end
+  local ok, name = pcall(UnitName, "target")
+  if not ok or ns.secret(name) or type(name) ~= "string" then return nil end
+  return J.Match(raidKey, nil, name)
+end
+
+-- Raid d'ici (sinon le dernier consulté, sinon le premier) et son boss : la rencontre en cours, le boss ciblé, sinon le
+-- prochain à tuer. Rend la clé du raid et celle du boss.
+function JU.Select()
+  local here = J.Here()
+  local raidKey = validRaid(here) or validRaid(ForeverRosterDB.journalLast) or (J.Raids()[1] and J.Raids()[1].key)
+  if not raidKey then return nil end
+  local boss
+  if here == raidKey then boss = enc or targetBoss(raidKey) end
+  boss = boss or J.Next(raidKey) or firstBoss(raidKey)
+  sel.raid, sel.boss = raidKey, boss
+  ForeverRosterDB.journalLast = raidKey
+  return raidKey, boss
+end
+
+-- Ouvre le Journal sur un raid, un boss et un volet (tab : "tactic", "plan", "loot" ou "map" ; « map » : la carte du raid)
+function JU.Open(raidKey, bossKey, tab)
+  if not validRaid(raidKey) then JU.Select() else
+    sel.raid = raidKey
+    ForeverRosterDB.journalLast = raidKey
+    if tab == "map" then sel.boss = nil
+    else
+      sel.boss = (bossKey and J.Boss(raidKey, bossKey)) and bossKey or J.Next(raidKey) or firstBoss(raidKey)
+      if tab == "tactic" or tab == "plan" or tab == "loot" then sel.tab = tab end
+    end
+  end
+  ns.UI.Show("journal")
+end
+
+local function pickRaid(raidKey)
+  if raidKey == sel.raid then return end
+  sel.raid, sel.boss = raidKey, J.Next(raidKey) or firstBoss(raidKey)
+  ForeverRosterDB.journalLast = raidKey
+  ns.UI.Refresh()
+end
+local function pickBoss(bossKey)
+  sel.boss = bossKey
+  ns.UI.Refresh()
+end
+local function pickTab(tab)
+  sel.tab = tab
+  ns.UI.Refresh()
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Modèle (données seules, testables) : ce que l'écran affiche
+--------------------------------------------------------------------------------------------------------------------
+local function tries(n) return n == 1 and L("%d essai", n) or L("%d essais", n) end
+local function progressText(killed, total, tonight)
+  local s = killed <= 1 and L("%d boss tué sur %d", killed, total) or L("%d boss tués sur %d", killed, total)
+  return tonight and (s .. " " .. L["ce soir"]) or s
+end
+-- Un kill repris du verrou du jeu n'a pas d'heure (lu directement : Journal.lua ne l'expose pas)
+local function syncedKill(raidKey, bossKey)
+  local r = ns.charDB().journalRun
+  r = r and r[raidKey]
+  return r and r.synced and r.synced[bossKey] or false
+end
+
+-- Détail d'un objet noté, dans la langue de l'interface (« 3 voix », « jet 54 » ; le reste tel quel)
+local function detailText(detail) return ns.Raid and ns.Raid.DetailText and ns.Raid.DetailText(detail) or ns.text(detail) end
+local function isMsOs(detail)
+  local d = ns.text(detail)
+  return d:match("^[MO]S$") ~= nil or d:match("^[MO]S[^%w]") ~= nil
+end
+local function responseLabel(key)
+  local r = ns.Raid and ns.Raid.RESPONSES and ns.Raid.RESPONSES[key]
+  return r and L[r] or key
+end
+-- Même texte que la ligne de butin du bilan sur le site (RaidLog.tsx) : méthode · réponse · détail
+local function methodText(e)
+  local method = ns.text(e.method)
+  if method == "" then return nil end
+  local detail = ns.text(e.detail)
+  local label = method == "council" and L["conseil"] or method == "sr" and L["soft reserve"] or method == "ml" and L["maître du butin"]
+    or (isMsOs(detail) and L["jet"] or L["jet libre"])
+  local resp = ns.text(e.response)
+  return label .. (resp ~= "" and (" · " .. responseLabel(resp)) or "") .. (detail ~= "" and (" · " .. detailText(detail)) or "")
+end
+local function wantText(e)
+  if ns.text(e.method) == "roll" and isMsOs(e.detail) then return L("jet %s", ns.text(e.detail)) end
+  return methodText(e)
+end
+-- Pastille d'un objet tombé : méthode, ou « à remettre à X », « en attente »
+local function dropTag(e)
+  if e.state == "hand" then
+    local base = e.want and e.want ~= "" and L("à remettre à %s", e.want) or L["à remettre"]
+    local w = wantText(e)
+    return base .. (w and (" · " .. w) or ""), true
+  elseif e.state == "wait" then
+    return L["en attente"], true
+  end
+  return methodText(e), false
+end
+
+function JU.Model()
+  local raid = validRaid(sel.raid) and J.Raid(sel.raid)
+  if not raid then return nil end
+  local killed, total, tonight = J.Progress(raid.key)
+  local m = { raid = raid, key = raid.key, raidLabel = raid.name, bossKey = sel.boss, tab = sel.boss and sel.tab or "map",
+    progress = progressText(killed, total, tonight), bosses = {}, next = J.Next(raid.key) }
+  for i, b in ipairs(raid.bosses or {}) do
+    m.bosses[i] = { key = b.key, name = b.name, n = i, killed = J.Killed(raid.key, b.key) and true or false, next = b.key == m.next }
+  end
+  local boss = sel.boss and J.Boss(raid.key, sel.boss)
+  if not boss then
+    m.bossKey, m.tab = nil, "map"
+    m.title, m.subtitle = raid.name, L("%d boss", #m.bosses)
+    return m
+  end
+  m.boss = boss
+  m.title = boss.name
+  local at, n = J.Killed(raid.key, boss.key), J.Tries(raid.key, boss.key)
+  if at then
+    m.subtitle = (syncedKill(raid.key, boss.key) and L["tué, heure inconnue"] or L("tué à %s", date("%H:%M", at))) .. (n > 0 and (" · " .. tries(n)) or "")
+  else
+    m.subtitle = n > 0 and tries(n) or L["pas encore tué"]
+  end
+  if m.tab == "loot" then
+    local drops = J.Dropped(raid.key, boss.key)
+    if drops then
+      m.dropped = {}
+      for i, e in ipairs(drops) do
+        local tag, warn = dropTag(e)
+        m.dropped[i] = { id = e.id, who = e.who, tag = tag, warn = warn, hand = e.state == "hand" and e.want or nil }
+      end
+    end
+    m.possible, m.showChances = J.Possible(raid.key, boss.key) or {}, false
+    for _, e in ipairs(m.possible) do
+      if e.kills then m.showChances, m.kills = true, e.kills end
+    end
+  end
+  return m
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Dessin
+--------------------------------------------------------------------------------------------------------------------
+local function fs(parent, font)
+  local f = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+  f:SetJustifyH("LEFT")
+  return f
+end
+local function color(f, c) f:SetTextColor(c[1], c[2], c[3]) end
+local function width(f, fallback)
+  local w = f and f.GetWidth and f:GetWidth()
+  return (type(w) == "number" and w > 60) and w or fallback
+end
+
+-- Pastille (méthode, BiS, déjà porté) : contour et texte de la même couleur
+local function newPill(parent)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetHeight(18)
+  p.edges = K.edges(p, C.line2)
+  p.text = fs(p, "GameFontHighlightSmall")
+  p.text:SetPoint("CENTER", 0, 0)
+  function p:Set(text, c)
+    self.text:SetText(text)
+    color(self.text, c)
+    K.recolor(self.edges, c)
+    local w = self.text.GetStringWidth and self.text:GetStringWidth()
+    self:SetWidth(math.max(28, (type(w) == "number" and w or 70) + 16))
+    self:Show()
+  end
+  return p
+end
+
+-- Ligne de la page : un objet (lien, infobulle au survol) et, selon le volet, receveur et pastille ou pastilles et chances
+local function newRow(body)
+  local r = CreateFrame("Frame", nil, body)
+  K.itemTips(r)
+  r.rule = r:CreateTexture(nil, "BACKGROUND")
+  r.rule:SetPoint("BOTTOMLEFT") r.rule:SetPoint("BOTTOMRIGHT") r.rule:SetHeight(1)
+  K.solid(r.rule, C.line, 0.7)
+  r.item = fs(r)
+  r.who = fs(r)
+  r.who:SetJustifyH("RIGHT")
+  r.num = fs(r)
+  r.num:SetJustifyH("RIGHT")
+  r.barBg = r:CreateTexture(nil, "ARTWORK") r.barBg:SetSize(54, 5) K.solid(r.barBg, C.panel2)
+  r.fill = r:CreateTexture(nil, "OVERLAY") r.fill:SetHeight(5) K.solid(r.fill, C.gold)
+  r.tag = newPill(r)
+  r.flags = { newPill(r), newPill(r) }
+  return r
+end
+local function taken(pool, make)
+  pool.used = (pool.used or 0) + 1
+  local x = pool[pool.used]
+  if not x then x = make() pool[pool.used] = x end
+  x:Show()
+  return x
+end
+local function releasePool(pool) for i = 1, #pool do pool[i]:Hide() end pool.used = 0 end
+local function resetRow(r)
+  r.who:Hide() r.num:Hide() r.barBg:Hide() r.fill:Hide() r.tag:Hide()
+  for _, f in ipairs(r.flags) do f:Hide() f:ClearAllPoints() end
+  r.item:ClearAllPoints() r.who:ClearAllPoints() r.num:ClearAllPoints() r.barBg:ClearAllPoints() r.fill:ClearAllPoints() r.tag:ClearAllPoints()
+  r.item:SetPoint("LEFT", 0, 0)
+end
+
+-- Couleur de classe d'un joueur du raid (rien de connu : texte clair)
+local function classOf(name)
+  local short = ns.Group.First(name)
+  for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
+    local n, _, _, _, _, file = GetRaidRosterInfo(i)
+    if n and not ns.secret(n) and ns.Group.First(n) == short then return file end
+  end
+  if UnitClass then
+    local ok, _, file = pcall(UnitClass, name)
+    if ok and not ns.secret(file) and type(file) == "string" then return file end
+  end
+end
+
+local function build(p)
+  local v = { page = p, pool = { rows = {}, texts = {}, lines = {} }, rows = {}, segs = {} }
+  view = v
+  -- En haut : le raid (menu) et la progression
+  v.pick = K.button(p, "", 200, function(self)
+    local items = {}
+    for _, raid in ipairs(J.Raids()) do
+      items[#items + 1] = { label = raid.name, color = GOLDC, selected = raid.key == sel.raid, onClick = function() pickRaid(raid.key) end }
+    end
+    K.choices(self, items)
+  end)
+  v.pick:SetPoint("TOPLEFT", 0, -4)
+  v.progress = fs(p)
+  v.progress:SetPoint("LEFT", v.pick, "RIGHT", 12, 0)
+  -- Colonne des boss
+  local col = CreateFrame("Frame", nil, p)
+  col:SetPoint("TOPLEFT", 0, -40) col:SetPoint("BOTTOMLEFT", 0, 0) col:SetWidth(LIST_W)
+  col.bg = col:CreateTexture(nil, "BACKGROUND") col.bg:SetAllPoints() K.solid(col.bg, C.bg, 0.6)
+  K.edges(col, C.line)
+  v.col = col
+  -- Page du boss : titre, sous-titre, volets, contenu défilant
+  local pane = CreateFrame("Frame", nil, p)
+  pane:SetPoint("TOPLEFT", LIST_W + 10, -40) pane:SetPoint("BOTTOMRIGHT", 0, 0)
+  v.pane = pane
+  v.title = fs(pane, "GameFontNormalLarge")
+  K.titleFont(v.title, 18)
+  v.title:SetPoint("TOPLEFT", 0, 0)
+  v.sub = fs(pane)
+  v.sub:SetPoint("LEFT", v.title, "RIGHT", 12, -2) v.sub:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+  if v.sub.SetWordWrap then v.sub:SetWordWrap(false) end
+  for i, t in ipairs(SUBTABS) do
+    local b = CreateFrame("Button", nil, pane)
+    b:SetSize(86, 26)
+    b:SetPoint("TOPLEFT", (i - 1) * 86, -30)
+    b.text = fs(b) b.text:SetPoint("CENTER", 0, 0)
+    b.under = b:CreateTexture(nil, "OVERLAY") b.under:SetPoint("BOTTOMLEFT") b.under:SetPoint("BOTTOMRIGHT") b.under:SetHeight(2)
+    K.solid(b.under, C.gold)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() K.solid(hl, C.panel2, 0.6)
+    b:SetScript("OnClick", function() pickTab(t[1]) end)
+    v.segs[i] = b
+  end
+  v.segRule = pane:CreateTexture(nil, "BORDER")
+  v.segRule:SetPoint("TOPLEFT", 0, -57) v.segRule:SetPoint("TOPRIGHT", 0, -57) v.segRule:SetHeight(1)
+  K.solid(v.segRule, C.line)
+  local sf, bar = K.scrollFrame(pane)
+  sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, 0)
+  v.sf = sf
+  v.body = CreateFrame("Frame", nil, sf)
+  v.body:SetSize(400, 10)
+  sf:SetScrollChild(v.body)
+  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if p:IsVisible() and not inEnc then JU.Refresh(p) end end) end
+
+  -- Outils des volets : texte posé, titre de section, ligne
+  function v.text(s, x, y, w, c)
+    local t = taken(v.pool.texts, function() return fs(v.body) end)
+    t:ClearAllPoints() t:SetPoint("TOPLEFT", x, -y) t:SetWidth(w)
+    t:SetText(s)
+    color(t, c or INKC)
+    local h = t.GetStringHeight and t:GetStringHeight()
+    return type(h) == "number" and h or 14
+  end
+  function v.section(title, note, y)
+    local t = taken(v.pool.texts, function() return fs(v.body) end)
+    t:ClearAllPoints() t:SetPoint("TOPLEFT", 0, -(y + 8)) t:SetWidth(v.width)
+    t:SetText(title)
+    color(t, GOLDC)
+    if note then
+      local n = taken(v.pool.texts, function() return fs(v.body) end)
+      n:ClearAllPoints() n:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -(y + 8)) n:SetWidth(v.width * 0.6) n:SetJustifyH("RIGHT")
+      n:SetText(note)
+      color(n, INKC)
+    end
+    local l = taken(v.pool.lines, function()
+      local x = v.body:CreateTexture(nil, "BORDER")
+      K.solid(x, C.frame)
+      return x
+    end)
+    l:ClearAllPoints() l:SetPoint("TOPLEFT", 0, -(y + 26)) l:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -(y + 26)) l:SetHeight(1)
+    return y + 30
+  end
+  function v.row(y, h)
+    local r = taken(v.pool.rows, function() return newRow(v.body) end)
+    resetRow(r)
+    r:ClearAllPoints() r:SetPoint("TOPLEFT", 0, -y) r:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -y) r:SetHeight(h)
+    return r
+  end
+  return v
+end
+
+local function bossRow(v, i)
+  local b = v.rows[i]
+  if b then return b end
+  b = CreateFrame("Button", nil, v.col)
+  b:SetHeight(ROW_H)
+  b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints() K.solid(b.bg, C.panel2)
+  b.bar = b:CreateTexture(nil, "BORDER") b.bar:SetPoint("TOPLEFT") b.bar:SetPoint("BOTTOMLEFT") b.bar:SetWidth(3) K.solid(b.bar, C.gold)
+  b.mark = K.diamond(b, 7, C.gold) b.mark:SetPoint("LEFT", 10, 0)
+  b.num = fs(b) b.num:SetPoint("LEFT", 6, 0) b.num:SetWidth(16) b.num:SetJustifyH("RIGHT")
+  b.name = fs(b)
+  b.tail = fs(b, "GameFontHighlightSmall") b.tail:SetPoint("RIGHT", -6, 0)
+  b.check = b:CreateTexture(nil, "ARTWORK") b.check:SetSize(14, 14) b.check:SetPoint("RIGHT", -6, 0)
+  b.check:SetTexture("Interface\\RAIDFRAME\\ReadyCheck-Ready")
+  b.rule = b:CreateTexture(nil, "BORDER") b.rule:SetPoint("BOTTOMLEFT") b.rule:SetPoint("BOTTOMRIGHT") b.rule:SetHeight(1) K.solid(b.rule, C.line)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() K.solid(hl, C.panel2, 0.6)
+  v.rows[i] = b
+  return b
+end
+
+local function drawList(v, m)
+  local y = 1
+  local function place(b)
+    b:ClearAllPoints() b:SetPoint("TOPLEFT", 1, -y) b:SetPoint("TOPRIGHT", -1, -y)
+    b:Show()
+    y = y + ROW_H
+  end
+  -- Carte du raid
+  local mapRow = bossRow(v, 1)
+  local onMap = m.bossKey == nil
+  mapRow.num:SetText("") mapRow.tail:SetText("") mapRow.check:Hide() mapRow.mark:Show() mapRow.rule:Show()
+  mapRow.name:ClearAllPoints() mapRow.name:SetPoint("LEFT", 24, 0) mapRow.name:SetPoint("RIGHT", -6, 0)
+  mapRow.name:SetText(L["Carte du raid"]) color(mapRow.name, GOLDC)
+  if onMap then mapRow.bg:Show() mapRow.bar:Show() else mapRow.bg:Hide() mapRow.bar:Hide() end
+  mapRow:SetScript("OnClick", function() pickBoss(nil) end)
+  place(mapRow)
+  for i, bs in ipairs(m.bosses) do
+    local b = bossRow(v, i + 1)
+    b.mark:Hide() b.rule:Hide()
+    b.num:SetText(tostring(bs.n)) color(b.num, GOLDC)
+    b.name:ClearAllPoints() b.name:SetPoint("LEFT", 30, 0)
+    b.name:SetPoint("RIGHT", bs.next and b.tail or b, bs.next and "LEFT" or "RIGHT", bs.next and -4 or -24, 0)
+    b.name:SetText(bs.name) color(b.name, bs.killed and DEADC or INKC)
+    if bs.killed then b.check:Show() else b.check:Hide() end
+    if bs.next then b.tail:SetText(L["prochain"]) color(b.tail, BLUEC) else b.tail:SetText("") end
+    if bs.key == m.bossKey then b.bg:Show() b.bar:Show() else b.bg:Hide() b.bar:Hide() end
+    b:SetScript("OnClick", function() pickBoss(bs.key) end)
+    place(b)
+  end
+  for i = #m.bosses + 2, #v.rows do v.rows[i]:Hide() end
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Volets : fn(v, m) → hauteur du contenu. Tactique, Plan et Carte attendent leur tâche (8, 14, 18).
+--------------------------------------------------------------------------------------------------------------------
+JU.Panes = {}
+local function waiting(text) return function(v) return v.text(text(), 0, 6, v.width, INKC) + 12 end end
+JU.Panes.tactic = waiting(function() return L["Pas encore de tactique pour ce boss"] end)
+JU.Panes.plan = waiting(function() return L["Pas de plan pour ce boss"] end)
+JU.Panes.map = waiting(function() return L["Pas de carte pour ce raid"] end)
+
+-- Butin : ce qui est tombé ce soir et à qui, puis ce que le boss peut donner
+function JU.Panes.loot(v, m)
+  local y = 0
+  if m.dropped then
+    y = v.section(L("Tombé ce soir · %d", #m.dropped), nil, y)
+    for _, e in ipairs(m.dropped) do
+      local r = v.row(y, 26)
+      r.item:SetText(ns.Group.displayLink(e.id))
+      local cls = classOf(e.who)
+      r.who:SetText(cls and K.colored(cls, e.who) or e.who) r.who:Show()
+      if e.tag then
+        r.tag:Set(e.tag, e.warn and WARNC or INKC)
+        r.tag:SetPoint("RIGHT", 0, 0)
+        r.who:SetPoint("RIGHT", r.tag, "LEFT", -8, 0)
+      else
+        r.who:SetPoint("RIGHT", 0, 0)
+      end
+      r.item:SetPoint("RIGHT", r.who, "LEFT", -8, 0)
+      y = y + 26
+    end
+  else
+    y = v.section(L["Pas de relevé pour ce raid"], nil, y)
+  end
+  y = v.section(L("Peut tomber · %d", #m.possible), m.showChances and L("vu sur %d kills des guildes du site", m.kills) or nil, y)
+  for _, e in ipairs(m.possible) do
+    local r = v.row(y, 23)
+    r.item:SetText(ns.Group.displayLink(e.id))
+    local prev = r.item
+    local k = 0
+    if e.bis then k = k + 1 r.flags[k]:Set(L["BiS"], GOLDC) r.flags[k]:SetPoint("LEFT", prev, "RIGHT", 8, 0) prev = r.flags[k] end
+    if e.worn then k = k + 1 r.flags[k]:Set(L["déjà porté"], GREENC) r.flags[k]:SetPoint("LEFT", prev, "RIGHT", 8, 0) prev = r.flags[k] end
+    if e.n and e.kills then
+      r.barBg:SetPoint("RIGHT", 0, 0) r.barBg:Show()
+      local share = e.kills > 0 and math.min(1, e.n / e.kills) or 0
+      if share > 0 then r.fill:SetPoint("LEFT", r.barBg, "LEFT", 0, 0) r.fill:SetWidth(math.max(2, 54 * share)) r.fill:Show() end
+      r.num:SetPoint("RIGHT", r.barBg, "LEFT", -8, 0) r.num:SetWidth(60)
+      r.num:SetText(e.n .. " / " .. e.kills) color(r.num, INKC) r.num:Show()
+    end
+    y = y + 23
+  end
+  if not m.showChances then
+    y = y + v.text(L["Moins de 10 kills connus du site : la liste seule, sans chiffres."], 0, y + 8, v.width, INKC) + 14
+  end
+  return y
+end
+
+local function draw(v, m)
+  draws = draws + 1
+  local raid = m.raid
+  v.pick:SetText(raid.name .. ARROW)
+  v.progress:SetText(m.progress) color(v.progress, INKC)
+  drawList(v, m)
+  v.title:SetText(m.title)
+  v.sub:SetText(m.subtitle) color(v.sub, INKC)
+  for i, t in ipairs(SUBTABS) do
+    local b = v.segs[i]
+    if m.bossKey then
+      b:Show()
+      local on = m.tab == t[1]
+      b.text:SetText(L[t[2]]) color(b.text, on and GOLDC or INKC)
+      if on then b.under:Show() else b.under:Hide() end
+    else
+      b:Hide()
+    end
+  end
+  if m.bossKey then v.segRule:Show() else v.segRule:Hide() end
+  -- Contenu : le volet choisi (ou la carte)
+  releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
+  local sw = width(v.sf, 400)
+  v.width = sw - 4
+  v.body:SetWidth(v.width)
+  local pane = JU.Panes[m.tab]
+  local h = pane and pane(v, m) or 0
+  v.body:SetHeight(math.max(10, h + 10))
+end
+
+function JU.Refresh(p)
+  if inEnc then dirty = true return end
+  if not validRaid(sel.raid) then JU.Select() end
+  if not validRaid(sel.raid) then return end
+  local v = view or build(p)
+  local m = JU.Model()
+  if m then draw(v, m) end
+end
+function JU.IsBuilt() return view ~= nil end
+function JU.Draws() return draws end
+
+-- Données du Journal changées (kill, essai, remise à zéro, données reçues) : l'écran se redessine s'il est affiché
+J.OnChange(function()
+  if not view then return end
+  if inEnc then dirty = true return end
+  if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+end)
+
+--------------------------------------------------------------------------------------------------------------------
+-- Rencontre : l'écran se tait pendant le combat ; ouverture automatique en entrant dans un raid
+--------------------------------------------------------------------------------------------------------------------
+ns.on("ENCOUNTER_START", function(id, name)
+  ns.safe(LABEL, function()
+    inEnc = true
+    local raidKey = J.Here()
+    enc = raidKey and J.Match(raidKey, id, name) or nil
+  end)
+end)
+ns.on("ENCOUNTER_END", function()
+  ns.safe(LABEL, function()
+    inEnc, enc = false, nil
+    if dirty then
+      dirty = false
+      if ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+    end
+  end)
+end)
+
+-- Entrée dans un des trois raids : le Journal s'ouvre sur le raid et le prochain boss, hors combat, une fois par entrée
+-- (pas au /reload) ; Options : « Ouvrir le Journal en entrant dans un raid »
+ns.on("PLAYER_ENTERING_WORLD", function(_, isReloadingUi)
+  ns.safe(LABEL, function()
+    local raidKey = J.Here()
+    if not raidKey then entered = nil return end
+    if entered == raidKey then return end
+    if isReloadingUi == true then entered = raidKey return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    entered = raidKey
+    if ForeverRosterDB.journalAutoOpen == false then return end
+    local r, b = JU.Select()
+    if r then JU.Open(r, b) end
+  end)
+end)
+
+function JU.FillOptions(rows)
+  local on = ForeverRosterDB.journalAutoOpen ~= false
+  rows.Header(L["Journal"])
+  rows.Add(L["Ouvrir le Journal en entrant dans un raid"] .. "\n" .. INK .. L["(les trois raids du Journal ; jamais en combat)"] .. "|r",
+    { ns.UI.switch(on, function() if on then ForeverRosterDB.journalAutoOpen = false else ForeverRosterDB.journalAutoOpen = nil end ns.UI.Refresh() end) })
+end
