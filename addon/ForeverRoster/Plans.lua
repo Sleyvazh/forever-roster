@@ -161,6 +161,26 @@ end
 --------------------------------------------------------------------------------------------------------------------
 -- Retouche (chef et assistants) : les joueurs d'une position
 --------------------------------------------------------------------------------------------------------------------
+-- Position (marqueur) de chaque joueur d'un plan : { [prénom] = "1,3" }, pour compter les changements
+local function places(plan)
+  local out = {}
+  for _, pos in ipairs(plan and plan.positions or {}) do
+    for _, x in ipairs(pos.names) do local k = first(x) out[k] = (out[k] and (out[k] .. ",") or "") .. pos.marker end
+  end
+  return out
+end
+local function differences(a, b)
+  local x, y, count = places(a), places(b), 0
+  for k, v in pairs(x) do if y[k] ~= v then count = count + 1 end end
+  for k in pairs(y) do if x[k] == nil then count = count + 1 end end
+  return count
+end
+-- La copie de travail du plan n ne diffère plus du plan reçu (déplacement sur place, aller-retour, croix sur un absent) : elle
+-- est retirée, pour que le volet montre de nouveau le plan reçu (et une retouche qui arrive ensuite)
+local function prune(n)
+  local w = D.Session().work
+  if w and w.docs[n] and differences(w.original[n], w.docs[n]) == 0 then w.docs[n], w.original[n] = nil, nil end
+end
 -- Copie de travail du plan n (nil sans droit ni plan)
 local function edit(n)
   if not D.CanEdit() then return nil end
@@ -195,6 +215,7 @@ function P.Move(n, name, marker)
   if not already and #to.names >= MAX_NAMES then return false end
   for _, pos in ipairs(plan.positions) do if pos ~= to then dropFrom(pos, name) end end
   if not already then to.names[#to.names + 1] = name end
+  prune(n)
   D.Changed()
   return true
 end
@@ -204,22 +225,9 @@ function P.Remove(n, name)
   if not plan then return false end
   local removed = false
   for _, pos in ipairs(plan.positions) do if dropFrom(pos, name) then removed = true end end
+  prune(n)
   if removed then D.Changed() end
   return removed
-end
--- Position (marqueur) de chaque joueur d'un plan : { [prénom] = "1,3" }, pour compter les changements
-local function places(plan)
-  local out = {}
-  for _, pos in ipairs(plan and plan.positions or {}) do
-    for _, x in ipairs(pos.names) do local k = first(x) out[k] = (out[k] and (out[k] .. ",") or "") .. pos.marker end
-  end
-  return out
-end
-local function differences(a, b)
-  local x, y, count = places(a), places(b), 0
-  for k, v in pairs(x) do if y[k] ~= v then count = count + 1 end end
-  for k in pairs(y) do if x[k] == nil then count = count + 1 end end
-  return count
 end
 -- Nombre de joueurs dont la position a changé, dans les plans retouchés pas encore envoyés
 function P.Pending()

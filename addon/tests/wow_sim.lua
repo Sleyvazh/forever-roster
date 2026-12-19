@@ -7389,6 +7389,54 @@ local function journalReview()
   ns.charDB().journalRun = nil
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F5. Un déplacement qui ne change rien (sur place, ou aller-retour) ne laisse pas de copie de travail : une retouche reçue
+  -- ensuite se voit dans le volet du chef
+  ------------------------------------------------------------------------------------------------------------------
+  local function holds(pm, marker, who)
+    for _, p in ipairs(pm.positions) do
+      if p.marker == marker then for _, pl in ipairs(p.players) do if pl.name == who then return true end end end
+    end
+    return false
+  end
+  local function receive(move, to)
+    clock = clock + 100
+    local doc = ns.RaidDocs.copy(P.Doc(1))
+    for _, pos in ipairs(doc.positions) do
+      for i = #pos.names, 1, -1 do if pos.names[i] == move then table.remove(pos.names, i) end end
+      if pos.marker == to then pos.names[#pos.names + 1] = move end
+    end
+    for _, msg in ipairs(P.Pack(R8, clock, { [1] = doc })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  end
+  for _, how in ipairs({ "sur place", "aller-retour" }) do
+    ForeverRosterDB.planEdits = nil
+    P.ResetSession()
+    site()
+    roster[1][2] = 2
+    plan()
+    click(JP.Button("move"))
+    if how == "sur place" then
+      click(JP.Player("Vex")) click(JP.Row(4)) -- Vex est déjà en position 4
+    else
+      click(JP.Player("Vex")) click(JP.Row(3))
+      eq(P.Pending(), 1, "F5 (" .. how .. ") : Vex déplacé, un changement")
+      click(JP.Player("Vex")) click(JP.Row(4)) -- remis à sa place
+    end
+    click(JP.Button("move"))
+    eq(P.Pending(), 0, "F5 (" .. how .. ") : aucun changement")
+    check(P.Working(1) == nil, "F5 (" .. how .. ") : pas de copie de travail gardée")
+    receive("Pikou", 1)
+    pm = plan()
+    check(holds(pm, 1, "Pikou") and not holds(pm, 4, "Pikou"), "F5 (" .. how .. ") : la retouche reçue ensuite (Pikou en position 1) se voit dans le volet du chef")
+  end
+  -- Croix sur un joueur absent : pas de copie non plus
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  check(not P.Remove(1, "Personne") and P.Working(1) == nil, "F5 : retirer un joueur absent ne crée pas de copie de travail")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil
