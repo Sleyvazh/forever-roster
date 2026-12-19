@@ -452,6 +452,7 @@ Préfixe `FRoster`, champs séparés par « ; », canal du raid (ou du groupe) s
 | `LG;<objet>;<gagnant>;<méthode>;<réponse>;<détail>;<0\|1>` | maître du butin → raid | Suivi du butin (1.11.0) : attribution faite avec l'addon (« Donner », « Garder, à remettre »), notée par chaque relevé comme celle du maître du butin (`R.Award`). Méthode (20 caractères au plus, obligatoire), réponse (20), détail (40) ; dernier champ `1` : objet gardé pour être remis au gagnant (l'objet en attente chez le maître du butin devient « à remettre », pendant les 2 h de la fenêtre d'échange), `0` : attribution ordinaire (jointe à l'objet du gagnant dans les 10 min). Crue seulement du maître du butin du moment (méthode de butin du jeu) ; méthode illisible : du chef de raid ou d'un assistant (en groupe : du chef du groupe). Une attribution reçue ne fait pas du relevé celui du chef. Ses propres messages `LG`, `LM` et `LT` renvoyés par le jeu sont ignorés. Raid d'essai : rien ne part. |
 | `LM;<objet>` | maître du butin → raid | « Pour moi » (1.11.0) : l'objet en attente le plus ancien de ce numéro chez l'expéditeur est à lui (méthode `ml`, détail « pour lui »). Cru comme `LG`. |
 | `LT;<objet>;<donneur>;<receveur>;<n>` | donneur ou receveur → raid, sinon guilde | Échange fini (1.11.0, `TradeWatch.lua`) : `n` exemplaires (1 à 20) passent du donneur au receveur dans chaque relevé (le relevé en cours, sinon le dernier bilan fini depuis moins de 3 h). Envoyé au raid si l'on est en raid, sinon à la guilde (échange après le raid) ; ni l'un ni l'autre : pas envoyé. Cru seulement si l'expéditeur est le donneur ou le receveur, et si les deux sont dans la présence de ce relevé (vus dans le groupe pendant le raid, même partis depuis), par le raid comme par la guilde. Les deux joueurs peuvent l'envoyer : par clé objet + donneur + receveur, les exemplaires déjà déplacés dans les 60 s (par un message ou par mon propre échange) ne le sont pas deux fois. Limite connue : deux vrais échanges identiques (même objet, même donneur, même receveur) dans les 60 s ne comptent qu'une fois ; un officier corrige avec « Changer le receveur ». |
+| `PR`, `PB`, `PQ` | chef ou assistant → raid ; tous (`PQ`) | Plan de salle du Journal (1.12.0) : retouche des joueurs d'une position, plan montré, rattrapage de qui arrive en cours de soirée. Voir « Plan de salle du Journal » sous « Plan des soins ». |
 | `SHV`, `SHQ`, `SHD` | guilde, raid, chuchoté | Partage des données du site entre joueurs (1.6) : voir « Partage entre joueurs (signature du site) ». |
 | `SHW` | guilde | Demande à la connexion « qui a les données du site ? » (1.6.3) : même section. |
 | `SUP`, `SUA`, `RLY` | guilde, chuchoté | Relais des inscriptions faites en jeu (1.6.3) : voir « Relais des inscriptions faites en jeu ». |
@@ -603,6 +604,27 @@ A;<raidId>;<n>;<prénom>;<tanks>;<groupes>;<dissipations>;<d>;<consigne>
   le raid), `NQ;<raid>;<version>` (arrivée en cours de soirée). Mêmes règles que les soins (chef ou assistant, la plus
   récente l'emporte, fiche par fiche, contre la version du site de la ligne `F`) ; sauvegarde `stratEdits`, effacée 12 h
   après l'heure du raid. Bornes : 12 lignes par fiche, 10 persos par ligne, 3 lignes de rappel.
+- Plan de salle du Journal (addon 1.12.0, Plans.lua, même mécanisme commun : RaidDocs.lua) : `PR;<raid>;<version>;<i>;<k>;<morceau>`
+  (k morceaux, 40 au plus, d'un texte de lignes `P;<n>;<clé du boss>;<version>` puis, une par position,
+  `Q;<n>;<marqueur>;<rôle>;<x>;<y>;<nom>;<prénoms,>` : les lignes P et Q du bloc `FRJ` sans le champ du raid ; `<version>` =
+  heure du serveur de jeu à l'envoi), `PB;<raid>;<p|>;<boss>` (plan montré à tout le raid : `p` plan du boss, vide : boss ciblé),
+  `PQ;<raid>;<version>` (arrivée en cours de soirée : le chef, sinon un assistant, renvoie au raid les retouches plus
+  récentes que la version donnée). `<raid>` : les 8 premiers caractères de l'id du raid. Envoi : « Envoyer au raid » de
+  l'onglet **Journal** › **Plan**, chef ou assistant seulement ; pendant un combat de boss, l'envoi attend la fin du combat.
+  Acceptés seulement d'un chef ou d'un assistant, pour le raid en cours ; la retouche la plus récente l'emporte, plan par
+  plan (repéré par la clé du boss, le numéro n'est qu'un ordre), contre la version du site. Sauvegarde `planEdits`,
+  effacée 12 h après l'heure du raid.
+  - **En jeu, seuls les joueurs d'une position changent** : marqueur, nom, rôle et coordonnées viennent toujours du site. Dans
+    une retouche reçue, les positions sont reliées à celles du site par leur marqueur et seuls leurs prénoms sont repris ;
+    une position que la retouche n'a pas garde ses joueurs du site ; un boss sans plan du site est ignoré. Un joueur est dans
+    une seule position à la fois.
+  - **Bornes** : 8 positions par plan (un marqueur une seule fois), 10 joueurs par position, nom de position de 24
+    caractères, prénoms de 40 ; ni `;`, ni `|`, ni `,` dans un champ (remplacés par une espace).
+  - **`PB`** : la lecture existe (même code que `HB` et `NB`), mais en 1.12.0 aucun bouton du volet Plan ne l'envoie ; le
+    plan affiché suit la rencontre, sinon le boss ciblé ou choisi dans le Journal.
+  - **Annonce** : « Annoncer » écrit une ligne par position dans le chat du raid (`{rt1} Tank : Gorrak, Brakka`), sans message
+    d'addon ; elle ne part pas pendant une rencontre. (`Plans.lua` sait aussi chuchoter leur place aux joueurs sans l'addon,
+    `P.Whisper` ; aucun bouton ne l'appelle en 1.12.0.)
 
 ## Lignes M et Z (FRG)
 

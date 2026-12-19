@@ -2,6 +2,26 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.12.0
+
+- **Raid Journal**: a new "Journal" tab for the three raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair). It lists the bosses, with the ones killed since the Wednesday reset and the number of tries. It opens when you enter one of these raids (never in combat; Options › Journal turns that off) and follows the boss you are fighting.
+- **Tactics by role**: a base text for each of the 22 bosses, with your role shown first. The raid leader can announce a summary in the raid chat. 12 of the 22 base tactics are marked "to be confirmed": they were written from guides and not yet checked in game, and officers can correct them.
+- **Tactics edited by the guild**: officers can edit a tactic on the website (raid page › Prep › the boss's sheet › "Tactics"); the guild's version replaces the base text for its members.
+- **Room plan**: prepared on the website ("Plan", next to "Tactics"): up to 8 positions with the raid markers, a name, a role and players. In game, each player sees "Your spot: …". The raid leader and assistants can move a player, send the change to the raid ("Send to the raid") and announce the plan in the chat ("Announce").
+- **Loot**: for each boss, what dropped tonight and who got it, then what can still drop (items you already wear are marked, and so are BiS items). Once the website knows at least 10 kills of a boss, each item also shows how often it was seen across the website's guilds ("4 / 14"); before that, no figure.
+- **Raid reports** now record the bosses killed, with the time and the number of tries.
+- **For the data**: the Journal's data come in a second signed block (`FRJ`), placed before the guild block in the same text, by the same routes (paste, Roster Companion, sharing between players). An addon 1.11.0 that receives the new text ignores that block. No new version of the Roster Companion app is needed.
+
+Français :
+
+- **Journal de raid** : un nouvel onglet « Journal » pour les trois raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair). Il liste les boss, avec ceux tués depuis la remise à zéro du mercredi et le nombre d'essais. Il s'ouvre en entrant dans l'un de ces raids (jamais en combat ; Options › Journal pour le couper) et suit le boss que tu combats.
+- **Tactique par rôle** : un texte de base pour chacun des 22 boss, avec ton rôle en premier. Le chef du raid peut en annoncer un résumé dans le chat du raid. 12 des 22 tactiques de base sont marquées « à confirmer » : elles sont écrites d'après des guides et pas encore vérifiées en jeu, et les officiers peuvent les corriger.
+- **Tactique retouchée par la guilde** : les officiers retouchent une tactique sur le site (page du raid › Préparation › fiche du boss › « Tactique ») ; la version de la guilde remplace le texte de base pour ses membres.
+- **Plan de salle** : préparé sur le site (« Plan », à côté de « Tactique ») : jusqu'à 8 positions avec les marqueurs du raid, un nom, un rôle et des joueurs. En jeu, chacun voit « Ta place : … ». Le chef du raid et ses assistants peuvent déplacer un joueur, envoyer le changement au raid (« Envoyer au raid ») et annoncer le plan dans le chat (« Annoncer »).
+- **Butin** : pour chaque boss, ce qui est tombé ce soir et qui l'a reçu, puis ce qui peut encore tomber (les objets que tu portes déjà sont marqués, les objets BiS aussi). Quand le site connaît au moins 10 kills du boss, chaque objet montre aussi combien de fois il a été vu dans les guildes du site (« 4 / 14 ») ; avant, aucun chiffre.
+- **Bilans de raid** : ils notent maintenant les boss tués, avec l'heure et le nombre d'essais.
+- **Côté données** : les données du Journal arrivent dans un second bloc signé (`FRJ`), placé avant le bloc de la guilde dans le même texte, par les mêmes voies (collage, Roster Companion, partage entre joueurs). Un addon 1.11.0 qui reçoit le nouveau texte ignore ce bloc. Aucune nouvelle version de l'appli Roster Companion n'est nécessaire.
+
 ## 1.11.0
 
 - **Loot follows the real recipient**: every item counts for whoever really received it. The master looter's awards (winner, method, roll) are now shared with the raid's addons, so each summary matches.
