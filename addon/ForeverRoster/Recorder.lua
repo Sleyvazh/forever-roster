@@ -130,6 +130,10 @@ function R.OnLoot(msg, playerName, _, _, playerName2)
       A()[gk] = nil
     elseif ml and who == ml then
       entry.state = "wait" -- le maître du butin le garde, sans gagnant pour l'instant
+      -- c'est moi : l'objet attend aussi dans mes objets à remettre (« Pour moi », échange, ou gardé)
+      if who == short(UnitName("player")) and ns.Raid and ns.Raid.AddHandover then
+        ns.Raid.AddHandover({ itemId = id, link = msg:match("(|c%x+|Hitem:.-|h%[.-%]|h|r)") }, nil)
+      end
     end
   end
   log.loot[#log.loot + 1] = entry

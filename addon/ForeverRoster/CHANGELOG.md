@@ -2,6 +2,20 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.11.0
+
+- **Loot follows the real recipient**: every item counts for whoever really received it. The master looter's awards (winner, method, roll) are now shared with the raid's addons, so each summary matches.
+- **Items waiting with the master looter**: an item the master looter picks up with no winner is listed under "Items to hand over" as "pending, no winner". It counts for nobody until it is traded; "Mine" notes it for you, and an item never traded stays "kept" and does not count.
+- **Every trade is tracked**: a trade of a raid item is spotted by each addon, including trades made by hand without the button, and the item then counts for whoever received it.
+- **"Change the recipient" on the website**: an officer can fix who received an item from the raid summary page, and the change holds when the summary is sent again.
+
+Français :
+
+- **Le butin suit le vrai receveur** : chaque objet compte pour celui qui l'a vraiment reçu. Les attributions du maître du butin (gagnant, méthode, jet) sont partagées aux addons du raid, donc chaque bilan est le même.
+- **Objets en attente chez le maître du butin** : un objet que le maître du butin ramasse sans gagnant apparaît dans « Objets à remettre » avec la mention « en attente, sans gagnant ». Il ne compte pour personne tant qu'il n'est pas échangé ; « Pour moi » le note pour toi, et un objet jamais échangé reste « gardé » et ne compte pas.
+- **Tous les échanges sont repérés** : l'échange d'un objet du raid est vu par chaque addon, y compris à la main sans le bouton, et l'objet compte alors pour celui qui l'a reçu.
+- **« Changer le receveur » sur le site** : un officier corrige qui a reçu un objet depuis la page du bilan du raid, et le changement tient quand le bilan est renvoyé.
+
 ## 1.10.1
 
 - **Tavern**: fixed the "error (tavern) Texture:SetTexCoord(): Cannot set tex coords when texture has mask" error that broke the duel windows when a player's class icon was shown.

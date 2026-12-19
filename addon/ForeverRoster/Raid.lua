@@ -858,6 +858,7 @@ function RA.Keep(item, winner, method, response, detail)
     shareAward(item.itemId, winner, method, response, detail, kept)
   end
   if idx and GiveMasterLoot then GiveMasterLoot(item.slot, idx) end
+  if not idx and not RA.test and kept and hasPending(item.itemId) then RA.DropHandover(item.itemId, nil) end -- déjà dans mes sacs : l'attente devient « pour lui »
   if kept then RA.AddHandover(item, winner, method, response, detail) end
   for i = #RA.items, 1, -1 do if RA.items[i] == item then table.remove(RA.items, i) end end
   if RA.session and RA.session.item == item then RA.session = nil end
@@ -920,9 +921,12 @@ function RA.DropHandover(itemId, partner)
 end
 -- « Pour moi » (maître du butin) : l'objet en attente est à moi et compte dans mes objets reçus ; les autres addons le savent
 function RA.Mine(entry)
-  if not entry then return false end
+  if not entry or entry.winner then return false end -- seul un objet en attente (sans gagnant) peut être « pour moi »
   if not RA.test then
-    ns.Recorder.Mine(entry.itemId, me())
+    if not ns.Recorder.Mine(entry.itemId, me()) then
+      ns.print(L("%s n'a pas pu être noté pour toi (introuvable dans le relevé).", entry.link or ns.Group.displayLink(entry.itemId)))
+      return false
+    end
     send("LM;" .. entry.itemId)
   end
   local list = handoverList()

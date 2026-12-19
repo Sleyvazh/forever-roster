@@ -591,14 +591,27 @@ function RA.FillTab(li)
   local hand = RA.Handover()
   li.Header(L("Objets à remettre · %d", #hand))
   if #hand == 0 then li.Add(INK .. L["Aucun. « Garder, à remettre » dans la fenêtre du butin les ajoute ici."] .. "|r") end
+  local waiting = false
   for _, h in ipairs(hand) do
     local left, secs = remaining(h.at)
-    li.Add(L("%s pour %s", linkFor(h.itemId, h.link, h.name, h.quality), GOLD .. h.winner .. "|r") .. "  " .. (secs < 1800 and ORANGE or INK) .. L("%s pour l'échanger", left) .. "|r",
-      { { L["Échanger"], 110, function() RA.Trade(h) end }, { L["Retirer"], 90, function()
-        local all = RA.Handover()
-        for i = #all, 1, -1 do if all[i] == h then table.remove(all, i) end end
-        ns.UI.Refresh()
-      end } })
+    local label = linkFor(h.itemId, h.link, h.name, h.quality)
+    local drop = { L["Retirer"], 90, function()
+      local all = RA.Handover()
+      for i = #all, 1, -1 do if all[i] == h then table.remove(all, i) end end
+      ns.UI.Refresh()
+    end }
+    if h.winner then
+      li.Add(L("%s pour %s", label, GOLD .. h.winner .. "|r") .. "  " .. (secs < 1800 and ORANGE or INK) .. L("%s pour l'échanger", left) .. "|r",
+        { { L["Échanger"], 110, function() RA.Trade(h) end }, drop })
+    else
+      -- objet en attente (gardé sans gagnant) : pas d'échange possible, seulement « Pour moi » ou le retirer
+      waiting = true
+      li.Add(L("%s en attente, sans gagnant", label) .. "  " .. (secs < 1800 and ORANGE or INK) .. L("%s pour l'échanger", left) .. "|r",
+        { { L["Pour moi"], 100, function() RA.Mine(h) end }, drop })
+    end
+  end
+  if waiting then
+    li.Add(INK .. L["Les objets que tu ramasses sans gagnant attendent ici : ils ne comptent pour personne. Remis par échange (bouton ou à la main), ils comptent pour celui qui les reçoit ; jamais échangés, ils sont « gardés » et ne comptent pas. « Pour moi » : l'objet compte pour toi."] .. "|r")
   end
 
   local sheets = RA.Sheets()

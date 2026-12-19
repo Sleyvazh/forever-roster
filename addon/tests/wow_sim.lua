@@ -555,7 +555,8 @@ local function enRaid()
     Reset = function() end, Done = function() end })
   local function has(text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return true end end return false end
   local function button(label) for _, r in ipairs(rows) do for _, b in ipairs(r.buttons) do if b[1] == label then return true end end end return false end
-  return has, button
+  local function row(text) for _, r in ipairs(rows) do if r.text:find(text, 1, true) then return r end end end
+  return has, button, row
 end
 -- a. Vesper ne partage pas : à part (ni prêt ni sans réponse), jamais nommé dans le chat ; sa réponse (ancien addon) écartée
 assert(lotG("U;Gorrak,Tournicoti"), "Vesper ne partage plus")
@@ -982,6 +983,7 @@ do
     assert(lastPrinted("remis à Vex %(échange à la main%) : noté à son nom au bilan"), "échange à la main : ligne de chat")
     -- par le bouton « Échanger » : attribution de la remise gardée, entrée retirée des objets à remettre
     loot(32002, "Thalion")
+    RA.DropHandover(32002, nil) -- 1.11.0 : le ramassage chez le ML ajoute l'attente ; l'attribution (RA.Give) la remplace par « pour Greta »
     local ho = { itemId = 32002, link = link(32002), winner = "Greta", method = "sr", response = "", detail = "85", at = t0 }
     RA.AddHandover(ho, "Greta", "sr", "", "85")
     RA.trading = RA.Handover()[#RA.Handover()]
@@ -1121,8 +1123,7 @@ do
   mlIdx = 2
   assert(ML() == "Tournicoti", "je suis le maître du butin")
   loot(31026, "Tournicoti")
-  local pend = { itemId = 31026, link = link(31026), name = "Objet 31026", at = time() }
-  RA.AddHandover(pend, nil)
+  assert(#handoverOf(31026) == 1, "le ramassage a mis l'objet en attente (1.11.0)")
   local entry = handoverOf(31026)[1]
   n = mark()
   assert(RA.Mine(entry), "Pour moi")
@@ -1130,6 +1131,50 @@ do
   e = entries(31026)[1]
   assert(#s == 1 and s[1].msg == "LM;31026" and e.method == "ml" and e.detail == "pour lui" and not e.state, "Pour moi : LM envoyé, objet à moi")
   assert(#handoverOf(31026) == 0 and chat("noté pour toi : il compte dans tes objets reçus%."), "Pour moi : entrée retirée, ligne de chat")
+  -- 1.11.0 : un objet ramassé chez moi (maître du butin) sans attribution entre seul dans les objets à remettre
+  loot(31040, "Tournicoti")
+  assert(#handoverOf(31040) == 1 and handoverOf(31040)[1].winner == nil and handoverOf(31040)[1].link == link(31040), "ramassé sans gagnant : en attente, avec son lien")
+  loot(31041, "Thalion") -- ramassé par un autre : rien chez moi
+  assert(#handoverOf(31041) == 0, "l'objet d'un autre n'entre pas dans mes objets à remettre")
+  do
+    local _, _, row = enRaid()
+    local r = row("Objet 31040")
+    local labels = {}
+    for _, b in ipairs(r and r.buttons or {}) do labels[#labels + 1] = b[1] end
+    assert(r and r.text:find("pour l'échanger", 1, true) and table.concat(labels, ",") == "Pour moi,Retirer", "ligne en attente : « Pour moi » et « Retirer » seulement : " .. table.concat(labels, ","))
+    ns.UI.SetLang("en")
+    local _, _, rowEn = enRaid()
+    local re = rowEn("Objet 31040")
+    assert(re and re.text:find("pending, no winner", 1, true), "anglais : « pending, no winner »")
+    local en = {}
+    for _, b in ipairs(re and re.buttons or {}) do en[#en + 1] = b[1] end
+    assert(re and re.text:find("left to trade", 1, true) and table.concat(en, ",") == "Mine,Remove", "ligne en attente en anglais : " .. tostring(re and re.text))
+    assert(rowEn("the item counts for you"), "phrase d'aide traduite")
+    ns.UI.SetLang(nil)
+    local _, _, rowFr = enRaid()
+    local rf = rowFr("Objet 31040")
+    n = mark()
+    for _, b in ipairs(rf.buttons) do if b[1] == "Pour moi" then b[3]() end end
+    assert(#handoverOf(31040) == 0 and #sentSince(n, "^LM;31040") == 1, "clic « Pour moi » : l'entrée disparaît, LM envoyé")
+  end
+  -- « Pour moi » refuse un objet qui a un gagnant, et ne se dit pas réussi si le relevé ne l'a pas noté
+  RA.AddHandover({ itemId = 31042, link = link(31042) }, "Greta", "sr", "", "1")
+  n = mark()
+  assert(RA.Mine(handoverOf(31042)[1]) == false and #handoverOf(31042) == 1 and #sentSince(n, "^LM;") == 0, "Pour moi : refusé s'il y a un gagnant")
+  RA.DropHandover(31042, nil)
+  RA.AddHandover({ itemId = 31043, link = link(31043) }, nil) -- aucune ligne « en attente » dans le relevé
+  n = mark()
+  local p0 = #printed
+  local okMine = RA.Mine(handoverOf(31043)[1])
+  assert(#printed == p0 + 1 and printed[#printed]:find("n'a pas pu être noté pour toi", 1, true), "Pour moi : message court d'échec")
+  assert(okMine == false and #handoverOf(31043) == 1 and #sentSince(n, "^LM;") == 0 and not printed[#printed]:find("il compte dans tes objets reçus", 1, true), "Pour moi : pas de succès affiché si le relevé ne l'a pas noté, l'entrée reste")
+  RA.DropHandover(31043, nil)
+  -- RA.Keep corps fermé : l'objet en attente de ce numéro est retiré, pas listé deux fois
+  local kitem = { itemId = 31044, link = link(31044), name = "Objet 31044" }
+  RA.AddHandover(kitem, nil)
+  RA.Keep(kitem, "Greta", "sr", "", "85")
+  assert(#handoverOf(31044) == 1 and handoverOf(31044)[1].winner == "Greta", "Keep corps fermé : l'attente est retirée, seule reste « pour Greta »")
+  RA.DropHandover(31044, nil)
   -- mes propres messages qui reviennent (je suis le maître du butin) : ignorés, le 2e exemplaire reste en attente
   loot(31030, "Tournicoti") loot(31030, "Tournicoti")
   msg("LG;31030;Pikou;sr;;85;1", "Tournicoti")
