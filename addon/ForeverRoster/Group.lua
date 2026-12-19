@@ -734,6 +734,7 @@ function G.ShareSoon(dist, min, max)
     if dist == "GUILD" and not inGuild() then return end
     if dist == "RAID" and not inRaid() then return end
     Sh.Announce(dist, dist == "RAID")
+    if ns.ShareJ and ns.ShareJ.Announce then ns.ShareJ.Announce(dist, dist == "RAID") end -- le bloc du Journal (Journal.lua)
   end
   if C_Timer and C_Timer.After then C_Timer.After(delay, go) else go() end
   return true
@@ -783,16 +784,10 @@ local function applyShared(text, sender, dist)
   return true
 end
 
-if Sh.Setup then Sh.Setup({
-  kind = "FRG",
+-- Ce que les deux blocs (FRG, ici ; FRJ, Journal.lua) ont en commun : file de fond, membres, option, compression
+G.ShareCommon = {
   -- File de fond de Raid.lua : après les messages du raid, au rythme permis par le jeu, jamais en combat
   send = function(msg, dist, target) return ns.Raid ~= nil and ns.Raid.SendLow(msg, dist, target) end,
-  blocks = function()
-    local out = {}
-    for id, g in pairs(db()) do out[id] = { at = tonumber(g.at) or 0, text = g.text } end
-    return out
-  end,
-  apply = applyShared,
   mine = function(list)
     local own = G.MyChars()
     for _, name in ipairs(list) do if own[first(name)] then return true end end
@@ -820,7 +815,22 @@ if Sh.Setup then Sh.Setup({
   end,
   sendBulk = function(msg, dist) return ns.Raid ~= nil and ns.Raid.SendBulk ~= nil and ns.Raid.SendBulk(msg, dist) end,
   zOn = function() return LibStub ~= nil and LibStub("LibDeflate", true) ~= nil and ns.Inflate ~= nil end,
-}) end
+}
+
+if Sh.Setup then
+  local cfg = { kind = "FRG", apply = applyShared,
+    blocks = function()
+      local out = {}
+      for id, g in pairs(db()) do out[id] = { at = tonumber(g.at) or 0, text = g.text } end
+      return out
+    end,
+    -- Quelqu'un demande qui a les données du site (SHW;FRG) : le Journal répond aussi (il n'a pas de demande à lui)
+    alsoAnnounce = function(dist) if ns.ShareJ and ns.ShareJ.Announce then ns.ShareJ.Announce(dist, true) end end,
+    -- Le bloc du Journal ne se demande qu'après le transfert du bloc de la guilde avec le même joueur (Journal.lua)
+  }
+  for k, v in pairs(G.ShareCommon) do cfg[k] = v end
+  Sh.Setup(cfg)
+end
 
 -- Origine des données d'un groupe, déjà traduite : collées, chargées par Roster Companion ou reçues d'un joueur, et quand
 -- (onglet Synchro, fenêtre /fr partage)

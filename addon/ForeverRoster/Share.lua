@@ -115,8 +115,46 @@
 -- vidés (lignes R : champs 7 et 8 en RRG, 5 et 6 en FRG, le champ 1 étant « R » ; séparateurs gardés) ; lignes jointes
 -- par \n, sans \n final. Le texte partagé = texte canonique, ligne Z, ligne END : rien d'autre n'arrive à apply.
 local _, ns = ...
-local Sh = ns.Share or {}
-ns.Share = Sh
+
+-- FABRIQUE (Journal de raid, 1.12.0) : tout ce qui suit est écrit une fois pour chaque sorte de bloc signé. Build("FRG")
+-- est ns.Share, comme avant ; Build("FRJ", ns.Share) est ns.ShareJ, le bloc du Journal, avec sa propre session (annonces,
+-- demandes, morceaux en cours, refus) et son propre Setup. Les deux partagent le même préfixe d'addon, la même file de
+-- fond et le même hasard ; ce qui les sépare sur le fil :
+--   - SHV et SHW portent la sorte : l'autre instance les ignore ;
+--   - SHQ, SHD et SHZ n'ont pas de sorte, et un groupe du Journal a le même identifiant que celui de la guilde : sur le
+--     fil, le groupe du Journal est écrit « j:<groupe> » (Sh.WIRE) ; une instance ne lit que ses propres jetons. Une
+--     ancienne version, qui lit tout jeton comme un groupe, n'y trouve aucun de ses groupes : rien n'est appliqué, et
+--     ses échanges du bloc de la guilde ne bougent pas.
+-- Le corps de la fabrique n'est pas indenté (le fichier garde ses lignes d'avant).
+--------------------------------------------------------------------------------------------------------------------
+local function now() return (GetTime and GetTime()) or (time and time()) or os.time() end
+local function wall() return (time and time()) or os.time() end -- heure Unix (dates du site)
+local function after(sec, fn)
+  if C_Timer and C_Timer.After then C_Timer.After(math.max(0, sec), fn) else fn() end
+end
+
+-- Hasard propre (générateur de Park-Miller) : n'use pas math.random, partagé avec le reste du jeu ; une seule suite pour
+-- les deux instances (deux suites au même départ feraient attendre les mêmes délais)
+local seed
+local function lcg()
+  if not seed then seed = math.floor((now() * 1000 + ((time and time()) or 0)) % 2147483646) + 1 end
+  seed = (seed * 16807) % 2147483647
+  return seed / 2147483647
+end
+
+local WIRE = { FRG = "", FRJ = "j:" } -- préfixe du groupe dans SHQ, SHD et SHZ
+
+local function build(kind0, parent)
+local Sh = {}
+Sh.KIND = kind0
+Sh.WIRE = WIRE[kind0]
+-- Le groupe d'un jeton de SHQ, SHD ou SHZ, ou nil si ce n'est pas un groupe de cette instance
+local function unwire(token)
+  if not token then return nil end
+  if Sh.WIRE == "" then return token:sub(1, 2) ~= WIRE.FRJ and token or nil end
+  if token:sub(1, #Sh.WIRE) ~= Sh.WIRE or #token == #Sh.WIRE then return nil end
+  return token:sub(#Sh.WIRE + 1)
+end
 
 Sh.QUIET = 60        -- s : une version déjà annoncée ou diffusée sur un canal ne l'est plus pendant ce temps
 Sh.TIMEOUT = 120     -- s sans nouveau morceau : texte incomplet abandonné ; demande sans réponse renouvelable
@@ -140,19 +178,6 @@ local N = ns.N or function(text) return text end -- marque un texte à traduire 
 --------------------------------------------------------------------------------------------------------------------
 -- Outils
 --------------------------------------------------------------------------------------------------------------------
-local function now() return (GetTime and GetTime()) or (time and time()) or os.time() end
-local function wall() return (time and time()) or os.time() end -- heure Unix (dates du site)
-local function after(sec, fn)
-  if C_Timer and C_Timer.After then C_Timer.After(math.max(0, sec), fn) else fn() end
-end
-
--- Hasard propre (générateur de Park-Miller) : n'use pas math.random, partagé avec le reste du jeu
-local seed
-local function lcg()
-  if not seed then seed = math.floor((now() * 1000 + ((time and time()) or 0)) % 2147483646) + 1 end
-  seed = (seed * 16807) % 2147483647
-  return seed / 2147483647
-end
 Sh.random = lcg -- remplaçable par les tests (renvoie un nombre dans [0, 1[)
 --- Délai au hasard entre a et b secondes
 function Sh.Jitter(a, b) return a + (b - a) * Sh.random() end
@@ -299,7 +324,7 @@ end
 
 --- Messages SHD d'un texte partagé (liste), ou nil s'il ne tient pas
 function Sh.Chunks(group, at, text)
-  local base = "SHD;" .. group .. ";" .. at .. ";"
+  local base = "SHD;" .. Sh.WIRE .. group .. ";" .. at .. ";"
   local n = 1
   for _ = 1, 4 do
     local room = Sh.MAX_MSG - #base - 2 * #tostring(n) - 2 -- « i;n; » avec i ≤ n
@@ -318,7 +343,7 @@ end
 
 --- Messages SHZ d'un texte compressé et encodé (octets quelconques, sauf nul), ou nil s'il ne tient pas
 function Sh.ChunksZ(group, at, data)
-  local base = "SHZ;" .. group .. ";" .. at .. ";"
+  local base = "SHZ;" .. Sh.WIRE .. group .. ";" .. at .. ";"
   local n = 1
   for _ = 1, 4 do
     local room = Sh.MAX_MSG - #base - 2 * #tostring(n) - 2 -- « i;n; » avec i ≤ n
@@ -339,7 +364,7 @@ end
 -- État de la session
 --------------------------------------------------------------------------------------------------------------------
 local rx, heard, seen, pending, counter, lastDist, asked, askedEmpty, refused, outsider, retrying, parsed, parsedN
-local wanted, noted, journal
+local wanted, noted, journal, waiting, deferred
 local seenZ, zFailed, zFails, packedText, packedData
 function Sh.Reset()
   rx = {}                             -- textes en cours : [expéditeur \1 groupe \1 at] = { parts, n, got, size, first, last, … }
@@ -354,6 +379,8 @@ function Sh.Reset()
   outsider = {}                       -- [groupe] = true : je ne suis pas dans sa ligne M (plus de demande sans données)
   retrying = {}                       -- [canal] = true : annonce refaite à la fin du délai
   parsed, parsedN = {}, 0             -- [texte détenu] = { info, why } : lecture et vérification de mes blocs
+  waiting = {}                        -- [expéditeur] = t : demande (SHQ) envoyée, réponse pas encore commencée (Sh.Busy)
+  deferred = {}                       -- [groupe \1 at] = true : demande remise à plus tard (Sh.Busy de l'autre instance)
   wanted = {}                         -- [expéditeur] = t : dernière demande (SHW) à laquelle j'ai répondu
   noted = {}                          -- [clé] = true : lignes du journal qui ne se disent qu'une fois
   journal = {}                        -- { t, text } : journal de la session (Sh.JOURNAL lignes au plus)
@@ -376,6 +403,7 @@ end
 function Sh.Log(text)
   journal[#journal + 1] = { t = wall(), text = tostring(text) }
   if #journal > Sh.JOURNAL then table.remove(journal, 1) end
+  if parent and parent.Log then parent.Log("[" .. kind0 .. "] " .. tostring(text)) end -- une seule fenêtre /fr partage
 end
 --- Les lignes du journal, du plus ancien au plus récent : { { t = heure Unix, text = texte }, … } (une copie)
 function Sh.Journal()
@@ -593,8 +621,9 @@ local function request(sender, group, at, mine, dist, plain)
   end
   -- « z » : je lis le format compressé (sauf pour une version déjà reçue illisible, ou après trop de versions illisibles)
   local z = not plain and zFails < Sh.Z_FAILS and zReady() and not (zFailed[group] and zFailed[group][at])
-  if send("SHQ;" .. group .. ";" .. (mine or 0) .. ";" .. dist .. (z and ";z" or ""), "WHISPER", sender) then
+  if send("SHQ;" .. Sh.WIRE .. group .. ";" .. (mine or 0) .. ";" .. dist .. (z and ";z" or ""), "WHISPER", sender) then
     asked[group] = { at = at, t = t }
+    waiting[sender] = t
     if not mine then askedEmpty[group] = { t = t } end
     if mine then note(N("Demande SHQ envoyée à %s pour %s : j'ai la version du %s."), shown(sender), labelOf(group), stamp(mine))
     else note(N("Demande SHQ envoyée à %s pour %s : je n'ai rien."), shown(sender), labelOf(group)) end
@@ -658,6 +687,7 @@ end
 -- texte forgé ne doit pas pouvoir faire ignorer la vraie version du même groupe et de la même date.
 local function receive(r, text)
   local group, at, sender = r.group, r.at, r.sender
+  waiting[sender] = nil -- ce transfert est fini (appliqué ou refusé) : le suivant, de l'autre instance, peut partir
   local label = labelOf(group)
   local function result(reason, keep)
     if keep then
@@ -707,6 +737,37 @@ local function sweep(t)
   end
 end
 
+-- Le bloc du Journal n'est demandé qu'une fois fini le transfert du bloc de la guilde avec le même joueur (cfg.busy) : les
+-- deux ne passent pas en même temps par la file de fond de l'expéditeur, qui n'en sert qu'un à la fois. Revérifié toutes
+-- les Sh.DEFER_STEP s, au plus Sh.DEFER_MAX fois (2 min) ; passé ce délai, la demande part quand même.
+Sh.DEFER_STEP, Sh.DEFER_MAX = 5, 24
+local function askWhenFree(sender, group, at, dist, tries)
+  tries = tries or 0
+  local key = group .. "\1" .. at
+  local mine = myAt(group)
+  if tries > 0 and mine and mine >= at then deferred[key] = nil return end -- reçu entre-temps
+  local busy = false
+  if cfg.busy then
+    local ok, b = pcall(cfg.busy, sender)
+    busy = ok and b and true or false
+  end
+  if busy and tries < Sh.DEFER_MAX then
+    if tries == 0 and deferred[key] then return end -- déjà remise à plus tard
+    deferred[key] = true
+    after(Sh.DEFER_STEP, function() askWhenFree(sender, group, at, dist, tries + 1) end)
+    return
+  end
+  deferred[key] = nil
+  request(sender, group, at, mine, dist)
+end
+
+--- Un transfert est-il en cours avec ce joueur (morceaux reçus, ou demande envoyée il y a moins de 15 s) ?
+function Sh.Busy(sender)
+  for _, r in pairs(rx) do if r.sender == sender then return true end end
+  local w = waiting[sender]
+  return w ~= nil and now() - w < 15
+end
+
 local function onAnnounce(sender, msg, dist)
   if not CHANNELS[dist] then return end
   local kind, group, at, len, print = msg:match("^SHV;([^;]*);([^;]+);(%d+);(%d+);?([^;]*)")
@@ -742,14 +803,15 @@ local function onAnnounce(sender, msg, dist)
   if not (outsider[group] and not mine) then -- plus récente que la mienne (ou rien) : dite dans le journal
     note(N("Annonce SHV de %s sur %s : %s, version du %s."), shown(sender), dist, labelOf(group), stamp(at))
   end
-  request(sender, group, at, mine, dist)
+  askWhenFree(sender, group, at, dist)
 end
 
 local function onRequest(sender, msg, dist)
   if dist ~= "WHISPER" then return end
-  local group, theirs, chan, flag = msg:match("^SHQ;([^;]+);(%d+);?(%u*);?(%l*)")
+  local token, theirs, chan, flag = msg:match("^SHQ;([^;]+);(%d+);?(%u*);?(%l*)")
+  local group = unwire(token)
   theirs = tonumber(theirs)
-  if not theirs then return end
+  if not (group and theirs) then return end
   local who, reason = shown(sender), nil
   if not enabled() then reason = "off"
   else
@@ -771,9 +833,10 @@ end
 
 local function onData(sender, msg, dist)
   if not CHANNELS[dist] then return end
-  local group, at, i, n, payload = msg:match("^SHD;([^;]+);(%d+);(%d+);(%d+);(.*)$")
+  local token, at, i, n, payload = msg:match("^SHD;([^;]+);(%d+);(%d+);(%d+);(.*)$")
+  local group = unwire(token)
   at, i, n = tonumber(at), tonumber(i), tonumber(n)
-  if not (at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
+  if not (group and at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
   local t = now()
   -- Quelqu'un diffuse cette version (ou une plus récente) sur ce canal : ma diffusion programmée est annulée
   local p = pending[dist][group]
@@ -813,9 +876,10 @@ end
 -- ou texte qui n'est pas celui que le site a signé : l'ancien format est redemandé à l'expéditeur, une fois par version.
 local function onDataZ(sender, msg, dist)
   if not CHANNELS[dist] or not zReady() then return end
-  local group, at, i, n, payload = msg:match("^SHZ;([^;]+);(%d+);(%d+);(%d+);(.*)$")
+  local token, at, i, n, payload = msg:match("^SHZ;([^;]+);(%d+);(%d+);(%d+);(.*)$")
+  local group = unwire(token)
   at, i, n = tonumber(at), tonumber(i), tonumber(n)
-  if not (at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
+  if not (group and at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
   if zFails >= Sh.Z_FAILS then return end -- format compressé coupé pour la session
   local t = now()
   -- Quelqu'un diffuse cette version en compressé : ma diffusion compressée est annulée (pas une diffusion en clair,
@@ -895,7 +959,11 @@ local function onWant(sender, msg, dist)
   -- « si personne ne vient de le faire » : un groupe que quelqu'un d'autre vient d'annoncer ne l'est pas une seconde fois
   -- (Sh.Announce attend la fin des 60 s, puis se tait s'il a été réannoncé entre-temps) ; l'annonce faite a sa ligne (1.7.6)
   note(N("SHW de %s sur %s : j'annonce mes groupes dans quelques secondes, si personne ne vient de le faire."), who, dist)
-  after(Sh.Jitter(1, 5), function() Sh.Announce(dist, true) end)
+  after(Sh.Jitter(1, 5), function()
+    Sh.Announce(dist, true)
+    -- Facultatif : une autre sorte de bloc répond à la même question (le Journal, dont la demande n'a pas de message à elle)
+    if cfg.alsoAnnounce then pcall(cfg.alsoAnnounce, dist) end
+  end)
 end
 
 --- Demande « qui a les données du site ? » (SHW) sur "GUILD" ou "RAID" : on la fait même partage coupé (la réception
@@ -919,3 +987,8 @@ function Sh.OnMessage(sender, msg, dist)
 end
 
 return Sh
+end
+
+ns.Share = build("FRG")
+ns.ShareJ = build("FRJ", ns.Share)
+return ns.Share

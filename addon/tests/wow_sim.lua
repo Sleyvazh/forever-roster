@@ -6751,6 +6751,248 @@ local function sharingZ()
 end
 sharingZ()
 
+-- 8 duodecies bis. Le bloc du Journal (FRJ) partagé entre joueurs, à côté de celui de la guilde (FRG) : même préfixe,
+-- mêmes files, deux instances de Share.lua (ns.Share, ns.ShareJ). Vraies signatures du site (sample.frj et sample.frg,
+-- clé de test). Reçu, vérifié, un de mes persos dans M : appliqué par J.Load ; falsifié ou pas membre : refusé ; une
+-- ancienne version (1.7.3) n'applique rien du Journal et échange toujours le bloc de la guilde ; les deux blocs d'un même
+-- joueur se demandent l'un après l'autre.
+local function sharingJ()
+  local RA, Sh, Sj, J = ns.Raid, ns.Share, ns.ShareJ, ns.Journal
+  local LD = assert(LibStub("LibDeflate"), "LibDeflate chargée avec l'addon")
+  local ME = "Tournicoti"
+  local c = ns.charDB()
+  assert(Sj and Sj ~= Sh and Sj.WIRE == "j:" and Sh.WIRE == "", "ns.ShareJ : une seconde instance, à côté de ns.Share")
+  local keep = { time = time, GetTime = GetTime, C_Timer = C_Timer, C_ChatInfo = C_ChatInfo, IsInGuild = IsInGuild, IsInRaid = IsInRaid,
+    IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers, InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat,
+    random = Sh.random, randomJ = Sj.random, groups = ForeverRosterDB.groups, lastLoad = ForeverRosterDB.lastLoad, noRecord = ForeverRosterDB.noRecord,
+    signups = c.signups, raidLogs = ForeverRosterDB.raidLogs, handover = ForeverRosterDB.handover, journal = ForeverRosterDB.journal,
+    greta = ForeverRosterDB.chars["Greta-Forever EU"] }
+  ForeverRosterDB.groups, ForeverRosterDB.noRecord, c.signups, ForeverRosterDB.raidLogs, ForeverRosterDB.handover = {}, true, {}, {}, {}
+  ForeverRosterDB.journal = {}
+  ForeverRosterDB.chars["Greta-Forever EU"] = nil
+  local errorsBefore = errors()
+  local clock = 1794000000 + 2 * 3600
+  local timers = {}
+  local function schedule(delay, fn) timers[#timers + 1] = { at = clock + math.max(0, delay or 0), fn = fn } end
+  local function advance(sec)
+    local target = clock + sec
+    while true do
+      local best, bi
+      for i, t in ipairs(timers) do if t.at <= target and (not best or t.at < best.at) then best, bi = t, i end end
+      if not best then break end
+      table.remove(timers, bi)
+      clock = math.max(clock, best.at)
+      best.fn()
+    end
+    clock = target
+  end
+  time = function() return math.floor(clock) end
+  GetTime = function() return clock end
+  C_Timer = { After = function(delay, fn) schedule(delay, fn) end, NewTicker = function() return {} end }
+  Sh.random = function() return 0.5 end
+  Sj.random = function() return 0.5 end
+  Sh.Reset() Sj.Reset()
+  local S = { guild = true, raid = false }
+  IsInGuild = function() return S.guild end
+  IsInRaid = function() return S.raid end
+  IsInGroup = function() return S.raid end
+  GetNumGroupMembers = function() return S.raid and 10 or 0 end
+  InCombatLockdown = function() return false end
+  UnitAffectingCombat = function() return false end
+  local function esc(v) return (tostring(v):gsub("%p", "%%%0")) end
+  local function firstName(n) return (tostring(n):match("^[^%-%s]+")) or "" end
+  local function isBulk(prefix) return prefix:match("^FRosterS[123]$") ~= nil end
+
+  -- Canal simulé (comme la section 8 duodecies) : un joueur reçoit le message dans l'instance FRG et dans l'instance FRJ,
+  -- chacune ne gardant que le sien ; une ancienne version n'a que l'ancien Share.lua et n'écoute pas les préfixes réservés
+  local peers, mine = {}, {}
+  local function hear(cl, from, msg, dist)
+    cl.Sh.OnMessage(from .. "-Forever EU", msg, dist)
+    if cl.ShJ then cl.ShJ.OnMessage(from .. "-Forever EU", msg, dist) end
+  end
+  local function deliver(from, prefix, msg, dist, target)
+    for _, cl in ipairs(peers) do
+      if cl.name ~= from and (prefix == "FRoster" or cl.new) and ((dist == "GUILD" and cl.guild) or (dist == "RAID" and cl.raid) or (dist == "WHISPER" and cl.name == firstName(target))) then
+        schedule(0.05, function() hear(cl, from, msg, dist) end)
+      end
+    end
+    if (dist == "GUILD" and S.guild) or (dist == "RAID" and S.raid) or (dist == "WHISPER" and firstName(target) == ME and from ~= ME) then
+      schedule(0.05, function() fire("CHAT_MSG_ADDON", prefix, msg, dist, from .. "-Forever EU") end)
+    end
+  end
+  local buckets = {}
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end,
+    SendAddonMessage = function(prefix, msg, dist, target)
+      assert((prefix == "FRoster" or isBulk(prefix)) and #msg <= 255 and not msg:find("%z"), "message d'addon invalide sur " .. tostring(prefix))
+      local b = buckets[prefix] or { n = 10, at = clock }
+      buckets[prefix] = b
+      b.n = math.min(10, b.n + (clock - b.at)) b.at = clock
+      if b.n < 1 then return 3 end
+      b.n = b.n - 1
+      mine[#mine + 1] = { prefix = prefix, msg = msg, dist = dist, target = target, t = clock }
+      deliver(ME, prefix, msg, dist, target)
+      return 0
+    end }
+  local function pack(text) return LD:EncodeForWoWAddonChannel((LD:CompressDeflate(text, { level = 5 }))) end
+  local function peer(name, opts)
+    opts = opts or {}
+    local cl = { name = name, new = opts.new or false, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {}, jgroups = {}, japplied = {},
+      sent = {}, jsent = {}, chars = opts.chars or { name } }
+    local cns = { L = ns.L, N = ns.N, Crypto = ns.Crypto, SITE_KEYS = ns.SITE_KEYS, Inflate = ns.Inflate }
+    assert(loadfile(cl.new and "addon/ForeverRoster/Share.lua" or "addon/tests/fixtures/Share-1.7.3.lua"))("ForeverRoster", cns)
+    cl.Sh = cns.Share
+    cl.Sh.random = function() return opts.rand or 0.5 end
+    local function member(list)
+      for _, n in ipairs(list) do for _, m in ipairs(cl.chars) do if n == m then return true end end end
+      return false
+    end
+    cl.Sh.Setup({
+      kind = "FRG",
+      send = function(msg, dist, target) cl.sent[#cl.sent + 1] = { msg = msg, dist = dist, target = target } deliver(name, "FRoster", msg, dist, target) end,
+      blocks = function() local out = {} for id, g in pairs(cl.groups) do out[id] = { at = g.at, text = g.text } end return out end,
+      apply = function(text, sender, dist)
+        local i = cl.Sh.Parse(text, "FRG")
+        cl.groups[i.group] = { at = i.at, text = text }
+        cl.applied[#cl.applied + 1] = { group = i.group, at = i.at, from = sender, dist = dist, text = text }
+        return true
+      end,
+      mine = member,
+      notify = function() end,
+      pack = cl.new and pack or nil,
+      unpack = cl.new and function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.Sh.MAX_LEN)) or nil end or nil,
+      sendBulk = cl.new and function(msg, dist) deliver(name, "FRosterS1", msg, dist) end or nil,
+    })
+    if cl.new then
+      cl.ShJ = cns.ShareJ
+      cl.ShJ.random = function() return opts.rand or 0.5 end
+      cl.ShJ.Setup({
+        kind = "FRJ",
+        send = function(msg, dist, target) cl.jsent[#cl.jsent + 1] = { msg = msg, dist = dist, target = target } deliver(name, "FRoster", msg, dist, target) end,
+        blocks = function() local out = {} for id, g in pairs(cl.jgroups) do out[id] = { at = g.at, text = g.text } end return out end,
+        apply = function(text, sender, dist)
+          local i = cl.ShJ.Parse(text, "FRJ")
+          cl.jgroups[i.group] = { at = i.at, text = text }
+          cl.japplied[#cl.japplied + 1] = { group = i.group, at = i.at, from = sender, dist = dist, text = text }
+          return true
+        end,
+        mine = member,
+        notify = function() end,
+        pack = pack,
+        unpack = function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.ShJ.MAX_LEN)) or nil end,
+        sendBulk = function(msg, dist) deliver(name, "FRosterS2", msg, dist) end,
+      })
+    end
+    peers[#peers + 1] = cl
+    return cl
+  end
+  local function count(list, pattern, from)
+    local n = 0
+    for i = from or 1, #list do if list[i].msg:find(pattern) then n = n + 1 end end
+    return n
+  end
+  local function journalHas(...)
+    for _, e in ipairs(Sh.Journal()) do
+      local ok = true
+      for _, part in ipairs({ ... }) do if not e.text:find(part, 1, true) then ok = false end end
+      if ok then return e end
+    end
+  end
+
+  assert(loadfile("addon/tests/fixtures/SiteKeyTest.lua"))("ForeverRoster", ns) -- la clé de test du site : les vraies signatures de sample.*
+  local function slurp(path) local f = assert(io.open(path)) local t = f:read("*a") f:close() return t end
+  local FRJ = slurp("addon/tests/sample.frj")
+  local FRG1 = (slurp("addon/tests/sample.frg") .. "\n"):match("(FRG;.-\nEND;%d+)")
+  local jinfo, ginfo = Sj.Parse(FRJ, "FRJ"), Sh.Parse(FRG1, "FRG")
+  assert(Sj.Verify(FRJ, "FRJ") and Sh.Verify(FRG1, "FRG") and jinfo.group == ginfo.group, "sample.frj et sample.frg : vraies signatures, même groupe")
+  local G1, AT = jinfo.group, jinfo.at
+  local function journalBlock() return ForeverRosterDB.journal[G1] end
+  local function reset() ForeverRosterDB.journal = {} ForeverRosterDB.groups = {} advance(Sh.QUIET + Sh.TIMEOUT) Sh.Reset() Sj.Reset() end
+
+  -- 1. Gorrak détient le Journal, annonce sur le raid : je le demande (chuchoté, groupe « j:… »), je le reçois, la signature
+  -- est vérifiée, J.Data() se remplit ; rien du bloc de la guilde ne bouge
+  S.guild, S.raid = false, true
+  local gorrak = peer("Gorrak", { new = true, raid = true, guild = false })
+  gorrak.jgroups[G1] = { at = AT, text = jinfo.shared }
+  assert(gorrak.ShJ.Announce("RAID") == 1 and gorrak.Sh.Announce("RAID") == 0, "Gorrak annonce son Journal, et rien pour la guilde")
+  advance(40)
+  assert(count(gorrak.jsent, "^SHV;FRJ;" .. esc(G1) .. ";" .. AT .. ";") == 1, "annonce SHV de sorte FRJ")
+  assert(count(mine, "^SHQ;j:" .. esc(G1) .. ";0;RAID;z$") == 1 and count(mine, "^SHQ;" .. esc(G1)) == 0, "ma demande : groupe « j:… », un seul, aucune pour le bloc de la guilde")
+  local blk = journalBlock()
+  assert(blk and blk.at == AT and blk.text == jinfo.shared, "le bloc signé est rangé, avec son texte signé")
+  assert(blk.origin and blk.origin.how == "partage" and blk.origin.from == "Gorrak", "origine : reçu par le partage, de Gorrak")
+  assert(next(J.Data().edits) ~= nil or next(J.Data().plans) ~= nil, "J.Data() rempli")
+  assert(next(ForeverRosterDB.groups) == nil and #gorrak.applied == 0, "le bloc de la guilde n'a pas bougé")
+  assert(journalHas("[FRJ]", "appliquées"), "journal du partage : ligne du Journal")
+  -- Un second joueur qui a déjà tout n'est pas redemandé ; Gorrak, de son côté, ne reçoit rien de moi (mêmes données)
+  advance(Sh.QUIET + 5)
+  local m1 = #mine
+  assert(Sj.Announce("RAID") == 1, "j'annonce à mon tour mon bloc reçu (signé)")
+  advance(20)
+  assert(count(gorrak.jsent, "^SHQ") == 0 and #gorrak.japplied == 0 and count(mine, "^SHQ", m1 + 1) == 0, "mêmes données : rien à demander")
+
+  -- 2. Bloc falsifié (un octet changé, signature d'origine) : refusé, rien rangé
+  reset()
+  local forged = FRJ:gsub("Gorrak tient", "Gorrak tiens", 1)
+  local fi = Sj.Parse(forged, "FRJ")
+  assert(fi and fi.shared and not Sj.Verify(forged, "FRJ"), "bloc falsifié : signature fausse")
+  for _, m in ipairs(Sj.Chunks(G1, AT, fi.shared)) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Orvane-Forever EU") end
+  advance(5)
+  assert(journalBlock() == nil, "falsifié : rien rangé")
+  assert(journalHas("[FRJ]", "refusées (reçues de Orvane)", "signature fausse"), "journal : refusé, signature fausse")
+
+  -- 3. Je ne suis dans aucun M : refusé (Vex, lui, n'est pas dans M non plus)
+  reset()
+  local vex = peer("Vex", { new = true, raid = true, guild = false, chars = { "Vex" } })
+  gorrak.japplied = {}
+  advance(Sh.QUIET + 5)
+  assert(gorrak.ShJ.Announce("RAID") == 1, "Gorrak annonce de nouveau")
+  advance(40)
+  assert(#vex.japplied == 0 and vex.jgroups[G1] == nil, "Vex n'est dans aucun M : refusé")
+  assert(count(vex.jsent, "^SHQ;j:" .. esc(G1) .. ";0;RAID") == 1, "(Vex avait demandé, sans savoir : il n'a pas encore le bloc)")
+  assert(journalBlock() and journalBlock().at == AT, "moi, membre : reçu")
+
+  -- 4. Une ancienne version (1.7.3) entend les messages du Journal : rien appliqué ; elle échange le bloc de la guilde
+  -- avec un joueur récent qui détient les deux blocs (même identifiant de groupe) ; les deux se demandent l'un après l'autre
+  reset()
+  S.guild, S.raid = true, false
+  local oldie = peer("Oldie", { chars = { "Oldie", "Tournicoti" } })
+  local nova = peer("Nova", { new = true })
+  nova.groups[G1] = { at = ginfo.at, text = ginfo.shared }
+  nova.jgroups[G1] = { at = AT, text = jinfo.shared }
+  m1 = #mine
+  assert(nova.Sh.Announce("GUILD") == 1 and nova.ShJ.Announce("GUILD") == 1, "Nova annonce les deux blocs")
+  advance(120)
+  assert(#oldie.japplied == 0 and #oldie.sent >= 1 and count(oldie.sent, "^SHQ;j:") == 0, "l'ancienne version ne demande rien du Journal")
+  assert(#oldie.applied == 1 and oldie.applied[1].group == G1 and oldie.applied[1].text == ginfo.shared and oldie.applied[1].from == "Nova-Forever EU", "…et échange le bloc de la guilde")
+  assert(ForeverRosterDB.groups[G1] and ForeverRosterDB.groups[G1].at == ginfo.at, "moi : le bloc de la guilde reçu")
+  assert(journalBlock() and journalBlock().at == AT and journalBlock().origin.from == "Nova", "moi : le Journal aussi, de Nova")
+  local tG, tJ, tApplied
+  for i = m1 + 1, #mine do
+    local m = mine[i]
+    if m.msg:find("^SHQ;" .. esc(G1)) then tG = tG or m.t end
+    if m.msg:find("^SHQ;j:" .. esc(G1)) then tJ = tJ or m.t end
+  end
+  for _, e in ipairs(Sh.Journal()) do if e.text:find("^Données de .* appliquées") then tApplied = e.t end end
+  assert(tG and tJ and tApplied and tJ > tG and tJ >= tApplied, ("le Journal est demandé après le bloc de la guilde : %s, %s, %s"):format(tostring(tG), tostring(tJ), tostring(tApplied)))
+  assert(count(mine, "^SHQ;j:" .. esc(G1), m1 + 1) == 1 and count(mine, "^SHQ;" .. esc(G1), m1 + 1) == 1, "une demande de chaque")
+  -- Un message du Journal ne touche pas l'instance de la guilde, et inversement
+  assert(#nova.japplied == 0 and #nova.applied == 0, "Nova n'a rien reçu de plus")
+
+  assert(errors() == errorsBefore, "aucune erreur Lua pendant le partage du Journal")
+  advance(Sh.TIMEOUT * 2)
+  assert(#RA.bulkQueue == 0 and #RA.lowQueue == 0 and #RA.queue == 0, "files vides à la fin")
+  time, GetTime, C_Timer, C_ChatInfo = keep.time, keep.GetTime, keep.C_Timer, keep.C_ChatInfo
+  IsInGuild, IsInRaid, IsInGroup, GetNumGroupMembers, InCombatLockdown = keep.IsInGuild, keep.IsInRaid, keep.IsInGroup, keep.GetNumGroupMembers, keep.InCombatLockdown
+  UnitAffectingCombat = keep.UnitAffectingCombat
+  Sh.random, Sj.random = keep.random, keep.randomJ
+  ForeverRosterDB.groups, ForeverRosterDB.lastLoad, ForeverRosterDB.noRecord, ForeverRosterDB.share = keep.groups, keep.lastLoad, keep.noRecord, nil
+  ForeverRosterDB.raidLogs, ForeverRosterDB.handover, ForeverRosterDB.journal = keep.raidLogs, keep.handover, keep.journal
+  ForeverRosterDB.chars["Greta-Forever EU"] = keep.greta
+  c.signups = keep.signups
+  Sh.Reset() Sj.Reset()
+end
+sharingJ()
+
 -- 9. Aller-retour avec Roster Companion (lancé par le test Rust de l'appli : RC_HELPER = son exécutable).
 -- L'addon écrit sa sauvegarde, l'appli (Rust) la lit et écrit ForeverRoster_Data, l'addon relit ce fichier.
 local helper = os.getenv("RC_HELPER")

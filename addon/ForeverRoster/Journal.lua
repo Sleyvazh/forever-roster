@@ -219,8 +219,9 @@ end
 -- Charge le ou les blocs FRJ d'un texte venu du site (collage, Roster Companion) : un bloc strictement plus récent (at)
 -- que celui que je garde pour ce groupe le remplace, même vide ; un texte sans bloc FRJ ne change rien (le site n'envoie
 -- pas de bloc quand il n'a rien à dire : un ancien site ou un export sans signature n'efface pas le Journal). Le texte
--- signé est gardé pour le partage entre joueurs. Ne lève jamais. Renvoie le nombre de blocs pris.
-function J.Load(text, how)
+-- signé est gardé pour le partage entre joueurs. how : d'où il vient (« collage », « partage »…), from : le joueur qui me
+-- l'a donné (partage). Ne lève jamais. Renvoie le nombre de blocs pris.
+function J.Load(text, how, from)
   if type(text) ~= "string" or not text:find("FRJ;", 1, true) then return 0 end
   local ok, blocks = pcall(ns.Format.ParseFRJ, text)
   if not ok or type(blocks) ~= "table" or #blocks == 0 then return 0 end
@@ -230,7 +231,7 @@ function J.Load(text, how)
   for _, block in ipairs(blocks) do
     local old = store[block.id]
     if block.id ~= "" and not (type(old) == "table" and (tonumber(old.at) or 0) >= block.at) then
-      block.origin = { at = time(), how = how }
+      block.origin = { at = time(), how = how, from = from }
       store[block.id] = block
       taken = taken + 1
     end
@@ -456,3 +457,34 @@ ns.on("PLAYER_ENTERING_WORLD", function()
     J.Notify()
   end)
 end)
+
+-- Partage entre joueurs (Share.lua, seconde instance ns.ShareJ : le bloc FRJ, à côté du bloc FRG de Group.lua) ---------------
+-- Mêmes règles que la guilde : annoncé, demandé, reçu par morceaux, puis appliqué seulement si la signature du site est
+-- vraie ET qu'un de mes persos est dans la ligne M (Share.lua : « mine »). Ce que j'offre aux autres : les textes signés
+-- gardés par J.Load (block.text) ; un bloc sans ligne Z n'est jamais annoncé. L'option « Partager les données du site… »
+-- est la même. Le bloc passe par J.Load (« strictement plus récent » et rafraîchissement des écrans comme au collage).
+local ShJ = ns.ShareJ
+local G = ns.Group
+if ShJ and ShJ.Setup and G and G.ShareCommon then
+  local cfg = {
+    kind = "FRJ",
+    blocks = function()
+      local out = {}
+      local store = ForeverRosterDB and ForeverRosterDB.journal
+      for id, block in pairs(type(store) == "table" and store or {}) do
+        if type(block) == "table" then out[tostring(id)] = { at = tonumber(block.at) or 0, text = block.text } end
+      end
+      return out
+    end,
+    apply = function(text, sender, dist)
+      local taken = J.Load(text, "partage", G.ShareCommon.display(sender)) -- le prénom, comme pour le bloc de la guilde
+      if taken < 1 then return false end
+      if G.ShareSoon then G.ShareSoon(dist == "RAID" and "GUILD" or "RAID", 2, 6) end -- relais sur l'autre canal
+      return true
+    end,
+    -- Pas en même temps que le bloc de la guilde du même joueur : celui-ci d'abord (Share.lua, askWhenFree)
+    busy = function(sender) return ns.Share ~= nil and ns.Share.Busy ~= nil and ns.Share.Busy(sender) end,
+  }
+  for k, v in pairs(G.ShareCommon) do cfg[k] = v end
+  ShJ.Setup(cfg)
+end

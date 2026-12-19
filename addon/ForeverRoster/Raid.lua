@@ -300,8 +300,10 @@ ns.on("CHAT_MSG_ADDON", function(prefix, text, dist, sender)
   if type(text) ~= "string" then return end
   if BULK_SET[prefix] then -- morceau compressé du partage, d'un autre joueur : tel quel à Share.lua (octets quelconques)
     local who = short(sender)
-    if ns.Share and ns.Share.OnMessage and who ~= "" and who ~= short(me()) and text:sub(1, 4) == "SHZ;" then
-      ns.Share.OnMessage(ns.str(sender), text, dist)
+    if who ~= "" and who ~= short(me()) and text:sub(1, 4) == "SHZ;" then
+      -- Chaque instance (guilde, Journal) ne lit que ses propres groupes
+      if ns.Share and ns.Share.OnMessage then ns.Share.OnMessage(ns.str(sender), text, dist) end
+      if ns.ShareJ and ns.ShareJ.OnMessage then ns.ShareJ.OnMessage(ns.str(sender), text, dist) end
     end
     return
   end
@@ -451,7 +453,9 @@ end
 for _, code in ipairs({ "SHV", "SHQ", "SHD", "SHW" }) do
   RA.On(code, function(sender, _, dist, msg, raw)
     if not (ns.Share and ns.Share.OnMessage) or type(msg) ~= "string" or sender == "" or sender == short(me()) then return end
-    ns.Share.OnMessage((type(raw) == "string" and raw ~= "") and raw or sender, msg, dist)
+    local from = (type(raw) == "string" and raw ~= "") and raw or sender
+    ns.Share.OnMessage(from, msg, dist)
+    if ns.ShareJ and ns.ShareJ.OnMessage then ns.ShareJ.OnMessage(from, msg, dist) end -- bloc du Journal : SHV, SHW de sorte FRJ, groupes « j:… »
   end)
 end
 
