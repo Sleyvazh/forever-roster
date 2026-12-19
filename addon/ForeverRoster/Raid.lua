@@ -926,7 +926,8 @@ ns.on("TRADE_CLOSED", function()
     if e.before and now < e.before then
       local list = db("handover")
       for i = #list, 1, -1 do if list[i] == e then table.remove(list, i) end end
-      ns.Recorder.Reassign(e.itemId, me(), e.winner, e.method, e.detail)
+      local moved = ns.Recorder.Handed(e.itemId, me(), e.winner)
+      if moved and not moved.method then moved.method, moved.response, moved.detail = e.method, e.response, e.detail end
       ns.print(L("%s remis à %s.", e.link or ns.Group.displayLink(e.itemId), e.winner))
     end
     refresh()

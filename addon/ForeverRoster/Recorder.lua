@@ -16,6 +16,24 @@ local function db()
 end
 local function short(name) return (ns.text(name):match("^[^%-%s]+")) or "" end -- prénom seul (royaume et nom de famille retirés)
 
+local AWARD_TTL = 10 * 60          -- une attribution ordinaire attend son objet 10 min
+local LOOT_TRADE_WINDOW = 7200     -- fenêtre d'échange du jeu : une attribution « à remettre » attend autant
+R.awards = {}
+-- Attributions en attente (objet:prénom → méthode, réponse, détail, à remettre, par qui) : dans la sauvegarde, pour
+-- survivre à un /reload ; les trop anciennes en sont retirées.
+local function A()
+  if type(ForeverRosterDB) ~= "table" then return R.awards end
+  if type(ForeverRosterDB.awards) ~= "table" then ForeverRosterDB.awards = {} end
+  R.awards = ForeverRosterDB.awards
+  return R.awards
+end
+local function pruneAwards()
+  local now = time()
+  for k, a in pairs(A()) do
+    if type(a) ~= "table" or now - (a.at or 0) >= (a.keep and LOOT_TRADE_WINDOW or AWARD_TTL) then R.awards[k] = nil end
+  end
+end
+
 function R.Enabled() return not ForeverRosterDB.noRecord end
 function R.MinQuality() return ForeverRosterDB.lootQuality or 4 end
 function R.Current() return R.current and db()[R.current] or nil end
@@ -91,21 +109,87 @@ function R.OnLoot(msg, playerName, _, _, playerName2)
   local who = short((playerName2 ~= nil and playerName2 ~= "" and playerName2) or (playerName ~= nil and playerName ~= "" and playerName) or UnitName("player"))
   local boss = (R.boss and time() - R.boss.at < 15 * 60) and R.boss.name or ""
   local entry = { id = id, who = who, at = time(), boss = boss }
+  local now = time()
   -- Attribution décidée dans la fenêtre du butin (jets SR, MS/OS, conseil) : notée avec l'objet
   local key = id .. ":" .. who
-  local award = R.awards[key]
-  if award and time() - award.at < 10 * 60 then entry.method, entry.response, entry.detail = award.method, award.response, award.detail R.awards[key] = nil end
+  local award = A()[key]
+  local ml = R.MasterLooter()
+  if award and not award.keep and now - award.at < AWARD_TTL then
+    entry.method, entry.response, entry.detail = award.method, award.response, award.detail
+    A()[key] = nil
+  else
+    -- Objet gardé par le maître du butin pour un gagnant : « à remettre » (le gagnant est le « prévu pour »)
+    local gk, ga
+    for k, a in pairs(A()) do
+      if a.keep and tonumber(k:match("^(%d+):")) == id and now - a.at < LOOT_TRADE_WINDOW
+        and ((ml and who == ml) or (not ml and who == a.by)) and (not ga or a.at < ga.at) then gk, ga = k, a end
+    end
+    if ga then
+      entry.state, entry.want = "hand", short(gk:match(":(.*)$"))
+      entry.method, entry.response, entry.detail = ga.method, ga.response, ga.detail
+      A()[gk] = nil
+    elseif ml and who == ml then
+      entry.state = "wait" -- le maître du butin le garde, sans gagnant pour l'instant
+    end
+  end
   log.loot[#log.loot + 1] = entry
   log.updated = time()
   if ns.Minimap and ns.Minimap.Update then ns.Minimap.Update() end
 end
 
--- Attributions en attente (objet:joueur → méthode, réponse, détail) : jointes au butin quand le jeu l'annonce
-R.awards = {}
-function R.Award(itemId, who, method, response, detail)
-  R.awards[itemId .. ":" .. short(who)] = { method = method, response = response, detail = detail, at = time() }
+-- Prénom du maître du butin (nil : méthode pas « maître du butin », ou valeur illisible)
+function R.MasterLooter()
+  if not GetLootMethod then return nil end
+  local ok, method, partyIdx, raidIdx = pcall(GetLootMethod)
+  if not ok or ns.secret(method) or ns.secret(partyIdx) or ns.secret(raidIdx) or method ~= "master" then return nil end
+  local name
+  if IsInRaid and IsInRaid() then
+    if raidIdx and GetRaidRosterInfo then name = short(GetRaidRosterInfo(raidIdx)) end
+  elseif partyIdx == 0 then name = short(UnitName("player"))
+  elseif partyIdx then name = short(UnitName("party" .. partyIdx)) end
+  if name == "" then return nil end
+  return name
+end
+
+-- L'attribution trouve son objet dans le bilan en cours : vrai si elle y est notée (elle est alors retirée)
+function R.ApplyAward(itemId, who, method, response, detail, keep)
   local log = R.Current()
-  if log then log.given = (log.given or 0) + 1 end
+  if not log then return false end
+  who = short(who)
+  local now, found = time(), nil
+  if keep then
+    -- objet gardé par le maître du butin : le plus ancien encore sans gagnant devient « à remettre » à who
+    local ml = R.MasterLooter()
+    local award = A()[itemId .. ":" .. who]
+    local holder = ml or (award and award.by)
+    for _, e in ipairs(log.loot) do
+      if e.id == itemId and not e.want and not e.method and now - e.at < LOOT_TRADE_WINDOW and e.who == holder
+        and (e.state == "wait" or (not ml and not e.state)) then found = e break end
+    end
+    if found then found.state, found.want = "hand", who end
+  else
+    for i = #log.loot, 1, -1 do
+      local e = log.loot[i]
+      if e.id == itemId and e.who == who and ((not e.method and not e.state and now - e.at < AWARD_TTL)
+        or (e.state == "wait" and now - e.at < LOOT_TRADE_WINDOW)) then found = e break end
+    end
+    if found then found.state = nil end
+  end
+  if not found then return false end
+  found.method, found.response, found.detail = method, response, detail
+  A()[itemId .. ":" .. who] = nil
+  log.updated = now
+  return true
+end
+
+function R.Award(itemId, who, method, response, detail, keep, by)
+  local name = short(who)
+  pruneAwards()
+  A()[itemId .. ":" .. name] = { method = method, response = response, detail = detail, keep = keep and true or nil,
+    by = by and short(by) or short(UnitName("player")), at = time() }
+  local log = R.Current()
+  if log and not by then log.given = (log.given or 0) + 1 end
+  R.ApplyAward(itemId, name, method, response, detail, keep)
 end
 -- Relevé par le chef de raid : il a distribué du butin, ou menait le raid au moins la moitié du temps.
 -- Roster Companion n'envoie tout seul que ce bilan-là (les autres officiers peuvent envoyer le leur à la main).
@@ -114,14 +198,34 @@ function R.IsLead(log)
   if (log.given or 0) > 0 then return true end
   return (log.leadTicks or 0) * 2 >= math.max(1, log.ticks or 0) and (log.leadTicks or 0) > 0
 end
--- Objet gardé par le maître du butin puis échangé au gagnant : le butin noté change de main
-function R.Reassign(itemId, from, to, method, detail)
+-- Objet remis (échange) de from à to : le butin noté change de main. Rend l'entrée déplacée, ou nil.
+function R.Handed(itemId, from, to)
+  local log = R.Current() or R.Last()
+  if not log then return nil end
+  from, to = short(from), short(to)
+  local hand, wait, last
+  for _, e in ipairs(log.loot) do
+    if e.id == itemId and e.who == from then
+      if e.state == "hand" and e.want == to and not hand then hand = e end
+      if e.state == "wait" and not wait then wait = e end
+      last = e
+    end
+  end
+  local e = hand or wait or last
+  if not e then return nil end
+  if e.state == "wait" or (e.state == "hand" and e.want ~= to) then e.method, e.response, e.detail = "ml", nil, nil end
+  e.who, e.from, e.state, e.want = to, from, nil, nil
+  log.updated = time()
+  return e
+end
+-- « Pour moi » du maître du butin : l'objet en attente est à lui (le plus ancien de ce numéro)
+function R.Mine(itemId, who)
   local log = R.Current() or R.Last()
   if not log then return false end
-  for i = #log.loot, 1, -1 do
-    local l = log.loot[i]
-    if l.id == itemId and l.who == short(from) then
-      l.who, l.method, l.detail = short(to), method or l.method, detail or l.detail
+  who = short(who)
+  for _, e in ipairs(log.loot) do
+    if e.id == itemId and e.who == who and e.state == "wait" then
+      e.method, e.response, e.detail, e.state = "ml", nil, "pour lui", nil -- nolocale : donnée du bilan, reste en français
       log.updated = time()
       return true
     end
@@ -176,7 +280,9 @@ function R.Block(log)
   end
   for _, l in ipairs(log.loot) do
     local line = "L;" .. l.id .. ";" .. F.clean(l.who) .. ";" .. l.at .. ";" .. F.clean(l.boss)
-    if l.method then line = line .. ";" .. F.clean(l.method) .. ";" .. F.clean(l.response) .. ";" .. F.clean(l.detail) end
+    if l.method or l.state or l.want or l.from then line = line .. ";" .. F.clean(l.method) .. ";" .. F.clean(l.response) .. ";" .. F.clean(l.detail) end
+    -- 9e à 11e champs (suivi du butin) : état, prévu pour, remis par — seulement si l'un est rempli
+    if l.state or l.want or l.from then line = line .. ";" .. F.clean(l.state) .. ";" .. F.clean(l.want) .. ";" .. F.clean(l.from) end
     lines[#lines + 1] = line
   end
   -- Hors du compte de END : appel aux consommables (un site plus ancien ignore ces lignes)
@@ -210,6 +316,7 @@ local lastRoster = 0
 local function tick() ns.safe(N("relevé du raid"), R.Sample) end
 ns.on("PLAYER_LOGIN", function()
   ns.safe(N("relevé du raid"), R.Prune)
+  ns.safe(N("relevé du raid"), pruneAwards)
   if C_Timer.NewTicker then C_Timer.NewTicker(60, tick) else
     local function loop() tick() C_Timer.After(60, loop) end
     C_Timer.After(60, loop)

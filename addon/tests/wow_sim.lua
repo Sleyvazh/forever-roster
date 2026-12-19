@@ -646,7 +646,139 @@ fire("TRADE_SHOW")
 COUNTS[19865] = 0
 fire("TRADE_CLOSED")
 assert(#RA.Handover() == 0, "objet remis")
-assert(ns.Export.Build({}):find("\nL;19865;Vesper;%d+;[^;\n]*;sr;;85\n"), "butin noté au gagnant, avec la méthode")
+assert(ns.Export.Build({}):find("\nL;19865;Vesper;%d+;[^;\n]*;sr;;85;;;Tournicoti\n"), "butin noté au gagnant, avec la méthode et « remis par »")
+-- Suivi du butin : le maître du butin est Thalion ; objets en attente, attributions gardées, remises
+do
+  local keep = { GetLootMethod = GetLootMethod, GetRaidRosterInfo = GetRaidRosterInfo, time = time, issecretvalue = issecretvalue }
+  local ML = "Thalion"
+  GetLootMethod = function() return "master", nil, 1 end
+  GetRaidRosterInfo = function(i) if i == 1 then return ML end return keep.GetRaidRosterInfo(i) end
+  local t0 = keep.time()
+  local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Objet " .. id .. "]|h|r" end
+  local function loot(id, who) fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(id) .. ".", who, "", "", who) end
+  local log = R.Current()
+  local function entries(id) local out = {} for _, l in ipairs(log.loot) do if l.id == id then out[#out + 1] = l end end return out end
+  local function line(id) return (ns.Export.Build({}):match("\nL;" .. id .. ";[^\n]*")) end
+  assert(R.MasterLooter() == "Thalion", "le maître du butin est lu par GetLootMethod")
+
+  -- objet ramassé par le maître du butin sans attribution → en attente, rien au compte
+  loot(30001, "Thalion")
+  local e = entries(30001)[1]
+  assert(e.state == "wait" and not e.method and not e.want, "objet du ML sans attribution : en attente")
+  assert(line(30001):find("^\nL;30001;Thalion;%d+;[^;]*;;;;wait;;$"), "ligne L d'un objet en attente : " .. tostring(line(30001)))
+  -- objet reçu par un autre : pas d'état
+  loot(30002, "Pikou")
+  assert(not entries(30002)[1].state, "objet d'un autre que le ML : pas d'état")
+
+  -- attribution gardée pour Pikou, puis objet chez le ML → à remettre, prévu pour Pikou
+  R.Award(30003, "Pikou-Forever EU", "council", "bis", "3 votes", true)
+  assert(R.awards == ForeverRosterDB.awards and ForeverRosterDB.awards["30003:Pikou"].keep and ForeverRosterDB.awards["30003:Pikou"].by == "Tournicoti", "attribution gardée dans la sauvegarde, par moi")
+  loot(30003, "Thalion")
+  e = entries(30003)[1]
+  assert(e.state == "hand" and e.want == "Pikou" and e.method == "council" and e.response == "bis" and e.detail == "3 votes", "gardé puis reçu : à remettre à Pikou")
+  assert(ForeverRosterDB.awards["30003:Pikou"] == nil, "attribution retirée une fois posée")
+  assert(line(30003):find(";council;bis;3 votes;hand;Pikou;$"), "ligne L d'un objet à remettre")
+
+  -- attribution reçue d'un autre addon : log.given inchangé ; locale : il augmente
+  local given = log.given or 0
+  R.Award(30004, "Vex", "sr", "", "85", false, "Orvane")
+  assert((log.given or 0) == given and ForeverRosterDB.awards["30004:Vex"].by == "Orvane", "attribution reçue : log.given inchangé, auteur gardé")
+  R.Award(30005, "Vex", "sr", "", "85")
+  assert(log.given == given + 1, "attribution locale : log.given augmente")
+  ForeverRosterDB.awards["30005:Vex"] = nil
+
+  -- deux exemplaires chez le ML : un « à remettre à Pikou », un en attente
+  R.Award(30006, "Pikou", "sr", "", "90", true)
+  loot(30006, "Thalion")
+  loot(30006, "Thalion")
+  local two = entries(30006)
+  assert(two[1].state == "hand" and two[1].want == "Pikou" and two[2].state == "wait", "deux exemplaires : un hand, un wait")
+  local moved = R.Handed(30006, "Thalion", "Vex")
+  assert(moved == two[2] and moved.who == "Vex" and moved.from == "Thalion" and moved.method == "ml" and not moved.state, "remise à Vex : le wait part, méthode ml")
+  assert(two[1].state == "hand" and two[1].who == "Thalion", "le hand de Pikou n'a pas bougé")
+  assert(R.Block(log):find("\nL;30006;Vex;%d+;[^;\n]*;ml;;;;;Thalion\n"), "bloc : L;id;Vex;heure;boss;ml;;;;;Thalion")
+  moved = R.Handed(30006, "Thalion", "Pikou")
+  assert(moved == two[1] and moved.who == "Pikou" and moved.method == "sr" and moved.detail == "90" and not moved.state and not moved.want, "remise à Pikou : l'attribution prévue est gardée")
+  assert(R.Handed(30006, "Thalion", "Greta") == nil, "plus rien à remettre")
+
+  -- attribution après l'objet : même résultat que dans l'ordre normal
+  loot(30007, "Greta")
+  assert(not entries(30007)[1].method, "objet sans attribution")
+  R.Award(30007, "Greta", "council", "upgrade", "2 votes", false, "Orvane")
+  e = entries(30007)[1]
+  assert(e.method == "council" and e.response == "upgrade" and not e.state and ForeverRosterDB.awards["30007:Greta"] == nil, "attribution après l'objet jointe")
+  -- gardée après l'objet : l'objet en attente devient à remettre
+  loot(30008, "Thalion")
+  assert(entries(30008)[1].state == "wait", "en attente")
+  R.Award(30008, "Ysalis", "council", "bis", "4 votes", true)
+  e = entries(30008)[1]
+  assert(e.state == "hand" and e.want == "Ysalis" and e.method == "council", "gardée après l'objet : à remettre à Ysalis")
+  -- conseil depuis les sacs 30 min après le ramassage : l'objet en attente devient à remettre
+  loot(30009, "Thalion")
+  time = function() return t0 + 1800 end
+  R.Award(30009, "Gorrak", "council", "bis", "3 votes", true)
+  e = entries(30009)[1]
+  assert(e.state == "hand" and e.want == "Gorrak", "gardée 30 min après : à remettre")
+  -- au-delà de la fenêtre d'échange, plus rien n'est lié
+  time = keep.time
+  loot(30010, "Thalion")
+  time = function() return t0 + 7300 end
+  R.Award(30010, "Gorrak", "council", "bis", "3 votes", true)
+  assert(entries(30010)[1].state == "wait", "fenêtre d'échange passée : l'objet reste en attente")
+  time = keep.time
+
+  -- /reload entre l'attribution et le butin : les attributions viennent de la sauvegarde
+  R.Award(30011, "Vex", "sr", "", "70")
+  R.awards = {}
+  loot(30011, "Vex")
+  assert(entries(30011)[1].method == "sr" and entries(30011)[1].detail == "70", "après /reload : méthode notée")
+  R.Award(30012, "Pikou", "council", "bis", "5 votes", true)
+  R.awards = {}
+  loot(30012, "Thalion")
+  assert(entries(30012)[1].state == "hand" and entries(30012)[1].want == "Pikou", "après /reload : gardé reconnu")
+  -- péremption : 10 min (ordinaire) ; 2 h (gardée) ; la table ne grossit pas
+  R.Award(30013, "Vex", "sr", "", "1")
+  R.Award(30014, "Vex", "sr", "", "1", true)
+  time = function() return t0 + 601 end
+  loot(30013, "Vex")
+  assert(not entries(30013)[1].method, "attribution ordinaire de plus de 10 min : ignorée")
+  R.Award(30015, "Vex", "sr", "", "1")
+  assert(ForeverRosterDB.awards["30013:Vex"] == nil and ForeverRosterDB.awards["30014:Vex"] ~= nil, "ordinaire périmée retirée, gardée conservée")
+  time = function() return t0 + 7300 end
+  R.Award(30016, "Vex", "sr", "", "1")
+  assert(ForeverRosterDB.awards["30014:Vex"] == nil, "gardée périmée retirée après 2 h")
+  time = keep.time
+  for k in pairs(ForeverRosterDB.awards) do ForeverRosterDB.awards[k] = nil end
+
+  -- « Pour moi » : l'objet en attente est au ML, qui le compte
+  loot(30017, "Thalion")
+  assert(R.Mine(30017, "Thalion") and entries(30017)[1].method == "ml" and entries(30017)[1].detail == "pour lui" and not entries(30017)[1].state, "Pour moi : ml, pour lui")
+  assert(line(30017):find(";ml;;pour lui$"), "ligne L « pour lui », sans état")
+  assert(R.Mine(30017, "Thalion") == false, "plus d'objet en attente")
+
+  -- ligne sans état : identique à avant
+  assert(line(30002):find("^\nL;30002;Pikou;%d+;[^;]*$"), "ligne sans suivi : 5 champs comme avant")
+
+  -- sans maître du butin connu : pas d'attente, et « gardé » suit l'objet de celui qui l'a attribué
+  GetLootMethod = function() return "group", nil, nil end
+  assert(R.MasterLooter() == nil, "pas de maître du butin en butin de groupe")
+  loot(30018, "Thalion")
+  assert(not entries(30018)[1].state, "ML inconnu : pas d'attente")
+  R.Award(30018, "Pikou", "council", "bis", "3 votes", true, "Thalion")
+  assert(entries(30018)[1].state == "hand" and entries(30018)[1].want == "Pikou", "ML inconnu : gardé suit l'objet de celui qui attribue")
+  -- valeur illisible (secrète) : on se tait, aucune erreur
+  local secret = setmetatable({}, { __index = function() error("secret", 2) end })
+  issecretvalue = function(v) return v == secret end
+  GetLootMethod = function() return secret, nil, 1 end
+  assert(R.MasterLooter() == nil, "méthode illisible : pas de maître du butin")
+  GetLootMethod = function() return "master", nil, secret end
+  assert(R.MasterLooter() == nil, "indice illisible : pas de maître du butin")
+  local before = errors()
+  loot(30019, "Thalion")
+  assert(errors() == before and not entries(30019)[1].state, "valeur illisible : pas d'attente, pas d'erreur")
+
+  GetLootMethod, GetRaidRosterInfo, time, issecretvalue = keep.GetLootMethod, keep.GetRaidRosterInfo, keep.time, keep.issecretvalue
+end
 -- Égalité en jet libre : relance entre ex æquo
 RA.AddItem("|cffa335ee|Hitem:18814::::::::60:::::|h[Choker]|h|r")
 RA.StartRoll(RA.items[1], "free")

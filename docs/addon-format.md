@@ -274,6 +274,16 @@ Le site ne garde l'appel que si le suivi des consommables est allumé dans la gu
 
 **Lot K1 (addon 1.3)** : 9e champ de l'en-tête, `1` si celui qui a relevé est le chef de raid (il a distribué du butin avec l'addon, ou menait le raid au moins la moitié des relevés), `0` sinon. Roster Companion n'envoie tout seul que le bilan du chef ; un envoi automatique d'un autre officier ne remplace pas ce bilan (réponse `kept`). Collé à la main, le dernier bilan remplace toujours le précédent.
 
+**Suivi du butin (addon 1.11.0)** : la ligne `L` gagne trois champs facultatifs, écrits seulement si l'un d'eux est rempli (sinon la ligne reste celle d'avant, et un site ou un addon plus ancien lit les huit premiers champs comme avant).
+
+```
+L;<id de l'objet>;<reçu par>;<heure unix>;<boss>;<méthode>;<réponse>;<détail>;<état>;<prévu pour>;<remis par>
+```
+
+- `état` : `wait` (le maître du butin garde l'objet, sans gagnant : il ne compte pour personne) ou `hand` (gardé pour un gagnant, à lui remettre) ou vide. Pour `hand`, `méthode`, `réponse` et `détail` portent l'attribution prévue.
+- `prévu pour` : prénom du gagnant d'un objet `hand`.
+- `remis par` : prénom de celui qui a remis l'objet au receveur noté (échange repéré).
+
 Méthode : `council`, `sr`, `roll`, `ml` (maître du butin) ou vide ; réponse au conseil : `bis`, `upgrade`, `off`, `transmo` ou vide ; détail libre (« 3 votes », « jet 87 + 10 »). Le site lit les versions 1 et 2. Chaque bilan alimente aussi le **catalogue de butin** (objet, boss, instance ; aucune donnée de joueur), qui sert à proposer les objets d'un raid en soft reserve : les tables de butin ne sont pas dans les fichiers du jeu.
 
 Sur le site (Ctrl+V n'importe où), le bilan est enregistré sur le raid (un nouveau collage le remplace), seulement par un officier du groupe ou le créateur du raid. Les prénoms sont rapprochés des fiches des membres. Statuts : présent ; en retard (arrivé plus de 10 min après l'heure prévue) ; parti tôt (absent du dernier quart de la soirée, au moins 15 min) ; banc (inscription « banc ») ; inscrit, absent (inscrit présent ou en retard, jamais vu). Un objet reçu qui est l'objectif BiS d'une fiche y est coché « obtenu ».
