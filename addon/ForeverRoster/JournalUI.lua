@@ -22,7 +22,7 @@ local view -- le dessin, créé à la première ouverture
 local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
 local selectedFor, openedFor -- raids où la sélection, puis l'ouverture automatique, ont déjà eu lieu (une fois par entrée)
 local force, stale = false, true -- action du joueur (dessin permis en rencontre) ; page cachée depuis le dernier dessin
-local drawn = { sections = {}, pills = {} } -- ce que le dernier dessin a posé (pour les tests)
+local drawn = { sections = {}, pills = {}, chances = {} } -- ce que le dernier dessin a posé (pour les tests)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Choix du raid et du boss
@@ -491,7 +491,9 @@ function JU.Panes.loot(v, m)
       local share = e.kills > 0 and math.min(1, e.n / e.kills) or 0
       if share > 0 then r.fill:SetPoint("LEFT", r.barBg, "LEFT", 0, 0) r.fill:SetWidth(math.max(2, 54 * share)) r.fill:Show() end
       r.num:SetPoint("RIGHT", r.barBg, "LEFT", -8, 0) r.num:SetWidth(60)
-      r.num:SetText(e.n .. " / " .. e.kills) color(r.num, INKC) r.num:Show()
+      local figure = e.n .. " / " .. e.kills
+      r.num:SetText(figure) color(r.num, INKC) r.num:Show()
+      drawn.chances[e.id] = figure -- pour les tests : le chiffre posé à l'écran, par objet
     end
     y = y + 23
   end
@@ -525,7 +527,7 @@ local function draw(v, m)
   -- Contenu : le volet choisi (ou la carte)
   releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
   for _, fn in ipairs(JU.Clears) do fn() end
-  drawn.sections, drawn.pills = {}, {}
+  drawn.sections, drawn.pills, drawn.chances = {}, {}, {}
   local sw = width(v.sf, 400)
   v.width = sw - 4
   v.body:SetWidth(v.width)

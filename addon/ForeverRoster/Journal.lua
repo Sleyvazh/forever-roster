@@ -168,10 +168,12 @@ end
 -- Données de guilde du Journal (sauvegarde ForeverRosterDB.journal : un bloc par groupe, avec plans, retouches, places
 -- et chances ; J.Load les range). Fusion de mes groupes : retouches, la version la plus haute pour un même boss et un
 -- même bloc ; places et chances, celles du bloc le plus récemment généré (at) ; plans, par id de raid (aucun conflit).
-function J.Data()
+-- Fusion gardée : même table rendue tant que la sauvegarde (reconnue à son identité) et le compteur de changements (J.Load)
+-- sont les mêmes. Elle ne doit pas être modifiée par l'appelant.
+local merged = { src = nil, rev = 0, out = nil }
+local dataRev = 0 -- compteur : monte à chaque changement des blocs gardés (J.Load)
+local function mergeBlocks(blocks)
   local out = { plans = {}, edits = {}, places = {}, chances = {} }
-  local blocks = ForeverRosterDB and ForeverRosterDB.journal
-  if type(blocks) ~= "table" then return out end
   local list = {}
   for id, block in pairs(blocks) do
     if type(block) == "table" then list[#list + 1] = { id = tostring(id), at = tonumber(block.at) or 0, block = block } end
@@ -216,6 +218,14 @@ function J.Data()
   return out
 end
 
+function J.Data()
+  local blocks = ForeverRosterDB and ForeverRosterDB.journal
+  if type(blocks) ~= "table" then return { plans = {}, edits = {}, places = {}, chances = {} } end
+  if merged.out and merged.src == blocks and merged.rev == dataRev then return merged.out end
+  merged.src, merged.rev, merged.out = blocks, dataRev, mergeBlocks(blocks)
+  return merged.out
+end
+
 -- Charge le ou les blocs FRJ d'un texte venu du site (collage, Roster Companion) : un bloc strictement plus récent (at)
 -- que celui que je garde pour ce groupe le remplace, même vide ; un texte sans bloc FRJ ne change rien (le site n'envoie
 -- pas de bloc quand il n'a rien à dire : un ancien site ou un export sans signature n'efface pas le Journal). Le texte
@@ -236,7 +246,7 @@ function J.Load(text, how, from)
       taken = taken + 1
     end
   end
-  if taken > 0 then J.Notify() end
+  if taken > 0 then dataRev = dataRev + 1 J.Notify() end
   return taken
 end
 

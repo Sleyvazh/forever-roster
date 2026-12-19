@@ -5757,6 +5757,26 @@ local function journalLoad()
   check(d.places.b1.sheet == 2 and d.chances.b1.kills == 22, "fusion : places et chances du bloc le plus récent")
   check(d.plans.r1 and d.plans.r2, "fusion : plans de tous les raids")
 
+  -- Fusion gardée : deux appels sans changement rendent la même table ; un nouveau bloc, ou une sauvegarde remplacée, la renouvelle
+  local function block(id, at, kills) return "FRJ;1;" .. id .. ";" .. at .. ";G\nC;b1;" .. kills .. ";\nM;Thalion\nEND;1" end
+  ForeverRosterDB.journal = nil
+  eq(J.Load(block("cache-a", 1000, 11), "collage"), 1, "cache : bloc chargé")
+  local d1 = J.Data()
+  check(J.Data() == d1, "cache : deux appels sans changement, la même table")
+  eq(d1.chances.b1.kills, 11, "cache : données du bloc")
+  eq(J.Load(block("cache-a", 1000, 99), "collage"), 0, "cache : bloc pas plus récent, rien de pris")
+  check(J.Data() == d1, "cache : rien de pris, la même table")
+  eq(J.Load(block("cache-a", 2000, 33), "collage"), 1, "cache : bloc plus récent chargé")
+  local d2 = J.Data()
+  check(d2 ~= d1 and d2.chances.b1.kills == 33, "cache : après un bloc plus récent, les nouvelles données")
+  local saved = ForeverRosterDB.journal
+  ForeverRosterDB.journal = { z = { at = 5, chances = { b1 = { kills = 44, items = {} } } } }
+  check(J.Data().chances.b1.kills == 44, "cache : sauvegarde remplacée par un test, les données suivent")
+  ForeverRosterDB.journal = nil
+  eq(next(J.Data().chances), nil, "cache : sauvegarde retirée, plus rien")
+  ForeverRosterDB.journal = saved
+  eq(J.Data().chances.b1.kills, 33, "cache : sauvegarde d'avant remise, ses données")
+
   check(errors() == before, "aucune erreur Lua (Journal, chargement)")
   ForeverRosterDB.journal, ForeverRosterDB.groups, ForeverRosterDB.lastLoad, ForeverRosterDB.companion = keep.journal, keep.groups, keep.lastLoad, keep.comp
   ForeverRosterData, time = keep.data, keep.time
@@ -5872,6 +5892,21 @@ local function journalScreen()
   m = JU.Model()
   check(m.showChances and m.possible[1].n == 4 and m.possible[1].kills == 14, "chances : 4 / 14")
   check(TEXTS["vu sur 14 kills des guildes du site"] ~= nil and TEXTS["4 / 14"] ~= nil and TEXTS["0 / 14"] ~= nil, "chances : « n / N » et la mention du site")
+  ForeverRosterDB.journal = nil
+
+  -- Du texte du site à l'écran : un bloc FRJ chargé par J.Load (comme au collage), puis la ligne de l'objet 17068 du volet Butin
+  local function frj(kills, at)
+    return "FRJ;1;g-chances;" .. at .. ";Les Veilleurs\nC;ony:onyxia;" .. kills .. ";17068:4\nM;Thalion\nEND;1"
+  end
+  ForeverRosterDB.journal = nil
+  eq(J.Load(frj(14, 1794000000), "collage"), 1, "chances : bloc à 14 kills chargé")
+  JU.Open("ony", "ony:onyxia", "loot")
+  eq(JU.Drawn().chances[17068], "4 / 14", "écran : la ligne de l'objet 17068 affiche « 4 / 14 »")
+  eq(JU.Drawn().chances[17064], "0 / 14", "écran : un objet jamais tombé affiche « 0 / 14 »")
+  eq(J.Load(frj(9, 1794000100), "collage"), 1, "chances : bloc plus récent à 9 kills chargé")
+  JU.Open("ony", "ony:onyxia", "loot")
+  eq(JU.Drawn().chances[17068], nil, "écran : sous 10 kills, aucun chiffre sur la ligne")
+  check(next(JU.Drawn().chances) == nil and JU.Model().showChances == false, "écran : sous 10 kills, aucun chiffre nulle part")
   ForeverRosterDB.journal = nil
 
   -- En anglais
