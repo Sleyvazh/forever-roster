@@ -1588,7 +1588,7 @@ const list = (xs: string[]): string => `{ ${xs.map(q).join(", ")} }`;
 const nums = (xs: number[]): string => `{ ${xs.join(", ")} }`;
 
 /** Feuilles de carte d'un raid : `{ { name, w, h, tiles = { { file, x, y, w, h }, … } }, … }` (`{}` sans feuille). */
-function sheetsLua(sheets: MapSheet[]): string {
+export function sheetsLua(sheets: MapSheet[]): string {
   if (sheets.length === 0) return "{}";
   const tile = (t: MapTile) => `{ file = ${t.file}, x = ${t.x}, y = ${t.y}, w = ${t.w}, h = ${t.h} }`;
   return `{ ${sheets.map(s => `{ name = ${q(s.name)}, w = ${s.w}, h = ${s.h}, tiles = { ${s.tiles.map(tile).join(", ")} } }`).join(", ")} }`;

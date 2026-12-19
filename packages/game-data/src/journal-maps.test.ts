@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JOURNAL_RAIDS, journalLua } from "./journal";
+import { JOURNAL_RAIDS, journalLua, sheetsLua } from "./journal";
 import { assembleSheets, JOURNAL_SHEETS, parseTileName } from "./journal-maps";
 
 /** Feuilles de carte des raids : tuiles du jeu (référencées par numéro de fichier) posées sur une feuille. */
@@ -100,12 +100,26 @@ describe("assemblage d'une feuille", () => {
 });
 
 describe("feuilles dans le fichier Lua de l'addon", () => {
+  /** Chaque raid du Lua produit porte la table que `sheetsLua` donne pour sa liste de JOURNAL_SHEETS (vide ou relevée). */
+  const eachRaidHasItsSheets = () => {
+    const lua = journalLua().split("\n");
+    for (const raid of JOURNAL_RAIDS) {
+      const start = lua.findIndex(l => l.startsWith(`  { key = "${raid}",`));
+      const end = lua.findIndex((l, i) => i > start && l.startsWith("  }, sheets = "));
+      expect(start, raid).toBeGreaterThanOrEqual(0);
+      expect(lua[end], raid).toBe(`  }, sheets = ${sheetsLua(JOURNAL_SHEETS[raid] ?? [])} },`);
+    }
+  };
+
   it("un raid sans feuille écrit `sheets = {}`, un raid avec feuille l'écrit en tables Lua", () => {
-    expect(journalLua().match(/sheets = \{\}/g)).toHaveLength(3);
+    eachRaidHasItsSheets();
+    expect(sheetsLua([])).toBe("{}");
     const avant = JOURNAL_SHEETS.ony;
     try {
       JOURNAL_SHEETS.ony = assembleSheets([{ file: 7, group: "000", col: 1, row: 0 }], { "000": { x: 0, y: 0 } }, 256, "Repaire");
       expect(journalLua()).toContain('sheets = { { name = "Repaire", w = 256, h = 256, tiles = { { file = 7, x = 0, y = 0, w = 256, h = 256 } } } }');
+      // Une feuille relevée pour un raid ne casse pas l'attendu des autres
+      eachRaidHasItsSheets();
     } finally {
       JOURNAL_SHEETS.ony = avant!;
     }
