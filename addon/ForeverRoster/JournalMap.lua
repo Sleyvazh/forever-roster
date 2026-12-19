@@ -7,6 +7,10 @@
 --     Faux, textures cachées, s'il n'y a pas de feuille ou de tuile à ce numéro ou si une tuile ne se charge pas. Ne lève jamais.
 --   JM.Point(frame, crop, x, y) -> px, py : millièmes de la feuille → pixels du cadre, depuis son coin haut gauche (y vers le bas).
 --
+-- L'image garde toujours ses proportions : une seule échelle pour les deux axes (la plus grande qui fait tenir la fenêtre dans le
+-- cadre), image centrée ; le reste du cadre est un fond uni (une texture que Draw pose derrière les tuiles). JM.Point suit la même
+-- échelle et les mêmes décalages. Dans le plan, les positions des marqueurs restent, elles, en millièmes du CARRÉ (pas de l'image) :
+-- l'éditeur du site montre la même image dans le même carré, les deux s'accordent.
 -- Un recadrage se fait par SetTexCoord, jamais en rognant le cadre parent (SetClipsChildren) : chaque tuile est coupée à la fenêtre
 -- (calcul d'intersection), donc le résultat ne dépend d'aucune méthode du client, ne déborde jamais du cadre et se vérifie en
 -- pixels dans le simulateur. Les textures sont créées une fois par cadre puis réutilisées (un volet se redessine à chaque
@@ -37,6 +41,27 @@ end
 local function num(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge and v or nil end
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
+-- Disque plein : une texture unie masquée en rond (comme le cercle doré de TavernUI) ; sans SetMask dans le client, une pastille carrée.
+-- Une texture masquée refuse SetTexCoord : celles-ci n'en reçoivent jamais.
+local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+function JM.Disc(parent, layer, sub, size, c)
+  local t = parent:CreateTexture(nil, layer, nil, sub)
+  t:SetSize(size, size)
+  K.solid(t, c)
+  if t.SetMask then pcall(t.SetMask, t, MASK) end
+  return t
+end
+local DOT_BG = { 0.063, 0.094, 0.2 }
+-- Point numéroté rond (carte et plan) : anneau de la couleur de l'état (frame.ring), disque sombre (frame.inner) ; le numéro se pose dessus
+function JM.RoundDot(frame, size)
+  frame:SetSize(size, size)
+  frame.ring = JM.Disc(frame, "BACKGROUND", 1, size, INKC)
+  frame.ring:SetPoint("CENTER", 0, 0)
+  frame.inner = JM.Disc(frame, "BACKGROUND", 2, size - 6, DOT_BG)
+  frame.inner:SetPoint("CENTER", 0, 0)
+end
+function JM.RingColor(frame, c) K.solid(frame.ring, c) end
+
 --------------------------------------------------------------------------------------------------------------------
 -- Tuiles
 --------------------------------------------------------------------------------------------------------------------
@@ -57,7 +82,9 @@ local function hideTiles(frame)
   local st = states[frame]
   if not st then return end
   for _, e in ipairs(st.tiles) do e.tex:Hide() end
+  if st.back then st.back:Hide() end
 end
+function JM.Back(frame) local st = states[frame] return st and st.back or nil end
 
 -- La feuille n° index du raid, si elle peut se dessiner (taille et au moins une tuile), sinon rien
 local function sheetOf(raidKey, index)
@@ -79,11 +106,19 @@ local function validCrop(crop)
   if x and y and w and h and w > 0 and h > 0 then return { x = x, y = y, w = w, h = h } end
 end
 
--- Pose les tuiles de la feuille qui tombent dans la fenêtre view (pixels de la feuille) à l'échelle du cadre W × H
-local function render(frame, sheet, view, W, H)
+-- Pose les tuiles de la feuille qui tombent dans la fenêtre view (pixels de la feuille) dans le cadre W × H : une échelle pour les deux
+-- axes, image centrée. Retient l'échelle et les décalages pour JM.Point.
+local BACK = { 0.02, 0.027, 0.05 } -- fond uni derrière l'image (celui du plan)
+local function render(frame, sheet, view, W, H, sw, sh)
   local st = stateOf(frame)
-  st.w, st.h = W, H
-  local sx, sy = W / view.w, H / view.h
+  local sc = math.min(W / view.w, H / view.h)
+  local ox, oy = (W - view.w * sc) / 2, (H - view.h * sc) / 2
+  st.w, st.h, st.sc, st.ox, st.oy, st.sw, st.sh = W, H, sc, ox, oy, sw, sh
+  if not st.back then
+    st.back = frame:CreateTexture(nil, "BACKGROUND", nil, 0)
+    st.back:SetAllPoints()
+    st.back:SetColorTexture(BACK[1], BACK[2], BACK[3], 1)
+  end
   local used = 0
   for i, tile in ipairs(sheet.tiles) do
     local e = st.tiles[i]
@@ -105,7 +140,7 @@ local function render(frame, sheet, view, W, H)
         return false
       end
       e.file = file
-      e.x, e.y, e.w, e.h = (x0 - view.x) * sx, (y0 - view.y) * sy, (x1 - x0) * sx, (y1 - y0) * sy
+      e.x, e.y, e.w, e.h = ox + (x0 - view.x) * sc, oy + (y0 - view.y) * sc, (x1 - x0) * sc, (y1 - y0) * sc
       e.l, e.r, e.t, e.b = (x0 - tx) / tw, (x1 - tx) / tw, (y0 - ty) / th, (y1 - ty) / th
       e.tex:ClearAllPoints()
       e.tex:SetPoint("TOPLEFT", frame, "TOPLEFT", e.x, -e.y)
@@ -118,7 +153,8 @@ local function render(frame, sheet, view, W, H)
     end
   end
   for i = #sheet.tiles + 1, #st.tiles do st.tiles[i].tex:Hide() end
-  if used == 0 then return false end
+  if used == 0 then hideTiles(frame) return false end
+  st.back:Show()
   return true
 end
 
@@ -139,7 +175,7 @@ local function draw(frame, raidKey, index, crop, w, h)
   crop = validCrop(crop)
   local view = crop and { x = crop.x / 1000 * sw, y = crop.y / 1000 * sh, w = crop.w / 1000 * sw, h = crop.h / 1000 * sh }
     or { x = 0, y = 0, w = sw, h = sh }
-  if not render(frame, sheet, view, W, H) then hideTiles(frame) return false end
+  if not render(frame, sheet, view, W, H, sw, sh) then hideTiles(frame) return false end
   return true
 end
 
@@ -150,15 +186,15 @@ function JM.Draw(frame, raidKey, sheet, crop, w, h)
   return false
 end
 
--- Millièmes de la feuille → pixels du cadre (la taille du dernier dessin, sinon celle du cadre)
+-- Millièmes de la feuille → pixels du cadre, d'après le dernier dessin du cadre (échelle et décalages de l'image) ; rien s'il n'y en a pas
 function JM.Point(frame, crop, x, y)
   x, y = num(tonumber(x)), num(tonumber(y))
   local st = states[frame]
-  local W, H = frameSize(frame, st and st.w, st and st.h)
-  if not (x and y and W) then return nil end
+  if not (x and y and st and st.sc) then return nil end
   crop = validCrop(crop)
-  if crop then x, y = (x - crop.x) / crop.w, (y - crop.y) / crop.h else x, y = x / 1000, y / 1000 end
-  return x * W, y * H
+  local vx, vy = 0, 0
+  if crop then vx, vy = crop.x / 1000 * st.sw, crop.y / 1000 * st.sh end
+  return st.ox + (x / 1000 * st.sw - vx) * st.sc, st.oy + (y / 1000 * st.sh - vy) * st.sc
 end
 
 --------------------------------------------------------------------------------------------------------------------
@@ -221,7 +257,7 @@ local function layout()
   local u, m = ui, shownMap
   if not (u and m) then return end
   local view = viewRect()
-  render(u.vp, m.sheetData, view, m.vw, m.vh)
+  render(u.vp, m.sheetData, view, m.vw, m.vh, m.sw, m.sh)
   local crop = { x = view.x / m.sw * 1000, y = view.y / m.sh * 1000, w = view.w / m.sw * 1000, h = view.h / m.sh * 1000 }
   geo.dots = {}
   local k = 0
@@ -233,7 +269,7 @@ local function layout()
       if not dot then dot = u.newDot() u.dots[k] = dot end
       dot.n, dot.raid, dot.boss, dot.state = d.n, m.raid, d.key, d.state
       local c = d.state == "killed" and GREENC or d.state == "next" and BLUEC or C.line2
-      K.recolor(dot.edges, c)
+      JM.RingColor(dot, c)
       dot.num:SetText(tostring(d.n)) color(dot.num, d.state == "idle" and INKC or c)
       dot.label:SetText(d.name)
       local lw = dot.label.GetStringWidth and num(dot.label:GetStringWidth()) or #d.name * 7
@@ -260,14 +296,14 @@ local function cursor()
   return nil, nil, m.vw / 2, m.vh / 2
 end
 
--- Un cran de molette (steps > 0 : zoom avant) autour du point (lx, ly) de la fenêtre ; ce point ne bouge pas
+-- Un cran de molette (steps > 0 : zoom avant) autour du point (lx, ly) de la fenêtre ; ce point ne bouge pas. Rend vrai si le zoom a changé
 function JM.Zoom(steps, lx, ly)
   local m = shownMap
-  if not (m and ui and ui.box:IsShown()) then return end
+  if not (m and ui and ui.box:IsShown()) then return false end
   steps = num(tonumber(steps)) or 0
   local maxStep = math.ceil(math.log(MAX_ZOOM) / math.log(STEP))
   local step = clamp(cur.step + (steps > 0 and math.floor(steps) or math.ceil(steps)), 0, maxStep)
-  if step == cur.step then return end
+  if step == cur.step then return false end
   lx, ly = clamp(num(lx) or m.vw / 2, 0, m.vw), clamp(num(ly) or m.vh / 2, 0, m.vh)
   local v = viewRect()
   local px, py = v.x + lx / m.vw * v.w, v.y + ly / m.vh * v.h -- le point de la feuille sous le curseur
@@ -276,6 +312,7 @@ function JM.Zoom(steps, lx, ly)
   local w, h = m.sw / z, m.sh / z
   cur.cx, cur.cy = px - lx / m.vw * w + w / 2, py - ly / m.vh * h + h / 2
   layout()
+  return true
 end
 
 -- Déplace la carte de dx, dy pixels de la fenêtre (positif : vers la droite, vers le bas), sans sortir de la feuille
@@ -307,9 +344,14 @@ local function build(v)
   u.vp:EnableMouse(true)
   u.vp:EnableMouseWheel(true)
   u.vp:SetScript("OnMouseWheel", function(_, delta)
-    if not shownMap then return end
-    local _, _, lx, ly = cursor()
-    JM.Zoom(delta > 0 and 1 or -1, lx, ly)
+    if shownMap then
+      local _, _, lx, ly = cursor()
+      if JM.Zoom(delta > 0 and 1 or -1, lx, ly) then return end
+    end
+    -- Le zoom ne change pas (arrière à 1×, avant à 4×) : la molette sert au défilement du volet, par son propre gestionnaire
+    local sf = u.sf
+    local h = sf and sf.GetScript and sf:GetScript("OnMouseWheel")
+    if h then pcall(h, sf, delta) end
   end)
   u.vp:SetScript("OnMouseDown", function(self, button)
     if button ~= "LeftButton" or not shownMap then return end
@@ -328,9 +370,7 @@ local function build(v)
   u.vp:SetScript("OnHide", stopDrag)
   function u.newDot()
     local d = CreateFrame("Button", nil, u.vp)
-    d:SetSize(DOT, DOT)
-    d.bg = d:CreateTexture(nil, "BACKGROUND") d.bg:SetAllPoints() K.solid(d.bg, { 0.063, 0.094, 0.2 }, 1)
-    d.edges = K.edges(d, C.line2, "OVERLAY")
+    JM.RoundDot(d, DOT)
     d.num = fs(d) d.num:SetPoint("CENTER", 0, 0)
     d.chip = d:CreateTexture(nil, "ARTWORK") K.solid(d.chip, { 0, 0, 0 }, 0.75)
     d.label = fs(d, "GameFontHighlightSmall")
@@ -339,8 +379,8 @@ local function build(v)
     return d
   end
   -- Légende : tué, prochain, numéro ; et le nombre de boss sans place
-  u.sw1 = u.box:CreateTexture(nil, "ARTWORK") u.sw1:SetSize(8, 8) K.solid(u.sw1, GREENC, 1)
-  u.sw2 = u.box:CreateTexture(nil, "ARTWORK") u.sw2:SetSize(8, 8) K.solid(u.sw2, BLUEC, 1)
+  u.sw1 = JM.Disc(u.box, "ARTWORK", 0, 9, GREENC)
+  u.sw2 = JM.Disc(u.box, "ARTWORK", 0, 9, BLUEC)
   u.l1, u.l2, u.l3, u.note = fs(u.box, "GameFontHighlightSmall"), fs(u.box, "GameFontHighlightSmall"), fs(u.box, "GameFontHighlightSmall"),
     fs(u.box, "GameFontHighlightSmall")
   u.l1:SetText(L["tué"]) color(u.l1, GREENC)
@@ -368,18 +408,23 @@ JU.Panes.map = function(v, m)
   if not sheet then return waiting() end
   ui = ui or build(v)
   local u = ui
+  u.sf = v.sf
   local inner = W - 2 * PAD
-  local vw = inner
-  local vh = vw * sh / sw
-  if vh > MAX_H then vh = MAX_H vw = vh * sw / sh end
-  vw, vh = math.floor(vw), math.floor(vh)
+  local n = #mm.sheets
+  -- Hauteur : la carte et sa légende tiennent dans le défilant sans défiler (une feuille), sinon au plus MAX_H ; le format de la feuille est gardé
+  local lines = (inner >= 250 and 1 or 2) + (mm.unplaced > 0 and 1 or 0)
   local y = PAD
+  local fixed = PAD + 18 + (n > 1 and 28 or 0) + 8 + lines * ROW + PAD
+  local availH = v.sf and v.sf.GetHeight and num(v.sf:GetHeight())
+  local vh = math.min(inner * sh / sw, MAX_H)
+  if availH and availH > 0 then vh = math.min(vh, math.max(120, availH - 4 - fixed)) end
+  local vw = vh * sw / sh
+  vw, vh = math.floor(vw), math.floor(vh)
   geo.hint = { x = PAD, y = y, w = inner, h = 14 }
   u.hint:ClearAllPoints() u.hint:SetPoint("TOPLEFT", u.box, "TOPLEFT", PAD, -y) u.hint:SetWidth(inner)
   u.hint:SetText(L["molette : zoom · glisser : déplacer"]) color(u.hint, INKC) u.hint:Show()
   y = y + 18
   -- Onglets des feuilles (seulement s'il y en a plusieurs)
-  local n = #mm.sheets
   for i, s in ipairs(mm.sheets) do
     if n > 1 then
       local b = u.tabs[i]
@@ -405,7 +450,7 @@ JU.Panes.map = function(v, m)
   u.vp:Show()
   geo.viewport = { x = vx, y = y, w = vw, h = vh }
   shownMap = { raid = m.key, sheetData = sheet, sw = sw, sh = sh, vw = vw, vh = vh, dots = mm.dots }
-  if not render(u.vp, sheet, viewRect(), vw, vh) then
+  if not render(u.vp, sheet, viewRect(), vw, vh, sw, sh) then
     shownMap = nil
     u.vp:Hide()
     return waiting()
@@ -414,7 +459,7 @@ JU.Panes.map = function(v, m)
   layout()
   y = y + vh + 8
   -- Légende : sur une ligne si elle tient, sinon « numéro : ordre du run » en dessous ; puis les boss sans place
-  local lines = inner >= 250 and 1 or 2
+  lines = inner >= 250 and 1 or 2
   u.sw1:ClearAllPoints() u.sw1:SetPoint("TOPLEFT", u.box, "TOPLEFT", PAD, -(y + 4))
   u.l1:ClearAllPoints() u.l1:SetPoint("LEFT", u.sw1, "RIGHT", 4, 0)
   u.sw2:ClearAllPoints() u.sw2:SetPoint("LEFT", u.l1, "RIGHT", 12, 0)
@@ -441,6 +486,7 @@ end
 function JM.Viewport() return ui and ui.vp or nil end
 function JM.Tab(i) local b = ui and ui.tabs[i] return b and b:IsShown() and b or nil end
 function JM.Dot(n) for _, d in ipairs(ui and ui.dots or {}) do if d:IsShown() and d.n == n then return d end end end
+function JM.Swatch(i) return ui and (i == 1 and ui.sw1 or ui.sw2) or nil end
 function JM.Note() return ui and ui.note:IsShown() and ui.note or nil end
 function JM.Geometry() return geo end
 function JM.State()

@@ -225,9 +225,15 @@ local function ensure(v)
   u.flat = u.square:CreateTexture(nil, "BACKGROUND") u.flat:SetAllPoints() K.solid(u.flat, { 0.02, 0.027, 0.05 }, 1)
   u.edges = K.edges(u.square, C.line2)
   u.boss = CreateFrame("Frame", nil, u.square)
-  u.boss:SetSize(22, 22)
-  u.boss.bg = u.boss:CreateTexture(nil, "BACKGROUND") u.boss.bg:SetAllPoints() K.solid(u.boss.bg, { 0.063, 0.094, 0.2 }, 1)
-  u.boss.edges = K.edges(u.boss, BLUEC, "OVERLAY")
+  -- Point rond numéroté, le même que sur la carte (JournalMap.lua) ; sans lui, le carré à contour d'avant
+  if ns.JournalMap and ns.JournalMap.RoundDot then
+    ns.JournalMap.RoundDot(u.boss, 22)
+    ns.JournalMap.RingColor(u.boss, BLUEC)
+  else
+    u.boss:SetSize(22, 22)
+    u.boss.bg = u.boss:CreateTexture(nil, "BACKGROUND") u.boss.bg:SetAllPoints() K.solid(u.boss.bg, { 0.063, 0.094, 0.2 }, 1)
+    u.boss.edges = K.edges(u.boss, BLUEC, "OVERLAY")
+  end
   u.boss.num = fs(u.boss) u.boss.num:SetPoint("CENTER", 0, 0)
   u.boss.label = fs(u.square, "GameFontHighlightSmall")
   u.ring = CreateFrame("Frame", nil, u.square)
@@ -541,6 +547,7 @@ function JP.Ring() return ui and ui.ring or nil end
 function JP.Keys() return ui and ui.keys or nil end
 function JP.Hint() return ui and ui.hint or nil end
 function JP.Counter() return ui and ui.counter or nil end
+function JP.Boss() return ui and ui.boss or nil end
 function JP.Square() return ui and ui.square or nil end
 function JP.Flat() return ui and ui.flat or nil end
 function JP.Geometry() return geo end

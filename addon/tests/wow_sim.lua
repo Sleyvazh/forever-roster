@@ -26,7 +26,14 @@ local function frame()
     if k == "SetMask" then return function(self) rawset(self, "masked", true) end end
     -- Comme le client : SetTexture(numéro de fichier) peut rendre false quand la tuile ne se charge pas (TEXTURE_FAIL : numéros qui échouent)
     if k == "SetTexture" then return function(self, file) rawset(self, "texture", file) if TEXTURE_FAIL and TEXTURE_FAIL[file] then return false end end end
-    if k == "SetTexCoord" then return function(self) if rawget(self, "masked") then error("Texture:SetTexCoord(): Cannot set tex coords when texture has mask.") end end end
+    if k == "SetTexCoord" then return function(self, ...)
+      if rawget(self, "masked") then error("Texture:SetTexCoord(): Cannot set tex coords when texture has mask.") end
+      rawset(self, "rec_coord", { ... }) -- derniers arguments reçus (gauche, droite, haut, bas), pour les tests de géométrie
+    end end
+    -- Derniers arguments de SetPoint, SetSize et SetColorTexture (rien d'autre ne change) : les tests de la carte lisent ce qui part vraiment vers la texture
+    if k == "SetPoint" then return function(self, ...) rawset(self, "rec_point", { ... }) end end
+    if k == "SetSize" then return function(self, w, h) rawset(self, "rec_size", { w, h }) end end
+    if k == "SetColorTexture" then return function(self, ...) rawset(self, "rec_color", { ... }) end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
     if k == "SetAttribute" then return function(self, a, v)
       if InCombatLockdown and InCombatLockdown() then error("SetAttribute en combat (" .. tostring(a) .. ")") end
@@ -6710,19 +6717,83 @@ local function journalMap()
   check(t[1].x == 0 and t[1].y == 0 and t[1].w == 250 and t[1].h == 250 and shown(t[1].tex), "quart haut gauche : la première tuile occupe tout le cadre")
   check(not shown(t[2].tex), "quart haut gauche : la seconde tuile est cachée")
   -- recadrage au milieu d'une tuile : la tuile est rognée (texcoords) et reste dans le cadre
-  check(JM.Draw(f, "ony", 1, { x = 250, y = 0, w = 500, h = 250 }, 250, 250), "Draw : cadre à cheval sur deux tuiles")
+  check(JM.Draw(f, "ony", 1, { x = 250, y = 0, w = 500, h = 500 }, 250, 250), "Draw : cadre à cheval sur deux tuiles")
   t = JM.Tiles(f)
   check(t[1].x == 0 and t[1].w == 125 and t[1].y == 0 and t[1].h == 250, "à cheval : tuile 1 rognée, 0 → 125 px de large, toute la hauteur")
-  near(t[1].l, 0.5, "à cheval : tuile 1 commence à mi-tuile") near(t[1].r, 1, "à cheval : tuile 1 va jusqu'au bord") near(t[1].b, 0.5, "à cheval : tuile 1 jusqu'à mi-hauteur (la fenêtre n'a que 128 px de haut)")
+  near(t[1].l, 0.5, "à cheval : tuile 1 commence à mi-tuile") near(t[1].r, 1, "à cheval : tuile 1 va jusqu'au bord") near(t[1].b, 1, "à cheval : tuile 1 jusqu'en bas")
   check(t[2].x == 125 and t[2].w == 125 and t[2].l == 0 and t[2].r == 0.5, "à cheval : tuile 2 rognée à sa moitié gauche")
   for _, tile in ipairs(t) do check(tile.x >= 0 and tile.y >= 0 and tile.x + tile.w <= 250 and tile.y + tile.h <= 250, "aucune tuile ne sort du cadre") end
-  -- millièmes → pixels
+  -- millièmes → pixels (d'après le dernier dessin du cadre : ici la feuille entière)
+  JM.Draw(f, "ony", 1, nil, 250, 250)
   local px, py = JM.Point(f, nil, 500, 250)
   check(px == 125 and py == 62.5, "Point sans cadre : (500, 250) → (125, 62,5) dans 250 px")
+  JM.Draw(f, "ony", 1, { x = 0, y = 0, w = 500, h = 500 }, 250, 250)
   px, py = JM.Point(f, { x = 0, y = 0, w = 500, h = 500 }, 250, 250)
   check(px == 125 and py == 125, "Point, quart haut gauche : (250, 250) → (125, 125)")
+  JM.Draw(f, "ony", 1, { x = 500, y = 500, w = 500, h = 500 }, 250, 250)
   px, py = JM.Point(f, { x = 500, y = 500, w = 500, h = 500 }, 750, 750)
   check(px == 125 and py == 125, "Point, quart bas droit : (750, 750) → (125, 125)")
+
+  -- 1b. Ce qui part vraiment vers les textures (derniers SetPoint, SetSize, SetTexCoord reçus par le simulateur), pas la comptabilité du module
+  local function rec(tile)
+    local tx = tile.tex
+    local pt, sz, co = rawget(tx, "rec_point"), rawget(tx, "rec_size"), rawget(tx, "rec_coord")
+    if not (pt and sz and co) then return {} end
+    return { corner = pt[1], rel = pt[2], relCorner = pt[3], x = pt[4], y = -pt[5], w = sz[1], h = sz[2], l = co[1], r = co[2], t = co[3], b = co[4] }
+  end
+  local function want(r, what, x, y, w, h, l, rt, t, b)
+    check(r.corner == "TOPLEFT" and r.relCorner == "TOPLEFT", what .. " : accrochée au coin haut gauche du cadre")
+    near(r.x, x, what .. " : x envoyé à SetPoint") near(r.y, y, what .. " : y envoyé à SetPoint")
+    near(r.w, w, what .. " : largeur envoyée à SetSize") near(r.h, h, what .. " : hauteur envoyée à SetSize")
+    near(r.l, l, what .. " : gauche (SetTexCoord 1)") near(r.r, rt, what .. " : droite (SetTexCoord 2)")
+    near(r.t, t, what .. " : haut (SetTexCoord 3)") near(r.b, b, what .. " : bas (SetTexCoord 4)")
+  end
+  JM.Draw(f, "ony", 1, nil, 250, 250)
+  t = JM.Tiles(f)
+  want(rec(t[1]), "1b entière, tuile 1", 0, 0, 125, 125, 0, 1, 0, 1)
+  want(rec(t[2]), "1b entière, tuile 2", 125, 0, 125, 125, 0, 1, 0, 1)
+  JM.Draw(f, "ony", 1, { x = 250, y = 0, w = 500, h = 500 }, 250, 250)
+  t = JM.Tiles(f)
+  want(rec(t[1]), "1b à cheval, tuile 1", 0, 0, 125, 250, 0.5, 1, 0, 1)
+  want(rec(t[2]), "1b à cheval, tuile 2", 125, 0, 125, 250, 0, 0.5, 0, 1)
+  -- coupée par le haut : t > 0
+  JM.Draw(f, "ony", 1, { x = 0, y = 250, w = 500, h = 500 }, 250, 250)
+  t = JM.Tiles(f)
+  want(rec(t[1]), "1b coupée en haut, tuile 1", 0, 0, 250, 125, 0, 1, 0.5, 1)
+  check(not shown(t[2].tex), "1b coupée en haut : la tuile 2 est cachée")
+  -- Feuille qui n'est pas carrée (512 × 256) entière dans un carré de 250 px : image de 250 × 125 centrée, une seule échelle
+  local function wide() return { name = "Wide", w = 512, h = 256, tiles = { { file = 333, x = 0, y = 0, w = 256, h = 256 }, { file = 444, x = 256, y = 0, w = 256, h = 256 } } } end
+  ony.sheets = { wide() }
+  local w1 = CreateFrame("Frame")
+  check(JM.Draw(w1, "ony", 1, nil, 250, 250), "1b feuille 512 × 256 : se dessine")
+  t = JM.Tiles(w1)
+  want(rec(t[1]), "1b feuille large, tuile 1", 0, 62.5, 125, 125, 0, 1, 0, 1)
+  want(rec(t[2]), "1b feuille large, tuile 2", 125, 62.5, 125, 125, 0, 1, 0, 1)
+  check(shown(JM.Back(w1)), "1b feuille large : fond uni derrière l'image (bandes)")
+  px, py = JM.Point(w1, nil, 0, 0) check(px == 0 and py == 62.5, "1b feuille large, Point (0, 0) → coin haut gauche de l'image (0 ; 62,5)")
+  px, py = JM.Point(w1, nil, 500, 500) check(px == 125 and py == 125, "1b feuille large, Point (500, 500) → centre (125 ; 125)")
+  px, py = JM.Point(w1, nil, 1000, 1000) check(px == 250 and py == 187.5, "1b feuille large, Point (1000, 1000) → coin bas droit de l'image (250 ; 187,5)")
+  -- Cadre qui n'est pas carré en pixels (feuille carrée, cadre 1000 × 500 millièmes = 512 × 256 px)
+  ony.sheets = { sheet("Cavern") }
+  local c1 = { x = 0, y = 0, w = 1000, h = 500 }
+  local w2 = CreateFrame("Frame")
+  check(JM.Draw(w2, "ony", 1, c1, 250, 250), "1b cadre 1000 × 500 : se dessine")
+  t = JM.Tiles(w2)
+  want(rec(t[1]), "1b cadre large, tuile 1", 0, 62.5, 125, 125, 0, 1, 0, 1)
+  want(rec(t[2]), "1b cadre large, tuile 2", 125, 62.5, 125, 125, 0, 1, 0, 1)
+  px, py = JM.Point(w2, c1, 0, 0) check(px == 0 and py == 62.5, "1b cadre large, Point (0, 0) → (0 ; 62,5)")
+  px, py = JM.Point(w2, c1, 500, 250) check(px == 125 and py == 125, "1b cadre large, Point au centre du cadre → (125 ; 125)")
+  px, py = JM.Point(w2, c1, 1000, 500) check(px == 250 and py == 187.5, "1b cadre large, Point (1000, 500) → (250 ; 187,5)")
+  -- Cadre haut et étroit : bandes à gauche et à droite
+  local c2 = { x = 0, y = 0, w = 500, h = 1000 }
+  check(JM.Draw(w2, "ony", 1, c2, 250, 250), "1b cadre 500 × 1000 : se dessine")
+  px, py = JM.Point(w2, c2, 250, 500) check(px == 125 and py == 125, "1b cadre haut, Point au centre → (125 ; 125)")
+  px, py = JM.Point(w2, c2, 0, 0) check(px == 62.5 and py == 0, "1b cadre haut, Point (0, 0) → (62,5 ; 0)")
+  local fb = CreateFrame("Frame")
+  TEXTURE_FAIL = { [222] = true }
+  JM.Draw(fb, "ony", 1, nil, 250, 250)
+  check(not shown(JM.Back(fb)), "1b tuile illisible : pas de fond uni d'image non plus")
+  TEXTURE_FAIL = nil
 
   -- Tuile qui ne se charge pas : faux, textures cachées
   TEXTURE_FAIL = { [222] = true }
@@ -6784,6 +6855,16 @@ local function journalMap()
   local vg = JM.Geometry()
   check(shown(JM.Dot(1)) and JM.Dot(1).state == "next", "Onyxia placée : point 1, bleu (prochain)")
   check(JM.Dot(1).num:GetText() == "1", "le point porte le numéro du run")
+  local d1 = JM.Dot(1)
+  check(rawget(d1.ring, "masked") == true and rawget(d1.inner, "masked") == true, "point rond : anneau et disque intérieur masqués (SetMask)")
+  check(rawget(d1, "edges") == nil, "point rond : plus de contour carré")
+  local rc = rawget(d1.ring, "rec_color")
+  check(rc and math.abs(rc[1] - 0.44) < 0.001 and math.abs(rc[2] - 0.72) < 0.001 and rc[3] == 1, "point du prochain boss : anneau bleu")
+  check(rawget(JM.Swatch(1), "masked") == true and rawget(JM.Swatch(2), "masked") == true, "pastilles de la légende : rondes (masquées)")
+  -- Sans SetMask (client qui ne l'a pas) : le disque reste une pastille carrée, sans erreur
+  local fakeTex = { SetColorTexture = function() end, SetSize = function() end }
+  local made = JM.Disc({ CreateTexture = function() return fakeTex end }, "ARTWORK", 1, 8, { 1, 0, 0 })
+  check(made == fakeTex, "Disc sans SetMask : rend la texture, sans erreur")
   near(vg.dots[1].x, vg.viewport.w * 0.25, "Onyxia à 250 millièmes de la largeur") near(vg.dots[1].y, vg.viewport.h * 0.5, "Onyxia à 500 millièmes de la hauteur")
   check(shown(JM.Tiles(JM.Viewport())[1].tex), "la carte pose ses tuiles dans la fenêtre de la carte")
   -- Clic sur le boss : sa page, au dernier volet utilisé (Plan)
@@ -6794,6 +6875,8 @@ local function journalMap()
   J.Kill("ony", "ony:onyxia", 1790000000 - 60)
   JU.Open("ony", nil, "map")
   eq(JM.Dot(1).state, "killed", "boss tué : point vert")
+  rc = rawget(JM.Dot(1).ring, "rec_color")
+  check(rc and math.abs(rc[1] - 0.31) < 0.001 and math.abs(rc[2] - 0.83) < 0.001, "boss tué : anneau vert")
   ns.charDB().journalRun = nil
   J.Notify()
 
@@ -6876,6 +6959,59 @@ local function journalMap()
   check(rawget(vf, "scripts").OnUpdate == nil, "geste fini : plus de suivi du curseur")
   GetCursorPosition = keep.GetCursorPosition
   rawset(vf, "GetLeft", nil) rawset(vf, "GetTop", nil) rawset(vf, "GetEffectiveScale", nil)
+  -- Carte zoomée et déplacée : ce que reçoivent les textures correspond à la fenêtre (calcul refait ici, indépendamment du module)
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
+  JM.Zoom(4, 30, 40) JM.Pan(-17, -9)
+  do
+    local st2, g3 = JM.State(), JM.Geometry().viewport
+    local view2 = st2.view
+    check(st2.zoom > 2 and view2.x > 0 and view2.x + view2.w < 512, "carte zoomée et déplacée sans toucher un bord")
+    local sc = math.min(g3.w / view2.w, g3.h / view2.h)
+    local ox, oy = (g3.w - view2.w * sc) / 2, (g3.h - view2.h * sc) / 2
+    for i, tile in ipairs(ony.sheets[1].tiles) do
+      local x0, y0, x1, y1 = math.max(tile.x, view2.x), math.max(tile.y, view2.y), math.min(tile.x + tile.w, view2.x + view2.w), math.min(tile.y + tile.h, view2.y + view2.h)
+      local e = JM.Tiles(JM.Viewport())[i]
+      if x1 > x0 and y1 > y0 then
+        check(e and shown(e.tex), "zoomée : tuile " .. i .. " visible")
+        if e then want(rec(e), "zoomée, tuile " .. i, ox + (x0 - view2.x) * sc, oy + (y0 - view2.y) * sc, (x1 - x0) * sc, (y1 - y0) * sc,
+          (x0 - tile.x) / tile.w, (x1 - tile.x) / tile.w, (y0 - tile.y) / tile.h, (y1 - tile.y) / tile.h) end
+      else
+        check(not e or not shown(e.tex), "zoomée : tuile " .. i .. " cachée")
+      end
+    end
+  end
+  -- Carte d'une feuille 512 × 256 : la fenêtre garde le format de la feuille
+  ony.sheets = { wide() }
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
+  do
+    local g3 = JM.Geometry()
+    near(g3.viewport.h / g3.viewport.w, 0.5, "feuille large : fenêtre de la carte en 2 pour 1")
+    near(g3.dots[1].x, g3.viewport.w * 0.25, "feuille large : Onyxia à 250 millièmes de la largeur") near(g3.dots[1].y, g3.viewport.h * 0.5, "feuille large : Onyxia à 500 millièmes de la hauteur")
+    local e = JM.Tiles(JM.Viewport())[1]
+    want(rec(e), "feuille large, carte, tuile 1", 0, 0, g3.viewport.w / 2, g3.viewport.h, 0, 1, 0, 1)
+  end
+  ony.sheets = { sheet("Cavern") }
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
+
+  -- La molette qui ne change pas le zoom passe au défilant du volet
+  local fwd = {}
+  rawset(view.sf, "GetScript", function(_, name) if name == "OnMouseWheel" then return function(_, d) fwd[#fwd + 1] = d end end end)
+  vf = JM.Viewport()
+  rawget(vf, "scripts").OnMouseWheel(vf, -1)
+  check(#fwd == 1 and fwd[1] == -1, "molette arrière à 1× : transmise au défilant")
+  rawget(vf, "scripts").OnMouseWheel(vf, 1)
+  check(#fwd == 1 and JM.State().zoom > 1, "molette avant à 1× : zoom, rien transmis")
+  rawget(vf, "scripts").OnMouseWheel(vf, -1)
+  eq(#fwd, 1, "molette arrière à 2× : zoom arrière, rien transmis")
+  for _ = 1, 10 do rawget(vf, "scripts").OnMouseWheel(vf, 1) end
+  eq(JM.State().zoom, 4, "molette avant : 4×")
+  local nfwd = #fwd
+  rawget(vf, "scripts").OnMouseWheel(vf, 1)
+  check(#fwd == nfwd + 1 and fwd[#fwd] == 1, "molette avant à 4× : transmise au défilant")
+  rawset(view.sf, "GetScript", nil)
+  rawget(vf, "scripts").OnMouseWheel(vf, 1) -- défilant sans gestionnaire : rien ne casse
+  JM.Zoom(-20, 10, 10)
+
   -- Remise à zéro au changement de raid
   JM.Zoom(3, 10, 10)
   check(JM.State().zoom > 1, "zoom avant le changement de raid")
@@ -6914,6 +7050,28 @@ local function journalMap()
       check(g2.box.h > 0 and g2.box.y == 0, win .. " : cadre de la carte posé en haut du volet")
     end
   end
+  -- La carte et sa légende tiennent dans le volet sans défiler (une feuille) : hauteur du défilant = fenêtre − 162
+  for _, win in ipairs({ 480, 560 }) do
+    local sh2 = win - 162
+    rawset(view.sf, "GetWidth", function() return win == 480 and 272 or 392 end)
+    rawset(view.sf, "GetHeight", function() return sh2 end)
+    for _, case in ipairs({ "sans mention", "avec mention" }) do
+      bd.sheets = { sheet("Cavern") }
+      if case == "avec mention" then
+        for k in pairs(places) do if k:find("^bd:") then places[k] = nil end end
+        places["bd:chillhowl"] = { sheet = 1, x = 100, y = 100 }
+        JU.Open("bd", nil, "map")
+      else
+        JU.Open("ony", nil, "map")
+      end
+      local g4 = JM.Geometry()
+      check(g4.box.h + 4 <= sh2, win .. " (" .. case .. ") : carte et légende tiennent dans le défilant (" .. g4.box.h .. " + 4 ≤ " .. sh2 .. ")")
+      near(g4.viewport.h / g4.viewport.w, 1, win .. " (" .. case .. ") : format de la feuille gardé")
+      check(g4.viewport.h > 100, win .. " (" .. case .. ") : la carte reste lisible")
+    end
+  end
+  rawset(view.sf, "GetHeight", nil)
+  bd.sheets = { sheet("Cavern"), sheet("Depths") }
   ForeverRosterDB.lang = nil
   rawset(view.sf, "GetWidth", nil)
 
@@ -6947,6 +7105,22 @@ local function journalMap()
   check(shown(t[1].tex) and (t[2] == nil or not shown(t[2].tex)) and t[1].w == side and t[1].h == side, "place avec cadre : le quart haut gauche de la feuille remplit le plan")
   check(not shown(JP.Flat()), "place avec cadre : le fond uni se cache")
   near(JP.Geometry().boss.x, side / 2, "place avec cadre : le boss à sa place dans le cadre (x)") near(JP.Geometry().boss.y, side / 4, "place avec cadre : le boss à sa place dans le cadre (y)")
+  check(rawget(JP.Boss().ring, "masked") == true and rawget(JP.Boss(), "edges") == nil, "plan : le point du boss est rond (même disque que la carte)")
+  rc = rawget(JP.Boss().ring, "rec_color")
+  check(rc and math.abs(rc[1] - 0.44) < 0.001 and rc[3] == 1, "plan : anneau bleu")
+  -- Feuille large dans le plan carré : image centrée en bande, le boss reste sur l'image ; les marqueurs restent en millièmes du carré
+  ony.sheets = { wide() }
+  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500 }
+  plan()
+  side = JP.Geometry().square.w
+  t = JM.Tiles(JP.Square())
+  want(rec(t[1]), "plan, feuille large, tuile 1", 0, side / 4, side / 2, side / 2, 0, 1, 0, 1)
+  near(JP.Geometry().boss.x, side / 2, "plan, feuille large : boss au centre de l'image (x)") near(JP.Geometry().boss.y, side / 2, "plan, feuille large : boss au centre de l'image (y)")
+  places["ony:onyxia"] = { sheet = 1, x = 0, y = 0 }
+  plan()
+  near(JP.Geometry().boss.x, 11, "plan, feuille large : boss en haut à gauche de l'image, tenu à 11 px du bord (x)")
+  near(JP.Geometry().boss.y, side / 4 + 0, "plan, feuille large : boss en haut à gauche de l'image (y, sous la bande)")
+  ony.sheets = { sheet("Cavern") }
   places["ony:onyxia"] = { sheet = 1, x = 250, y = 125 }
   plan()
   t = JM.Tiles(JP.Square())
