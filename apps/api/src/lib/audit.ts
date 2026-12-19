@@ -17,6 +17,8 @@ export type AuditType =
   | "quest_created" | "quest_updated" | "quest_cancelled" | "quest_closed" | "quest_taker_removed" | "group_quests_linked" | "group_quests_unlinked"
   | "raid_summary_posted" | "raid_summary_removed"
   | "heal_template_saved" | "heal_template_deleted"
+  // Journal de raid (19/12/2026) : un officier retouche (ou rend à la base) un bloc de la tactique d'un boss
+  | "tactic_edited"
   | "device_linked" | "device_pair_denied" | "device_unlinked"
   | "battlenet_import_list" | "battlenet_import"
   | "reports_channel_linked"

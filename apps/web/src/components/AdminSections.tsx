@@ -61,6 +61,7 @@ export const EVENT_LABEL: Record<string, string> = {
   group_bets_linked: N("a lié le salon des paris"), group_bets_unlinked: N("a délié le salon des paris"),
   gold_cashier_set: N("a nommé le caissier des paris en or"), gold_cashier_unset: N("a retiré le caissier des paris en or"),
   gold_limits_set: N("a changé les plafonds de la caisse en or"),
+  tactic_edited: N("a retouché la tactique d'un boss"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
   // Inscrits Discord sans compte (16/12/2026) : lien à ses persos (compte sans connexion), retrait, reprise par le joueur,
   // inscriptions libres rattachées au compte d'un membre

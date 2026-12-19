@@ -1569,7 +1569,9 @@ export function sanitizeTacticBlock(lines: string[], block: TacticBlock): string
 
 /** Tactique de base dont les blocs retouchés (rôle ou sorts) sont remplacés ; les autres blocs et les phases restent. */
 export function mergeTactic(base: Tactic | null, edits: Partial<Record<TacticBlock, string[]>>): Tactic {
-  const out: Tactic = { ...EMPTY_TACTIC, ...(base ?? {}) };
+  // Tableaux neufs : celui qui ajoute à la tactique rendue ne doit jamais toucher la base ni la tactique vide
+  const src = base ?? EMPTY_TACTIC;
+  const out: Tactic = { phases: [...src.phases], tank: [...src.tank], heal: [...src.heal], melee: [...src.melee], ranged: [...src.ranged], spells: [...src.spells] };
   for (const block of TACTIC_BLOCKS) {
     const edit = edits[block];
     if (edit) out[block] = sanitizeTacticBlock(edit, block);

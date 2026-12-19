@@ -34,6 +34,7 @@ import { tavernBetsRoutes } from "./routes/tavern-bets";
 import { tavernGoldRoutes } from "./routes/tavern-gold";
 import { prepRoutes } from "./routes/prep";
 import { healRoutes } from "./routes/heals";
+import { tacticRoutes } from "./routes/tactics";
 import { bisRoutes } from "./routes/bis";
 import { eventRoutes } from "./routes/events";
 import { raidRoutes } from "./routes/raids";
@@ -135,6 +136,7 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(groupFeedbackRoutes, { prefix: "/api/groups" });
   await app.register(prepRoutes, { prefix: "/api/groups" });
   await app.register(healRoutes, { prefix: "/api/groups" });
+  await app.register(tacticRoutes, { prefix: "/api/groups" });
   await app.register(consumablesRoutes, { prefix: "/api/groups" });
   await app.register(tavernRoutes, { prefix: "/api/groups" });
   await app.register(tavernBetsRoutes, { prefix: "/api/groups" });

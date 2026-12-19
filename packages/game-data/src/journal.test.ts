@@ -81,6 +81,19 @@ describe("tactiques", () => {
     expect(mergeTactic(base, { melee: [] }).melee).toEqual([]);
   });
 
+  it("mergeTactic rend des tableaux neufs : y ajouter ne touche ni la base ni la tactique vide", () => {
+    const base = tactic();
+    const out = mergeTactic(base, {});
+    for (const k of ["phases", ...TACTIC_BLOCKS] as const) { expect(out[k]).not.toBe(base[k]); out[k].push("ajout"); }
+    expect(base).toEqual(tactic());
+    const real = BASE_TACTICS["ony:onyxia"]!.fr;
+    const before = JSON.stringify(real);
+    mergeTactic(real, {}).tank.push("ajout");
+    expect(JSON.stringify(real)).toBe(before);
+    mergeTactic(null, {}).heal.push("ajout");
+    expect(mergeTactic(null, {}).heal).toEqual([]);
+  });
+
   it("sanitizeTacticBlock coupe à 5 points de 160 caractères et retire ; | et les retours à la ligne", () => {
     const six = ["1", "2", "3", "4", "5", "6"];
     expect(sanitizeTacticBlock(six, "tank")).toEqual(["1", "2", "3", "4", "5"]);

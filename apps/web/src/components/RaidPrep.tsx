@@ -1,10 +1,11 @@
-import { classColor, bossKey, CLASSES, concerns, CONSUMABLE_TARGETS, PREP_LIMITS, sheetHasContent, type BossSheet, type ClassName, type ConsumableLine, type ConsumableTarget, type RaidPrep, type Role } from "@forever/game-data";
+import { classColor, bossKey, matchJournalBoss, CLASSES, concerns, CONSUMABLE_TARGETS, PREP_LIMITS, sheetHasContent, type BossSheet, type ClassName, type ConsumableLine, type ConsumableTarget, type RaidPrep, type Role } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, put } from "../api";
 import { syncAge } from "../addonImport";
 import { dateLocale, ordinal, t, tn, tx } from "../i18n";
 import { consumableTargetLabel } from "../i18n/game";
+import { BossTactic } from "./BossTactic";
 
 /**
  * Onglet « Préparation » de la page du raid (lot G) : consommables demandés et qui est prêt, puis fiches de boss
@@ -69,7 +70,7 @@ export function RaidPrepPanel({ groupId, raidId }: { groupId: string; raidId: st
     <div className="stack pr">
       {error && <div className="alert error" role="alert">{error}</div>}
       <Consumables d={d} save={save} />
-      <Bosses d={d} save={save} />
+      <Bosses d={d} groupId={groupId} save={save} />
     </div>
   );
 }
@@ -181,7 +182,7 @@ const short = (name: string) => (name.length > 18 ? `${name.slice(0, 17)}…` : 
 
 /* ---------- Fiches de boss ---------- */
 
-function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void> }) {
+function Bosses({ d, groupId, save }: { d: PrepData; groupId: string; save: (p: RaidPrep) => Promise<void> }) {
   // Boss de l'instance (dans l'ordre), remplacés par les fiches remplies, puis les boss ajoutés à la main
   const list = useMemo(() => {
     const stored = new Map(d.prep.bosses.map(b => [bossKey(b.name), b]));
@@ -193,6 +194,9 @@ function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void>
   const [sel, setSel] = useState<string | null>(null);
   const cur = visible.find(b => bossKey(b.name) === sel) ?? visible.find(b => sheetHasContent(b)) ?? visible[0] ?? null;
   const [newBoss, setNewBoss] = useState("");
+  const [view, setView] = useState<"fiche" | "tactique">("fiche");
+  // Boss d'un des trois raids du Journal : sa fiche a un onglet « Tactique »
+  const journalKey = cur && d.prep.instance ? matchJournalBoss(d.prep.instance, cur.name) : null;
 
   const setSheet = (sheet: BossSheet) => {
     // Remplace la fiche (ou l'ajoute), dans l'ordre de la liste ; le serveur écarte les fiches vides des boss connus
@@ -226,8 +230,20 @@ function Bosses({ d, save }: { d: PrepData; save: (p: RaidPrep) => Promise<void>
               </button>
             ))}
           </div>
-          {cur && <Sheet key={cur.name} sheet={cur} d={d} roster={roster} onChange={d.canEdit ? setSheet : null}
-            onDrop={d.canEdit && !d.known.some(k => bossKey(k.name) === bossKey(cur.name)) ? () => void save({ ...d.prep, bosses: d.prep.bosses.filter(b => bossKey(b.name) !== bossKey(cur.name)) }) : null} />}
+          {cur && (
+            <div className="stack" style={{ gap: 8 }}>
+              {journalKey && (
+                <div className="pr-views" role="tablist" aria-label={t("Fiche du boss")}>
+                  <button type="button" role="tab" aria-selected={view === "fiche"} className={`btn sm${view === "fiche" ? "" : " ghost"}`} onClick={() => setView("fiche")}>{t("Fiche")}</button>
+                  <button type="button" role="tab" aria-selected={view === "tactique"} className={`btn sm${view === "tactique" ? "" : " ghost"}`} onClick={() => setView("tactique")}>{t("Tactique")}</button>
+                </div>
+              )}
+              {journalKey && view === "tactique" ? <BossTactic key={journalKey} groupId={groupId} bossKey={journalKey} /> : (
+                <Sheet key={cur.name} sheet={cur} d={d} roster={roster} onChange={d.canEdit ? setSheet : null}
+                  onDrop={d.canEdit && !d.known.some(k => bossKey(k.name) === bossKey(cur.name)) ? () => void save({ ...d.prep, bosses: d.prep.bosses.filter(b => bossKey(b.name) !== bossKey(cur.name)) }) : null} />
+              )}
+            </div>
+          )}
         </div>
       )}
       {d.canEdit && (

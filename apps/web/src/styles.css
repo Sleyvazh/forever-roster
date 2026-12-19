@@ -1217,6 +1217,15 @@ span.hs-cell { cursor: default; }
   .hs-rail .hs-cap { grid-column: 1 / -1; }
   .hs-who { min-width: 150px; }
 }
+.pr-views { display: flex; gap: 6px; }
+.bt { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 12px 14px; display: grid; gap: 12px; }
+.bt-block { display: grid; gap: 6px; }
+.bt-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bt-h b { font: 400 17px var(--f-disp); color: var(--ink); }
+.bt-list { margin: 0; padding-left: 20px; display: grid; gap: 3px; font-size: 14px; }
+.bt-base { color: var(--ink-3); border-left: 2px solid var(--line); padding-left: 24px; }
+.bt-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 14px; }
+.bt-unsure, .bt-ref, .bt-foot { margin: 0; }
 .pr-sheet { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 12px 14px; display: grid; gap: 8px; }
 .pr-sh { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pr-sh h4 { margin: 0; font: 400 19px var(--f-disp); color: var(--ink); }
