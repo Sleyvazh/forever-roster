@@ -274,11 +274,10 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
   },
   "bd:well of sorrow": {
     fr: {
-      phases: ["Course contre l'enrage"],
+      phases: ["Phase unique"],
       tank: [
         "Hydraulic Press frappe fort en givre : résistance au givre et potions",
         "Un seul tank suffit, il n'y a pas de changement de tank",
-        "Quand les soins ne suivent plus, efface tes cumuls dans une flaque de Corrupted Tears",
       ],
       heal: [
         "Soigne le raid sans arrêt, Merciless Flood touche tout le monde",
@@ -286,28 +285,27 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
         "Reste à l'écart des autres, Power Overwhelming touche dans les 8 mètres",
       ],
       melee: [
-        "Garde tes cumuls tant que tu tiens, puis efface-les dans une flaque de Corrupted Tears",
+        "Garde tes cumuls de Power Overwhelming tant que tu tiens, puis efface-les dans une flaque de Corrupted Tears",
         "Répartissez-vous tout autour du boss, pas en tas",
         "Tue les Corrupted Tears, chacun laisse une flaque qui nettoie",
       ],
       ranged: [
         "Écarte-toi des autres : Power Overwhelming touche tout le monde dans les 8 mètres",
-        "Efface tes cumuls dans une flaque de Corrupted Tears avant qu'ils te tuent",
+        "Efface tes cumuls de Power Overwhelming dans une flaque de Corrupted Tears avant qu'ils te tuent",
         "Tue les Corrupted Tears dès qu'ils apparaissent",
       ],
       spells: [
-        "Power Overwhelming : sur 3 joueurs, hâte et sorts gratuits, mais dégâts croissants à 8 mètres",
-        "Corrupted Tears : trois adds, chacun laisse une flaque qui efface les cumuls",
+        "Power Overwhelming : sur 3 joueurs, cumuls de hâte et sorts gratuits, mais dégâts croissants dans les 8 mètres",
+        "Corrupted Tears : trois adds, chacun laisse une flaque qui efface les cumuls de Power Overwhelming",
         "Merciless Flood : dégâts de givre sur tout le raid",
         "Hydraulic Press : gros dégâts de givre sur le tank",
       ],
     },
     en: {
-      phases: ["Race against the enrage"],
+      phases: ["Single phase"],
       tank: [
         "Hydraulic Press hits hard with Frost: use Frost resistance and potions",
         "One tank is enough, there are no tank swaps",
-        "When healers can't keep up, clear your stacks in a Corrupted Tears puddle",
       ],
       heal: [
         "Heal the raid nonstop, Merciless Flood hits everyone",
@@ -315,18 +313,18 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
         "Stay away from others, Power Overwhelming hits within 8 yards",
       ],
       melee: [
-        "Keep your stacks while you can, then clear them in a Corrupted Tears puddle",
+        "Keep your Power Overwhelming stacks while you can, then clear them in a Corrupted Tears puddle",
         "Spread all around the boss, not in a pile",
         "Kill the Corrupted Tears, each one leaves a cleansing puddle",
       ],
       ranged: [
         "Spread out: Power Overwhelming hits everyone within 8 yards",
-        "Clear your stacks in a Corrupted Tears puddle before they kill you",
+        "Clear your Power Overwhelming stacks in a Corrupted Tears puddle before they kill you",
         "Kill the Corrupted Tears as soon as they appear",
       ],
       spells: [
-        "Power Overwhelming: on 3 players, haste and free spells, but growing damage within 8 yards",
-        "Corrupted Tears: three adds, each leaves a puddle that clears the stacks",
+        "Power Overwhelming: on 3 players, stacking haste and free spells, but growing damage within 8 yards",
+        "Corrupted Tears: three adds, each leaves a puddle that clears Power Overwhelming stacks",
         "Merciless Flood: Frost damage to the whole raid",
         "Hydraulic Press: heavy Frost damage on the tank",
       ],
@@ -1004,7 +1002,7 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
   },
   "hyjal:kathris the haunted": {
     fr: {
-      phases: ["Elle commence vers 40 % de vie", "Vagues d'âmes (Soul Tether)"],
+      phases: ["Kathris seule", "Vagues d'âmes (Soul Tether)"],
       tank: [
         "Chaque Shrouding Bolt double le suivant : change de tank ou garde un défensif",
         "Protège-toi de la peur avant Aura of Fear (Fear Ward, Tremor Totem)",
@@ -1035,7 +1033,7 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
       ],
     },
     en: {
-      phases: ["She starts at about 40% health", "Soul waves (Soul Tether)"],
+      phases: ["Kathris alone", "Soul waves (Soul Tether)"],
       tank: [
         "Each Shrouding Bolt doubles the next one: swap tanks or keep a defensive ready",
         "Get fear protection before Aura of Fear (Fear Ward, Tremor Totem)",
@@ -1357,7 +1355,7 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
       melee: [
         "Casse les ronces dès qu'elles retiennent un joueur, sinon il meurt",
         "Garde tes gros sorts pour l'étourdissement après le rêve, Nythus prend le double",
-        "Reste en groupe du côté opposé au tank",
+        "Écarte-toi des autres, Emerald Lightning rebondit d'un joueur à l'autre",
       ],
       ranged: [
         "Casse les ronces dès qu'elles retiennent un joueur, sinon il meurt",
@@ -1388,7 +1386,7 @@ export const BASE_TACTICS: Record<string, BaseTactic> = {
       melee: [
         "Break the brambles as soon as they hold a player, or that player dies",
         "Save your big cooldowns for the stun after the dream, Nythus takes double damage",
-        "Stay grouped on the side opposite the tank",
+        "Spread out, Emerald Lightning jumps from player to player",
       ],
       ranged: [
         "Break the brambles as soon as they hold a player, or that player dies",
