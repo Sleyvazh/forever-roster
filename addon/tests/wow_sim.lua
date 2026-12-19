@@ -31,7 +31,27 @@ local function frame()
       rawset(self, "rec_coord", { ... }) -- derniers arguments reçus (gauche, droite, haut, bas), pour les tests de géométrie
     end end
     -- Derniers arguments de SetPoint, SetSize et SetColorTexture (rien d'autre ne change) : les tests de la carte lisent ce qui part vraiment vers la texture
-    if k == "SetPoint" then return function(self, ...) rawset(self, "rec_point", { ... }) end end
+    -- Les ancrages posés depuis le dernier ClearAllPoints sont aussi gardés (anchors), pour la mise en page simulée (SIM_LAYOUT, plus bas)
+    if k == "SetPoint" then return function(self, ...)
+      rawset(self, "rec_point", { ... })
+      local a = rawget(self, "anchors") or {}
+      rawset(self, "anchors", a)
+      local args = { ... }
+      a[tostring(args[1])] = args
+    end end
+    if k == "ClearAllPoints" then return function(self) rawset(self, "anchors", {}) end end
+    -- Crochets (HookScript) : gardés, lancés seulement par la mise en page simulée (simNextFrame)
+    if k == "HookScript" then return function(self, n, fn)
+      local h = rawget(self, "hooks") or {}
+      rawset(self, "hooks", h)
+      h[n] = h[n] or {}
+      table.insert(h[n], fn)
+    end end
+    -- Mise en page simulée, seulement quand un test l'allume (SIM_LAYOUT) : comme le client, lire la largeur ou la hauteur d'un cadre
+    -- calcule sa taille d'après ses ancrages ; une taille changée lance OnSizeChanged à l'image suivante (simNextFrame). IsVisible
+    -- rend alors l'état affiché. Éteinte : rien ne change pour les autres tests (GetWidth et IsVisible ne rendent rien).
+    if (k == "GetWidth" or k == "GetHeight") and SIM_LAYOUT then return function(self) simResolve(self) end end
+    if k == "IsVisible" and SIM_LAYOUT then return function(self) return self.shown end end
     if k == "SetSize" then return function(self, w, h) rawset(self, "rec_size", { w, h }) end end
     if k == "SetColorTexture" then return function(self, ...) rawset(self, "rec_color", { ... }) end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
@@ -45,6 +65,34 @@ local function frame()
     if k:match("^Create") then return function() return frame() end end
     return function() end
   end })
+end
+-- Mise en page simulée (SIM_LAYOUT) : la taille d'un cadre est celle que donnent ses ancrages. simResolve la calcule (comme une
+-- lecture de GetWidth dans le client) et note si elle a changé depuis le calcul précédent ; simNextFrame(f) passe à l'image
+-- suivante pour ce cadre : taille recalculée, et OnSizeChanged (script et crochets) lancé si elle a changé. Rend vrai si lancé.
+local function anchorKey(f)
+  local a, keys = rawget(f, "anchors") or {}, {}
+  for point, args in pairs(a) do
+    local parts = {}
+    for i = 1, 5 do parts[i] = tostring(args[i]) end
+    keys[#keys + 1] = point .. "=" .. table.concat(parts, ",")
+  end
+  table.sort(keys)
+  return table.concat(keys, ";")
+end
+function simResolve(f)
+  local key = anchorKey(f)
+  local laid = rawget(f, "laidKey")
+  if laid ~= nil and laid ~= key then rawset(f, "sizeChanged", true) end
+  rawset(f, "laidKey", key)
+end
+function simNextFrame(f)
+  simResolve(f)
+  if not rawget(f, "sizeChanged") then return false end
+  rawset(f, "sizeChanged", nil)
+  local s = rawget(f, "scripts").OnSizeChanged
+  if s then s(f) end
+  for _, fn in ipairs((rawget(f, "hooks") or {}).OnSizeChanged or {}) do fn(f) end
+  return true
 end
 -- Comme le vrai client, un événement inconnu lève une erreur (cas du client Forever avec les événements de métier Classic)
 local UNKNOWN = { TRADE_SKILL_UPDATE = true, CRAFT_SHOW = true, CRAFT_UPDATE = true }
@@ -7158,6 +7206,107 @@ local function journalMap()
   assert(#failed == 0, "section 8 quindecies sexies (Journal, carte) :\n  " .. table.concat(failed, "\n  "))
 end
 journalMap()
+
+-- 8 quindecies septies. Journal de raid, relecture finale (19/12/2026) : volet Plan qui se redessinait à chaque image (F1), page du
+-- boss qui suit la rencontre, le kill et la cible (F2), limites du site en caractères (F3), bloc de tactique vidé (F4), copie de
+-- travail périmée (F5), ouverture automatique une fois par raid et par session (F6), rencontre manquée en relâchant son esprit (F7),
+-- expéditeur d'une réponse de rattrapage (F8), classe illisible (F9).
+local function journalReview()
+  local J, U, JU, RA, P = ns.Journal, ns.UI, ns.JournalUI, ns.Raid, ns.Plans
+  local JP = ns.JournalPlan
+  local keep = { IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, C_ChatInfo = C_ChatInfo,
+    GetServerTime = GetServerTime, time = time, InCombatLockdown = InCombatLockdown, UnitIsGroupLeader = UnitIsGroupLeader,
+    UnitIsGroupAssistant = UnitIsGroupAssistant, SendChatMessage = SendChatMessage, Current = RA.Current, GetInstanceInfo = GetInstanceInfo,
+    UnitName = UnitName, UnitExists = UnitExists, UnitIsDead = UnitIsDead, UnitAffectingCombat = UnitAffectingCombat,
+    journal = ForeverRosterDB.journal, lang = ForeverRosterDB.lang, last = ForeverRosterDB.journalLast, test = RA.test, run = ns.charDB().journalRun,
+    auto = ForeverRosterDB.journalAutoOpen, tab = ForeverRosterDB.tab }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function click(f) rawget(f, "scripts").OnClick(f) end
+  local clock = 1799000000
+  time, GetServerTime = function() return clock end, function() return clock end
+  InCombatLockdown = function() return false end
+  IsInRaid = function() return true end
+  local roster = { { "Tournicoti", 2, 1, "DRUID" }, { "Gorrak", 0, 1, "WARRIOR" }, { "Lysia", 1, 2, "PRIEST" }, { "Vex", 0, 3, "ROGUE" } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, r[4] end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function() return 0 end }
+  local said = {}
+  SendChatMessage = function(text) said[#said + 1] = text end
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
+  local RID, GID, at = "5c2e43ea-54e8-4b49-888f-5e19b5754f66", "6b1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d", 1798500000
+  local function site(extra)
+    at = at + 1
+    local lines = { "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
+      "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
+      "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak",
+      "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta",
+      "Q;" .. RID .. ";1;3;h;480;300;Soins;Lysia,Thalion",
+      "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou" }
+    for _, l in ipairs(extra or {}) do lines[#lines + 1] = l end
+    local count = #lines - 1
+    lines[#lines + 1] = "M;Tournicoti"
+    lines[#lines + 1] = "END;" .. count
+    assert(J.Load(table.concat(lines, "\n"), "collage") == 1, "bloc FRJ chargé")
+  end
+  RA.test = nil
+  RA.Current = function() return { entry = { raid = { id = RID, time = clock + 600, name = "Onyxia's Lair" } }, bosses = {} } end
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.planEdits = nil, nil, nil
+  ns.charDB().journalRun = nil
+  P.ResetSession()
+  site()
+  local _, view = debug.getupvalue(JU.IsBuilt, 1)
+  local function plan() JU.Open("ony", "ony:onyxia", "plan") return JU.Model().plan end
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- F1. Volet Plan du chef : le défilant ne change de taille qu'une fois, le dessin se stabilise
+  ------------------------------------------------------------------------------------------------------------------
+  JU.Open("ony", "ony:onyxia", "loot")
+  view = view or select(2, debug.getupvalue(JU.IsBuilt, 1))
+  SIM_LAYOUT = true
+  for _ = 1, 3 do simNextFrame(view.sf) end
+  local d0 = JU.Draws()
+  plan()
+  local d1 = JU.Draws()
+  for _ = 1, 20 do simNextFrame(view.sf) end
+  check(JU.Draws() - d1 <= 2, "F1 : volet Plan du chef, 20 images après l'ouverture : au plus 2 dessins de plus (obtenu " .. (JU.Draws() - d1) .. ", ouverture : " .. (d1 - d0) .. ")")
+  check(not simNextFrame(view.sf), "F1 : après 20 images, la taille du défilant ne change plus")
+  local br = (rawget(view.sf, "anchors") or {}).BOTTOMRIGHT
+  check(br and br[3] == JP.Geometry().reserved and JP.Geometry().reserved > 0 and view.foot:IsShown(), "F1 : volet Plan du chef, défilant raccourci de la hauteur du pied")
+  for _, tab in ipairs({ "loot", "tactic", "map" }) do
+    JU.Open("ony", tab ~= "map" and "ony:onyxia" or nil, tab)
+    for _ = 1, 5 do simNextFrame(view.sf) end
+    br = (rawget(view.sf, "anchors") or {}).BOTTOMRIGHT
+    check(br and br[3] == 0 and view.reserved == 0 and not view.foot:IsShown(), "F1 : volet " .. tab .. ", défilant à pleine hauteur, sans pied")
+  end
+  plan()
+  for _ = 1, 5 do simNextFrame(view.sf) end
+  local d2 = JU.Draws()
+  click(JP.Button("move"))
+  for _ = 1, 10 do simNextFrame(view.sf) end
+  eq(JU.Draws() - d2, 1, "F1 : un clic dans le volet Plan, puis 10 images : un seul dessin")
+  click(JP.Button("move"))
+  SIM_LAYOUT = nil
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- Fin
+  ------------------------------------------------------------------------------------------------------------------
+  SIM_LAYOUT = nil
+  for _, k in ipairs({ "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "C_ChatInfo", "GetServerTime", "time", "InCombatLockdown",
+    "UnitIsGroupLeader", "UnitIsGroupAssistant", "SendChatMessage", "GetInstanceInfo", "UnitName", "UnitExists", "UnitIsDead", "UnitAffectingCombat" }) do _G[k] = keep[k] end
+  RA.Current, RA.test = keep.Current, keep.test
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast, ForeverRosterDB.planEdits = keep.journal, keep.lang, keep.last, nil
+  ForeverRosterDB.journalAutoOpen, ForeverRosterDB.tab = keep.auto, keep.tab
+  ns.charDB().journalRun = keep.run
+  P.ResetSession()
+  if U.IsOpen() then U.Toggle() end
+  check(errors() == before, "aucune erreur Lua (Journal, relecture finale)")
+  assert(#failed == 0, "section 8 quindecies septies (Journal, relecture finale) :\n  " .. table.concat(failed, "\n  "))
+end
+journalReview()
 
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même

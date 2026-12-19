@@ -23,6 +23,7 @@ local view -- le dessin, créé à la première ouverture
 local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
 local selectedFor, openedFor -- raids où la sélection, puis l'ouverture automatique, ont déjà eu lieu (une fois par entrée)
 local force, stale = false, true -- action du joueur (dessin permis en rencontre) ; page cachée depuis le dernier dessin
+local drawing = false -- dessin en cours (le crochet OnSizeChanged du défilant ne relance rien pendant un dessin)
 local drawn = { sections = {}, pills = {}, chances = {} } -- ce que le dernier dessin a posé (pour les tests)
 
 --------------------------------------------------------------------------------------------------------------------
@@ -349,14 +350,18 @@ local function build(p)
   local sf, bar = K.scrollFrame(pane)
   sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, 0)
   v.sf, v.bar = sf, bar
-  -- Pied d'un volet : collé au bas de la page, hors du défilant (v.reserve(h) le montre à la hauteur h et raccourcit le défilant
-  -- d'autant ; v.reserve(0) le cache). Seul le volet Plan s'en sert (JournalPlan.lua).
+  -- Pied d'un volet : collé au bas de la page, hors du défilant. Le volet en déclare la hauteur (v.footH, 0 : pas de pied) ;
+  -- après le dessin, v.reserve(h) le montre à la hauteur h et raccourcit le défilant d'autant (0 : le cache). Rien ne bouge si
+  -- la hauteur est la même : le défilant ne change de taille que quand le pied change, et son OnSizeChanged (qui redessine) ne
+  -- relance pas un dessin à chaque image. Seul le volet Plan s'en sert (JournalPlan.lua).
   v.foot = CreateFrame("Frame", nil, pane)
   v.foot:SetPoint("BOTTOMLEFT", 0, 0) v.foot:SetPoint("BOTTOMRIGHT", 0, 0) v.foot:SetHeight(1)
   v.foot.rule = v.foot:CreateTexture(nil, "BORDER")
   v.foot.rule:SetPoint("TOPLEFT") v.foot.rule:SetPoint("TOPRIGHT") v.foot.rule:SetHeight(1) K.solid(v.foot.rule, C.line)
   v.foot:Hide()
+  v.reserved, v.footH = 0, 0
   function v.reserve(h)
+    if h == v.reserved then return end
     sf:ClearAllPoints()
     sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, h)
     v.reserved = h
@@ -365,7 +370,8 @@ local function build(p)
   v.body = CreateFrame("Frame", nil, sf)
   v.body:SetSize(400, 10)
   sf:SetScrollChild(v.body)
-  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if p:IsVisible() and not inEnc then JU.Refresh(p) end end) end
+  -- Taille du défilant changée (fenêtre agrandie, pied montré ou caché) : redessin, jamais depuis un dessin en cours
+  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if not drawing and p:IsVisible() and not inEnc then JU.Refresh(p) end end) end
 
   -- Outils des volets : texte posé, titre de section, ligne
   function v.text(s, x, y, w, c)
@@ -541,7 +547,7 @@ local function draw(v, m)
   if m.bossKey then v.segRule:Show() else v.segRule:Hide() end
   -- Contenu : le volet choisi (ou la carte)
   releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
-  v.reserve(0)
+  v.footH = 0
   for _, fn in ipairs(JU.Clears) do fn() end
   drawn.sections, drawn.pills, drawn.chances = {}, {}, {}
   local sw = width(v.sf, 400)
@@ -551,6 +557,7 @@ local function draw(v, m)
   local pane = JU.Panes[m.tab]
   local h = pane and pane(v, m) or 0
   v.body:SetHeight(math.max(10, h + 10))
+  v.reserve(v.footH or 0) -- une fois, après le dessin (sans effet si la hauteur du pied n'a pas changé)
 end
 
 function JU.Refresh(p)
@@ -561,7 +568,11 @@ function JU.Refresh(p)
   if not validRaid(sel.raid) then return end
   local v = view or build(p)
   local m = JU.Model()
-  if m then draw(v, m) end
+  if not m then return end
+  drawing = true
+  local ok, err = pcall(draw, v, m)
+  drawing = false
+  if not ok then error(err, 0) end
 end
 function JU.IsBuilt() return view ~= nil end
 function JU.Drawn() return drawn end

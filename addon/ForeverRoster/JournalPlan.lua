@@ -374,7 +374,7 @@ local function drawFooter(v, u, pm)
     by[key]:ClearAllPoints() by[key]:SetPoint("TOPLEFT", v.foot, "TOPLEFT", r.x, -r.y)
   end
   geo.footer = lay
-  v.reserve(lay.h)
+  v.footH = lay.h -- JournalUI réserve cette hauteur au bas du volet, une fois le dessin fini
   geo.reserved = lay.h
 end
 
