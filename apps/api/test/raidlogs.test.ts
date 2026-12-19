@@ -74,6 +74,22 @@ describe("bilan de raid relevé par l'addon", () => {
     expect((await gm.c.post("/api/raid-logs", { ...log, loot: [{ ...log.loot[0], state: "zzz" }] })).statusCode).toBe(400);
   });
 
+  it("garde les boss vaincus d'un bilan envoyé", async () => {
+    const gm = await signedIn(env, "OfficierKills");
+    const g = (await gm.c.post("/api/groups", { name: "Les Chasseurs" })).json().group;
+    const at = 1_790_000_000;
+    const raid = (await gm.c.post(`/api/groups/${g.id}/raids`, { name: "Onyxia", scheduledAt: new Date(at * 1000).toISOString() })).json().raid;
+    const log = { raidId: raid.id, start: at, end: at + 3600, recorder: "Thalion", attendees: [], loot: [], kills: [{ boss: "Onyxia", at: at + 900, tries: 2 }] };
+    expect((await gm.c.post("/api/raid-logs", log)).statusCode).toBe(200);
+    const [row] = await env.app.ctx.db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+    expect(row!.kills).toEqual([{ boss: "Onyxia", at: at + 900, tries: 2 }]);
+    // Un nouveau collage sans boss vaincus les remplace par une liste vide
+    expect((await gm.c.post("/api/raid-logs", { ...log, kills: undefined })).statusCode).toBe(200);
+    const [again] = await env.app.ctx.db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+    expect(again!.kills).toEqual([]);
+    expect((await gm.c.post("/api/raid-logs", { ...log, kills: [{ boss: "Onyxia", at: -1, tries: 1 }] })).statusCode).toBe(400);
+  });
+
   it("refuse un bilan pour un raid inconnu ou mal formé", async () => {
     const { c } = await signedIn(env);
     expect((await c.post("/api/raid-logs", { raidId: "4a1e43ea-54e8-4b49-888f-5e19b5754f61", start: 1, end: 2, recorder: "X", attendees: [], loot: [] })).statusCode).toBe(404);

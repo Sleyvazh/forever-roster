@@ -309,7 +309,10 @@ function R.Block(log)
     if l.state or l.want or l.from then line = line .. ";" .. F.clean(l.state) .. ";" .. F.clean(l.want) .. ";" .. F.clean(l.from) end
     lines[#lines + 1] = line
   end
-  -- Hors du compte de END : appel aux consommables (un site plus ancien ignore ces lignes)
+  -- Hors du compte de END : boss vaincus (Journal de raid, 1.12.0), puis appel aux consommables (un site plus ancien ignore ces lignes)
+  for _, k in ipairs(log.kills or {}) do
+    lines[#lines + 1] = "B;" .. F.clean(k.boss) .. ";" .. (k.at or 0) .. ";" .. (k.tries or 1)
+  end
   if log.call then
     lines[#lines + 1] = "Q;" .. (log.call.at or 0) .. ";" .. F.clean(log.call.by)
     local who = {}
@@ -352,8 +355,26 @@ ns.on("GROUP_ROSTER_UPDATE", function()
   tick()
 end)
 ns.on("CHAT_MSG_LOOT", function(...) ns.safe(N("butin"), R.OnLoot, ...) end)
+-- Boss vaincu pendant un relevé : nom du jeu, heure, essais (ceux du Journal, kill compris). Rien hors relevé.
+function R.NoteKill(encounterId, name, at)
+  local log = R.Current()
+  if not log or name == "" then return end
+  local J, tries = ns.Journal, 1
+  local raidKey = J and J.Here()
+  local bossKey = raidKey and J.Match(raidKey, encounterId, name)
+  if bossKey then
+    -- Le Journal compte le kill dans J.Tries une fois qu'il l'a noté ; avant, il manque cet essai-là
+    tries = J.Tries(raidKey, bossKey) + (J.Killed(raidKey, bossKey) and 0 or 1)
+  end
+  log.kills = log.kills or {}
+  log.kills[#log.kills + 1] = { boss = name, at = at, tries = math.max(1, tries) }
+  log.updated = ns.Now()
+end
 -- Dernier boss vaincu : noté avec le butin des 15 minutes qui suivent
-ns.on("ENCOUNTER_END", function(_, name, _, _, success)
+ns.on("ENCOUNTER_END", function(id, name, _, _, success)
   if ns.secret(success) then return end
-  if success == 1 or success == true then R.boss = { name = ns.text(name), at = ns.Now() } end
+  if success == 1 or success == true then
+    R.boss = { name = ns.text(name), at = ns.Now() }
+    ns.safe(N("relevé du raid"), R.NoteKill, id, R.boss.name, R.boss.at)
+  end
 end)

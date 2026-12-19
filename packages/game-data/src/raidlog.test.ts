@@ -41,6 +41,27 @@ END;4`;
     ]);
   });
 
+  it("lit les boss vaincus d'un bilan", () => {
+    const withKills = `FRB;2;${ID};1000;8200;Thalion;Onyxia's Lair;Onyxia's Lair
+A;Thalwen;1000;8200;121
+L;17068;Thalwen;3000;Onyxia
+B;Onyxia;3000;2
+B;Broken;pas-une-heure;1
+B;;4000;1
+END;2`;
+    const r = parseRaidLogs(sealText(withKills));
+    expect(r.errors).toEqual([]);
+    expect(r.data[0]!.kills).toEqual([{ boss: "Onyxia", at: 3000, tries: 2 }]);
+    expect(r.data[0]!.loot).toHaveLength(1);
+  });
+
+  it("un bilan sans ligne B se lit comme avant", () => {
+    const r = parseRaidLogs(sealText(LOG));
+    expect(r.errors).toEqual([]);
+    expect(r.data[0]!.kills).toBeUndefined();
+    expect(r.data[0]!.attendees).toHaveLength(2);
+  });
+
   describe("états d'une ligne de butin (suivi jusqu'au receveur)", () => {
     const head = `FRB;2;${ID};1000;8200;Thalion;Molten Core;Molten Core\nA;Thalwen;1000;8200;121\n`;
     const read = (lines: string[]) => parseRaidLogs(sealText(`${head}${lines.join("\n")}\nEND;${lines.length + 1}`));

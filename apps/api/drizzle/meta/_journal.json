@@ -449,6 +449,13 @@
       "when": 1797690980784,
       "tag": "0064_suivi_butin",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797706881646,
+      "tag": "0065_journal",
+      "breakpoints": true
     }
   ]
 }

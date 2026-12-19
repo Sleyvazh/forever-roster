@@ -283,6 +283,14 @@ L;<id de l'objet>;<reçu par>;<heure unix>;<boss>;<méthode>;<réponse>;<détail
 - `état` : `wait` (le maître du butin garde l'objet, sans gagnant : il ne compte pour personne) ou `hand` (gardé pour un gagnant, à lui remettre) ou vide. Pour `hand`, `méthode`, `réponse` et `détail` portent l'attribution prévue.
 - `prévu pour` : prénom du gagnant d'un objet `hand`.
 - `remis par` : prénom de celui qui a remis l'objet au receveur noté (échange repéré).
+
+**Journal de raid (addon 1.12.0)** : une ligne par boss vaincu pendant le relevé, après les lignes `L`, hors du compte de `END` (un site plus ancien l'ignore ; un bilan sans ligne `B` se lit comme avant).
+
+```
+B;<boss, nom donné par le jeu>;<heure unix>;<essais, kill compris>
+```
+
+Une ligne illisible est ignorée sans refuser le bilan. Le site garde la liste dans `raid_logs.kills` (60 boss au plus) ; un nouveau collage la remplace.
 - Heures du bilan (début, fin, présence, `L`) : heure du serveur de jeu (`GetServerTime`) depuis 1.11.0, la même sur tous les PC du raid (le site rapproche deux relevés d'un même objet à 2 s près) ; sans elle, celle du PC.
 
 Méthode : `council`, `sr`, `roll`, `ml` (maître du butin) ou vide ; réponse au conseil : `bis`, `upgrade`, `off`, `transmo` ou vide ; détail libre (« 3 votes », « jet 87 + 10 »). Le site lit les versions 1 et 2. Chaque bilan alimente aussi le **catalogue de butin** (objet, boss, instance ; aucune donnée de joueur), qui sert à proposer les objets d'un raid en soft reserve : les tables de butin ne sont pas dans les fichiers du jeu.

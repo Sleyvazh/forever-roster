@@ -33,6 +33,8 @@ export const logInput = z.object({
     method: z.enum(LOOT_METHODS).optional(), response: z.enum(LOOT_RESPONSES).optional(), detail: z.string().trim().max(60).optional(),
     state: z.enum(LOOT_HELD).optional(), want: logName.optional(), from: logName.optional(),
   })).max(200),
+  /** Journal de raid (addon 1.12.0) : boss vaincus pendant le relevé. Absent d'un ancien bilan : liste vide. */
+  kills: z.array(z.object({ boss: z.string().trim().min(1).max(60), at: z.int().min(0), tries: z.int().min(0).max(999) })).max(60).optional(),
   /** Bilan v2 : instance réelle (sinon, le nom du raid sert pour le catalogue de butin). */
   instance: z.string().trim().max(60).optional(),
   /** Lot K1 : relevé par le chef de raid (addon 1.3). */
@@ -141,7 +143,7 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   const call = body.consumableCall && await filterCall(db, raid.groupId, body.consumableCall);
   const values = {
     recordedBy: userId, recorder: body.recorder, startedAt: new Date(body.start * 1000), endedAt: new Date(body.end * 1000),
-    attendees: body.attendees, loot: body.loot, lead: !!body.lead, updatedAt: new Date(),
+    attendees: body.attendees, loot: body.loot, kills: body.kills ?? [], lead: !!body.lead, updatedAt: new Date(),
     // Un bilan recollé sans appel garde l'appel déjà enregistré
     ...(call && { consumableCall: call }),
   };

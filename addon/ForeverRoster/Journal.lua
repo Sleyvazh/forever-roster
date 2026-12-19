@@ -188,6 +188,51 @@ function J.Data()
   return out
 end
 
+-- Butin du Journal ------------------------------------------------------------------------------------------------------
+-- Butin tombé sur ce boss d'après le relevé en cours (sinon le dernier, de moins de 3 h), dans l'ordre noté : les
+-- entrées du relevé (id, who, at, boss, method, response, detail, state, want, from). Rien (nil) sans relevé.
+function J.Dropped(raidKey, bossKey)
+  local R = ns.Recorder
+  local log = R and (R.Current() or R.Last())
+  if not log or type(log.loot) ~= "table" then return nil end
+  local out = {}
+  for _, e in ipairs(log.loot) do
+    if e.boss and e.boss ~= "" and J.Match(raidKey, nil, e.boss) == bossKey then out[#out + 1] = e end
+  end
+  return out
+end
+
+-- Combien de fois cet objet est tombé sur ce boss (n) sur combien de kills, d'après les chances de la guilde ; rien sous 10 kills
+local MIN_KILLS = 10
+function J.Chance(bossKey, itemId)
+  local c = J.Data().chances[bossKey]
+  if type(c) ~= "table" then return nil end
+  local kills = tonumber(c.kills)
+  if not kills or kills < MIN_KILLS then return nil end
+  local n = type(c.items) == "table" and tonumber(c.items[itemId]) or 0
+  return n, kills
+end
+
+-- Objet porté en ce moment (n'importe quel emplacement)
+local function worn(itemId)
+  local B = ns.Bis
+  if not (B and B.Equipped) then return false end
+  for i = 1, 17 do if B.Equipped(i) == itemId then return true end end
+  return false
+end
+
+-- Butin possible d'un boss : { id, bis (ma liste BiS le vise), worn (je le porte), n, kills (chances) }, dans l'ordre du catalogue
+function J.Possible(raidKey, bossKey)
+  local boss = J.Boss(raidKey, bossKey)
+  if not boss then return nil end
+  local out = {}
+  for _, id in ipairs(boss.loot or {}) do
+    local n, kills = J.Chance(bossKey, id)
+    out[#out + 1] = { id = id, bis = ns.Bis and ns.Bis.IsMine(id) and true or false, worn = worn(id), n = n, kills = kills }
+  end
+  return out
+end
+
 -- Verrou du jeu (kills repris sans date : jamais « ce soir » ; la remise à zéro est celle que dit le jeu, sinon mercredi 5 h) : à l'entrée dans le raid, cocher les boss que GetSavedInstanceEncounterInfo dit tués. Seulement si les
 -- trois fonctions existent ; une valeur illisible ou une erreur n'arrête rien.
 function J.SyncSaved(raidKey)

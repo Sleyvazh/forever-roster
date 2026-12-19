@@ -9,6 +9,7 @@ import { sealError, sealState } from "./seal";
  *   FRB;1;<id du raid>;<début unix>;<fin unix>;<relevé par>;<nom du raid>
  *   A;<nom en jeu>;<vu la 1re fois>;<vu la dernière fois>;<nombre de relevés>
  *   L;<id de l'objet>;<reçu par>;<heure unix>;<boss>
+ *   B;<boss vaincu, nom du jeu>;<heure unix>;<essais>   (Journal de raid, addon 1.12.0, voir plus bas)
  *   END;<nombre de lignes A et L>
  *
  * Version 2 (lot C2) : l'en-tête ajoute l'instance réelle (nom renvoyé par le jeu), et L la façon dont l'objet
@@ -19,6 +20,9 @@ import { sealError, sealState } from "./seal";
  * `<état>` : `wait` (le maître du butin garde l'objet, sans gagnant) ou `hand` (à remettre à `<prévu pour>` ; méthode,
  * réponse et détail portent alors l'attribution prévue) ; vide : objet reçu. `<remis par>` : le donneur, quand
  * l'objet a été échangé. Une ligne sans ces champs, ou avec un état inconnu, se lit comme avant ; le compte de END ne change pas.
+ *
+ * Journal de raid (addon 1.12) : `B;<boss>;<heure unix>;<essais>` par boss vaincu pendant le relevé, après les lignes L et
+ * hors du compte de END ; un site plus ancien l'ignore, un bilan sans ligne B se lit comme avant.
  *
  * Lot K1 (addon 1.3) : 9e champ de l'en-tête, `1` si celui qui a relevé menait le raid ou distribuait le butin
  * (chef de raid) : Roster Companion n'envoie tout seul que ce bilan-là. Absent ou `0` sinon.
@@ -44,12 +48,14 @@ export interface RaidLogExport {
   /** Lot K1 : relevé par le chef de raid (il menait le raid ou distribuait le butin). */
   lead?: boolean;
   attendees: RaidLogAttendee[]; loot: RaidLogLoot[];
+  /** Journal de raid (addon 1.12) : boss vaincus pendant le relevé, dans l'ordre (absent : aucune ligne B). */
+  kills?: { boss: string; at: number; tries: number }[];
   /** Lot G : dernier appel aux consommables (null par joueur : pas de réponse). */
   consumableCall?: { at: number; by: string; counts: { name: string; items: Record<number, number> | null }[] };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_PEOPLE = 80, MAX_LOOT = 200;
+const MAX_PEOPLE = 80, MAX_LOOT = 200, MAX_KILLS = 60;
 const txt = (s: string | undefined, max: number) => (s ?? "").replace(/[|\r\n]/g, "").trim().slice(0, max);
 const int = (s: string | undefined) => { const n = Number(s); return Number.isInteger(n) && n >= 0 ? n : null; };
 /** Prénom seul, sans royaume : « Greta-Forever EU » → « Greta ». */
@@ -88,6 +94,11 @@ function parseBlock(lines: string[]): { ok: true; data: RaidLogExport } | { ok: 
       if (want) entry.want = want;
       if (from) entry.from = from;
       if (data.loot.length < MAX_LOOT) data.loot.push(entry);
+    } else if (f[0] === "B") {
+      const boss = txt(f[1], 60), at = int(f[2]), tries = int(f[3]);
+      if (!boss || at === null || tries === null) continue; // ligne illisible : ignorée, le bilan reste lu
+      const kills = data.kills ??= [];
+      if (kills.length < MAX_KILLS) kills.push({ boss, at, tries: Math.min(999, tries) });
     } else if (f[0] === "Q") {
       const at = int(f[1]);
       if (at !== null) data.consumableCall = { at, by: gameNameOf(f[2] ?? ""), counts: [] };

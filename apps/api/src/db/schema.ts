@@ -375,6 +375,8 @@ export const raids = pgTable("raids", {
   prep: jsonb("prep").$type<RaidPrep>().notNull().default({ instance: null, consumables: [], bosses: [] }),
   /** Plan des soins (addon 1.8.0) : plan de base et plans propres aux boss, repris avec la préparation. */
   heals: jsonb("heals").$type<RaidHeals>().notNull().default({ base: { lines: [], version: 0 }, bosses: [], updatedAt: null }),
+  /** Journal de raid (addon 1.12.0) : plans de salle propres au raid, par boss (forme précisée avec l'éditeur du plan). */
+  plans: jsonb("plans").$type<RaidPlans>().notNull().default({ bosses: [], updatedAt: null }),
   /** Format (10, 20 ou 40 joueurs) et rôles visés pour la compo (null : ceux du format). */
   size: smallint("size").notNull().default(40),
   targets: jsonb("targets").$type<RoleTargets | null>(),
@@ -424,6 +426,39 @@ export const healTemplates = pgTable("heal_templates", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [uniqueIndex("heal_templates_group_name_uq").on(t.groupId, t.name)]);
+
+/** Modèles du plan de salle (Journal de raid, addon 1.12.0) : positions nommées, gardées d'une soirée à l'autre. */
+export const planTemplates = pgTable("plan_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  positions: jsonb("positions").$type<unknown[]>().notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, t => [uniqueIndex("plan_templates_group_name_uq").on(t.groupId, t.name)]);
+
+/** Retouches de tactique du Journal : un bloc (phases, tank, soins, mêlée, distance, sorts) d'un boss, par guilde. */
+export const tacticEdits = pgTable("tactic_edits", {
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  boss: text("boss").notNull(),
+  block: text("block").notNull(),
+  lines: jsonb("lines").$type<string[]>().notNull(),
+  version: integer("version").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedByName: text("updated_by_name"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.groupId, t.boss, t.block] })]);
+
+/** Place d'un boss sur la carte de son raid (page d'administration des cartes) : feuille de tuiles, x, y, cadre. */
+export const journalPlaces = pgTable("journal_places", {
+  boss: text("boss").primaryKey(),
+  sheet: integer("sheet").notNull(),
+  x: integer("x").notNull(),
+  y: integer("y").notNull(),
+  frame: jsonb("frame").$type<unknown | null>(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
 
 /** Saisons de la Taverne (jetons) : chacune repart de 1 000 jetons ; une seule est ouverte (sans ended_at) par guilde. */
 export const tavernSeasons = pgTable("tavern_seasons", {
@@ -827,6 +862,9 @@ export const raidSignups = pgTable("raid_signups", {
  * remplace.
  */
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
+/** Plans de salle d'un raid (Journal de raid) ; le détail des positions vient avec l'éditeur. */
+export interface RaidPlans { bosses: { boss: string; positions: unknown[] }[]; updatedAt: string | null }
+export type RaidLogKill = { boss: string; at: number; tries: number };
 export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string;
   /** Bilan v2 : comment l'objet a été attribué, réponse du joueur au conseil, détail (votes, jet). */
@@ -847,6 +885,8 @@ export const raidLogs = pgTable("raid_logs", {
   consumableCall: jsonb("consumable_call").$type<RaidLogExport["consumableCall"] | null>(),
   /** Lot K1 : relevé par le chef de raid (il menait le raid ou distribuait le butin). Un envoi automatique ne le remplace pas. */
   lead: boolean("lead").notNull().default(false),
+  /** Journal de raid (addon 1.12.0) : boss vaincus pendant le relevé (nom du jeu, heure, essais). */
+  kills: jsonb("kills").$type<RaidLogKill[]>().notNull().default([]),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

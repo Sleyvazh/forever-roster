@@ -424,7 +424,7 @@ fire("CHAT_MSG_LOOT", "Bob reçoit le butin : |cff0070dd|Hitem:9999::::::::60:::
 assert(#R.Current().loot == 1 and R.Current().loot[1].boss == "Lucifron" and R.Current().loot[1].who == "Bob", "butin épique noté avec le boss, le rare ignoré")
 local text, inc = ns.Export.Build({})
 assert(text:find("\nFRB;2;4a1e43ea%-54e8%-4b49%-888f%-5e19b5754f61;") or text:find("^FRB;2;4a1e43ea"), "bilan dans l'export")
-assert(text:find("\nA;Greta;") and text:find("\nL;16833;Bob;%d+;Lucifron\nEND;4"), "présence et butin dans le bilan")
+assert(text:find("\nA;Greta;") and text:find("\nL;16833;Bob;%d+;Lucifron\nB;Lucifron;%d+;1\nEND;4"), "présence, butin et boss vaincu dans le bilan (B hors du compte de END)")
 assert(ns.Export.Size(inc) >= 1 and ns.Export.Names(inc)[#ns.Export.Names(inc)] == "bilan de Molten Core", "bilan nommé dans la synchro")
 ns.Minimap.Update()
 assert(ns.Minimap.recording, "minicarte : REC")
@@ -5555,6 +5555,94 @@ local function journalLogic()
   assert(#failed == 0, "section 8 quindecies (Journal) :\n  " .. table.concat(failed, "\n  "))
 end
 journalLogic()
+
+-- 8 quindecies bis. Journal de raid, suite (1.12.0) : boss vaincus dans le bilan (ligne B, hors du compte de END), butin tombé par boss (J.Dropped), chances (J.Chance, dès 10 kills) et butin possible (J.Possible).
+local function journalLoot()
+  local J, R = ns.Journal, ns.Recorder
+  assert(J and J.Dropped and J.Chance and J.Possible, "Journal.lua : Dropped, Chance, Possible")
+  local keep = { GetInstanceInfo = GetInstanceInfo, time = time, GetServerTime = GetServerTime, journal = ForeverRosterDB.journal,
+    run = ns.charDB().journalRun, logs = ForeverRosterDB.raidLogs, current = R.current, boss = R.boss, GID = GetInventoryItemID,
+    IsMine = ns.Bis.IsMine, issecretvalue = issecretvalue }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local NOW = 1790000000
+  time = function() return NOW end
+  GetServerTime = function() return NOW end
+  ns.charDB().journalRun = nil
+  GetInstanceInfo = function() return "Onyxia's Lair", "raid", 1, "", 40, 0, false, 249 end
+  ForeverRosterDB.raidLogs = {}
+  R.current, R.boss = nil, nil
+
+  -- Pas de relevé : rien à dire du butin tombé
+  eq(J.Dropped("ony", "ony:onyxia"), nil, "Dropped : pas de relevé")
+
+  -- Un relevé en cours : un kill d'Onyxia y est noté, après les L
+  local log = { raidId = "r-journal", name = "Soirée", group = "g", start = NOW - 600, stop = NOW, recorder = "Tournicoti", people = { Thalion = { first = NOW - 600, last = NOW, n = 3 } },
+    loot = {} }
+  ForeverRosterDB.raidLogs["r-journal"] = log
+  R.current = "r-journal"
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  check(log.kills == nil, "un essai raté ne note pas de kill")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1)
+  check(log.kills and #log.kills == 1 and log.kills[1].boss == "Onyxia" and log.kills[1].at == NOW and log.kills[1].tries == 2, "kill noté dans le relevé, avec ses deux essais")
+  R.current = nil
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1)
+  eq(#log.kills, 1, "hors relevé : rien de noté")
+  R.current = "r-journal"
+
+  -- Butin : deux objets sur Onyxia (dont un gardé à remettre), un sur un autre boss
+  log.loot = {
+    { id = 17068, who = "Thalion", at = NOW, boss = "Onyxia", method = "sr", response = "", detail = "85" },
+    { id = 17064, who = "Thalion", at = NOW, boss = "Onyxia", state = "hand", want = "Greta", method = "council", response = "bis", detail = "3 votes" },
+    { id = 19019, who = "Pikou", at = NOW, boss = "Ragnaros" },
+  }
+  local blk = R.Block(log)
+  check(blk:find("\nL;19019;Pikou;%d+;Ragnaros\nB;Onyxia;%d+;2\nEND;4;"), "bloc : B après les L, avant END (compte de END sans B) : " .. blk)
+  check(select(2, blk:gsub("\nB;", "")) == 1, "une seule ligne B")
+  local drops = J.Dropped("ony", "ony:onyxia")
+  check(drops and #drops == 2 and drops[1].id == 17068 and drops[1].method == "sr" and drops[2].id == 17064 and drops[2].state == "hand" and drops[2].want == "Greta",
+    "Dropped : les deux objets d'Onyxia, dans l'ordre, avec méthode et état")
+  eq(#J.Dropped("ony", "ony:onyxia"), 2, "Dropped : l'autre boss est laissé de côté")
+  R.current = nil
+  check(J.Dropped("ony", "ony:onyxia") ~= nil, "Dropped : le dernier relevé (moins de 3 h) sert aussi")
+  log.stop = NOW - 4 * 3600
+  eq(J.Dropped("ony", "ony:onyxia"), nil, "Dropped : relevé trop vieux, rien")
+  log.stop = NOW
+
+  -- Chances : sous 10 kills rien ; 14 kills, 4 fois → 4, 14
+  ForeverRosterDB.journal = { g = { chances = { ["ony:onyxia"] = { kills = 9, items = { [17068] = 3 } } } } }
+  eq(J.Chance("ony:onyxia", 17068), nil, "Chance : 9 kills, rien")
+  ForeverRosterDB.journal = { g = { chances = { ["ony:onyxia"] = { kills = 14, items = { [17068] = 4 } } } } }
+  local n, kills = J.Chance("ony:onyxia", 17068)
+  check(n == 4 and kills == 14, "Chance : 4 fois sur 14 kills")
+  n, kills = J.Chance("ony:onyxia", 17064)
+  check(n == 0 and kills == 14, "Chance : objet jamais tombé, 0 sur 14")
+  eq(J.Chance("ony:inconnu", 17068), nil, "Chance : boss sans données")
+
+  -- Possible : BiS, porté, chances
+  ns.Bis.IsMine = function(id) return id == 17068 and 6 or nil end
+  GetInventoryItemID = function(_, slot) return slot == 1 and 17064 or nil end
+  local poss = J.Possible("ony", "ony:onyxia")
+  local by = {}
+  for _, e in ipairs(poss or {}) do by[e.id] = e end
+  check(#poss == #J.Boss("ony", "ony:onyxia").loot, "Possible : un par objet du catalogue")
+  check(by[17068] and by[17068].bis and not by[17068].worn and by[17068].n == 4 and by[17068].kills == 14, "Possible : BiS, chances 4 / 14")
+  check(by[17064] and by[17064].worn and not by[17064].bis, "Possible : objet porté")
+  ForeverRosterDB.journal = nil
+  poss = J.Possible("ony", "ony:onyxia")
+  check(poss[1] and poss[1].n == nil and poss[1].kills == nil, "Possible : sans chances, n absent")
+  eq(J.Possible("zzz", "zzz:x"), nil, "Possible : raid inconnu")
+
+  check(errors() == before, "aucune erreur Lua (Journal, butin)")
+  GetInstanceInfo, time, GetServerTime, GetInventoryItemID, issecretvalue = keep.GetInstanceInfo, keep.time, keep.GetServerTime, keep.GID, keep.issecretvalue
+  ns.Bis.IsMine = keep.IsMine
+  ForeverRosterDB.journal, ForeverRosterDB.raidLogs = keep.journal, keep.logs
+  ns.charDB().journalRun = keep.run
+  R.current, R.boss = keep.current, keep.boss
+  assert(#failed == 0, "section 8 quindecies bis (Journal, butin) :\n  " .. table.concat(failed, "\n  "))
+end
+journalLoot()
 
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
