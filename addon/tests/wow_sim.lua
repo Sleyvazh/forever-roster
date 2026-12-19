@@ -8053,6 +8053,242 @@ local function stratSim()
   S.ResetSession()
 end
 stratSim()
+-- 15 bis. Journal de raid : le plan de salle partagé en raid (1.12.0, Plans.lua), troisième type de RaidDocs : ma place, retouche
+-- des joueurs d'une position par le chef et ses assistants, version la plus récente, rattrapage, /reload, annonce, chuchotements,
+-- file pendant un combat de boss. Raid du site simulé : RA.Current() remplacé le temps du test.
+local function plansSim()
+  local RA, P, J = ns.Raid, ns.Plans, ns.Journal
+  assert(P and P.For and P.Doc and P.Mine and P.Move and P.Remove and P.Pending and P.Send and P.Discard and P.AnnounceText
+    and P.Announce and P.WhisperTexts and P.Whisper, "Plans.lua chargé : ns.Plans")
+  local keep = { IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, C_ChatInfo = C_ChatInfo,
+    UnitName = UnitName, GetServerTime = GetServerTime, time = time, GetTime = GetTime, C_Timer = C_Timer, Current = RA.Current,
+    InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat, UnitIsDead = UnitIsDead, UnitIsGroupLeader = UnitIsGroupLeader,
+    UnitIsGroupAssistant = UnitIsGroupAssistant, versions = RA.versions, SendChatMessage = SendChatMessage, journal = ForeverRosterDB.journal,
+    test = RA.test }
+  local clock = 1798700000
+  local timers = {}
+  local function advance(sec)
+    clock = clock + sec
+    local due = {}
+    for i = #timers, 1, -1 do if timers[i].at <= clock then due[#due + 1] = table.remove(timers, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.fn() end
+  end
+  time, GetTime, GetServerTime = function() return clock end, function() return clock end, function() return clock end
+  C_Timer = { After = function(delay, fn) timers[#timers + 1] = { at = clock + (delay or 0), fn = fn } end, NewTicker = function() return {} end }
+  InCombatLockdown, UnitAffectingCombat, UnitIsDead, IsInRaid = function() return false end, function() return false end, function() return false end, function() return true end
+  -- Moi (Tournicoti, chef), Gorrak, Lysia (assistante), Vesper, Brakka (sans l'addon), Vex (sans l'addon)
+  local roster = { { "Tournicoti", 2, 1 }, { "Gorrak", 0, 1 }, { "Lysia", 1, 2 }, { "Vesper", 0, 2 }, { "Brakka", 0, 3 }, { "Vex", 0, 3 } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, nil end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  local LOCK = (Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddOnMessageLockdown) or 11
+  local sent, said, whispers, result = {}, {}, {}, 0
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function(_, msg, dist) if result ~= 0 then return result end sent[#sent + 1] = { msg = msg, dist = dist } return 0 end }
+  SendChatMessage = function(text, chan, _, target) if chan == "WHISPER" then whispers[#whispers + 1] = { text = text, to = target } else said[#said + 1] = text end end
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
+  local RID = "7d1e43ea-54e8-4b49-888f-5e19b5754f65"
+  local R8 = RID:sub(1, 8)
+  local GID = "8a1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1c"
+  local at = 1798000000
+  -- Bloc FRJ du site : plan d'Onyxia (5 positions), version v ; at croît à chaque chargement
+  local function site(v, who3)
+    at = at + 1
+    local text = table.concat({ "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
+      "P;" .. RID .. ";1;ony:onyxia;" .. v,
+      "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak",
+      "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta",
+      "Q;" .. RID .. ";1;3;h;480;300;Soins;" .. (who3 or "Ysalis,Thalion"),
+      "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou",
+      "Q;" .. RID .. ";1;5;a;520;760;Adds;Brakka",
+      "END;6" }, "\n")
+    assert(J.Load(text, "collage") == 1, "bloc FRJ chargé")
+  end
+  local data = { entry = { raid = { id = RID, time = clock + 600, name = "Onyxia's Lair" } }, bosses = {} }
+  RA.Current = function() return data end
+  RA.test = nil
+  ForeverRosterDB.journal = nil
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  local errs = 0
+  for _, l in ipairs(printed) do if l:find("erreur") then errs = errs + 1 end end
+  local function names(n, marker)
+    for _, p in ipairs(P.Doc(n).positions) do if p.marker == marker then return table.concat(p.names, ",") end end
+  end
+  local function lastEdit(from) -- messages PR partis depuis from
+    local out = {}
+    for i = from + 1, #sent do if sent[i].msg:find("^PR;") then out[#out + 1] = sent[i].msg end end
+    return out
+  end
+
+  -- 1. Plan du site pour Onyxia ; ma place : « Mêlée gauche », marqueur 2 ; « prénom + nom » reconnu
+  site(clock - 3600)
+  local n = P.For("ony:onyxia")
+  assert(n == 1 and P.For("ony:inconnu") == nil, "P.For : le plan du boss, nil pour un boss sans plan")
+  local mine = P.Mine(n)
+  assert(mine and mine.name == "Mêlée gauche" and mine.marker == 2, "ma place : Mêlée gauche, marqueur 2")
+  assert(P.Mine(99) == nil, "pas de plan, pas de place")
+  site(clock - 3600, "Tournicoti Tournicoton,Ysalis")
+  local mine3 = P.Mine(n)
+  assert(mine3 and mine3.marker == 2, "le premier trouvé : position 2 ; prénom + nom aussi accepté")
+  site(clock - 3600, "Ysalis,Thalion")
+  assert(P.Mine(n).marker == 2, "retour au plan d'origine")
+  assert(P.Pending() == 0 and not P.Send(), "rien à envoyer sans retouche")
+
+  -- 2. Chef : Vex passe en position 3 ; Send, les autres le voient en 3 ; simple membre refusé
+  roster[1][2] = 0
+  assert(P.Move(n, "Vex", 3) == false and P.Pending() == 0 and not P.Send(), "simple membre : rien ne bouge, Send refusé")
+  roster[1][2] = 2
+  assert(P.Move(n, "Vex", 9) == false, "position inconnue : refusé")
+  assert(P.Move(n, "Vex", 3) == true, "chef : Vex en position 3")
+  assert(P.Pending() == 1, "un seul changement : Vex a changé de position")
+  advance(30)
+  local s0 = #sent
+  assert(P.Send(), "retouche envoyée")
+  local msgs = lastEdit(s0)
+  assert(#msgs >= 1, "messages PR partis")
+  for _, m in ipairs(msgs) do assert(#m <= 255 and m:find("^PR;" .. R8 .. ";") and sent[s0 + 1].dist == "RAID", "PR ≤ 255 octets, au raid") end
+  assert(names(n, 3) == "Ysalis,Thalion,Vex" and names(n, 4) == "Pikou" and P.Pending() == 0, "retouche appliquée chez moi")
+  -- chez un autre joueur : la retouche reçue de Lysia (assistante)
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  assert(names(n, 4) == "Vex,Pikou", "sans retouche : le plan du site")
+  for _, m in ipairs(msgs) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  assert(names(n, 3) == "Ysalis,Thalion,Vex" and names(n, 4) == "Pikou", "les autres voient Vex en position 3")
+  -- un simple membre ne retouche pas
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  for _, m in ipairs(msgs) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Vesper") end
+  assert(names(n, 4) == "Vex,Pikou", "retouche d'un simple membre ignorée")
+
+  -- 3. La version la plus récente l'emporte : retouche 21:00 contre bloc du site 20:00, puis site 22:00
+  for _, m in ipairs(msgs) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  local editedAt = clock
+  site(editedAt - 3600)
+  assert(names(n, 3) == "Ysalis,Thalion,Vex", "retouche à 21:00, site à 20:00 : la retouche reste")
+  site(editedAt + 3600)
+  assert(names(n, 3) == "Ysalis,Thalion" and names(n, 4) == "Vex,Pikou", "site à 22:00 : le site l'emporte")
+  site(editedAt - 3600)
+  assert(names(n, 3) == "Ysalis,Thalion,Vex", "et la retouche plus récente que le site de nouveau")
+
+  -- 4. Place, nom et rôle viennent du site ; seules les personnes d'une retouche reçue comptent (positions par marqueur)
+  local forged = ns.RaidDocs.copy(P.Doc(n))
+  forged.positions[1].name, forged.positions[1].role, forged.positions[1].x = "Pirate", "h", 5
+  forged.positions[1].names = { "Gorrak", "Brakka" }
+  forged.positions[2].marker = 7 -- marqueur que le site n'a pas : ignoré
+  forged.positions[3].names = { "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12" }
+  forged.positions[#forged.positions + 1] = { marker = 4, role = "r", x = 1, y = 1, name = "Doublon", names = { "Zorg" } } -- marqueur déjà pris
+  for _, m in ipairs(P.Pack(R8, clock + 100, { [n] = forged })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  local got = P.Doc(n)
+  assert(got.positions[1].name == "Tank" and got.positions[1].role == "t" and got.positions[1].x == 500, "nom, rôle et place restent ceux du site")
+  assert(names(n, 1) == "Gorrak,Brakka", "mais ses joueurs changent")
+  assert(#got.positions == 5 and names(n, 2) == "Tournicoti,Greta", "marqueur inconnu ignoré : la position 2 garde ses joueurs")
+  assert(select(2, names(n, 3):gsub(",", ",")) == 9 and names(n, 3):find("^A1,A2"), "10 joueurs au plus par position")
+  assert(names(n, 4) == "Pikou", "un marqueur n'est lu qu'une fois")
+  -- texte illisible : rien de cassé
+  fire("CHAT_MSG_ADDON", "FRoster", "PR;" .. R8 .. ";" .. (clock + 200) .. ";1;1;P;x;;oups\nQ;1;99;z;a;b;;", "RAID", "Lysia")
+  fire("CHAT_MSG_ADDON", "FRoster", "PR;" .. R8 .. ";" .. (clock + 200) .. ";1;1;Q;1;1;t;1;1;Pirate;Zed", "RAID", "Lysia")
+  assert(names(n, 1) == "Gorrak,Brakka", "texte illisible ou Q sans P : ignoré")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site(clock - 3600)
+
+  -- 5. Joueur arrivé en cours de soirée : il demande, le chef répond au raid
+  advance(30)
+  assert(P.Move(n, "Vex", 3) and P.Send(), "retouche du chef")
+  advance(30)
+  s0 = #sent
+  fire("CHAT_MSG_ADDON", "FRoster", "PQ;" .. R8 .. ";0", "RAID", "Newbie")
+  advance(10)
+  local answer = lastEdit(s0)
+  assert(#answer >= 1 and sent[s0 + 1].dist == "RAID", "le chef répond au raid")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  assert(names(n, 3) == "Ysalis,Thalion", "le nouveau n'a que le plan du site")
+  for _, m in ipairs(answer) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  assert(names(n, 3) == "Ysalis,Thalion,Vex", "il reçoit la retouche")
+  -- il demande de lui-même : message PQ au raid, une fois par minute
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  s0 = #sent
+  assert(P.AskEdits() and sent[s0 + 1].msg == "PQ;" .. R8 .. ";0" and not P.AskEdits(), "demande PQ, une fois par minute")
+
+  -- 6. /reload : la retouche reçue est toujours là
+  for _, m in ipairs(answer) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  P.ResetSession()
+  assert(names(n, 3) == "Ysalis,Thalion,Vex" and ForeverRosterDB.planEdits[RID], "après /reload, la retouche reçue est toujours là")
+
+  -- 7. Annonce : une ligne par position, « {rt1} Tank : Gorrak » ; raid d'essai : rien au chat
+  local lines = P.AnnounceText(n)
+  assert(#lines == 5 and lines[1] == "{rt1} Tank : Gorrak" and lines[3] == "{rt3} Soins : Ysalis, Thalion, Vex", "5 lignes : " .. table.concat(lines, " | "))
+  assert(P.AnnounceText(99) == nil, "pas de plan, pas d'annonce")
+  ForeverRosterDB.lang = "en"
+  assert(P.AnnounceText(n)[1] == "{rt1} Tank: Gorrak", "annonce dans la langue du joueur : " .. tostring(P.AnnounceText(n)[1]))
+  ForeverRosterDB.lang = nil
+  assert(P.Announce(n) and #said == 5 and said[1] == "{rt1} Tank : Gorrak", "annoncé au raid : " .. #said)
+  said = {}
+  RA.test = { send = function() return true end, data = data }
+  assert(P.Announce(n) and #said == 0, "raid d'essai : rien au chat")
+  RA.test = nil
+
+  -- 8. Chuchotements : ceux qui n'ont pas l'addon, une ligne par joueur, jamais en combat de boss ni en raid d'essai
+  RA.versions = { Gorrak = { v = "1.12.0" }, Lysia = { v = "1.12.0" } }
+  local w = P.WhisperTexts(n)
+  assert(w.Brakka == "Ta place : {rt5} Adds" and w.Vex == "Ta place : {rt3} Soins" and not w.Gorrak and not w.Tournicoti and not w.Pikou,
+    "chuchotement : seulement ceux du raid sans l'addon : " .. tostring(w.Vex))
+  assert(P.Whisper(n), "chuchotements lancés")
+  advance(4)
+  local to = {}
+  for _, x in ipairs(whispers) do to[#to + 1] = x.to end
+  table.sort(to)
+  assert(#whispers == 2 and to[1] == "Brakka" and to[2] == "Vex", "un chuchotement par joueur sans l'addon : " .. #whispers)
+  whispers = {}
+  RA.test = { send = function() return true end, data = data }
+  P.Whisper(n)
+  advance(4)
+  assert(#whispers == 0, "raid d'essai : aucun chuchotement")
+  RA.test = nil
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  assert(not P.Whisper(n) and not P.Announce(n) and #whispers == 0, "pas de chuchotement ni d'annonce pendant le combat de boss")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1)
+
+  -- 9. Retouche envoyée pendant un combat de boss : mise en file, partie après
+  advance(30)
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  result = LOCK
+  assert(P.Move(n, "Pikou", 3) and P.Send(), "retouche faite pendant le combat")
+  assert(names(n, 3):find("Pikou"), "appliquée chez moi tout de suite")
+  s0 = #sent
+  assert(#lastEdit(s0) == 0 and #RA.queue >= 1, "mise en file pendant le combat")
+  result = 0
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1)
+  advance(5)
+  assert(#lastEdit(s0) >= 1 and #RA.queue == 0, "partie après le combat")
+
+  -- 10. Retirer un joueur ; abandon des changements ; 10 joueurs au plus
+  assert(P.Remove(n, "Pikou") and P.Pending() == 1 and not table.concat(P.Working(n).positions[3].names, ","):find("Pikou"), "joueur retiré (copie de travail)")
+  assert(not P.Remove(n, "Inconnu"), "joueur absent : rien à retirer")
+  P.Discard()
+  assert(P.Pending() == 0 and names(n, 3):find("Pikou"), "changements abandonnés")
+  assert(names(n, 4) == "", "la position 4 est vide")
+  for i = 1, 10 do assert(P.Move(n, "B" .. i, 4), "B" .. i .. " tient dans la position") end
+  assert(not P.Move(n, "B11", 4), "10 joueurs au plus par position")
+  P.Discard()
+
+  -- Remise en place
+  for name, v in pairs(keep) do
+    if name == "Current" then RA.Current = v elseif name == "versions" then RA.versions = v elseif name == "journal" then ForeverRosterDB.journal = v
+    elseif name == "test" then RA.test = v else _G[name] = v end
+  end
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  local after = 0
+  for _, l in ipairs(printed) do if l:find("erreur") then after = after + 1 end end
+  assert(after == errs, "aucune erreur Lua (plans)")
+end
+plansSim()
 -- 16. Notes de strat (1.9.0, StratUI.lua) : cadre « Strat », Options, sous-onglet de retouche, raid d'essai
 local function stratUISim()
   local RA, S, SU, NF = ns.Raid, ns.Strat, ns.StratUI, ns.NoteFrame

@@ -423,6 +423,15 @@ local function coord(v)
   if not n then return nil end
   return math.max(0, math.min(1000, n))
 end
+-- Une position d'un plan de salle lue dans les champs d'une ligne Q, à partir du marqueur (champ i) : marqueur 1 à 8, rôle,
+-- x, y, nom (24 octets), prénoms (10 au plus). nil si un champ est illisible. Aussi lue pour les retouches du raid (Plans.lua).
+function F.PlanPosition(f, i)
+  local marker, x, y, role = tonumber(f[i]), coord(f[i + 2]), coord(f[i + 3]), plain(f[i + 1])
+  if marker and marker >= 1 and marker <= 8 and x and y and FRJ_ROLES[role] then
+    return { marker = marker, role = role, x = x, y = y, name = txt(f[i + 4], 24), names = names(f[i + 5], 10) }
+  end
+  return nil
+end
 local function parseFRJ(text)
   local blocks, cur, count, n, lines, seen = {}, nil, nil, 0, nil, false
   local function close() -- bloc ouvert fini : compte de END juste, sinon refusé
@@ -460,10 +469,8 @@ local function parseFRJ(text)
         n = n + 1
         local plan = cur.plans[txt(f[2], 40)]
         plan = plan and plan[tonumber(f[3]) or -1]
-        local marker, x, y, role = tonumber(f[4]), coord(f[6]), coord(f[7]), plain(f[5])
-        if plan and #plan.positions < 8 and marker and marker >= 1 and marker <= 8 and x and y and FRJ_ROLES[role] then
-          plan.positions[#plan.positions + 1] = { marker = marker, role = role, x = x, y = y, name = txt(f[8], 24), names = names(f[9], 10) }
-        end
+        local position = plan and #plan.positions < 8 and F.PlanPosition(f, 4)
+        if position then plan.positions[#plan.positions + 1] = position end
       elseif head == "K" then
         n = n + 1
         local boss, sheet, x, y = txt(f[2], 80), tonumber(f[3]), coord(f[4]), coord(f[5])

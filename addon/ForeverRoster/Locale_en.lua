@@ -1274,3 +1274,6 @@ T["Ta guilde"] = "Your guild"
 T["chef"] = "leader"
 T["Annoncer le résumé au raid"] = "Announce the summary to the raid"
 T["retouchée par ta guilde le %s"] = "edited by your guild on %s"
+
+-- Journal de raid (1.12.0) : le plan de salle partagé en raid
+T["Ta place : %s %s"] = "Your spot: %s %s"
