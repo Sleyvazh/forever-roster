@@ -7512,6 +7512,32 @@ local function journalReview()
   site()
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F8. Réponse de rattrapage (PQ) : une retouche ancienne renvoyée par Lysia n'est pas attribuée à Lysia
+  ------------------------------------------------------------------------------------------------------------------
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+  roster[1][2] = 0
+  clock = clock + 100
+  local old = clock - 900 -- retouche envoyée il y a 15 min (par quelqu'un d'autre), renvoyée maintenant par Lysia
+  local docOld = ns.RaidDocs.copy(P.Doc(1))
+  docOld.positions[1].names = { "Gorrak", "Vex" }
+  for _, msg in ipairs(P.Pack(R8, old, { [1] = docOld })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  local rt = P.Retouch(1)
+  check(rt and rt.at == old and rt.by == nil, "F8 : retouche de plus d'une minute reçue de Lysia : pas d'expéditeur gardé (obtenu " .. tostring(rt and rt.by) .. ")")
+  eq(plan() and JU.Model().subtitle, "plan retouché à " .. date("%H:%M", old), "F8 : sous le titre, l'heure seule")
+  -- Une retouche fraîche (moins d'une minute) garde son expéditeur
+  clock = clock + 100
+  local docNew = ns.RaidDocs.copy(P.Doc(1))
+  docNew.positions[1].names = { "Gorrak" }
+  for _, msg in ipairs(P.Pack(R8, clock - 30, { [1] = docNew })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  rt = P.Retouch(1)
+  check(rt and rt.at == clock - 30 and rt.by == "Lysia", "F8 : retouche de moins d'une minute : « plan envoyé par Lysia »")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil

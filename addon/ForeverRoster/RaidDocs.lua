@@ -16,6 +16,7 @@ ns.RaidDocs = RD
 local KEEP = 12 * 3600       -- retouches gardées jusqu'à 12 h après l'heure du raid (comme la compo)
 local MAX_PARTS = 40         -- morceaux d'une retouche
 local ASK_GAP = 60           -- une demande de retouches au plus par minute
+local FRESH = 60             -- une retouche reçue garde son expéditeur si elle a moins d'une minute
 
 local function RA() return ns.Raid end
 local function first(n) return ns.Group.First(n) end
@@ -231,7 +232,10 @@ function RD.New(spec)
       local cur = byKey[spec.keyOf(p)]
       if version > ((cur and docs[cur] and docs[cur].version) or 0) then newer[n] = p end
     end
-    if next(newer) then remember(id, at, newer, version, sender) changed() end
+    -- L'expéditeur n'est gardé que pour une retouche toute fraîche (moins d'une minute) : une réponse de rattrapage (<ask>)
+    -- renvoie des retouches plus anciennes, faites par d'autres ; on garde alors l'heure seule
+    local by = (now() - version < FRESH) and sender or nil
+    if next(newer) then remember(id, at, newer, version, by) changed() end
   end
   local function onEdit(sender, f, _, msg)
     if same(sender, me()) then return end -- l'écho de mes propres envois : déjà appliqué
