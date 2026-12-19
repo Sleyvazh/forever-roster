@@ -10,6 +10,7 @@ import { ClassIcon, SpecIcon } from "./Icons";
 import { Portrait } from "./ImageUpload";
 import { absenceLabel } from "./Absences";
 import { LootDetail } from "./Loot";
+import { skipLabel } from "./RaidLog";
 import { attendanceLabel, lootCategoryLabel, roleLabel } from "../i18n/game";
 import { dateLocale, getLang, isMany, t, tx } from "../i18n";
 
@@ -108,7 +109,7 @@ export function PlayerSheet({ groupId, userId, officer, onClose }: { groupId: st
                   <ExternalLink className={`q${l.quality}`} href={itemLinks(l.itemId).wowhead}>[{l.name}]</ExternalLink>
                   <span className="muted small"> · {l.character}{l.boss ? ` · ${l.boss}` : ""} · <Link to={`/groups/${groupId}/raids/${l.raidId}/bilan`}>{l.raidName}</Link></span>
                   {l.bis && <span className="rl-chip ok" style={{ marginLeft: 6 }}>{t("BiS ✓")}</span>}
-                  {(l.skip || l.excluded) && <span className="rl-chip muted" style={{ marginLeft: 6 }} title={t("Ne compte pas dans les objets reçus")}>{l.skip ? t("ne compte pas · {reason}", { reason: l.skip }) : t("ne compte pas")}</span>}
+                  {(l.skip || l.excluded) && <span className="rl-chip muted" style={{ marginLeft: 6 }} title={t("Ne compte pas dans les objets reçus")}>{l.skip ? t("ne compte pas · {reason}", { reason: skipLabel(l.skip) }) : t("ne compte pas")}</span>}
                 </li>
               ))}
             </ul>

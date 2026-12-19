@@ -809,6 +809,7 @@ button.hportrait { cursor: pointer; }
 .rl-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .rl-chip.ok { color: var(--ok); border-color: var(--ok); } .rl-chip.warn { color: var(--warn); border-color: var(--warn); } .rl-chip.bad { color: var(--bad); border-color: var(--bad); }
 .rl-chip.muted { border-style: dashed; color: var(--ink-2); font-weight: 500; }
+.rl-chip.gold { color: var(--gold); border-color: var(--gold); }
 .rl-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; white-space: normal; }
 /* Lot I : compte des objets reçus (fiche du joueur, réglages) */
 .lc-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 6px 0 8px; }

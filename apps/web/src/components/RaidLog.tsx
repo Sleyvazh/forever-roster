@@ -1,9 +1,11 @@
-import { itemLinks, type AttendanceStatus, type LootCategoryCounts, type LootMethod, type LootResponse } from "@forever/game-data";
+import { gameName, itemLinks, type AttendanceStatus, type LootCategoryCounts, type LootMethod, type LootResponse } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, get, put } from "../api";
 import { useGameText } from "../gameText";
+import { CharName } from "./CharName";
+import { DialogHead, Modal } from "./Dialog";
 import { ExternalLink } from "./ExternalLink";
 import { LootDetail } from "./Loot";
 import { dateLocale, getLang, t, tn } from "../i18n";
@@ -17,8 +19,20 @@ export interface RaidLogView {
   loot: { itemId: number; itemName: string; quality: number; boss: string; at: number; name: string; characterId: string | null; cls: string; bis: boolean;
     method: LootMethod | null; response: LootResponse | null; detail: string;
     /** Lot I : nom noté par l'addon, raison pour laquelle l'objet ne compte pas d'office, exclusion par un officier. */
-    gameName: string; skip: string | null; excluded: boolean }[];
+    gameName: string; skip: string | null; excluded: boolean;
+    /** Suivi du butin : objet gardé par le maître du butin, gagnant prévu, donneur, receveur changé par un officier. */
+    held: "wait" | "hand" | "kept" | null; want: string | null; from: string | null; reassigned: { by: string; previous: string } | null }[];
+  /** Persos du groupe, pour « Changer le receveur » (`inRaid` : au raid). */
+  guildCharacters: { id: string; name: string; cls: string; inRaid: boolean }[];
 }
+
+type LootRow = RaidLogView["loot"][number];
+/** Raisons de ne pas compter (données en français) : les trois états du maître du butin sont traduits. */
+export const skipLabel = (reason: string) => reason === "en attente" ? t("en attente") : reason === "à remettre" ? t("à remettre") : reason === "gardé" ? t("gardé") : reason;
+/** « jet MS 87 », « conseil · BiS » : la méthode d'attribution d'une ligne, telle que la puce la montre. */
+const methodText = (l: LootRow) => l.method ? `${l.method === "roll" && /^(MS|OS)\b/.test(l.detail) ? t("jet") : lootMethodLabel(l.method)}${l.response ? ` · ${lootResponseLabel(l.response)}` : ""}${l.detail ? ` · ${l.detail}` : ""}` : "";
+/** Pour l'attribution prévue : « jet MS 87 » (sans point entre « jet » et le détail). */
+const wantText = (l: LootRow) => l.method === "roll" && /^(MS|OS)\b/.test(l.detail) ? `${t("jet")} ${l.detail}` : methodText(l);
 
 const hm = (unix: number | null) => (unix ? new Date(unix * 1000).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—");
 const TONE: Record<AttendanceStatus, string> = { present: "ok", late: "warn", left: "warn", bench: "", absent: "bad" };
@@ -31,11 +45,20 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
   const clsColor = (cls: string) => gt.color(cls);
   const itemHref = (id: number) => itemLinks(id).wowhead;
   const [error, setError] = useState<string | null>(null);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["raid", raidId] }), qc.invalidateQueries({ queryKey: ["attendance", groupId] }), qc.invalidateQueries({ queryKey: ["player-sheet", groupId] })]);
   const toggle = async (l: RaidLogView["loot"][number]) => {
     setError(null);
     try {
       await put(`/groups/${groupId}/raids/${raidId}/loot-exclusions`, { itemId: l.itemId, name: l.gameName, at: l.at, excluded: !l.excluded });
-      await Promise.all([qc.invalidateQueries({ queryKey: ["raid", raidId] }), qc.invalidateQueries({ queryKey: ["attendance", groupId] }), qc.invalidateQueries({ queryKey: ["player-sheet", groupId] })]);
+      await refresh();
+    } catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
+  };
+  const [receiverOf, setReceiverOf] = useState<LootRow | null>(null);
+  const undo = async (l: LootRow) => {
+    setError(null);
+    try {
+      await put(`/groups/${groupId}/raids/${raidId}/loot-receiver`, { itemId: l.itemId, name: l.gameName, at: l.at, characterId: null });
+      await refresh();
     } catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
   };
   if (!log) {
@@ -68,10 +91,18 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
                       {l.boss && <div className="muted small">{l.boss}</div>}</td>
                     <td style={{ color: clsColor(l.cls) }}>{l.name}</td>
                     <td className="r"><div className="rl-tags">
-                      {l.method && <span className="rl-chip" title={l.detail || undefined}>{l.method === "roll" && /^(MS|OS)\b/.test(l.detail) ? t("jet") : lootMethodLabel(l.method)}{l.response ? ` · ${lootResponseLabel(l.response)}` : ""}{l.detail ? ` · ${l.detail}` : ""}</span>}
+                      {l.method && l.held !== "hand" && <span className="rl-chip" title={l.detail || undefined}>{methodText(l)}</span>}
+                      {l.held === "hand" && <span className="rl-chip warn">{l.want ? t("à remettre à {name}", { name: l.want }) : t("à remettre")}{l.method ? ` · ${wantText(l)}` : ""}</span>}
+                      {l.held === "wait" && <span className="rl-chip warn">{t("en attente · chez {name}", { name: l.name })}</span>}
+                      {l.held === "kept" && <span className="rl-chip muted">{t("gardé par le maître du butin")}</span>}
+                      {l.from && !l.held && <span className="rl-chip gold">{t("remis par {name}", { name: l.from })}</span>}
+                      {l.reassigned && <span className="rl-chip gold">{t("changé par {by} · avant : {previous}", { by: l.reassigned.by, previous: gameName(l.reassigned.previous) })}</span>}
                       {l.bis && <span className="rl-chip ok" title={t("Objectif BiS de la fiche, coché « obtenu »")}>{t("BiS ✓")}</span>}
-                      {l.skip ? <span className="rl-chip muted" title={t("Ne compte pas dans les objets reçus (spé principale seulement)")}>{t("ne compte pas · {reason}", { reason: l.skip })}</span>
+                      {l.skip ? <span className="rl-chip muted" title={t("Ne compte pas dans les objets reçus (spé principale seulement)")}>{t("ne compte pas · {reason}", { reason: skipLabel(l.skip) })}</span>
                         : l.excluded && <span className="rl-chip bad" title={t("Sorti du compte des objets reçus par un officier")}>{t("ne compte pas")}</span>}
+                      {officer && (l.reassigned
+                        ? <button type="button" className="btn ghost xs rl-excl" onClick={() => void undo(l)}>{t("Annuler le changement")}</button>
+                        : <button type="button" className="btn ghost xs rl-excl" onClick={() => setReceiverOf(l)}>{t("Changer le receveur")}</button>)}
                       {officer && !l.skip && <button type="button" className="btn ghost xs rl-excl" onClick={() => void toggle(l)}
                         title={l.excluded ? t("Remettre cet objet dans le compte des objets reçus") : t("Sortir cet objet du compte des objets reçus (donné par erreur, désenchanté…)")}>{l.excluded ? t("Compter") : t("Ne pas compter")}</button>}
                     </div></td>
@@ -98,9 +129,72 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
         </div>
       </div>
       {error && <div className="alert error" role="alert">{error}</div>}
+      {receiverOf && <ReceiverDialog groupId={groupId} raidId={raidId} loot={receiverOf} characters={log.guildCharacters} onDone={() => { setReceiverOf(null); void refresh(); }} onClose={() => setReceiverOf(null)} />}
         <p className="hint" style={{ margin: 0 }}>{t("En retard : arrivé plus de 10 min après l'heure prévue. Parti tôt : absent du dernier quart de la soirée. Un nouveau collage du bilan remplace celui-ci (les objets sortis du compte le restent).")}</p>
         <p className="hint" style={{ margin: 0 }}>{t("Objets reçus (onglet Présence & butin, conseil en jeu) : comptent la soft reserve, les jets MS, le conseil BiS et Upgrade, et les objets notés sans méthode. Pas les jets OS, le jet libre, Off-Spec ni Transmo.")}</p>
     </section>
+  );
+}
+
+/**
+ * « Changer le receveur » (officiers) : l'objet compte pour le perso choisi, partout (bilan, objets reçus, Présence & butin,
+ * fiche du joueur, conseil en jeu). Le gagnant prévu par le maître du butin d'abord, puis les persos du raid, puis la recherche
+ * dans tous les persos du groupe. PUT …/loot-receiver { itemId, at, name, characterId }.
+ */
+function ReceiverDialog({ groupId, raidId, loot: l, characters, onDone, onClose }: {
+  groupId: string; raidId: string; loot: LootRow; characters: RaidLogView["guildCharacters"]; onDone: () => void; onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [pick, setPick] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const held = !!l.held;
+  const planned = l.held === "hand" && l.want ? gameName(l.want).toLocaleLowerCase() : "";
+  const needle = q.trim().toLocaleLowerCase();
+  // Pas le receveur d'aujourd'hui ; sans recherche, les persos du raid (et le gagnant prévu) seulement
+  const list = useMemo(() => characters
+    .map(c => ({ ...c, planned: !!planned && gameName(c.name).toLocaleLowerCase() === planned }))
+    .filter(c => c.id !== l.characterId && (needle ? c.name.toLocaleLowerCase().includes(needle) : c.inRaid || c.planned))
+    .sort((a, b) => Number(b.planned) - Number(a.planned) || Number(b.inRaid) - Number(a.inRaid) || a.name.localeCompare(b.name)), [characters, l.characterId, needle, planned]);
+  const sub = (c: (typeof list)[number]) => c.planned
+    ? `${t("prévu par le maître du butin")}${methodText(l) ? ` · ${t("prend l'attribution : {text}", { text: wantText(l) })}` : ""}`
+    : [c.inRaid ? t("présent au raid") : t("pas au raid"), held ? t("compte avec « maître du butin », sans catégorie") : ""].filter(Boolean).join(" · ");
+  const change = async () => {
+    if (!pick) return;
+    setBusy(true); setErr(null);
+    try { await put(`/groups/${groupId}/raids/${raidId}/loot-receiver`, { itemId: l.itemId, name: l.gameName, at: l.at, characterId: pick }); onDone(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : t("Changement impossible.")); setBusy(false); }
+  };
+  const noted = l.held === "hand" && l.want ? t("Noté pour {name}, à remettre à {want} ({text}).", { name: l.name, want: l.want, text: wantText(l) })
+    : l.held === "wait" ? t("Noté pour {name}, en attente d'un gagnant.", { name: l.name })
+    : l.held === "kept" ? t("Noté pour {name}, gardé par le maître du butin.", { name: l.name })
+    : t("Noté pour {name}.", { name: l.name });
+  return (
+    <Modal label="rc-t" onClose={onClose}>
+      <form onSubmit={e => { e.preventDefault(); void change(); }}>
+        <DialogHead id="rc-t" title={t("Changer le receveur")} onClose={onClose}
+          sub={<span style={{ display: "block" }}><span className={`q${l.quality}`}>{l.itemName}</span>{l.boss ? ` · ${l.boss}` : ""}<br />{noted} {t("Échange que l'addon n'a pas vu.")}</span>} />
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="lbl" htmlFor="rc-q">{t("Perso de la guilde")}</label>
+          <input id="rc-q" type="search" placeholder={t("Chercher un perso…")} value={q} onChange={e => setQ(e.target.value)} />
+          <ul className="gd-list" aria-label={t("Persos de la guilde")}>
+            {list.map(c => (
+              <li key={c.id}><label className="gd-opt" style={{ gridTemplateColumns: "18px minmax(0, 1fr)" }}>
+                <input type="radio" name="rc-char" value={c.id} checked={pick === c.id} onChange={() => setPick(c.id)} />
+                <span className="t"><span className="nm"><CharName name={c.name} cls={c.cls} /></span><small>{sub(c)}</small></span>
+              </label></li>
+            ))}
+            {!list.length && <li className="muted small">{t("Aucun perso ne correspond.")}</li>}
+          </ul>
+        </div>
+        <p className="ld-note">{t("Ce changement l'emporte sur les prochains envois du bilan. Il compte partout : bilan, objets reçus, Présence & butin, fiche du joueur, conseil en jeu ; la case BiS du receveur est cochée.")}</p>
+        {err && <div className="alert error" role="alert">{err}</div>}
+        <div className="row sg-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
+          <button type="submit" className="btn primary" disabled={!pick || busy}>{t("Changer")}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
