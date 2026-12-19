@@ -137,6 +137,17 @@ function P.Doc(n)
   if base and base ~= d then return overlay(base, d) end
   return d
 end
+-- Qui a envoyé le plan n du raid et quand, quand il s'agit d'une retouche du raid : { at = heure d'envoi, by = prénom ou nil (retouche
+-- gardée avant que le prénom soit noté) } ; nil pour le plan du site
+function P.Retouch(n)
+  local _, docs = D.Docs()
+  local d = docs and docs[n]
+  if not d then return nil end
+  local base = siteByKey(keyOf(d))
+  if base and base == d then return nil end
+  local by = type(d.by) == "string" and ns.Format.cut(ns.Format.txt(d.by, 48), 24) or ""
+  return { at = d.version, by = by ~= "" and by or nil }
+end
 -- Ma position dans le plan n (mon prénom, « prénom + nom » accepté) ; nil si je n'y suis pas
 function P.Mine(n, who)
   local d = P.Doc(n)

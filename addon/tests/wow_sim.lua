@@ -6488,6 +6488,169 @@ local function journalPlan()
   ForeverRosterDB.lang = nil
   check(errors() == before, "aucune erreur Lua (Journal, volet Plan)")
 
+  ------------------------------------------------------------------------------------------------------------------
+  -- Correction 1 : clavier, pied fixe, géométrie, liste large, expéditeur du plan, boutons grisés
+  ------------------------------------------------------------------------------------------------------------------
+  local R8 = RID:sub(1, 8)
+  local function siteN(count)
+    at = at + 1
+    local lines = { "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs", "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600) }
+    local who = { "Tournicoti,Gorrak", "Vex,Pikou", "Greta", "Ysalis,Thalion", "Brakka", "Orson", "Mirelle", "Dorine" }
+    for i = 1, count do
+      lines[#lines + 1] = "Q;" .. RID .. ";1;" .. i .. ";m;" .. (80 + 110 * (i - 1)) .. ";" .. (200 + 70 * ((i - 1) % 4)) .. ";Position avec un nom de vingt-quatre;" .. who[i]
+    end
+    lines[#lines + 1] = "END;" .. (count + 1)
+    assert(J.Load(table.concat(lines, "\n"), "collage") == 1, "bloc FRJ chargé")
+  end
+  -- Largeur du défilant à 760 × 560 et à 640 × 480, tirée de la mise en page : page = fenêtre − (NAV_W 150 + 14 + 12), volet = page −
+  -- colonne des boss (JU.LIST_W), défilant = volet − barre (16)
+  local function sfWidth(win) return win - 176 - JU.LIST_W - 16 end
+  eq(sfWidth(640), 272, "640 × 480 : défilant de 272 px")
+  local function rectsOverlap(a, b) return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h end
+  local function inside(r, w) return r.x >= 0 and r.y >= 0 and r.x + r.w <= w end
+  local function sameRects(a, b)
+    for k, r in pairs(a) do
+      local s = b[k]
+      if not s or s.x ~= r.x or s.y ~= r.y or s.w ~= r.w or s.h ~= r.h then return false end
+    end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+  end
+
+  -- 1. Clavier : rien en combat, rien sans joueur choisi
+  ForeverRosterDB.planEdits = nil -- (les essais précédents ont laissé une retouche envoyée et une copie de travail)
+  P.ResetSession()
+  site()
+  roster[1][2] = 2
+  pm = plan()
+  local keys, kb, prop = JP.Keys(), false, {}
+  rawset(keys, "EnableKeyboard", function(_, on) kb = on end)
+  rawset(keys, "SetPropagateKeyboardInput", function(_, on) prop[#prop + 1] = on end)
+  click(JP.Button("move"))
+  eq(kb, false, "mode Déplacer sans joueur choisi : le clavier n'est pas capté")
+  click(JP.Player("Vex"))
+  eq(kb, true, "joueur choisi hors combat : le clavier est capté")
+  rawget(keys, "scripts").OnKeyDown(keys, "A")
+  check(#prop == 1 and prop[1] == true and JU.Model().plan.selected == "Vex", "une autre touche : rendue au jeu, choix gardé")
+  rawget(keys, "scripts").OnKeyDown(keys, "ESCAPE")
+  check(prop[2] == false and JU.Model().plan.selected == nil, "Échap : consommée, choix levé")
+  eq(kb, false, "choix levé : plus de clavier")
+  -- Combat qui commence avec un joueur choisi : choix et clavier lâchés
+  click(JP.Player("Vex"))
+  eq(kb, true, "Vex rechoisi : clavier capté")
+  InCombatLockdown = function() return true end
+  fire("PLAYER_REGEN_DISABLED")
+  check(JU.Model().plan.selected == nil and kb == false, "entrée en combat : choix levé, clavier lâché")
+  -- Touche pendant le blocage : rien d'appelé, rien levé
+  prop = {}
+  rawget(keys, "scripts").OnKeyDown(keys, "A")
+  rawget(keys, "scripts").OnKeyDown(keys, "ESCAPE")
+  eq(#prop, 0, "touche en combat : la fonction protégée n'est pas appelée")
+  click(JP.Player("Vex"))
+  eq(kb, false, "joueur choisi en combat : jamais de clavier")
+  InCombatLockdown = function() return false end
+  click(JP.Player("Vex")) -- lève le choix
+  click(JP.Button("move"))
+  check(not JU.Model().plan.moving, "mode quitté")
+
+  -- 2. Pied au bas du volet : mêmes places avant et après le mode Déplacer, 1 ou 8 positions, 760 × 560 comme 640 × 480
+  local _, view = debug.getupvalue(JU.IsBuilt, 1)
+  for _, win in ipairs({ 760, 640 }) do
+    rawset(view.sf, "GetWidth", function() return sfWidth(win) end)
+    for _, count in ipairs({ 1, 8 }) do
+      siteN(count)
+      plan()
+      local g0 = JP.Geometry()
+      check(g0.footer and g0.footer.h > 0 and g0.reserved == g0.footer.h, win .. " / " .. count .. " : pied réservé au bas du volet")
+      local rects0 = g0.footer.items
+      click(JP.Button("move"))
+      click(JP.Player("Vex") and JP.Player("Vex") or JP.Player("Tournicoti"))
+      local g1 = JP.Geometry()
+      check(sameRects(rects0, g1.footer.items) and g1.footer.h == g0.footer.h and g1.reserved == g0.reserved,
+        win .. " / " .. count .. " : le pied ne bouge pas en mode Déplacer")
+      rawget(JP.Keys(), "scripts").OnKeyDown(JP.Keys(), "ESCAPE")
+      if count > 1 then click(JP.Player("Gorrak")) click(JP.Row(count)) end -- un vrai changement (pas sur place)
+      click(JP.Button("move"))
+      local g2 = JP.Geometry()
+      check(sameRects(rects0, g2.footer.items), win .. " / " .. count .. " : le pied ne bouge pas avec des changements")
+      P.Discard()
+      plan()
+      -- Géométrie : tout dans le volet, rien ne se recouvre
+      local W = sfWidth(win) - 4
+      local g = JP.Geometry()
+      local parts = { banner = g.banner, hint = g.hint, square = g.square }
+      for name, r in pairs(parts) do check(inside(r, W), win .. " / " .. count .. " : " .. name .. " dans le volet") end
+      for _, r in ipairs(g.rows) do check(inside(r, W), win .. " / " .. count .. " : ligne de la liste dans le volet") end
+      check(not rectsOverlap(g.banner, g.hint) and not rectsOverlap(g.banner, g.square) and not rectsOverlap(g.hint, g.square),
+        win .. " / " .. count .. " : bandeau, consigne et plan séparés")
+      for i, r in ipairs(g.rows) do
+        check(not rectsOverlap(r, g.square) and not rectsOverlap(r, g.banner) and not rectsOverlap(r, g.hint), win .. " / " .. count .. " : ligne " .. i .. " hors du plan")
+        for j = i + 1, #g.rows do check(not rectsOverlap(r, g.rows[j]), win .. " / " .. count .. " : lignes " .. i .. " et " .. j .. " séparées") end
+      end
+      check(g.bodyHeight >= g.square.y + g.square.h and (#g.rows == 0 or g.bodyHeight >= g.rows[#g.rows].y + g.rows[#g.rows].h),
+        win .. " / " .. count .. " : tout tient dans la hauteur du défilant (le pied est hors du défilant)")
+      -- Pied : rien ne se recouvre, tout dans le volet, lignes croissantes
+      local items, order = g.footer.items, { "role", "move", "announce", "counter", "cancel", "send" }
+      for i, a in ipairs(order) do
+        check(inside(items[a], g.footer.w), win .. " : « " .. a .. " » dans le pied")
+        for j = i + 1, #order do check(not rectsOverlap(items[a], items[order[j]]), win .. " : « " .. a .. " » et « " .. order[j] .. " » séparés") end
+      end
+      check(items.send.y >= items.move.y and items.cancel.y >= items.announce.y - 1, win .. " : lignes du pied dans l'ordre")
+      if win == 640 then
+        check(g.stacked and g.list.y >= g.square.y + g.square.h, "640 × 480 : liste sous le plan")
+      else
+        check(not g.stacked and g.list.x >= g.square.x + g.square.w and g.list.w >= JP.LIST_FLOOR, "760 × 560 : liste à droite du plan, assez large")
+      end
+    end
+  end
+  rawset(view.sf, "GetWidth", nil)
+
+  -- 3. Plan sans position : « Déplacer un joueur » grisé, et le garde de clic y tient (P.Move ne dirait rien : seul le mode changerait)
+  at = at + 1
+  assert(J.Load(table.concat({ "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs", "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600), "END;1" }, "\n"), "collage") == 1)
+  pm = plan()
+  check(pm.n == 1 and #pm.positions == 0 and not pm.canMove and not JP.Button("move").frEnabled, "plan sans position : Déplacer grisé")
+  click(JP.Button("move"))
+  check(not JU.Model().plan.moving, "plan sans position : un clic sur le bouton grisé ne lance pas le mode")
+  site()
+
+  -- 4. Sous le titre : « plan envoyé par X à hh:mm » pour une retouche du raid, rien pour le plan du site
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  plan()
+  check(not (JU.Model().subtitle or ""):find("plan envoy", 1, true) and not (JU.Model().subtitle or ""):find("retouch", 1, true), "plan du site : pas de ligne d'expéditeur")
+  check(P.Retouch(1) == nil, "plan du site : pas de retouche")
+  roster[1][2] = 2
+  clock = clock + 100
+  check(P.Move(1, "Vex", 3) and P.Send(), "retouche du chef")
+  local hhmm = date("%H:%M", clock)
+  eq(plan() and JU.Model().subtitle, "plan envoyé par Tournicoti à " .. hhmm, "ma retouche : « plan envoyé par moi à hh:mm »")
+  ForeverRosterDB.lang = "en"
+  eq(plan() and JU.Model().subtitle, "plan sent by Tournicoti at " .. hhmm, "anglais : « plan sent by … at … »")
+  ForeverRosterDB.lang = nil
+  -- Reçue de Lysia (assistante)
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  clock = clock + 100
+  local forged = ns.RaidDocs.copy(P.Doc(1))
+  forged.positions[3].names = { "Ysalis", "Thalion", "Pikou" }
+  for _, msg in ipairs(P.Pack(R8, clock, { [1] = forged })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  hhmm = date("%H:%M", clock)
+  eq(plan() and JU.Model().subtitle, "plan envoyé par Lysia à " .. hhmm, "retouche reçue : le prénom de l'expéditeur, sans royaume")
+  check(P.Retouch(1) and P.Retouch(1).by == "Lysia" and P.Retouch(1).at == clock, "P.Retouch : qui et quand")
+  -- Retouche gardée avant ce changement (sans le champ) : l'heure seule
+  for _, e in pairs(ForeverRosterDB.planEdits[RID].docs) do e.by = nil end
+  eq(plan() and JU.Model().subtitle, "plan retouché à " .. hhmm, "retouche sans expéditeur : l'heure seule")
+  ForeverRosterDB.lang = "en"
+  eq(plan() and JU.Model().subtitle, "plan edited at " .. hhmm, "anglais : « plan edited at … »")
+  ForeverRosterDB.lang = nil
+  -- Un nom abîmé dans la sauvegarde est nettoyé à l'affichage
+  for _, e in pairs(ForeverRosterDB.planEdits[RID].docs) do e.by = "Mal|cffff0000Nom" end
+  eq(plan() and JU.Model().subtitle, "plan envoyé par Malcffff0000Nom à " .. hhmm, "nom nettoyé : aucun « | »")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+
   CreateFrame = keep.CreateFrame
   for _, k in ipairs({ "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "C_ChatInfo", "GetServerTime", "time", "InCombatLockdown",
     "UnitIsGroupLeader", "UnitIsGroupAssistant", "SendChatMessage" }) do _G[k] = keep[k] end

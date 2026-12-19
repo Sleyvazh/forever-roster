@@ -169,13 +169,15 @@ function RD.New(spec)
     for i, p in ipairs(list) do out[i] = base .. i .. ";" .. #list .. ";" .. p end
     return out
   end
-  local function remember(id, at, docs, version)
+  -- by : le prénom de qui a envoyé la retouche (un champ de plus dans la retouche gardée ; absent des anciennes sauvegardes)
+  local function remember(id, at, docs, version, by)
     local e = db()[id] or { at = at, [FIELD] = {} }
     e.at = at
     e[FIELD] = e[FIELD] or {}
     for n, p in pairs(docs) do
       local q = copy(p)
       q.n, q.version = n, version
+      if by then q.by = ns.Format.cut(ns.Format.txt((ns.text(by):match("^[^%-%s]+")) or "", 48), 24) end
       e[FIELD][spec.keyOf(q)] = q
     end
     db()[id] = e
@@ -192,7 +194,7 @@ function RD.New(spec)
     local version = now()
     local msgs = D.Pack(id:sub(1, 8), version, send)
     if not msgs then ns.print(spec.tooLong()) return false end
-    remember(id, at, send, version)
+    remember(id, at, send, version, me())
     session.work = nil
     session.heard = time()
     for _, m in ipairs(msgs) do RA().Send(m, "RAID") end
@@ -221,7 +223,7 @@ function RD.New(spec)
     return tonumber(version) ~= nil
   end
   local rx = {}
-  local function apply(version, text)
+  local function apply(version, text, sender)
     local id, docs, at, byKey = D.Docs()
     if not id then return end
     local newer = {}
@@ -229,7 +231,7 @@ function RD.New(spec)
       local cur = byKey[spec.keyOf(p)]
       if version > ((cur and docs[cur] and docs[cur].version) or 0) then newer[n] = p end
     end
-    if next(newer) then remember(id, at, newer, version) changed() end
+    if next(newer) then remember(id, at, newer, version, sender) changed() end
   end
   local function onEdit(sender, f, _, msg)
     if same(sender, me()) then return end -- l'écho de mes propres envois : déjà appliqué
@@ -244,7 +246,7 @@ function RD.New(spec)
     if not e.parts[i] then e.parts[i] = msg:sub(#head + 1) e.got = e.got + 1 end
     if e.got == e.k then
       rx[key] = nil
-      apply(version, table.concat(e.parts))
+      apply(version, table.concat(e.parts), sender)
     end
   end
   local function onPick(sender, f)

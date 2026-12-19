@@ -21,8 +21,19 @@ local fs, color = KIT.fs, KIT.color
 local ICON = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_"
 local MARK, RING = 24, 32 -- marqueur sur le plan, anneau doré de ma place
 local ROW_PAD, LINE_H, GAP = 6, 18, 8
-local MAX_SIDE, MIN_SIDE = 300, 150 -- le carré de la maquette fait 250 px à la taille par défaut
-local ONE_ROW = 640 -- largeur à partir de laquelle le pied tient sur une ligne
+local MAX_SIDE, MIN_SIDE = 250, 150 -- le carré de la maquette fait 250 px
+-- Largeur minimale de la liste (la maquette : 150 px) : le nom d'une position (24 caractères au plus) passe à la ligne au lieu
+-- d'être coupé. Plan et liste côte à côte seulement si les deux planchers tiennent ; sinon la liste passe sous le plan.
+local LIST_FLOOR = 150
+JP.LIST_FLOOR = LIST_FLOOR
+local NAME_PAD, TAG_W = 28, 34 -- à gauche du nom : le marqueur ; à sa droite : « toi »
+local HINT_H = 34 -- consigne du mode Déplacer : deux lignes réservées au chef, toujours
+-- Pied (chef et assistants) : largeur de chaque élément, écart ; une ligne si tout tient, sinon groupe de gauche puis groupe de
+-- droite. Le nombre de lignes ne dépend que de la largeur du volet, jamais de l'état.
+local FOOT = { { "role", 46, 18, 2 }, { "move", 130, 24, 0 }, { "announce", 80, 24, 0 }, { "counter", 88, 16, 4 }, { "cancel", 64, 24, 0 },
+  { "send", 120, 24, 0 } }
+local FOOT_GAP, FOOT_ROW, FOOT_PAD = 6, 28, 6
+local LABEL = ns.N("Journal")
 
 -- Texte qui ne vient pas de L : noms de positions et de joueurs (écrits sur le site). L'audit des textes du simulateur doit le savoir.
 local function data(s)
@@ -32,6 +43,7 @@ end
 
 local moving, selected, notice = false, nil, nil -- mode « Déplacer un joueur », joueur choisi, remarque (position pleine)
 local forBoss -- boss du dernier dessin : un autre boss remet le mode à zéro
+local geo = {} -- rectangles posés au dernier dessin (x, y, w, h dans leur cadre), pour les tests
 local ui -- ce que le volet a créé, à la première ouverture
 local visible = false -- le volet Plan est le dernier dessiné (un changement du plan ne redessine rien d'autre)
 
@@ -54,6 +66,12 @@ JU.Models.plan = function(m, _, boss)
     return
   end
   pm.n = n
+  -- Sous le titre : qui a envoyé la retouche du raid, et quand ; rien pour le plan du site
+  local rt = P.Retouch(n)
+  if rt and tonumber(rt.at) and rt.at > 0 then
+    local when = date("%H:%M", rt.at)
+    m.subtitle = rt.by and L("plan envoyé par %s à %s", data(rt.by), when) or L("plan retouché à %s", when)
+  end
   for i, b in ipairs(m.bosses or {}) do if b.key == boss.key then pm.bossNumber = i end end
   pm.canEdit = P.CanEdit() and true or false
   if forBoss ~= boss.key or not pm.canEdit then moving, selected, notice = false, nil, nil end
@@ -114,6 +132,25 @@ local function removePlayer(name)
   if selected == name then selected = nil end
   notice = nil
   changed()
+end
+
+--------------------------------------------------------------------------------------------------------------------
+-- Clavier : le volet ne garde jamais le clavier en combat, ni sans joueur choisi (Échap lève le choix)
+--------------------------------------------------------------------------------------------------------------------
+local function locked() return InCombatLockdown ~= nil and InCombatLockdown() == true end
+-- Comme RaidUI.lua : le jeu interdit de changer la propagation des touches en combat
+local function propagate(f, on)
+  if f.SetPropagateKeyboardInput and not locked() then pcall(f.SetPropagateKeyboardInput, f, on) end
+end
+local function capture(on)
+  if not ui then return end
+  if on and not locked() then
+    ui.keys:Show()
+    if ui.keys.EnableKeyboard then ui.keys:EnableKeyboard(true) end
+  else
+    if ui.keys.EnableKeyboard then ui.keys:EnableKeyboard(false) end
+    ui.keys:Hide()
+  end
 end
 
 --------------------------------------------------------------------------------------------------------------------
@@ -182,7 +219,7 @@ local function ensure(v)
   u.banner.icon = u.banner:CreateTexture(nil, "ARTWORK") u.banner.icon:SetSize(17, 17) u.banner.icon:SetPoint("LEFT", 8, 0)
   u.banner.text = fs(u.banner) u.banner.text:SetPoint("LEFT", 32, 0) u.banner.text:SetPoint("RIGHT", -8, 0)
   if u.banner.text.SetWordWrap then u.banner.text:SetWordWrap(false) end
-  u.hint = fs(v.body)
+  u.hint = fs(v.body, "GameFontHighlightSmall")
   -- Le plan : un carré, un fond (drawBackground), les marqueurs, le boss, l'anneau de ma place
   u.square = CreateFrame("Frame", nil, v.body)
   u.flat = u.square:CreateTexture(nil, "BACKGROUND") u.flat:SetAllPoints() K.solid(u.flat, { 0.02, 0.027, 0.05 }, 1)
@@ -199,17 +236,18 @@ local function ensure(v)
   u.ring.inner = CreateFrame("Frame", nil, u.ring)
   u.ring.inner:SetPoint("TOPLEFT", 1, -1) u.ring.inner:SetPoint("BOTTOMRIGHT", -1, 1)
   u.ring.inner.edges = K.edges(u.ring.inner, C.gold, "OVERLAY")
-  -- Pied
-  u.role = KIT.pill(v.body)
-  u.counter = fs(v.body) u.counter:SetJustifyH("RIGHT")
+  -- Pied (dans v.foot, collé au bas du volet)
+  u.role = KIT.pill(v.foot)
+  u.counter = fs(v.foot, "GameFontHighlightSmall") u.counter:SetJustifyH("RIGHT")
   u.keys = CreateFrame("Frame", nil, v.body)
   u.keys:SetScript("OnKeyDown", function(self, key)
+    if locked() then return end -- en combat : rien (la propagation ne se change pas)
     if key == "ESCAPE" and selected then
-      if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
+      propagate(self, false)
       selected, notice = nil, nil
       changed()
-    elseif self.SetPropagateKeyboardInput then
-      self:SetPropagateKeyboardInput(true)
+    else
+      propagate(self, true)
     end
   end)
   return u
@@ -220,7 +258,7 @@ JU.Clears[#JU.Clears + 1] = function()
   visible = false
   if not ui then return end
   ui.empty:Hide() ui.banner:Hide() ui.hint:Hide() ui.square:Hide() ui.role:Hide() ui.counter:Hide()
-  ui.keys:Hide() if ui.keys.EnableKeyboard then ui.keys:EnableKeyboard(false) end
+  capture(false)
   for _, r in ipairs(ui.rows) do r:Hide() end
   for _, mk in ipairs(ui.markers) do mk:Hide() end
   for _, b in pairs(ui.buttons) do b:Hide() end
@@ -248,10 +286,11 @@ local function drawBackground(u, side, raidKey, bossKey, number, bossName)
 end
 JP.DrawBackground = drawBackground
 
--- Un bouton du pied : toujours à sa place, grisé quand il ne sert à rien
+-- Un bouton du pied : toujours à sa place, grisé quand il ne sert à rien (un clic sur un bouton grisé ne fait rien : le jeu ne
+-- le livrerait pas, le simulateur si)
 local function footButton(v, u, key, label, w, on, primary, fn)
   local b = u.buttons[key]
-  if not b then b = K.statusButton(v.body) u.buttons[key] = b end
+  if not b then b = K.statusButton(v.foot) u.buttons[key] = b end
   b.frEnabled = on
   K.styleStatus(b, label, on and GOLDC or DIMC, on and primary or false)
   if b.SetEnabled then b:SetEnabled(on) end
@@ -261,45 +300,65 @@ local function footButton(v, u, key, label, w, on, primary, fn)
   return b
 end
 
--- Place des éléments de pied, de gauche à droite, à la ligne quand la place manque ; alignés à droite si right. Rend la hauteur.
-local function flow(items, width, y, right, v)
-  local rows, cur, x = {}, nil, 0
-  for _, it in ipairs(items) do
-    if not cur or (x > 0 and x + it.w > width) then cur = { w = 0, list = {} } rows[#rows + 1] = cur x = 0 end
-    cur.list[#cur.list + 1] = it
-    x = x + it.w + GAP
-    cur.w = x - GAP
+-- Place des éléments du pied dans une largeur W : { items = { [clé] = { x, y, w, h } }, rows, h }. Ne dépend que de W.
+local function footLayout(W)
+  local left, right, total = {}, {}, 0
+  for i, it in ipairs(FOOT) do
+    local list = i <= 3 and left or right
+    list[#list + 1] = it
+    total = total + it[2] + (i > 1 and FOOT_GAP or 0)
   end
-  for i, row in ipairs(rows) do
-    local px = right and math.max(0, width - row.w) or 0
-    for _, it in ipairs(row.list) do
-      it.f:ClearAllPoints() it.f:SetPoint("TOPLEFT", v.body, "TOPLEFT", px, -(y + (i - 1) * 28 + (it.dy or 0)))
-      px = px + it.w + GAP
+  -- Éléments d'un groupe, de gauche à droite, à la ligne quand la place manque
+  local function wrap(list)
+    local rows, x = { { w = 0, list = {} } }, 0
+    for _, it in ipairs(list) do
+      local cur = rows[#rows]
+      if x > 0 and x + it[2] > W then cur = { w = 0, list = {} } rows[#rows + 1] = cur x = 0 end
+      cur.list[#cur.list + 1] = it
+      x = x + it[2] + FOOT_GAP
+      cur.w = x - FOOT_GAP
+    end
+    return rows
+  end
+  local items = {}
+  local function lay(rows, first, alignRight)
+    for i, row in ipairs(rows) do
+      local x = alignRight and math.max(0, W - row.w) or 0
+      for _, it in ipairs(row.list) do
+        items[it[1]] = { x = x, y = FOOT_PAD + (first + i - 1) * FOOT_ROW + it[4], w = it[2], h = it[3] }
+        x = x + it[2] + FOOT_GAP
+      end
     end
   end
-  return #rows * 28
+  local a, b = wrap(left), wrap(right)
+  local nrows
+  if W >= total then -- tout sur une ligne : le groupe de gauche à gauche, celui de droite à droite
+    lay(a, 0, false) lay(b, 0, true)
+    nrows = math.max(#a, #b)
+  else
+    lay(a, 0, false) lay(b, #a, true)
+    nrows = #a + #b
+  end
+  return { items = items, rows = nrows, h = FOOT_PAD + nrows * FOOT_ROW + 4, w = W }
 end
 
-local function drawFooter(v, u, pm, y)
-  local W = v.width
+local function drawFooter(v, u, pm)
+  local lay = footLayout(v.footW)
   u.role:Set(L["chef"], GOLDC)
-  local pillW = u.role.GetWidth and u.role:GetWidth()
-  pillW = type(pillW) == "number" and pillW > 0 and pillW or 50
-  local move = footButton(v, u, "move", L["Déplacer un joueur"], 140, pm.canMove, pm.moving, toggleMoving)
-  local announce = footButton(v, u, "announce", L["Annoncer"], 90, pm.canAnnounce, false, function() P.Announce(pm.n) changed() end)
+  u.role:SetWidth(FOOT[1][2])
+  local move = footButton(v, u, "move", L["Déplacer un joueur"], FOOT[2][2], pm.canMove, pm.moving, toggleMoving)
+  local announce = footButton(v, u, "announce", L["Annoncer"], FOOT[3][2], pm.canAnnounce, false, function() P.Announce(pm.n) changed() end)
   u.counter:SetText(pm.changesText) color(u.counter, pm.pending > 0 and { 0.31, 0.83, 0.37 } or INKC)
-  u.counter:SetWidth(104) u.counter:Show()
-  local cancel = footButton(v, u, "cancel", L["Annuler"], 76, pm.canSend, false, function() selected, notice = nil, nil P.Discard() changed() end)
-  local send = footButton(v, u, "send", L["Envoyer au raid"], 130, pm.canSend, true, function() P.Send() changed() end)
-  local left = { { f = u.role, w = pillW, dy = 2 }, { f = move, w = 140 }, { f = announce, w = 90 } }
-  local rightItems = { { f = u.counter, w = 104, dy = 4 }, { f = cancel, w = 76 }, { f = send, w = 130 } }
-  if W >= ONE_ROW then
-    local h = flow(left, W / 2, y, false, v)
-    flow(rightItems, W, y, true, v)
-    return h
+  u.counter:SetWidth(FOOT[4][2]) u.counter:Show()
+  local cancel = footButton(v, u, "cancel", L["Annuler"], FOOT[5][2], pm.canSend, false, function() selected, notice = nil, nil P.Discard() changed() end)
+  local send = footButton(v, u, "send", L["Envoyer au raid"], FOOT[6][2], pm.canSend, true, function() P.Send() changed() end)
+  local by = { role = u.role, move = move, announce = announce, counter = u.counter, cancel = cancel, send = send }
+  for key, r in pairs(lay.items) do
+    by[key]:ClearAllPoints() by[key]:SetPoint("TOPLEFT", v.foot, "TOPLEFT", r.x, -r.y)
   end
-  local h = flow(left, W, y, false, v)
-  return h + flow(rightItems, W, y + h, true, v)
+  geo.footer = lay
+  v.reserve(lay.h)
+  geo.reserved = lay.h
 end
 
 -- Une ligne de la liste : marqueur, nom, « toi » ; joueurs à la couleur de leur classe ; rend sa hauteur
@@ -310,13 +369,14 @@ local function drawRow(v, u, i, pos, pm, x, y, w)
   r.marker = pos.marker
   r.icon:SetTexture(ICON .. pos.marker)
   r.icon:ClearAllPoints() r.icon:SetPoint("TOPLEFT", 8, -ROW_PAD)
-  r.name:ClearAllPoints() r.name:SetPoint("TOPLEFT", r, "TOPLEFT", 28, -ROW_PAD) r.name:SetWidth(w - 28 - 48)
+  local nameW = w - NAME_PAD - TAG_W
+  r.name:ClearAllPoints() r.name:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_PAD, -ROW_PAD) r.name:SetWidth(nameW)
   r.name:SetText(pos.name) color(r.name, INKC)
-  if r.name.SetWordWrap then r.name:SetWordWrap(false) end
-  r.tag:ClearAllPoints() r.tag:SetPoint("TOPRIGHT", r, "TOPRIGHT", -6, -ROW_PAD - 1) r.tag:SetWidth(44)
+  if r.name.SetWordWrap then r.name:SetWordWrap(true) end -- jamais coupé : il passe à la ligne
+  r.tag:ClearAllPoints() r.tag:SetPoint("TOPRIGHT", r, "TOPRIGHT", -6, -ROW_PAD - 1) r.tag:SetWidth(TAG_W - 4)
   if pos.mine then r.tag:SetText(L["toi"]) color(r.tag, GOLDC) r.tag:Show() r.bg:Show() r.bar:Show() else r.tag:SetText("") r.tag:Hide() r.bg:Hide() r.bar:Hide() end
-  local h = ROW_PAD + 16 + 2
-  local avail = w - 28 - 6
+  local h = ROW_PAD + math.max(16, textHeight(r.name, pos.name, nameW)) + 2
+  local avail = w - NAME_PAD - 6
   for _, b in ipairs(r.players) do b:Hide() b.cross:Hide() end
   r.plain:Hide()
   if #pos.players > 0 then
@@ -331,8 +391,8 @@ local function drawRow(v, u, i, pos, pm, x, y, w)
         local tw = textW(b.text, pl.name .. ",")
         local total = tw + 16
         if px > 0 and px + total > avail then px, line = 0, line + 1 end
-        b:ClearAllPoints() b:SetPoint("TOPLEFT", r, "TOPLEFT", 28 + px, -(h + line * LINE_H)) b:SetSize(tw, 16)
-        b.cross:ClearAllPoints() b.cross:SetPoint("TOPLEFT", r, "TOPLEFT", 28 + px + tw + 1, -(h + line * LINE_H + 1))
+        b:ClearAllPoints() b:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_PAD + px, -(h + line * LINE_H)) b:SetSize(tw, 16)
+        b.cross:ClearAllPoints() b.cross:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_PAD + px + tw + 1, -(h + line * LINE_H + 1))
         if pm.selected == pl.name then b.sel:Show() else b.sel:Hide() end
         local name = pl.name
         b:SetScript("OnClick", function() pickPlayer(name) end)
@@ -347,7 +407,7 @@ local function drawRow(v, u, i, pos, pm, x, y, w)
         colored[#colored + 1] = pl.class and K.colored(pl.class, pl.name) or pl.name
         plain[#plain + 1] = pl.name
       end
-      r.plain:ClearAllPoints() r.plain:SetPoint("TOPLEFT", r, "TOPLEFT", 28, -h) r.plain:SetWidth(avail)
+      r.plain:ClearAllPoints() r.plain:SetPoint("TOPLEFT", r, "TOPLEFT", NAME_PAD, -h) r.plain:SetWidth(avail)
       r.plain:SetText(table.concat(colored, ", ")) color(r.plain, INKC) r.plain:Show()
       h = h + textHeight(r.plain, table.concat(plain, ", "), avail)
     end
@@ -365,11 +425,15 @@ JU.Panes.plan = function(v, m)
   local u = ensure(v)
   u.raidKey, u.bossKey, u.n = m.key, m.bossKey, pm.n
   visible = true
+  geo = { rows = {} }
   local y = 6
   if pm.empty then
-    return y + put(u.empty, v.body, pm.emptyText, 0, y + 2, v.width, INKC) + 12
+    y = y + put(u.empty, v.body, pm.emptyText, 0, y + 2, v.width, INKC) + 12
+    geo.bodyHeight = y
+    return y
   end
   local W = v.width
+  geo.W, geo.footW = W, v.footW
   -- Bandeau : ta place
   if pm.mine then
     u.banner:ClearAllPoints() u.banner:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.banner:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -y)
@@ -377,22 +441,28 @@ JU.Panes.plan = function(v, m)
     u.banner.icon:SetTexture(ICON .. pm.mine.marker)
     u.banner.text:SetText(pm.placeText) color(u.banner.text, GOLDC)
     u.banner:Show()
+    geo.banner = { x = 0, y = y, w = W, h = 32 }
     y = y + 32 + GAP
+  else
+    geo.banner = { x = 0, y = y, w = 0, h = 0 }
   end
   -- Consigne du mode « Déplacer » (la place est toujours réservée pour le chef : rien ne saute)
   if pm.canEdit then
-    put(u.hint, v.body, pm.hint or "", 0, y, W, pm.hint == notice and notice and WARNC or INKC)
-    y = y + 20
+    u.hint:ClearAllPoints() u.hint:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.hint:SetSize(W, HINT_H)
+    if u.hint.SetJustifyV then u.hint:SetJustifyV("TOP") end
+    u.hint:SetText(pm.hint or "") color(u.hint, (notice and pm.hint == notice) and WARNC or INKC) u.hint:Show()
+    geo.hint = { x = 0, y = y, w = W, h = HINT_H }
+    y = y + HINT_H
+  else
+    geo.hint = { x = 0, y = y, w = 0, h = 0 }
   end
-  -- Plan à gauche, liste à droite ; l'un sous l'autre quand la fenêtre est étroite
-  local stacked = W < 380
-  local side = stacked and math.min(W, MAX_SIDE) or math.min(MAX_SIDE, math.floor(W * 0.6))
-  side = math.max(MIN_SIDE, side)
-  local listX, listW = side + 10, W - side - 10
+  -- Plan à gauche, liste à droite ; la liste passe sous le plan quand les deux planchers ne tiennent pas côte à côte
+  local stacked = W - GAP - LIST_FLOOR < MIN_SIDE
+  local side = stacked and math.min(W, MAX_SIDE) or math.min(MAX_SIDE, W - GAP - LIST_FLOOR)
   u.square:ClearAllPoints() u.square:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.square:SetSize(side, side)
   u.square:Show()
-  local number = pm.bossNumber
-  drawBackground(u, side, m.key, m.bossKey, number, m.boss and m.boss.name)
+  geo.square, geo.stacked = { x = 0, y = y, w = side, h = side }, stacked
+  drawBackground(u, side, m.key, m.bossKey, pm.bossNumber, m.boss and m.boss.name)
   for i, pos in ipairs(pm.positions) do
     local mk = u.markers[i]
     if not mk then mk = newMarker(u.square) u.markers[i] = mk end
@@ -411,23 +481,36 @@ JU.Panes.plan = function(v, m)
   if not pm.mine then u.ring:Hide() end
   for i = #pm.positions + 1, #u.markers do u.markers[i]:Hide() end
   -- Liste des positions
-  local ly, lx, lw = y, listX, listW
-  if stacked then ly, lx, lw = y + side + GAP, 0, W end
+  local lx, ly, lw = side + GAP, y, W - side - GAP
+  if stacked then lx, ly, lw = 0, y + side + GAP, W end
   local listH = 0
   for i, pos in ipairs(pm.positions) do
     local h = drawRow(v, u, i, pos, pm, lx, ly + listH, lw)
+    geo.rows[i] = { x = lx, y = ly + listH, w = lw, h = h }
     listH = listH + h
   end
   for i = #pm.positions + 1, #u.rows do u.rows[i]:Hide() end
+  geo.list = { x = lx, y = ly, w = lw, h = listH }
   y = stacked and (ly + listH) or (y + math.max(side, listH))
-  -- Pied : « chef » et les boutons, pour le chef et ses assistants
+  -- Pied, collé au bas du volet, hors du défilant : « chef » et les boutons, pour le chef et ses assistants. Le contenu
+  -- ci-dessus défile s'il est plus haut que la place qui reste.
   if pm.canEdit then
-    y = y + 12
-    y = y + drawFooter(v, u, pm, y)
-    u.keys:Show() if u.keys.EnableKeyboard then u.keys:EnableKeyboard(pm.selected ~= nil) end
+    drawFooter(v, u, pm)
+    capture(pm.selected ~= nil)
   end
+  geo.bodyHeight = y
   return y
 end
+
+-- Combat : le volet lâche le choix du joueur et le clavier (la propagation des touches ne se change pas en combat)
+ns.on("PLAYER_REGEN_DISABLED", function()
+  ns.safe(LABEL, function()
+    if selected == nil and not (ui and ui.keys:IsShown()) then return end
+    selected, notice = nil, nil
+    capture(false)
+    if visible and ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
+  end)
+end)
 
 -- Plan changé (retouche reçue, envoi, abandon) : le volet se redessine s'il est affiché (JournalUI reporte le dessin pendant une
 -- rencontre)
@@ -435,7 +518,7 @@ P.OnChange(function() if visible and JU.IsBuilt() and ns.UI.RefreshJournal then 
 
 -- Pour les tests : ce que le dernier dessin a posé
 function JP.Banner() return ui and ui.banner or nil end
-function JP.Row(marker) for i, r in ipairs(ui and ui.rows or {}) do if r:IsShown() and r.marker == marker then return r end end end
+function JP.Row(marker) for _, r in ipairs(ui and ui.rows or {}) do if r:IsShown() and r.marker == marker then return r end end end
 function JP.Marker(marker) for _, mk in ipairs(ui and ui.markers or {}) do if mk:IsShown() and mk.marker == marker then return mk end end end
 function JP.Player(name)
   for _, r in ipairs(ui and ui.rows or {}) do
@@ -449,3 +532,4 @@ function JP.Hint() return ui and ui.hint or nil end
 function JP.Counter() return ui and ui.counter or nil end
 function JP.Square() return ui and ui.square or nil end
 function JP.Flat() return ui and ui.flat or nil end
+function JP.Geometry() return geo end

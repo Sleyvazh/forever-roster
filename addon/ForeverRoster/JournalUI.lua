@@ -15,6 +15,7 @@ local GOLDC, INKC = { C.gold[1], C.gold[2], C.gold[3] }, { C.ink[1], C.ink[2], C
 local GREENC, WARNC, BLUEC, DEADC = { 0.31, 0.83, 0.37 }, { 0.94, 0.71, 0.24 }, { 0.44, 0.72, 1 }, { 0.62, 0.71, 0.64 }
 local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
 local LIST_W, ROW_H = 166, 27 -- colonne des boss (largeur de la maquette), hauteur d'une ligne
+JU.LIST_W = LIST_W + 10 -- place prise à gauche du volet (colonne et marge) : pour les tests de largeur
 local SUBTABS = { { "tactic", N("Tactique") }, { "plan", N("Plan") }, { "loot", N("Butin") } }
 
 local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du raid ; tab : dernier volet d'un boss
@@ -346,7 +347,20 @@ local function build(p)
   K.solid(v.segRule, C.line)
   local sf, bar = K.scrollFrame(pane)
   sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, 0)
-  v.sf = sf
+  v.sf, v.bar = sf, bar
+  -- Pied d'un volet : collé au bas de la page, hors du défilant (v.reserve(h) le montre à la hauteur h et raccourcit le défilant
+  -- d'autant ; v.reserve(0) le cache). Seul le volet Plan s'en sert (JournalPlan.lua).
+  v.foot = CreateFrame("Frame", nil, pane)
+  v.foot:SetPoint("BOTTOMLEFT", 0, 0) v.foot:SetPoint("BOTTOMRIGHT", 0, 0) v.foot:SetHeight(1)
+  v.foot.rule = v.foot:CreateTexture(nil, "BORDER")
+  v.foot.rule:SetPoint("TOPLEFT") v.foot.rule:SetPoint("TOPRIGHT") v.foot.rule:SetHeight(1) K.solid(v.foot.rule, C.line)
+  v.foot:Hide()
+  function v.reserve(h)
+    sf:ClearAllPoints()
+    sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, h)
+    v.reserved = h
+    if h > 0 then v.foot:SetHeight(h) v.foot:Show() else v.foot:Hide() end
+  end
   v.body = CreateFrame("Frame", nil, sf)
   v.body:SetSize(400, 10)
   sf:SetScrollChild(v.body)
@@ -526,10 +540,12 @@ local function draw(v, m)
   if m.bossKey then v.segRule:Show() else v.segRule:Hide() end
   -- Contenu : le volet choisi (ou la carte)
   releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
+  v.reserve(0)
   for _, fn in ipairs(JU.Clears) do fn() end
   drawn.sections, drawn.pills, drawn.chances = {}, {}, {}
   local sw = width(v.sf, 400)
   v.width = sw - 4
+  v.footW = sw + v.bar -- largeur du volet (pied compris sous le défilant)
   v.body:SetWidth(v.width)
   local pane = JU.Panes[m.tab]
   local h = pane and pane(v, m) or 0
