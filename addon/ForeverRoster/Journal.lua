@@ -1,0 +1,230 @@
+-- Journal de raid (logique, sans écran) : les trois raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair) et leurs boss, lus
+-- dans JournalData.lua (fichier généré), et le suivi du run de ce perso : boss tués, essais, remise à zéro du mercredi.
+-- Le suivi est gardé dans ns.charDB().journalRun[raidKey] = { kills = { [bossKey] = heure }, tries = { [bossKey] = n },
+-- resetAt = heure }. Valeurs illisibles (ns.secret) : on se tait. Les écrans (JournalUI.lua) viennent plus tard.
+local _, ns = ...
+
+local J = {}
+ns.Journal = J
+
+local LABEL = "Journal"
+local TONIGHT = 12 * 3600 -- un kill de moins de 12 h compte pour « ce soir »
+
+local function data() return ns.JournalData and ns.JournalData.raids or {} end
+local function norm(s) return ns.RaidDocs.norm(s) end
+
+-- Écouteurs : appelés après un kill, un essai, une remise à zéro, un chargement de données
+local listeners = {}
+function J.OnChange(fn) listeners[#listeners + 1] = fn end
+function J.Notify()
+  for _, fn in ipairs(listeners) do
+    local ok, err = pcall(fn)
+    if not ok and ns.print then ns.print("|cffff6060" .. ns.L["erreur"] .. "|r " .. tostring(err)) end
+  end
+end
+
+-- Raids et boss ------------------------------------------------------------------------------------------------------
+function J.Raids() return data() end
+function J.Raid(raidKey)
+  for _, raid in ipairs(data()) do
+    if raid.key == raidKey then return raid end
+  end
+end
+function J.Boss(raidKey, bossKey)
+  local raid = J.Raid(raidKey)
+  if not raid then return nil end
+  for _, boss in ipairs(raid.bosses or {}) do
+    if boss.key == bossKey then return boss end
+  end
+end
+
+-- Le raid où je suis : numéro d'instance (8e valeur de GetInstanceInfo) = mapId du raid, sinon le nom du raid. Rien si
+-- GetInstanceInfo manque ou rend des valeurs illisibles.
+function J.Here()
+  if not GetInstanceInfo then return nil end
+  local ok, name, _, _, _, _, _, _, mapId = pcall(GetInstanceInfo)
+  if not ok or ns.secret(name) or ns.secret(mapId) then return nil end
+  local n = type(name) == "string" and norm(name) or nil
+  for _, raid in ipairs(data()) do
+    if raid.mapId and tonumber(mapId) == raid.mapId then return raid.key end
+  end
+  for _, raid in ipairs(data()) do
+    if n and n ~= "" and norm(raid.name) == n then return raid.key end
+  end
+  return nil
+end
+
+-- Le boss que le jeu désigne : identifiant de rencontre, sinon nom ou alias du catalogue
+function J.Match(raidKey, encounterId, name)
+  local raid = J.Raid(raidKey)
+  if not raid then return nil end
+  if not ns.secret(encounterId) and tonumber(encounterId) then
+    for _, boss in ipairs(raid.bosses or {}) do
+      if boss.encounterId and boss.encounterId == tonumber(encounterId) then return boss.key end
+    end
+  end
+  if ns.secret(name) or type(name) ~= "string" then return nil end
+  local n = norm(name)
+  if n == "" then return nil end
+  for _, boss in ipairs(raid.bosses or {}) do
+    if norm(boss.name) == n then return boss.key end
+    for _, alias in ipairs(boss.aliases or {}) do
+      if norm(alias) == n then return boss.key end
+    end
+  end
+  return nil
+end
+
+-- Suivi du run ----------------------------------------------------------------------------------------------------
+-- Prochain mercredi 5 h (heure de Paris) : le calcul des versements de la Taverne (TavernCore, chargé après ce fichier)
+local function nextReset(now)
+  local C = ns.TavernCore
+  return C and C.NextGrant and C.NextGrant(now) or nil
+end
+local function runs()
+  local db = ns.charDB()
+  db.journalRun = db.journalRun or {}
+  return db.journalRun
+end
+local function run(raidKey, create)
+  local all = runs()
+  local r = all[raidKey]
+  if not r and create then
+    r = { kills = {}, tries = {}, resetAt = nextReset(ns.Now()) }
+    all[raidKey] = r
+  end
+  return r
+end
+
+-- Vide un raid dont la remise à zéro est passée ; vrai si quelque chose a été remis à zéro
+function J.ResetIfDue(now)
+  now = tonumber(now) or ns.Now()
+  local changed = false
+  for key, r in pairs(runs()) do
+    if type(r) == "table" and tonumber(r.resetAt) and now >= r.resetAt then
+      runs()[key] = nil
+      changed = true
+    end
+  end
+  if changed then J.Notify() end
+  return changed
+end
+
+function J.Kill(raidKey, bossKey, at)
+  if not J.Boss(raidKey, bossKey) then return end
+  local now = tonumber(at) or ns.Now()
+  J.ResetIfDue(now)
+  local r = run(raidKey, true)
+  r.kills = r.kills or {}
+  r.kills[bossKey] = now
+  J.Notify()
+end
+function J.Try(raidKey, bossKey)
+  if not J.Boss(raidKey, bossKey) then return end
+  J.ResetIfDue(ns.Now())
+  local r = run(raidKey, true)
+  r.tries = r.tries or {}
+  r.tries[bossKey] = (r.tries[bossKey] or 0) + 1
+  J.Notify()
+end
+function J.Killed(raidKey, bossKey)
+  local r = run(raidKey)
+  return r and r.kills and r.kills[bossKey] or nil
+end
+-- Essais : les ratés, plus un si le boss est tombé
+function J.Tries(raidKey, bossKey)
+  local r = run(raidKey)
+  local n = r and r.tries and r.tries[bossKey] or 0
+  return n + (J.Killed(raidKey, bossKey) and 1 or 0)
+end
+-- Premier boss du raid pas encore tué
+function J.Next(raidKey)
+  local raid = J.Raid(raidKey)
+  if not raid then return nil end
+  for _, boss in ipairs(raid.bosses or {}) do
+    if not J.Killed(raidKey, boss.key) then return boss.key end
+  end
+  return nil
+end
+-- Boss tués, nombre de boss, et « ce soir » (au moins un kill, tous datent de moins de 12 h)
+function J.Progress(raidKey)
+  local raid = J.Raid(raidKey)
+  if not raid then return 0, 0, false end
+  local killed, now, tonight = 0, ns.Now(), true
+  for _, boss in ipairs(raid.bosses or {}) do
+    local at = J.Killed(raidKey, boss.key)
+    if at then
+      killed = killed + 1
+      if now - at >= TONIGHT then tonight = false end
+    end
+  end
+  return killed, #(raid.bosses or {}), killed > 0 and tonight
+end
+
+-- Données de guilde du Journal (sauvegarde ForeverRosterDB.journal : un bloc par groupe, avec plans, retouches, places
+-- et chances). Fusion simple : pour chaque champ, les entrées de tous les blocs, un bloc plus tard l'emportant pour la
+-- même clé (la tâche 10 affinera le « plus récent l'emporte »).
+function J.Data()
+  local out = { plans = {}, edits = {}, places = {}, chances = {} }
+  local blocks = ForeverRosterDB and ForeverRosterDB.journal
+  if type(blocks) ~= "table" then return out end
+  local ids = {}
+  for id in pairs(blocks) do ids[#ids + 1] = id end
+  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  for _, id in ipairs(ids) do
+    local block = blocks[id]
+    if type(block) == "table" then
+      for field, dest in pairs(out) do
+        if type(block[field]) == "table" then
+          for k, v in pairs(block[field]) do dest[k] = v end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Verrou du jeu : à l'entrée dans le raid, cocher les boss que GetSavedInstanceEncounterInfo dit tués. Seulement si les
+-- trois fonctions existent ; une valeur illisible ou une erreur n'arrête rien.
+function J.SyncSaved(raidKey)
+  if not (GetNumSavedInstances and GetSavedInstanceInfo and GetSavedInstanceEncounterInfo) then return end
+  local raid = J.Raid(raidKey)
+  if not raid then return end
+  local okN, count = pcall(GetNumSavedInstances)
+  if not okN or ns.secret(count) or type(count) ~= "number" then return end
+  for i = 1, count do
+    local ok, name, _, _, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, i)
+    if ok and not ns.secret(name) and not ns.secret(locked) and not ns.secret(numEncounters) and locked
+      and type(name) == "string" and norm(name) == norm(raid.name) and type(numEncounters) == "number" then
+      for e = 1, numEncounters do
+        local ok2, bossName, _, isKilled = pcall(GetSavedInstanceEncounterInfo, i, e)
+        if ok2 and not ns.secret(bossName) and not ns.secret(isKilled) and isKilled then
+          local bossKey = J.Match(raidKey, nil, bossName)
+          if bossKey and not J.Killed(raidKey, bossKey) then J.Kill(raidKey, bossKey) end
+        end
+      end
+    end
+  end
+end
+
+-- Événements --------------------------------------------------------------------------------------------------------
+-- Fin de rencontre : réussie, le boss est tué ; ratée, un essai de plus. Seulement dans un raid du Journal et pour un boss
+-- qu'il connaît (ENCOUNTER_END est dans ns.secretOk : on vérifie nous-mêmes les valeurs).
+ns.on("ENCOUNTER_END", function(id, name, _, _, success)
+  ns.safe(LABEL, function()
+    if ns.secret(success) then return end
+    local raidKey = J.Here()
+    if not raidKey then return end
+    local bossKey = J.Match(raidKey, id, name)
+    if not bossKey then return end
+    if success == 1 or success == true then J.Kill(raidKey, bossKey) else J.Try(raidKey, bossKey) end
+  end)
+end)
+ns.on("PLAYER_ENTERING_WORLD", function()
+  ns.safe(LABEL, function()
+    J.ResetIfDue(ns.Now())
+    local raidKey = J.Here()
+    if raidKey then J.SyncSaved(raidKey) end
+    J.Notify()
+  end)
+end)

@@ -5346,6 +5346,183 @@ local function bisInGame()
 end
 bisInGame()
 
+-- 8 quindecies. Journal de raid (Journal.lua, 1.12.0) : les trois raids et leurs boss lus dans JournalData.lua, le raid où
+-- je suis (GetInstanceInfo), le boss que le jeu désigne (identifiant, nom, alias), le suivi du run (kills, essais, « ce
+-- soir »), la remise à zéro du mercredi 5 h, le verrou du jeu (GetSavedInstanceEncounterInfo, seulement s'il existe).
+local function journalLogic()
+  local J = ns.Journal
+  assert(J and J.Raids and J.Raid and J.Boss and J.Here and J.Match and J.Kill and J.Try and J.Killed and J.Tries and J.Next
+    and J.Progress and J.ResetIfDue and J.OnChange and J.Data, "Journal.lua chargé")
+  local keep = { GetInstanceInfo = GetInstanceInfo, time = time, issecretvalue = issecretvalue, run = ns.charDB().journalRun,
+    journal = ForeverRosterDB.journal, GetServerTime = GetServerTime, GNS = GetNumSavedInstances, GSI = GetSavedInstanceInfo,
+    GSE = GetSavedInstanceEncounterInfo }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function inst(name, kind, mapId) GetInstanceInfo = function() return name, kind, 1, "", 40, 0, false, mapId end end
+  local function reset() ns.charDB().journalRun = nil end
+  reset()
+  local NOW = 1790000000
+  GetServerTime = function() return NOW end
+
+  -- Catalogue : trois raids, Onyxia a sa carte 249
+  eq(#J.Raids(), 3, "trois raids")
+  check(J.Raid("ony") and J.Raid("ony").mapId == 249 and J.Raid("zzz") == nil, "raid par clé")
+  check(J.Boss("ony", "ony:onyxia") and J.Boss("ony", "bd:chillhowl") == nil, "boss par clé")
+
+  -- Où suis-je
+  inst("Onyxia's Lair", "raid", 249)
+  eq(J.Here(), "ony", "Here : Onyxia par la carte")
+  inst("Nom inconnu", "raid", 249)
+  eq(J.Here(), "ony", "Here : la carte prime sur le nom")
+  inst("Barrow Deeps", "raid", 9999)
+  eq(J.Here(), "bd", "Here : Barrow Deeps par le nom")
+  inst("Orgrimmar", "none", 1)
+  eq(J.Here(), nil, "Here : hors instance")
+  GetInstanceInfo = nil
+  eq(J.Here(), nil, "Here : sans GetInstanceInfo")
+  issecretvalue = function(v) return v == "SECRET" end
+  inst("SECRET", "raid", 249)
+  eq(J.Here(), nil, "Here : valeur illisible")
+  inst("Onyxia's Lair", "raid", "SECRET")
+  eq(J.Here(), nil, "Here : carte illisible")
+  issecretvalue = keep.issecretvalue
+
+  -- Onyxia : ENCOUNTER_END réussi (1084)
+  inst("Onyxia's Lair", "raid", 249)
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1)
+  check(J.Killed("ony", "ony:onyxia") == NOW, "Onyxia tuée à l'heure du serveur")
+  eq(J.Next("ony"), nil, "plus de boss à tuer")
+  local k, total, tonight = J.Progress("ony")
+  check(k == 1 and total == 1 and tonight == true, "progression 1/1 ce soir")
+  eq(J.Tries("ony", "ony:onyxia"), 1, "un kill = un essai")
+
+  -- Chillhowl : deux échecs puis un kill, par le nom du jeu (pas d'identifiant)
+  inst("Barrow Deeps", "raid", 9999)
+  fire("ENCOUNTER_END", 5555, "Chillhowl", 9, 10, 0)
+  fire("ENCOUNTER_END", 5555, "Chillhowl", 9, 10, 0)
+  eq(J.Tries("bd", "bd:chillhowl"), 2, "deux essais ratés")
+  eq(J.Next("bd"), "bd:chillhowl", "Chillhowl reste le prochain")
+  fire("ENCOUNTER_END", 5555, "Chillhowl", 9, 10, 1)
+  eq(J.Tries("bd", "bd:chillhowl"), 3, "trois essais avec le kill")
+  eq(J.Next("bd"), "bd:elder tangleclaw", "le prochain boss")
+
+  -- Alias du catalogue (BOSS_ALIASES est vide dans les données livrées : alias ajouté en mémoire le temps du test)
+  local boss = J.Boss("bd", "bd:ravus and darlissa")
+  local keepAliases = boss.aliases
+  boss.aliases = { "Ravus & Darlissa" }
+  fire("ENCOUNTER_END", 1, "Ravus & Darlissa", 9, 10, 1)
+  check(J.Killed("bd", "bd:ravus and darlissa"), "alias : Ravus and Darlissa coché")
+  boss.aliases = keepAliases
+  eq(J.Match("bd", nil, "RAVUS and darlissa"), "bd:ravus and darlissa", "nom du catalogue sans tenir compte de la casse")
+
+  -- Rencontre inconnue : rien de coché, aucune erreur ; hors des raids du Journal : rien non plus
+  local killsBefore = J.Progress("bd")
+  fire("ENCOUNTER_END", 1, "Zzz", 9, 10, 1)
+  fire("ENCOUNTER_END", 1, "Zzz", 9, 10, 0)
+  eq((J.Progress("bd")), killsBefore, "rencontre inconnue : rien de coché")
+  eq(J.Tries("bd", "bd:zzz"), 0, "rencontre inconnue : aucun essai")
+  inst("Molten Core", "raid", 409)
+  fire("ENCOUNTER_END", 663, "Lucifron", 9, 40, 1)
+  check(J.Killed("ony", "ony:lucifron") == nil and J.Raid("mc") == nil, "autre raid : rien")
+  issecretvalue = function(v) return v == "SECRET" end
+  inst("Onyxia's Lair", "raid", 249)
+  fire("ENCOUNTER_END", 1084, "SECRET", 9, 40, "SECRET")
+  fire("ENCOUNTER_END", "SECRET", "SECRET", 9, 40, 1)
+  issecretvalue = keep.issecretvalue
+
+  -- /reload : le perso est relu dans la sauvegarde, kills et essais sont toujours là
+  local saved = ns.charDB().journalRun
+  ns.charDB().journalRun = nil
+  ns.charDB().journalRun = saved
+  check(J.Killed("ony", "ony:onyxia") and J.Tries("bd", "bd:chillhowl") == 3, "après /reload : kills et essais")
+  fire("PLAYER_ENTERING_WORLD")
+  check(J.Killed("ony", "ony:onyxia") and J.Tries("bd", "bd:chillhowl") == 3, "entrée dans le monde : rien perdu")
+
+  -- OnChange : prévenu d'un kill, d'un essai et d'une remise à zéro
+  local changes = 0
+  J.OnChange(function() changes = changes + 1 end)
+  J.Try("bd", "bd:amethrax")
+  J.Kill("bd", "bd:amethrax")
+  check(changes == 2, "OnChange : essai et kill (" .. changes .. ")")
+
+  -- Kill de la veille : compté, mais plus « ce soir »
+  reset()
+  J.Kill("ony", "ony:onyxia", NOW - 20 * 3600)
+  k, total, tonight = J.Progress("ony")
+  check(k == 1 and total == 1 and tonight == false, "kill de la veille : 1/1, pas ce soir")
+
+  -- Remise à zéro : resetAt = prochain mercredi 5 h (heure de Paris), calculé par la Taverne
+  reset()
+  J.Kill("ony", "ony:onyxia", NOW)
+  local at = ns.charDB().journalRun.ony.resetAt
+  check(at and at > NOW and at == ns.TavernCore.NextGrant(NOW) and at - NOW <= 7 * 86400, "resetAt : prochain mercredi 5 h")
+  check(not J.ResetIfDue(at - 1) and J.Killed("ony", "ony:onyxia"), "avant l'heure : rien n'est vidé")
+  changes = 0
+  check(J.ResetIfDue(at + 1) and changes == 1, "après resetAt : remise à zéro annoncée")
+  k, total = J.Progress("ony")
+  check(k == 0 and total == 1 and J.Killed("ony", "ony:onyxia") == nil, "remise à zéro : 0 / 1")
+  -- un kill après le resetAt vide d'abord l'ancien run
+  J.Kill("ony", "ony:onyxia", NOW)
+  GetServerTime = function() return at + 100 end
+  J.Try("bd", "bd:chillhowl")
+  check(J.Killed("ony", "ony:onyxia") == nil, "un essai après resetAt remet les anciens kills à zéro")
+  GetServerTime = function() return NOW end
+
+  -- Données de guilde : vides sans sauvegarde, fusion sinon
+  ForeverRosterDB.journal = nil
+  local d = J.Data()
+  check(type(d.plans) == "table" and next(d.plans) == nil and next(d.edits) == nil and next(d.places) == nil and next(d.chances) == nil,
+    "Data : tables vides")
+  ForeverRosterDB.journal = {
+    g1 = { plans = { a = 1, b = 1 }, edits = { e = "x" } },
+    g2 = { plans = { b = 2 }, places = { p = 3 }, chances = { c = 4 } },
+    g3 = "pas une table",
+  }
+  d = J.Data()
+  check(d.plans.a == 1 and d.plans.b == 2 and d.edits.e == "x" and d.places.p == 3 and d.chances.c == 4, "Data : blocs fusionnés")
+  ForeverRosterDB.journal = keep.journal
+
+  -- Verrou du jeu : sans les trois fonctions, rien ne se passe ; avec, les boss tués sont cochés, sans erreur sur du secret
+  reset()
+  GetNumSavedInstances, GetSavedInstanceInfo, GetSavedInstanceEncounterInfo = nil, nil, nil
+  inst("Barrow Deeps", "raid", 9999)
+  fire("PLAYER_ENTERING_WORLD")
+  eq((J.Progress("bd")), 0, "verrou : fonctions absentes, rien de coché")
+  GetNumSavedInstances = function() return 2 end
+  GetSavedInstanceInfo = function(i)
+    if i == 1 then return "Molten Core", 1, 0, 1, true, false, 0, true, 40, "", 1, 1 end
+    return "Barrow Deeps", 2, 0, 1, true, false, 0, true, 10, "", 3, 2
+  end
+  GetSavedInstanceEncounterInfo = function(i, e)
+    if i == 1 then return "Lucifron", 0, true end
+    return ({ "Chillhowl", "Elder Tangleclaw", "Khalith the Dreadspinner" })[e], 0, e <= 2
+  end
+  fire("PLAYER_ENTERING_WORLD")
+  check(J.Killed("bd", "bd:chillhowl") and J.Killed("bd", "bd:elder tangleclaw") and not J.Killed("bd", "bd:khalith the dreadspinner"),
+    "verrou : les boss tués du jeu sont cochés")
+  eq((J.Progress("bd")), 2, "verrou : deux kills")
+  reset()
+  issecretvalue = function(v) return v == "SECRET" end
+  GetSavedInstanceEncounterInfo = function() return "SECRET", 0, "SECRET" end
+  fire("PLAYER_ENTERING_WORLD")
+  GetSavedInstanceInfo = function() return "SECRET", 2, 0, 1, "SECRET", false, 0, true, 10, "", "SECRET", 2 end
+  fire("PLAYER_ENTERING_WORLD")
+  GetSavedInstanceEncounterInfo = function() error("boum") end
+  GetSavedInstanceInfo = function() return "Barrow Deeps", 2, 0, 1, true, false, 0, true, 10, "", 3, 2 end
+  fire("PLAYER_ENTERING_WORLD")
+  eq((J.Progress("bd")), 0, "verrou illisible ou en erreur : rien de coché")
+  issecretvalue = keep.issecretvalue
+
+  check(errors() == before, "aucune erreur Lua (Journal)")
+  GetInstanceInfo, time, issecretvalue, GetServerTime = keep.GetInstanceInfo, keep.time, keep.issecretvalue, keep.GetServerTime
+  GetNumSavedInstances, GetSavedInstanceInfo, GetSavedInstanceEncounterInfo = keep.GNS, keep.GSI, keep.GSE
+  ns.charDB().journalRun = keep.run
+  ForeverRosterDB.journal = keep.journal
+  assert(#failed == 0, "section 8 quindecies (Journal) :\n  " .. table.concat(failed, "\n  "))
+end
+journalLogic()
+
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
 -- fichier, mêmes fonctions de compression), soit l'ancienne (addon/tests/fixtures/Share-1.7.3.lua, celle de la 1.7.3),
