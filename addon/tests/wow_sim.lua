@@ -857,6 +857,8 @@ do
   local function msg(m, who, dist) fire("CHAT_MSG_ADDON", "FRoster", m, dist or "RAID", who .. "-Forever EU") end
   local function sentSince(n, pat) local out = {} for i = n + 1, #sent do if sent[i].msg:find(pat) then out[#out + 1] = sent[i] end end return out end
   assert(ML() == "Thalion", "maître du butin : Thalion")
+  tickers[1]() -- présence relevée : un échange partagé (LT) n'est cru qu'entre deux joueurs présents au relevé
+  assert(log.people.Thalion and log.people.Greta and log.people.Vex, "groupe relevé")
 
   -- LG du ML : attribution notée (reçue : log.given inchangé) ; LG d'un autre : ignoré
   local given = log.given or 0
@@ -933,12 +935,26 @@ do
   msg("LT;31009;Thalion;Vex;1", "Vex")
   assert(two[3].who == "Vex", "après 60 s : un nouvel échange compte")
   time = keep.time
-  -- par la guilde : accepté même si le receveur n'est pas dans le groupe ; au raid : refusé
+  -- donneur et receveur présents au relevé (sa présence), au raid comme par la guilde
   loot(31013, "Thalion")
   msg("LT;31013;Thalion;Orvane;1", "Thalion")
-  assert(entries(31013)[1].who == "Thalion", "RAID : receveur hors du groupe, ignoré")
+  assert(entries(31013)[1].who == "Thalion", "RAID : receveur absent du relevé, ignoré")
   msg("LT;31013;Thalion;Orvane;1", "Thalion", "GUILD")
-  assert(entries(31013)[1].who == "Orvane", "GUILD : accepté")
+  assert(entries(31013)[1].who == "Thalion", "GUILD : receveur absent du relevé, ignoré")
+  -- Orvane passe dans le raid (relevé), puis quitte le groupe : son échange compte encore, au raid
+  roster[#roster + 1] = "Orvane"
+  tickers[1]()
+  roster[#roster] = nil
+  assert(log.people.Orvane, "Orvane relevé")
+  msg("LT;31013;Thalion;Orvane;1", "Thalion")
+  assert(entries(31013)[1].who == "Orvane", "RAID : receveur présent au relevé, parti du groupe depuis : accepté")
+  -- par la guilde : donneur absent du relevé, ignoré ; les deux présents, accepté
+  loot(31016, "Brindille")
+  msg("LT;31016;Brindille;Greta;1", "Brindille", "GUILD")
+  assert(entries(31016)[1].who == "Brindille", "GUILD : donneur absent du relevé, ignoré")
+  loot(31017, "Thalion")
+  msg("LT;31017;Thalion;Greta;1", "Greta", "GUILD")
+  assert(entries(31017)[1].who == "Greta", "GUILD : donneur et receveur présents au relevé, accepté")
   msg("LT;;;;", "Thalion") msg("LT;abc;Thalion;Greta;1", "Thalion") msg("LG;abc", "Thalion") msg("LM", "Thalion")
   assert(errors() == before, "messages mal formés : aucune erreur")
 
@@ -1053,6 +1069,7 @@ do
     tradeSim("SECRET", { tradeLink(32011) }, {})
     issecretvalue = realSecret
     assert(who(32011) == "Thalion" and #sentSince(n, "^LT;") == 0 and errors() == e0, "partenaire illisible : rien, aucune erreur")
+    assert(lastPrinted("Objet 32011.* : échange terminé, mais l'addon n'a pas pu noter à qui il est allé%. Un officier peut corriger le receveur sur le site%."), "partenaire illisible : une ligne le dit")
     -- 2 h 30 après la fin du raid : encore noté ; 3 h 30 après : le relevé n'est plus là, rien
     local realCurrent, oldStop = R.Current, log.stop
     loot(32012, "Thalion")
@@ -1068,6 +1085,140 @@ do
     tradeSim("Vex", { tradeLink(32012) }, {})
     assert(x.who == "Thalion" and #sentSince(n, "^LT;") == 0, "3 h 30 après la fin : relevé introuvable, rien")
     time, R.Current, log.stop = keep.time, realCurrent, oldStop
+
+    -- Échanges joués événement par événement (relecture finale) : ordre des événements du vrai client, minuteries retenues
+    -- jusqu'à flush() (la seconde d'attente après la fermeture)
+    local held, realAfter = {}, C_Timer.After
+    local function hold() C_Timer.After = function(_, fn) held[#held + 1] = fn end end
+    local function flush() C_Timer.After = realAfter local list = held held = {} for _, fn in ipairs(list) do fn() end end
+    local function open(partner, mine, theirs)
+      TRADE.npc, TRADE.mine, TRADE.theirs = partner, mine or {}, theirs or {}
+      fire("TRADE_SHOW")
+      for i = 1, #TRADE.mine do fire("TRADE_PLAYER_ITEM_CHANGED", i) end
+      for i = 1, #TRADE.theirs do fire("TRADE_TARGET_ITEM_CHANGED", i) end
+    end
+    local function close() TRADE.mine, TRADE.theirs = {}, {} fire("TRADE_CLOSED") TRADE.npc = nil end
+    local function done() fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE) end
+    local function count(pat) local c = 0 for _, l in ipairs(printed) do if l:find(pat) then c = c + 1 end end return c end
+    -- (a) cases relues vides après une acceptation : ce qui était posé à l'acceptation compte
+    loot(32030, "Thalion")
+    n = mark()
+    open("Vex", { tradeLink(32030) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    TRADE.mine = {}
+    fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+    done() close()
+    assert(who(32030) == "Vex" and #sentSince(n, "^LT;32030;Thalion;Vex;1$") == 1, "lecture vide après une acceptation : échange noté")
+    -- (a) acceptations remises à zéro à la fin, cases déjà vides
+    loot(32031, "Thalion")
+    open("Vex", { tradeLink(32031) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 0) fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    TRADE.mine = {}
+    fire("TRADE_ACCEPT_UPDATE", 0, 0)
+    done() close()
+    assert(who(32031) == "Vex", "TRADE_ACCEPT_UPDATE(0, 0) à la fin, cases vides : échange noté")
+    -- objet changé après une acceptation : ce qui est posé à la dernière acceptation compte
+    loot(32032, "Thalion") loot(32033, "Thalion")
+    open("Vex", { tradeLink(32032) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    TRADE.mine = { tradeLink(32033) }
+    fire("TRADE_PLAYER_ITEM_CHANGED", 1) fire("TRADE_ACCEPT_UPDATE", 0, 0) fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    done() close()
+    assert(who(32032) == "Thalion" and who(32033) == "Vex", "objet changé après une acceptation : le dernier posé compte")
+    -- message de fin après la fermeture (dans la seconde)
+    loot(32034, "Thalion")
+    hold()
+    open("Vex", { tradeLink(32034) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    close() done()
+    flush()
+    assert(who(32034) == "Vex", "message de fin après la fermeture : échange noté")
+    -- fin lue dans le chat système
+    loot(32042, "Thalion")
+    open("Vex", { tradeLink(32042) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1) fire("CHAT_MSG_SYSTEM", ERR_TRADE_COMPLETE)
+    close()
+    assert(who(32042) == "Vex", "fin lue dans CHAT_MSG_SYSTEM : échange noté")
+    -- TRADE_CLOSED deux fois : une seule remise
+    loot(32043, "Thalion")
+    hold()
+    n = mark()
+    local t0c = trades()
+    open("Vex", { tradeLink(32043) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1) done()
+    close() fire("TRADE_CLOSED")
+    flush()
+    assert(who(32043) == "Vex" and #sentSince(n, "^LT;") == 1 and trades() == t0c + 1, "TRADE_CLOSED deux fois : une seule remise, un LT, une ligne")
+    -- (d) message de fin en retard alors qu'un autre échange s'est ouvert dans la seconde : il marque l'échange fermé
+    loot(32035, "Thalion") loot(32036, "Thalion")
+    hold()
+    open("Vex", { tradeLink(32035) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    close()
+    open("Greta", { tradeLink(32036) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    done() -- celui de l'échange avec Vex
+    close() -- Greta annule
+    flush()
+    assert(who(32035) == "Vex" and who(32036) == "Thalion", "message de fin en retard : l'échange fermé, pas le nouveau")
+    -- (d) échange à la main : un clic « Échanger » pendant la seconde d'attente n'est pas pris pour lui
+    loot(32037, "Thalion")
+    hold()
+    open("Vex", { tradeLink(32037) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1) done()
+    close()
+    RA.AddHandover({ itemId = 32037, link = link(32037) }, "Vex", "council", "bis", "3 voix")
+    local click = RA.Handover()[#RA.Handover()]
+    RA.trading = click
+    flush()
+    e = entries(32037)[1]
+    assert(e.who == "Vex" and e.method == "ml" and lastPrinted("remis à Vex %(échange à la main%)") and RA.trading == click, "échange à la main : le clic « Échanger » suivant n'est pas pris")
+    RA.trading = nil
+    while RA.DropHandover(32037, nil) do end
+    -- (b) bouton, partenaire illisible : l'échange est avec le gagnant
+    loot(32038, "Thalion")
+    RA.DropHandover(32038, nil)
+    RA.AddHandover({ itemId = 32038, link = link(32038) }, "Greta", "sr", "", "85")
+    RA.trading = RA.Handover()[#RA.Handover()]
+    n = mark()
+    open(nil, { tradeLink(32038) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1) done()
+    close()
+    e = entries(32038)[1]
+    assert(e.who == "Greta" and e.method == "sr" and e.detail == "85" and #handoverOf(32038) == 0 and RA.trading == nil, "bouton, partenaire illisible : remis au gagnant, attribution du bouton")
+    assert(#sentSince(n, "^LT;32038;Thalion;Greta;1$") == 1 and lastPrinted("remis à Greta%."), "bouton, partenaire illisible : LT et ligne de chat")
+    -- (b) bouton, fin pas vue et cases jamais lues, mais l'objet a quitté les sacs : remis au gagnant
+    loot(32039, "Thalion")
+    RA.DropHandover(32039, nil)
+    RA.AddHandover({ itemId = 32039, link = link(32039) }, "Greta", "council", "upgrade", "2 voix")
+    RA.trading = RA.Handover()[#RA.Handover()]
+    COUNTS[32039] = 1
+    n = mark()
+    open("Greta", {})
+    COUNTS[32039] = 0
+    close()
+    e = entries(32039)[1]
+    assert(e.who == "Greta" and e.method == "council" and e.response == "upgrade" and #handoverOf(32039) == 0 and RA.trading == nil, "bouton, fin pas vue, objet parti des sacs : remis au gagnant")
+    assert(#sentSince(n, "^LT;32039;Thalion;Greta;1$") == 1 and lastPrinted("remis à Greta%."), "bouton, fin pas vue : LT et ligne de chat")
+    -- (b) bouton, échange annulé : l'objet est encore dans les sacs, rien ne bouge
+    loot(32040, "Thalion")
+    RA.DropHandover(32040, nil)
+    RA.AddHandover({ itemId = 32040, link = link(32040) }, "Greta", "sr", "", "60")
+    RA.trading = RA.Handover()[#RA.Handover()]
+    COUNTS[32040] = 1
+    n = mark()
+    open(nil, { tradeLink(32040) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 0)
+    close()
+    assert(who(32040) == "Thalion" and #handoverOf(32040) == 1 and #sentSince(n, "^LT;") == 0 and RA.trading == nil, "bouton, échange annulé : rien")
+    while RA.DropHandover(32040, nil) do end
+    COUNTS[32039], COUNTS[32040] = nil, nil
+    -- (c) partenaire illisible, objet hors relevé : pas de ligne
+    local lines0 = count("pas pu noter à qui")
+    open(nil, { tradeLink(32041) })
+    fire("TRADE_ACCEPT_UPDATE", 1, 1) done()
+    close()
+    assert(count("pas pu noter à qui") == lines0, "partenaire illisible, objet hors relevé : pas de ligne")
     UnitName = realPlayer
   end
 
@@ -1188,6 +1339,65 @@ do
   msg("LT;31031;Tournicoti;Greta;2", "Tournicoti")
   two = entries(31031)
   assert(two[1].who == "Greta" and two[2].who == "Tournicoti", "mon LT revenu : rien de plus ne bouge")
+
+  -- Horloge (relecture finale) : le relevé, les attributions, les objets à remettre et les échanges sont datés par l'heure
+  -- du serveur de jeu (ns.Now : GetServerTime, sinon time()), et leurs délais comptés avec elle. Ici l'horloge du PC
+  -- (time(), figée) est en avance de 2 h 05 sur le serveur, qui avance seul.
+  do
+    local keepST, keepCurrent, keepStop = GetServerTime, R.Current, log.stop
+    local server = keep.time() - 7500
+    GetServerTime = function() return server end
+    assert(ns.Now() == server, "ns.Now : heure du serveur")
+    tickers[1]()
+    assert(log.stop == server and log.updated == server and log.people.Greta.last == server, "relevé daté par l'heure du serveur")
+    -- boss vaincu : noté avec le butin des 15 min qui suivent (heure du serveur)
+    fire("ENCOUNTER_END", 663, "Lucifron", 9, 40, 1)
+    loot(33001, "Greta")
+    e = entries(33001)[1]
+    assert(e.at == server and e.boss == "Lucifron", "objet daté par l'heure du serveur, avec le boss")
+    server = server + 16 * 60
+    loot(33005, "Greta")
+    assert(entries(33005)[1].boss == "", "16 min après le boss (heure du serveur) : plus de boss")
+    -- attribution ordinaire : datée, jointe dans les 10 min, ignorée après
+    R.Award(33002, "Vex", "sr", "", "71")
+    assert(ForeverRosterDB.awards["33002:Vex"].at == server, "attribution datée par l'heure du serveur")
+    server = server + 5 * 60
+    loot(33002, "Vex")
+    assert(entries(33002)[1].method == "sr" and entries(33002)[1].detail == "71", "attribution jointe 5 min après (heure du serveur)")
+    R.Award(33006, "Vex", "sr", "", "72")
+    server = server + 11 * 60
+    loot(33006, "Vex")
+    assert(not entries(33006)[1].method, "attribution de plus de 10 min (heure du serveur) : ignorée")
+    -- objet à remettre : daté, gardé 2 h, temps restant affiché, retiré après
+    RA.AddHandover({ itemId = 33003, link = link(33003) }, "Greta", "sr", "", "1")
+    local h = handoverOf(33003)
+    assert(#h == 1 and h[1].at == server, "objet à remettre daté par l'heure du serveur, gardé")
+    local _, _, row = enRaid()
+    assert(row("Objet 33003") and row("Objet 33003").text:find("2 h 00 pour l'échanger", 1, true), "temps restant : 2 h 00 (heure du serveur)")
+    server = server + 7201
+    assert(#handoverOf(33003) == 0, "2 h passées (heure du serveur) : retiré")
+    -- échange signalé : 60 s à l'heure du serveur
+    RA.ReportTrade(33004, "Greta", "Vex", 1)
+    assert(RA.TradeSeen(RA.TradeKey(33004, "Greta", "Vex")) == 1, "échange noté")
+    server = server + 61
+    assert(RA.TradeSeen(RA.TradeKey(33004, "Greta", "Vex")) == 0, "60 s passées (heure du serveur) : oublié")
+    -- dernier bilan : 3 h après la fin, à l'heure du serveur
+    R.Current = function() return nil end
+    log.stop = keep.time() + 100000
+    server = log.stop + 2.5 * 3600
+    assert(R.Last() == log, "2 h 30 après la fin (heure du serveur) : dernier bilan")
+    server = log.stop + 3.5 * 3600
+    assert(R.Last() == nil, "3 h 30 après la fin (heure du serveur) : plus de dernier bilan")
+    R.Current, log.stop, GetServerTime = keepCurrent, keepStop, keepST
+    -- GetServerTime absent, qui échoue ou illisible : time()
+    GetServerTime = function() error("pas prêt") end
+    assert(ns.Now() == time(), "GetServerTime qui échoue : time()")
+    local realIssecret = issecretvalue
+    issecretvalue = function(v) return v == 424242 end
+    GetServerTime = function() return 424242 end
+    assert(ns.Now() == time(), "GetServerTime illisible : time()")
+    issecretvalue, GetServerTime = realIssecret, keepST
+  end
   mlIdx = 1
 
   GetLootMethod, GetRaidRosterInfo, GetNumGroupMembers, IsInRaid, IsInGroup, IsInGuild, time = keep.GetLootMethod, keep.GetRaidRosterInfo, keep.GetNumGroupMembers, keep.IsInRaid, keep.IsInGroup, keep.IsInGuild, keep.time

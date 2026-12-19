@@ -501,6 +501,7 @@ T["%s est trop loin pour échanger."] = "%s is too far away to trade."
 T["%s remis à %s."] = "%s handed over to %s."
 T["%s remis à %s (échange à la main) : noté à son nom au bilan."] = "%s handed over to %s (manual trade): recorded under their name in the summary."
 T["%s reçu de %s : noté pour toi au bilan."] = "%s received from %s: recorded for you in the summary."
+T["%s : échange terminé, mais l'addon n'a pas pu noter à qui il est allé. Un officier peut corriger le receveur sur le site."] = "%s: trade complete, but the addon could not record who it went to. An officer can correct the recipient on the website."
 T["échange"] = "trade"
 T["%s : conseil du butin · réponds dans la fenêtre de l'addon (ou chuchote bis, up, os au maître du butin)"] = "%s: loot council · answer in the addon window (or whisper bis, up, os to the loot master)"
 -- Accusés de réception du conseil (1.7.7)

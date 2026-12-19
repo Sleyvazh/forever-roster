@@ -24,7 +24,7 @@ local function when(t)
   return date("%a %b ", t) .. tonumber(date("%d", t)) .. date(", %H:%M", t)
 end
 local function remaining(at)
-  local left = math.max(0, 2 * 3600 - (time() - at))
+  local left = math.max(0, 2 * 3600 - (ns.Now() - at)) -- heure du serveur, comme celle de l'objet (Raid.lua)
   return left >= 3600 and string.format("%d h %02d", math.floor(left / 3600), math.floor(left % 3600 / 60)) or string.format("%d min", math.floor(left / 60)), left
 end
 

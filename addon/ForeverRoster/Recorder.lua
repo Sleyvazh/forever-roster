@@ -28,7 +28,7 @@ local function A()
   return R.awards
 end
 local function pruneAwards()
-  local now = time()
+  local now = ns.Now()
   for k, a in pairs(A()) do
     if type(a) ~= "table" or now - (a.at or 0) >= (a.keep and LOOT_TRADE_WINDOW or AWARD_TTL) then R.awards[k] = nil end
   end
@@ -64,7 +64,7 @@ function R.Sample()
     stop(R.current and L["relevé du raid terminé : il part au site avec ta prochaine synchro (ta touche, Ctrl+C)."])
     return
   end
-  local now = time()
+  local now = ns.Now()
   local log = R.Current()
   if not log then
     local e = R.SiteRaid(now)
@@ -107,9 +107,9 @@ function R.OnLoot(msg, playerName, _, _, playerName2)
   id = tonumber(id)
   if not id or (QUALITY[(color or ""):lower()] or 0) < R.MinQuality() then return end
   local who = short((playerName2 ~= nil and playerName2 ~= "" and playerName2) or (playerName ~= nil and playerName ~= "" and playerName) or UnitName("player"))
-  local boss = (R.boss and time() - R.boss.at < 15 * 60) and R.boss.name or ""
-  local entry = { id = id, who = who, at = time(), boss = boss }
-  local now = time()
+  local now = ns.Now()
+  local boss = (R.boss and now - R.boss.at < 15 * 60) and R.boss.name or ""
+  local entry = { id = id, who = who, at = now, boss = boss }
   -- Attribution décidée dans la fenêtre du butin (jets SR, MS/OS, conseil) : notée avec l'objet
   local key = id .. ":" .. who
   local award = A()[key]
@@ -137,7 +137,7 @@ function R.OnLoot(msg, playerName, _, _, playerName2)
     end
   end
   log.loot[#log.loot + 1] = entry
-  log.updated = time()
+  log.updated = now
   if ns.Minimap and ns.Minimap.Update then ns.Minimap.Update() end
 end
 
@@ -160,7 +160,7 @@ function R.ApplyAward(itemId, who, method, response, detail, keep)
   local log = R.Current()
   if not log then return false end
   who = short(who)
-  local now, found = time(), nil
+  local now, found = ns.Now(), nil
   if keep then
     -- objet gardé par le maître du butin : le plus ancien encore sans gagnant devient « à remettre » à who
     local ml = R.MasterLooter()
@@ -190,7 +190,7 @@ function R.Award(itemId, who, method, response, detail, keep, by)
   local name = short(who)
   pruneAwards()
   A()[itemId .. ":" .. name] = { method = method, response = response, detail = detail, keep = keep and true or nil,
-    by = by and short(by) or short(UnitName("player")), at = time() }
+    by = by and short(by) or short(UnitName("player")), at = ns.Now() }
   local log = R.Current()
   if log and not by then log.given = (log.given or 0) + 1 end
   R.ApplyAward(itemId, name, method, response, detail, keep)
@@ -220,7 +220,7 @@ function R.Handed(itemId, from, to)
   local prev = e.state
   if e.state == "wait" or (e.state == "hand" and e.want ~= to) then e.method, e.response, e.detail = "ml", nil, nil end
   e.who, e.from, e.state, e.want = to, from, nil, nil
-  log.updated = time()
+  log.updated = ns.Now()
   return e, prev -- prev : état d'avant la remise (« wait », « hand » ou nil)
 end
 -- « Pour moi » du maître du butin : l'objet en attente est à lui (le plus ancien de ce numéro)
@@ -231,24 +231,43 @@ function R.Mine(itemId, who)
   for _, e in ipairs(log.loot) do
     if e.id == itemId and e.who == who and e.state == "wait" then
       e.method, e.response, e.detail, e.state = "ml", nil, "pour lui", nil -- nolocale : donnée du bilan, reste en français
-      log.updated = time()
+      log.updated = ns.Now()
       return true
     end
   end
+  return false
+end
+-- Le relevé que suivent les échanges (R.Handed, R.Mine) : celui en cours, sinon le dernier bilan
+local function tradeLog() return R.Current() or R.Last() end
+-- Tous ces joueurs sont dans la présence de ce relevé (vus dans le groupe pendant le raid, même partis depuis)
+function R.Attended(...)
+  local log = tradeLog()
+  if not log then return false end
+  for i = 1, select("#", ...) do
+    if not log.people[short(select(i, ...))] then return false end
+  end
+  return true
+end
+-- Un objet de ce numéro est noté pour ce joueur dans ce relevé
+function R.Holds(itemId, who)
+  local log = tradeLog()
+  if not log then return false end
+  who = short(who)
+  for _, e in ipairs(log.loot) do if e.id == itemId and e.who == who then return true end end
   return false
 end
 -- Dernier bilan (raid fini depuis peu) : un échange après la fin du relevé y est encore noté
 function R.Last()
   local best
   for _, log in pairs(db()) do if not best or (log.stop or 0) > (best.stop or 0) then best = log end end
-  return best and time() - (best.stop or 0) < 3 * 3600 and best or nil
+  return best and ns.Now() - (best.stop or 0) < 3 * 3600 and best or nil
 end
 
 -- Appel aux consommables lancé en raid : gardé avec le bilan (lignes Q et K), le dernier remplace le précédent
 function R.SetCall(call)
   local log = R.Current()
   if not log then return false end
-  log.call, log.updated = call, time()
+  log.call, log.updated = call, ns.Now()
   return true
 end
 
@@ -262,13 +281,13 @@ function R.Pending()
   return out
 end
 function R.Recent(days)
-  local out, since = {}, time() - (days or 3) * 86400
+  local out, since = {}, ns.Now() - (days or 3) * 86400
   for _, log in pairs(db()) do if (log.stop or 0) >= since and next(log.people) then out[#out + 1] = log end end
   table.sort(out, function(a, b) return (a.start or 0) < (b.start or 0) end)
   return out
 end
 function R.MarkSent(logs)
-  for _, log in ipairs(logs or {}) do log.sentAt = log.updated or time() end
+  for _, log in ipairs(logs or {}) do log.sentAt = log.updated or ns.Now() end
 end
 
 -- Bloc FRB d'un bilan (version 2 : instance réelle, attribution de chaque objet, appel aux consommables)
@@ -312,7 +331,7 @@ function R.Block(log)
 end
 
 function R.Prune()
-  local limit = time() - KEEP_DAYS * 86400
+  local limit = ns.Now() - KEEP_DAYS * 86400
   for id, log in pairs(db()) do if (log.stop or log.start or 0) < limit then db()[id] = nil end end
 end
 
@@ -336,5 +355,5 @@ ns.on("CHAT_MSG_LOOT", function(...) ns.safe(N("butin"), R.OnLoot, ...) end)
 -- Dernier boss vaincu : noté avec le butin des 15 minutes qui suivent
 ns.on("ENCOUNTER_END", function(_, name, _, _, success)
   if ns.secret(success) then return end
-  if success == 1 or success == true then R.boss = { name = ns.text(name), at = time() } end
+  if success == 1 or success == true then R.boss = { name = ns.text(name), at = ns.Now() } end
 end)

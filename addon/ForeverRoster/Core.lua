@@ -38,6 +38,16 @@ function ns.str(v)
   if type(v) == "string" then return v end
   return nil
 end
+-- Heure du serveur de jeu (GetServerTime), la même sur tous les PC du raid ; absente, en erreur ou illisible : celle du PC
+-- (time()). Tout ce que le relevé du raid date (présence, butin, attributions, objets à remettre, échanges) la prend, et
+-- tout délai comparé à ces heures aussi : jamais une heure du serveur face à une heure du PC.
+function ns.Now()
+  if GetServerTime then
+    local ok, t = pcall(GetServerTime)
+    if ok and not ns.secret(t) and type(t) == "number" then return t end
+  end
+  return time()
+end
 
 -- Petit bus d'événements : ns.on("GROUP_ROSTER_UPDATE", fn)
 local frame = CreateFrame("Frame")

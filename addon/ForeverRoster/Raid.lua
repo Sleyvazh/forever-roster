@@ -904,7 +904,7 @@ end
 local function handoverList() return RA.test and RA.test.handover or db("handover") end
 function RA.AddHandover(item, winner, method, response, detail)
   local list = handoverList()
-  list[#list + 1] = { itemId = item.itemId, link = item.link, name = item.name, quality = item.quality, winner = winner, method = method, response = response, detail = detail, at = time() }
+  list[#list + 1] = { itemId = item.itemId, link = item.link, name = item.name, quality = item.quality, winner = winner, method = method, response = response, detail = detail, at = ns.Now() }
 end
 -- Retire de la liste un objet de ce numéro : celui du gagnant donné, sinon le plus ancien sans gagnant, sinon le plus ancien
 function RA.DropHandover(itemId, partner)
@@ -936,7 +936,7 @@ function RA.Mine(entry)
   return true
 end
 function RA.Handover()
-  local list, now = handoverList(), time()
+  local list, now = handoverList(), ns.Now()
   for i = #list, 1, -1 do if now - list[i].at > TRADE_WINDOW then table.remove(list, i) end end
   return list
 end
@@ -960,10 +960,13 @@ function RA.Trade(entry)
   if InitiateTrade then InitiateTrade(unit) end
   return true
 end
--- Fenêtre d'échange ouverte : l'objet est posé dans la 1re case
+-- Fenêtre d'échange ouverte : l'objet est posé dans la 1re case (son nombre dans les sacs est relevé avant : TradeWatch
+-- voit à la fin s'il est parti, même sans le message de fin ni le nom de l'autre joueur)
 ns.on("TRADE_SHOW", function()
   local e = RA.trading
   if not e then return end
+  local n = ns.ItemCount(e.itemId)
+  e.before = (not ns.secret(n) and type(n) == "number") and n or nil
   local bag, slot = bagSlotOf(e.itemId)
   local pick = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
   if bag and pick and ClickTradeButton then pick(bag, slot) ClickTradeButton(1) end
@@ -1248,14 +1251,14 @@ local function tradeKey(itemId, from, to) return itemId .. ":" .. short(from) ..
 function RA.TradeKey(itemId, from, to) return tradeKey(itemId, from, to) end
 local function seenCount(key)
   local seen = RA.seenTrades[key]
-  if seen and time() - seen.at > TRADE_DEDUP then RA.seenTrades[key] = nil seen = nil end
+  if seen and ns.Now() - seen.at > TRADE_DEDUP then RA.seenTrades[key] = nil seen = nil end
   return seen and seen.n or 0
 end
 -- Remises déjà notées pour cette clé dans les 60 s (par le message d'un autre addon ou par mon propre échange)
 function RA.TradeSeen(key) return seenCount(key) end
 local function markSeen(key, n)
   local seen = RA.seenTrades[key]
-  if seen then seen.n = seen.n + n else RA.seenTrades[key] = { at = time(), n = n } end
+  if seen then seen.n = seen.n + n else RA.seenTrades[key] = { at = ns.Now(), n = n } end
 end
 -- Échange fini chez moi (TradeWatch) : prévenir les autres, et noter mes remises pour ne pas les refaire à leur message
 function RA.ReportTrade(itemId, from, to, n)
@@ -1277,11 +1280,12 @@ handlers.LM = function(sender, f)
   if not fromOthers(sender) or not id or not RA.TrustedLooter(sender) then return end
   ns.Recorder.Mine(id, sender)
 end
-handlers.LT = function(sender, f, dist)
+handlers.LT = function(sender, f)
   local id, from, to, n = tonumber(f[2]), short(f[3]), short(f[4]), math.floor(tonumber(f[5]) or 1)
   if not fromOthers(sender) or not id or from == "" or to == "" or n < 1 or n > 20 then return end
   if sender ~= from and sender ~= to then return end -- seuls le donneur et le receveur rapportent leur échange
-  if dist ~= "GUILD" and not (inGroup(from) and inGroup(to)) then return end
+  -- par le raid comme par la guilde : les deux sont dans la présence du relevé où est l'objet (même parti du groupe depuis)
+  if not ns.Recorder.Attended(from, to) then return end
   local key = tradeKey(id, from, to)
   local todo = n - seenCount(key)
   if todo <= 0 then return end

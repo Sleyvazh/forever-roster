@@ -198,14 +198,8 @@ function G.Raids()
 end
 
 -- Heure à comparer à celle du site (1.6.3) : GetServerTime() (heure du serveur de jeu) s'il existe et répond un nombre,
--- sinon time(). Elle date le clic d'une inscription en jeu (s.at), que G.Reconcile met en face de r.siteAt.
-function G.Now()
-  if GetServerTime then
-    local ok, t = pcall(GetServerTime)
-    if ok and type(t) == "number" then return t end
-  end
-  return time()
-end
+-- sinon time() (ns.Now, Core.lua). Elle date le clic d'une inscription en jeu (s.at), que G.Reconcile met en face de r.siteAt.
+function G.Now() return ns.Now() end
 
 -- Inscription en jeu : gardée pour ce perso, envoyée au site avec le prochain export (ou le prochain /reload avec
 -- Roster Companion). Le statut déjà enregistré sur le site pour ce perso : rien à envoyer (un choix pas encore parti
