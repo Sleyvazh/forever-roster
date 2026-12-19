@@ -29,8 +29,8 @@ export async function journalExportData(db: Db, groupId: string, raidRows: Journ
   const dist = (r: JournalRaidRow) => (r.scheduledAt ? Math.abs(r.scheduledAt.getTime() - now.getTime()) : Number.POSITIVE_INFINITY);
   const keys = [...new Set([...raidRows].sort((a, b) => dist(a) - dist(b))
     .flatMap(r => { const k = journalRaidOf(r); return k ? journalBosses(k).map(b => b.key) : []; }))];
-  const empty: JournalExport = { plans: [], edits: [], places: [], chances: [] };
-  if (!keys.length) return empty;
+  const chances = await journalChances(db, now);
+  if (!keys.length) return { plans: [], edits: [], places: [], chances };
   const plans = await exportPlans(db, groupId, raidRows, now);
   const rows = await db.select({ boss: tacticEdits.boss, block: tacticEdits.block, lines: tacticEdits.lines, version: tacticEdits.version })
     .from(tacticEdits).where(and(eq(tacticEdits.groupId, groupId), inArray(tacticEdits.boss, keys)));
@@ -38,7 +38,7 @@ export async function journalExportData(db: Db, groupId: string, raidRows: Journ
   const edits = rows.filter(r => order(r.block) >= 0)
     .sort((a, b) => keys.indexOf(a.boss) - keys.indexOf(b.boss) || order(a.block) - order(b.block))
     .map(r => ({ boss: r.boss, block: r.block as TacticBlock, version: r.version, lines: r.lines }));
-  return { ...empty, plans, edits, chances: await journalChances(db, now) };
+  return { plans, edits, places: [], chances };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { raidLogs, raids as raidsTable } from "../src/db/schema";
 import type { RaidLogKill, RaidLogLoot } from "../src/db/schema";
@@ -84,5 +84,42 @@ describe("journalChances", () => {
     expect((await ony())?.kills).toBe(1);
     expect((await journalChances(db(), new Date(NOW.getTime() + 59 * 60_000))).find(c => c.boss === "ony:onyxia")?.kills).toBe(1);
     expect((await journalChances(db(), new Date(NOW.getTime() + 61 * 60_000))).find(c => c.boss === "ony:onyxia")?.kills).toBe(2);
+  });
+});
+
+describe("FRJ d'une guilde sans raid du Journal à venir", () => {
+  const text = (g: { g: { id: string }; gm: { user: { id: string } } }) => groupExport(db(), g.g.id, g.gm.user.id, syncSigner(env.cfg));
+
+  it("sans aucun raid : un bloc FRJ ne portant que des lignes C ; sans kill nulle part, pas de bloc ; le FRG ne change pas", async () => {
+    const s = await guildWith("Les Veilleurs Sans Raid", []);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const before = await text(s);
+      expect(before.journal).toBe("");
+      await guildWith("Les Rôdeurs Ailleurs", [{ kills: [kill()], loot: [drop(DEATHBRINGER)] }]);
+      resetJournalChances();
+      const after = await text(s);
+      expect(after.text).toBe(before.text);
+      expect(after.journal).toMatch(/^FRJ;1;/);
+      const lines = after.journal.split("\n").filter(l => !/^(FRJ|M|Z|END)[;]/.test(l));
+      expect(lines).toEqual(["C;ony:onyxia;1;17068:1"]);
+      expect(after.journal).not.toContain("Rôdeurs");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("avec un raid Onyxia à venir : plans, retouches et chances ; le FRG ne change pas", async () => {
+    const s = await guildWith("Les Veilleurs Avec Raid", [{ kills: [], loot: [] }]);
+    await guildWith("Les Rôdeurs Ailleurs 2", [{ kills: [kill()], loot: [drop(DEATHBRINGER)] }]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const before = await text(s);
+      expect((await s.gm.c.put(`/api/groups/${s.g.id}/tactics/${encodeURIComponent("ony:onyxia")}`, { block: "tank", lines: ["Gorrak"] })).statusCode).toBe(200);
+      const after = await text(s);
+      expect(after.text).toBe(before.text);
+      expect(after.journal).toContain("\nC;ony:onyxia;1;17068:1\n");
+      expect(after.journal).toContain("\nE;ony:onyxia;tank;");
+    } finally { vi.useRealTimers(); }
   });
 });
