@@ -665,6 +665,20 @@ Préfixe de l'addon (`FRoster`) et sa file d'envoi ; chaque message ≤ 255 octe
 
 À la réception : morceaux réassemblés (abandon après 120 s), signature vérifiée (`keyId` connu de `ns.SITE_KEYS`, signature valable sur la forme canonique), `at` plus récent que le mien, et l'un de mes persos dans `M` ; alors l'addon applique les données en gardant **mes** champs personnels (mon statut et mon perso pour chaque raid, d'après mes données précédentes). Les données appliquées restent signées et peuvent être relayées à leur tour.
 
+**Bloc du Journal (`FRJ`, Forever Roster 1.12.0, seconde instance `ns.ShareJ` de `Share.lua`)** : le bloc signé du Journal de raid se partage comme celui de la guilde (annonce, demande, diffusion, vérification, `M`, option « Partager les données du site… » : la même). Il a ses propres codes pour ne rien faire de plus qu'ignorer chez une version publiée (le groupe du Journal a le même identifiant que celui de la guilde : un message sans sorte serait lu par l'autre instance) :
+
+| Message | Sens | Contenu |
+|---|---|---|
+| `SHV;FRJ;<groupe>;<at>;<len>;<e>` | annonce, GUILD ou RAID | Comme `SHV` de la guilde, avec `kind` = `FRJ` ; les versions publiées reviennent sur le `kind` et ne font rien. Un bloc sans ligne `Z` n'est jamais annoncé. |
+| `SJQ;<groupe>;<at>;<canal>[;z]` | chuchoté à celui qui annonce | Comme `SHQ`. |
+| `SJD;<groupe>;<at>;<i>;<n>;<morceau>` | diffusion, GUILD ou RAID, préfixe `FRoster` | Comme `SHD`. |
+| `SJZ;<groupe>;<at>;<i>;<n>;<morceau>` | diffusion, GUILD ou RAID, préfixes `FRosterS1` à `FRosterS3` | Comme `SHZ`. |
+
+- **Versions publiées (1.7.3, 1.11.0)** : leur `Raid.lua` n'a de gestionnaire que pour `SHV`, `SHQ`, `SHD` et `SHW` sur `FRoster`, et ne remet à `Share.lua` que les `SHZ;` des préfixes réservés : un `SJQ`, `SJD` ou `SJZ` est jeté sans rien lire ni rien envoyer (rien en mémoire, rien au journal, aucun échec de décompression compté). Leurs échanges du bloc de la guilde ne changent pas (testé avec les `Share.lua` publiés : `addon/tests/fixtures/Share-1.7.3.lua` et `Share-1.11.0.lua`).
+- **Réception** : le bloc reçu et vérifié (signature du site, un de mes persos dans `M`) passe par `Journal.Load(texte, "partage", expéditeur)` : plus récent (`at` strictement) que le mien, sinon refusé. `origin.from` garde le prénom de l'expéditeur. Relais sur l'autre canal 2 à 6 s après, comme pour la guilde.
+- **`SHW`** : il n'y a pas de `SHW;FRJ` envoyé ; qui répond à un `SHW;FRG` (1 à 5 s plus tard) annonce aussi son bloc du Journal.
+- **Un transfert à la fois par joueur** : le Journal n'est demandé à un joueur qu'une fois fini le transfert du bloc de la guilde avec lui (`Share.Busy` ; nouvel essai toutes les 5 s, 2 min au plus, puis la demande part quand même). Les deux instances ont chacune leurs limites (60 000 octets, 400 morceaux, 2 textes par expéditeur) et le même débit de la file de fond.
+
 Option de l'addon (onglet Options) : « Partager les données du site avec la guilde et le raid », activée d'office ; désactivée, l'addon n'annonce et n'envoie plus rien (il reçoit toujours). L'onglet Synchro indique, pour chaque groupe, d'où viennent les données (« collées », « reçues de X ») et quand.
 
 ### Forever Roster

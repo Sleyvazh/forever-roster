@@ -650,7 +650,7 @@ ns.on("CHAT_MSG_LOOT", function(...) G.OnLoot(...) end)
 -- Companion), son addon les annonce à la guilde et au raid ; les addons qui ont une version plus ancienne (ou rien)
 -- la demandent, la vérifient (signature du site, ligne M : un de mes persos est membre du groupe) et l'appliquent en
 -- gardant mes champs personnels. Option : ForeverRosterDB.share (nil : oui, par défaut ; false : ni annonce ni envoi,
--- la réception continue). Messages SHV, SHQ, SHD (préfixe FRoster, file de fond de Raid.lua) : docs/addon-format.md.
+-- la réception continue). Messages SHV, SHQ, SHD (préfixe FRoster, file de fond de Raid.lua), SJQ, SJD et SJZ pour le Journal (Journal.lua) : docs/addon-format.md.
 -- Un groupe dont le bloc n'est pas signé (ancien site, pas de clé, soft reserve cachée : chacun y reçoit d'autres
 -- réservations) n'est jamais annoncé, et un bloc reçu sans signature n'est jamais appliqué.
 --------------------------------------------------------------------------------------------------------------------

@@ -120,11 +120,10 @@ local _, ns = ...
 -- est ns.Share, comme avant ; Build("FRJ", ns.Share) est ns.ShareJ, le bloc du Journal, avec sa propre session (annonces,
 -- demandes, morceaux en cours, refus) et son propre Setup. Les deux partagent le même préfixe d'addon, la même file de
 -- fond et le même hasard ; ce qui les sépare sur le fil :
---   - SHV et SHW portent la sorte : l'autre instance les ignore ;
---   - SHQ, SHD et SHZ n'ont pas de sorte, et un groupe du Journal a le même identifiant que celui de la guilde : sur le
---     fil, le groupe du Journal est écrit « j:<groupe> » (Sh.WIRE) ; une instance ne lit que ses propres jetons. Une
---     ancienne version, qui lit tout jeton comme un groupe, n'y trouve aucun de ses groupes : rien n'est appliqué, et
---     ses échanges du bloc de la guilde ne bougent pas.
+--   - SHV et SHW portent la sorte : l'autre instance les ignore (une 1.11.0 les lit aussi, revient sur la sorte et ne fait rien) ;
+--   - SHQ, SHD et SHZ n'ont pas de sorte : le Journal a les siens, SJQ, SJD et SJZ (mêmes champs). Le Raid.lua des versions
+--     publiées ne remet aucun code inconnu à son partage et ne lit sur les préfixes réservés que les « SHZ; » : une ancienne
+--     version ne voit rien du Journal, ne renvoie rien et ne garde rien en mémoire (docs/addon-format.md).
 -- Le corps de la fabrique n'est pas indenté (le fichier garde ses lignes d'avant).
 --------------------------------------------------------------------------------------------------------------------
 local function now() return (GetTime and GetTime()) or (time and time()) or os.time() end
@@ -142,19 +141,14 @@ local function lcg()
   return seed / 2147483647
 end
 
-local WIRE = { FRG = "", FRJ = "j:" } -- préfixe du groupe dans SHQ, SHD et SHZ
+-- Codes des messages de demande, de morceau en clair et de morceau compressé de chaque sorte
+local CODES = { FRG = { q = "SHQ", d = "SHD", z = "SHZ" }, FRJ = { q = "SJQ", d = "SJD", z = "SJZ" } }
 
 local function build(kind0, parent)
 local Sh = {}
 Sh.KIND = kind0
-Sh.WIRE = WIRE[kind0]
--- Le groupe d'un jeton de SHQ, SHD ou SHZ, ou nil si ce n'est pas un groupe de cette instance
-local function unwire(token)
-  if not token then return nil end
-  if Sh.WIRE == "" then return token:sub(1, 2) ~= WIRE.FRJ and token or nil end
-  if token:sub(1, #Sh.WIRE) ~= Sh.WIRE or #token == #Sh.WIRE then return nil end
-  return token:sub(#Sh.WIRE + 1)
-end
+local CQ, CD, CZ = CODES[kind0].q, CODES[kind0].d, CODES[kind0].z
+Sh.CODES = CODES[kind0]
 
 Sh.QUIET = 60        -- s : une version déjà annoncée ou diffusée sur un canal ne l'est plus pendant ce temps
 Sh.TIMEOUT = 120     -- s sans nouveau morceau : texte incomplet abandonné ; demande sans réponse renouvelable
@@ -324,7 +318,7 @@ end
 
 --- Messages SHD d'un texte partagé (liste), ou nil s'il ne tient pas
 function Sh.Chunks(group, at, text)
-  local base = "SHD;" .. Sh.WIRE .. group .. ";" .. at .. ";"
+  local base = CD .. ";" .. group .. ";" .. at .. ";"
   local n = 1
   for _ = 1, 4 do
     local room = Sh.MAX_MSG - #base - 2 * #tostring(n) - 2 -- « i;n; » avec i ≤ n
@@ -343,7 +337,7 @@ end
 
 --- Messages SHZ d'un texte compressé et encodé (octets quelconques, sauf nul), ou nil s'il ne tient pas
 function Sh.ChunksZ(group, at, data)
-  local base = "SHZ;" .. Sh.WIRE .. group .. ";" .. at .. ";"
+  local base = CZ .. ";" .. group .. ";" .. at .. ";"
   local n = 1
   for _ = 1, 4 do
     local room = Sh.MAX_MSG - #base - 2 * #tostring(n) - 2 -- « i;n; » avec i ≤ n
@@ -621,7 +615,7 @@ local function request(sender, group, at, mine, dist, plain)
   end
   -- « z » : je lis le format compressé (sauf pour une version déjà reçue illisible, ou après trop de versions illisibles)
   local z = not plain and zFails < Sh.Z_FAILS and zReady() and not (zFailed[group] and zFailed[group][at])
-  if send("SHQ;" .. Sh.WIRE .. group .. ";" .. (mine or 0) .. ";" .. dist .. (z and ";z" or ""), "WHISPER", sender) then
+  if send(CQ .. ";" .. group .. ";" .. (mine or 0) .. ";" .. dist .. (z and ";z" or ""), "WHISPER", sender) then
     asked[group] = { at = at, t = t }
     waiting[sender] = t
     if not mine then askedEmpty[group] = { t = t } end
@@ -808,10 +802,9 @@ end
 
 local function onRequest(sender, msg, dist)
   if dist ~= "WHISPER" then return end
-  local token, theirs, chan, flag = msg:match("^SHQ;([^;]+);(%d+);?(%u*);?(%l*)")
-  local group = unwire(token)
+  local group, theirs, chan, flag = msg:match("^" .. CQ .. ";([^;]+);(%d+);?(%u*);?(%l*)")
   theirs = tonumber(theirs)
-  if not (group and theirs) then return end
+  if not theirs then return end
   local who, reason = shown(sender), nil
   if not enabled() then reason = "off"
   else
@@ -833,10 +826,9 @@ end
 
 local function onData(sender, msg, dist)
   if not CHANNELS[dist] then return end
-  local token, at, i, n, payload = msg:match("^SHD;([^;]+);(%d+);(%d+);(%d+);(.*)$")
-  local group = unwire(token)
+  local group, at, i, n, payload = msg:match("^" .. CD .. ";([^;]+);(%d+);(%d+);(%d+);(.*)$")
   at, i, n = tonumber(at), tonumber(i), tonumber(n)
-  if not (group and at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
+  if not (at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
   local t = now()
   -- Quelqu'un diffuse cette version (ou une plus récente) sur ce canal : ma diffusion programmée est annulée
   local p = pending[dist][group]
@@ -876,10 +868,9 @@ end
 -- ou texte qui n'est pas celui que le site a signé : l'ancien format est redemandé à l'expéditeur, une fois par version.
 local function onDataZ(sender, msg, dist)
   if not CHANNELS[dist] or not zReady() then return end
-  local token, at, i, n, payload = msg:match("^SHZ;([^;]+);(%d+);(%d+);(%d+);(.*)$")
-  local group = unwire(token)
+  local group, at, i, n, payload = msg:match("^" .. CZ .. ";([^;]+);(%d+);(%d+);(%d+);(.*)$")
   at, i, n = tonumber(at), tonumber(i), tonumber(n)
-  if not (group and at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
+  if not (at and i and n) or n < 1 or n > Sh.MAX_PARTS or i < 1 or i > n or at > wall() + Sh.FUTURE then return end
   if zFails >= Sh.Z_FAILS then return end -- format compressé coupé pour la session
   local t = now()
   -- Quelqu'un diffuse cette version en compressé : ma diffusion compressée est annulée (pas une diffusion en clair,
@@ -980,9 +971,9 @@ function Sh.OnMessage(sender, msg, dist)
   sweep(now())
   local code = msg:sub(1, 4)
   if code == "SHV;" then onAnnounce(sender, msg, dist)
-  elseif code == "SHQ;" then onRequest(sender, msg, dist)
-  elseif code == "SHD;" then onData(sender, msg, dist)
-  elseif code == "SHZ;" then onDataZ(sender, msg, dist)
+  elseif code == CQ .. ";" then onRequest(sender, msg, dist)
+  elseif code == CD .. ";" then onData(sender, msg, dist)
+  elseif code == CZ .. ";" then onDataZ(sender, msg, dist)
   elseif code == "SHW;" then onWant(sender, msg, dist) end
 end
 

@@ -300,10 +300,11 @@ ns.on("CHAT_MSG_ADDON", function(prefix, text, dist, sender)
   if type(text) ~= "string" then return end
   if BULK_SET[prefix] then -- morceau compressé du partage, d'un autre joueur : tel quel à Share.lua (octets quelconques)
     local who = short(sender)
-    if who ~= "" and who ~= short(me()) and text:sub(1, 4) == "SHZ;" then
-      -- Chaque instance (guilde, Journal) ne lit que ses propres groupes
-      if ns.Share and ns.Share.OnMessage then ns.Share.OnMessage(ns.str(sender), text, dist) end
-      if ns.ShareJ and ns.ShareJ.OnMessage then ns.ShareJ.OnMessage(ns.str(sender), text, dist) end
+    if who ~= "" and who ~= short(me()) then
+      -- SHZ : le bloc de la guilde ; SJZ : celui du Journal (code inconnu des versions publiées : elles le jettent ici)
+      local code = text:sub(1, 4)
+      local inst = (code == "SHZ;" and ns.Share) or (code == "SJZ;" and ns.ShareJ) or nil
+      if inst and inst.OnMessage then inst.OnMessage(ns.str(sender), text, dist) end
     end
     return
   end
@@ -450,12 +451,17 @@ function RA.SendBulk(msg, dist)
 end
 -- Message d'un autre joueur (pas l'écho des miens, renvoyés par la guilde et le raid) : le filtre se fait sur le prénom,
 -- Share.lua reçoit le nom brut (ou, sans lui, le prénom) pour chuchoter à ce nom
-for _, code in ipairs({ "SHV", "SHQ", "SHD", "SHW" }) do
+-- SHV et SHW vont aux deux instances (chacune garde sa sorte) ; SHQ et SHD au bloc de la guilde ; SJQ et SJD (1.12.0) à celui du
+-- Journal : une version publiée n'a pas de gestionnaire à ces codes, elle jette le message sans le lire
+local SHARE_CODES = { SHV = { "Share", "ShareJ" }, SHW = { "Share", "ShareJ" }, SHQ = { "Share" }, SHD = { "Share" }, SJQ = { "ShareJ" }, SJD = { "ShareJ" } }
+for code, targets in pairs(SHARE_CODES) do
   RA.On(code, function(sender, _, dist, msg, raw)
-    if not (ns.Share and ns.Share.OnMessage) or type(msg) ~= "string" or sender == "" or sender == short(me()) then return end
+    if type(msg) ~= "string" or sender == "" or sender == short(me()) then return end
     local from = (type(raw) == "string" and raw ~= "") and raw or sender
-    ns.Share.OnMessage(from, msg, dist)
-    if ns.ShareJ and ns.ShareJ.OnMessage then ns.ShareJ.OnMessage(from, msg, dist) end -- bloc du Journal : SHV, SHW de sorte FRJ, groupes « j:… »
+    for _, name in ipairs(targets) do
+      local inst = ns[name]
+      if inst and inst.OnMessage then inst.OnMessage(from, msg, dist) end
+    end
   end)
 end
 

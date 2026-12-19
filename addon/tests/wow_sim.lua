@@ -6761,7 +6761,7 @@ local function sharingJ()
   local LD = assert(LibStub("LibDeflate"), "LibDeflate chargée avec l'addon")
   local ME = "Tournicoti"
   local c = ns.charDB()
-  assert(Sj and Sj ~= Sh and Sj.WIRE == "j:" and Sh.WIRE == "", "ns.ShareJ : une seconde instance, à côté de ns.Share")
+  assert(Sj and Sj ~= Sh and Sj.CODES.q == "SJQ" and Sh.CODES.q == "SHQ", "ns.ShareJ : une seconde instance, à côté de ns.Share")
   local keep = { time = time, GetTime = GetTime, C_Timer = C_Timer, C_ChatInfo = C_ChatInfo, IsInGuild = IsInGuild, IsInRaid = IsInRaid,
     IsInGroup = IsInGroup, GetNumGroupMembers = GetNumGroupMembers, InCombatLockdown = InCombatLockdown, UnitAffectingCombat = UnitAffectingCombat,
     random = Sh.random, randomJ = Sj.random, groups = ForeverRosterDB.groups, lastLoad = ForeverRosterDB.lastLoad, noRecord = ForeverRosterDB.noRecord,
@@ -6806,14 +6806,26 @@ local function sharingJ()
   -- Canal simulé (comme la section 8 duodecies) : un joueur reçoit le message dans l'instance FRG et dans l'instance FRJ,
   -- chacune ne gardant que le sien ; une ancienne version n'a que l'ancien Share.lua et n'écoute pas les préfixes réservés
   local peers, mine = {}, {}
-  local function hear(cl, from, msg, dist)
-    cl.Sh.OnMessage(from .. "-Forever EU", msg, dist)
-    if cl.ShJ then cl.ShJ.OnMessage(from .. "-Forever EU", msg, dist) end
+  -- Une version publiée (1.7.3, 1.11.0) ne voit que ce que son Raid.lua lui remet : SHV, SHQ, SHD et SHW sur le préfixe
+  -- FRoster, SHZ sur les préfixes réservés (1.11.0 seulement) ; tout autre code est jeté sans rien lire
+  local function hear(cl, from, msg, dist, prefix)
+    local who, code = from .. "-Forever EU", msg:sub(1, 4)
+    if cl.release then
+      cl.offered[code] = (cl.offered[code] or 0) + 1 -- ce que le jeu lui livre (avant le tri de son Raid.lua)
+      if isBulk(prefix) then
+        if cl.release == "1.11.0" and code == "SHZ;" then cl.Sh.OnMessage(who, msg, dist) end
+      elseif code == "SHV;" or code == "SHQ;" or code == "SHD;" or code == "SHW;" then
+        cl.Sh.OnMessage(who, msg, dist)
+      end
+      return
+    end
+    cl.Sh.OnMessage(who, msg, dist)
+    if cl.ShJ then cl.ShJ.OnMessage(who, msg, dist) end
   end
   local function deliver(from, prefix, msg, dist, target)
     for _, cl in ipairs(peers) do
-      if cl.name ~= from and (prefix == "FRoster" or cl.new) and ((dist == "GUILD" and cl.guild) or (dist == "RAID" and cl.raid) or (dist == "WHISPER" and cl.name == firstName(target))) then
-        schedule(0.05, function() hear(cl, from, msg, dist) end)
+      if cl.name ~= from and (prefix == "FRoster" or cl.new or cl.release == "1.11.0") and ((dist == "GUILD" and cl.guild) or (dist == "RAID" and cl.raid) or (dist == "WHISPER" and cl.name == firstName(target))) then
+        schedule(0.05, function() hear(cl, from, msg, dist, prefix) end)
       end
     end
     if (dist == "GUILD" and S.guild) or (dist == "RAID" and S.raid) or (dist == "WHISPER" and firstName(target) == ME and from ~= ME) then
@@ -6836,10 +6848,13 @@ local function sharingJ()
   local function pack(text) return LD:EncodeForWoWAddonChannel((LD:CompressDeflate(text, { level = 5 }))) end
   local function peer(name, opts)
     opts = opts or {}
-    local cl = { name = name, new = opts.new or false, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {}, jgroups = {}, japplied = {},
-      sent = {}, jsent = {}, chars = opts.chars or { name } }
+    -- release : "1.7.3" ou "1.11.0" (le Share.lua publié, addon/tests/fixtures) ; sans lui, la version d'ici (1.12.0)
+    local cl = { name = name, new = opts.new or false, release = opts.release, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {},
+      jgroups = {}, japplied = {}, sent = {}, jsent = {}, jbulk = {}, offered = {}, chars = opts.chars or { name } }
+    local zcap = cl.new or cl.release == "1.11.0" -- lit et écrit le format compressé
     local cns = { L = ns.L, N = ns.N, Crypto = ns.Crypto, SITE_KEYS = ns.SITE_KEYS, Inflate = ns.Inflate }
-    assert(loadfile(cl.new and "addon/ForeverRoster/Share.lua" or "addon/tests/fixtures/Share-1.7.3.lua"))("ForeverRoster", cns)
+    local file = cl.release == "1.11.0" and "addon/tests/fixtures/Share-1.11.0.lua" or cl.new and "addon/ForeverRoster/Share.lua" or "addon/tests/fixtures/Share-1.7.3.lua"
+    assert(loadfile(file))("ForeverRoster", cns)
     cl.Sh = cns.Share
     cl.Sh.random = function() return opts.rand or 0.5 end
     local function member(list)
@@ -6858,9 +6873,9 @@ local function sharingJ()
       end,
       mine = member,
       notify = function() end,
-      pack = cl.new and pack or nil,
-      unpack = cl.new and function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.Sh.MAX_LEN)) or nil end or nil,
-      sendBulk = cl.new and function(msg, dist) deliver(name, "FRosterS1", msg, dist) end or nil,
+      pack = zcap and pack or nil,
+      unpack = zcap and function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.Sh.MAX_LEN)) or nil end or nil,
+      sendBulk = zcap and function(msg, dist) deliver(name, "FRosterS1", msg, dist) end or nil,
     })
     if cl.new then
       cl.ShJ = cns.ShareJ
@@ -6877,9 +6892,9 @@ local function sharingJ()
         end,
         mine = member,
         notify = function() end,
-        pack = pack,
-        unpack = function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.ShJ.MAX_LEN)) or nil end,
-        sendBulk = function(msg, dist) deliver(name, "FRosterS2", msg, dist) end,
+        pack = not opts.jplain and pack or nil, -- jplain : sans compression, il diffuse le Journal en clair (SJD)
+        unpack = not opts.jplain and function(data) local raw = LD:DecodeForWoWAddonChannel(data) return raw and (ns.Inflate(raw, cl.ShJ.MAX_LEN)) or nil end or nil,
+        sendBulk = not opts.jplain and function(msg, dist) cl.jbulk[#cl.jbulk + 1] = msg deliver(name, "FRosterS2", msg, dist) end or nil,
       })
     end
     peers[#peers + 1] = cl
@@ -6908,7 +6923,7 @@ local function sharingJ()
   local function journalBlock() return ForeverRosterDB.journal[G1] end
   local function reset() ForeverRosterDB.journal = {} ForeverRosterDB.groups = {} advance(Sh.QUIET + Sh.TIMEOUT) Sh.Reset() Sj.Reset() end
 
-  -- 1. Gorrak détient le Journal, annonce sur le raid : je le demande (chuchoté, groupe « j:… »), je le reçois, la signature
+  -- 1. Gorrak détient le Journal, annonce sur le raid : je le demande (chuchoté, SJQ), je le reçois, la signature
   -- est vérifiée, J.Data() se remplit ; rien du bloc de la guilde ne bouge
   S.guild, S.raid = false, true
   local gorrak = peer("Gorrak", { new = true, raid = true, guild = false })
@@ -6916,7 +6931,7 @@ local function sharingJ()
   assert(gorrak.ShJ.Announce("RAID") == 1 and gorrak.Sh.Announce("RAID") == 0, "Gorrak annonce son Journal, et rien pour la guilde")
   advance(40)
   assert(count(gorrak.jsent, "^SHV;FRJ;" .. esc(G1) .. ";" .. AT .. ";") == 1, "annonce SHV de sorte FRJ")
-  assert(count(mine, "^SHQ;j:" .. esc(G1) .. ";0;RAID;z$") == 1 and count(mine, "^SHQ;" .. esc(G1)) == 0, "ma demande : groupe « j:… », un seul, aucune pour le bloc de la guilde")
+  assert(count(mine, "^SJQ;" .. esc(G1) .. ";0;RAID;z$") == 1 and count(mine, "^SHQ;" .. esc(G1)) == 0, "ma demande : code SJQ, un seul, aucune pour le bloc de la guilde")
   local blk = journalBlock()
   assert(blk and blk.at == AT and blk.text == jinfo.shared, "le bloc signé est rangé, avec son texte signé")
   assert(blk.origin and blk.origin.how == "partage" and blk.origin.from == "Gorrak", "origine : reçu par le partage, de Gorrak")
@@ -6948,21 +6963,21 @@ local function sharingJ()
   assert(gorrak.ShJ.Announce("RAID") == 1, "Gorrak annonce de nouveau")
   advance(40)
   assert(#vex.japplied == 0 and vex.jgroups[G1] == nil, "Vex n'est dans aucun M : refusé")
-  assert(count(vex.jsent, "^SHQ;j:" .. esc(G1) .. ";0;RAID") == 1, "(Vex avait demandé, sans savoir : il n'a pas encore le bloc)")
+  assert(count(vex.jsent, "^SJQ;" .. esc(G1) .. ";0;RAID") == 1, "(Vex avait demandé, sans savoir : il n'a pas encore le bloc)")
   assert(journalBlock() and journalBlock().at == AT, "moi, membre : reçu")
 
   -- 4. Une ancienne version (1.7.3) entend les messages du Journal : rien appliqué ; elle échange le bloc de la guilde
   -- avec un joueur récent qui détient les deux blocs (même identifiant de groupe) ; les deux se demandent l'un après l'autre
   reset()
   S.guild, S.raid = true, false
-  local oldie = peer("Oldie", { chars = { "Oldie", "Tournicoti" } })
+  local oldie = peer("Oldie", { release = "1.7.3", chars = { "Oldie", "Tournicoti" } })
   local nova = peer("Nova", { new = true })
   nova.groups[G1] = { at = ginfo.at, text = ginfo.shared }
   nova.jgroups[G1] = { at = AT, text = jinfo.shared }
   m1 = #mine
   assert(nova.Sh.Announce("GUILD") == 1 and nova.ShJ.Announce("GUILD") == 1, "Nova annonce les deux blocs")
   advance(120)
-  assert(#oldie.japplied == 0 and #oldie.sent >= 1 and count(oldie.sent, "^SHQ;j:") == 0, "l'ancienne version ne demande rien du Journal")
+  assert(#oldie.japplied == 0 and #oldie.sent >= 1 and count(oldie.sent, "^SJQ;") == 0, "l'ancienne version ne demande rien du Journal")
   assert(#oldie.applied == 1 and oldie.applied[1].group == G1 and oldie.applied[1].text == ginfo.shared and oldie.applied[1].from == "Nova-Forever EU", "…et échange le bloc de la guilde")
   assert(ForeverRosterDB.groups[G1] and ForeverRosterDB.groups[G1].at == ginfo.at, "moi : le bloc de la guilde reçu")
   assert(journalBlock() and journalBlock().at == AT and journalBlock().origin.from == "Nova", "moi : le Journal aussi, de Nova")
@@ -6970,13 +6985,60 @@ local function sharingJ()
   for i = m1 + 1, #mine do
     local m = mine[i]
     if m.msg:find("^SHQ;" .. esc(G1)) then tG = tG or m.t end
-    if m.msg:find("^SHQ;j:" .. esc(G1)) then tJ = tJ or m.t end
+    if m.msg:find("^SJQ;" .. esc(G1)) then tJ = tJ or m.t end
   end
   for _, e in ipairs(Sh.Journal()) do if e.text:find("^Données de .* appliquées") then tApplied = e.t end end
   assert(tG and tJ and tApplied and tJ > tG and tJ >= tApplied, ("le Journal est demandé après le bloc de la guilde : %s, %s, %s"):format(tostring(tG), tostring(tJ), tostring(tApplied)))
-  assert(count(mine, "^SHQ;j:" .. esc(G1), m1 + 1) == 1 and count(mine, "^SHQ;" .. esc(G1), m1 + 1) == 1, "une demande de chaque")
+  assert(count(mine, "^SJQ;" .. esc(G1), m1 + 1) == 1 and count(mine, "^SHQ;" .. esc(G1), m1 + 1) == 1, "une demande de chaque")
   -- Un message du Journal ne touche pas l'instance de la guilde, et inversement
   assert(#nova.japplied == 0 and #nova.applied == 0, "Nova n'a rien reçu de plus")
+
+  -- 5. Un joueur en 1.11.0 (le Share.lua publié, avec ses préfixes réservés et son format compressé) entend annoncer et
+  -- diffuser le Journal : il n'envoie rien, ne garde rien en mémoire, ne note rien et ne compte aucun échec de décompression ;
+  -- l'expéditeur ne diffuse le Journal qu'une fois, compressé. Le bloc de la guilde, lui, passe toujours dans les deux sens
+  reset()
+  local FRG2 = (slurp("addon/tests/sample.frg") .. "\n"):match("FRG;.-\nEND;%d+.-\n(FRG;.-\nEND;%d+)")
+  local g2info = Sh.Parse(FRG2, "FRG")
+  assert(g2info and g2info.group ~= G1 and Sh.Verify(FRG2, "FRG"), "sample.frg : second groupe")
+  local rel = peer("Rel", { release = "1.11.0", chars = { "Thalwen", "Brindille" } })
+  local sela = peer("Sela", { new = true, chars = { "Tournicoti", "Brindille" } })
+  sela.jgroups[G1] = { at = AT, text = jinfo.shared }
+  m1 = #mine
+  assert(sela.ShJ.Announce("GUILD") == 1, "Sela annonce le Journal sur la guilde")
+  advance(120)
+  assert(journalBlock() and journalBlock().at == AT and journalBlock().origin.from == "Sela", "moi : le Journal reçu de Sela")
+  local st = rel.Sh.State()
+  assert(#rel.sent == 0, "1.11.0 : rien envoyé (ni chuchotement ni demande) : " .. #rel.sent .. " " .. tostring(rel.sent[1] and rel.sent[1].msg))
+  assert(next(st.rx) == nil and next(st.asked) == nil and next(st.askedEmpty) == nil, "1.11.0 : rien en cours de réception, aucune demande")
+  assert(st.zFails == 0 and #rel.Sh.Journal() == 0 and #rel.applied == 0, "1.11.0 : aucun échec de décompression, rien noté dans son journal du partage, rien appliqué")
+  assert(count(sela.jsent, "^S[HJ]D;") == 0 and #sela.jbulk > 0, "Sela diffuse le Journal compressé seulement")
+  local firsts = 0
+  for _, m in ipairs(sela.jbulk) do if m:find("^S[HJ]Z;[^;]+;" .. AT .. ";1;") then firsts = firsts + 1 end end
+  assert(firsts == 1, "…une seule fois : " .. firsts)
+  -- Le bloc de la guilde entre la 1.11.0 et la nouvelle version, dans les deux sens
+  sela.groups[G1] = { at = ginfo.at, text = ginfo.shared }
+  rel.groups[g2info.group] = { at = g2info.at, text = g2info.shared }
+  advance(Sh.QUIET + 5)
+  assert(sela.Sh.Announce("GUILD") == 1 and rel.Sh.Announce("GUILD") == 1, "Sela et Rel annoncent leur bloc de la guilde")
+  advance(120)
+  assert(#rel.applied == 1 and rel.applied[1].group == G1 and rel.applied[1].text == ginfo.shared and rel.applied[1].from == "Sela-Forever EU", "1.11.0 : reçoit le bloc de la guilde de la nouvelle version")
+  assert(#sela.applied == 1 and sela.applied[1].group == g2info.group and sela.applied[1].text == g2info.shared and sela.applied[1].from == "Rel-Forever EU", "la nouvelle version reçoit celui de la 1.11.0")
+  assert(rel.Sh.State().zFails == 0 and #sela.japplied == 0 and #rel.jgroups == 0, "…sans que le Journal s'en mêle")
+
+  -- 6. Le Journal diffusé en clair (SJD) devant les anciennes versions : la 1.7.3 et la 1.11.0 le reçoivent du jeu, leur
+  -- Raid.lua le jette ; elles n'envoient rien, ne gardent rien et ne notent rien
+  reset()
+  local brut = peer("Brut", { new = true, jplain = true })
+  local neuf = peer("Neuf", { new = true, chars = { "Thalwen" } })
+  brut.jgroups[G1] = { at = AT, text = jinfo.shared }
+  local sent0, log0 = { oldie = #oldie.sent, rel = #rel.sent }, { oldie = #oldie.Sh.Journal(), rel = #rel.Sh.Journal() }
+  assert(brut.ShJ.Announce("GUILD") == 1, "Brut annonce le Journal")
+  advance(120)
+  assert(neuf.jgroups[G1] and neuf.jgroups[G1].at == AT and count(brut.jsent, "^SJD;") > 3, "Neuf reçoit le Journal en clair (SJD)")
+  assert((oldie.offered["SJD;"] or 0) > 3 and (rel.offered["SJD;"] or 0) > 3, "les deux anciennes versions reçoivent les morceaux en clair")
+  assert(#oldie.sent == sent0.oldie and #rel.sent == sent0.rel, "…et n'envoient rien")
+  assert(#oldie.Sh.Journal() == log0.oldie and #rel.Sh.Journal() == log0.rel and next(oldie.Sh.State().rx) == nil and next(rel.Sh.State().rx) == nil, "…ne notent ni ne gardent rien")
+  assert(rel.Sh.State().zFails == 0 and oldie.Sh.State().zFails == nil or oldie.Sh.State().zFails == 0, "…aucun échec de décompression")
 
   assert(errors() == errorsBefore, "aucune erreur Lua pendant le partage du Journal")
   advance(Sh.TIMEOUT * 2)
