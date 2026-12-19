@@ -42,7 +42,6 @@ describe("catalogue du Journal", () => {
 
 describe("tactiques", () => {
   it("chaque tactique de base respecte les plafonds, a ses deux langues, une référence https et une date", () => {
-    expect(Object.keys(BASE_TACTICS)).toEqual(["ony:onyxia"]);
     for (const [key, t] of Object.entries(BASE_TACTICS)) {
       expect(journalBosses(key.split(":")[0]!).some(b => b.key === key)).toBe(true);
       expect(t.ref).toMatch(/^https:\/\//);
@@ -64,6 +63,13 @@ describe("tactiques", () => {
       }
       expect(t.fr.phases.length).toBe(t.en.phases.length);
     }
+  });
+
+  it("au moins 18 des 22 boss ont une tactique", () => {
+    const keys = JOURNAL_RAIDS.flatMap(r => journalBosses(r).map(b => b.key));
+    expect(keys).toHaveLength(22);
+    expect(keys.filter(k => BASE_TACTICS[k]).length).toBeGreaterThanOrEqual(18);
+    expect(Object.keys(BASE_TACTICS).every(k => keys.includes(k))).toBe(true);
   });
 
   it("mergeTactic : un bloc retouché remplace le bloc de base, les autres restent", () => {
