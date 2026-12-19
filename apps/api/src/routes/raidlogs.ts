@@ -210,7 +210,8 @@ export async function raidLogRoutes(app: FastifyInstance) {
         const span = { start: Math.floor(l.startedAt.getTime() / 1000), end: Math.floor(l.endedAt.getTime() / 1000) };
         return attendanceStatus(a, span, l.scheduledAt ? Math.floor(l.scheduledAt.getTime() / 1000) : null, signupOf.get(`${l.raidId}:${c.id}`) ?? null);
       });
-      const got = effective.flatMap(l => l.loot.filter(x => (x.characterId ? x.characterId === c.id : sameLogName(game, x.name, c))).map(x => ({ ...x, raidName: l.name }))).sort((a, b) => b.at - a.at);
+      // Objets relevés (et dernier objet) : pas ceux que le maître du butin garde encore (en attente, à remettre, gardé)
+      const got = effective.flatMap(l => l.loot.filter(x => !x.state && (x.characterId ? x.characterId === c.id : sameLogName(game, x.name, c))).map(x => ({ ...x, raidName: l.name }))).sort((a, b) => b.at - a.at);
       const last = got[0];
       const kept = countOf.get(c.id);
       return {

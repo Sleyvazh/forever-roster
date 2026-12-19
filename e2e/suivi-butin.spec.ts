@@ -102,8 +102,11 @@ test("bilan : objet à remettre, puis receveur changé par un officier", async (
     const opts = dialog.locator(".gd-opt");
     await expect(opts.first()).toContainText("Pikou");
     await expect(opts.first()).toContainText("prévu par le maître du butin · prend l'attribution : jet MS 87");
-    await expect(opts.nth(1)).toContainText("Vex");
+    // Objet gardé : le maître du butin qui le garde reste dans la liste (il peut l'avoir gardé comme vrai butin)
+    await expect(opts.nth(1)).toContainText("Thalion");
     await expect(opts.nth(1)).toContainText("présent au raid · compte avec « maître du butin », sans catégorie");
+    await expect(opts.nth(2)).toContainText("Vex");
+    await expect(opts.nth(2)).toContainText("présent au raid · compte avec « maître du butin », sans catégorie");
     await expect(dialog.getByLabel("Ysalis")).toHaveCount(0); // pas au raid : seulement par la recherche
     await dialog.getByRole("searchbox").fill("ysa");
     await expect(opts.filter({ hasText: "Ysalis" })).toContainText("pas au raid");

@@ -151,11 +151,12 @@ function ReceiverDialog({ groupId, raidId, loot: l, characters, onDone, onClose 
   const held = !!l.held;
   const planned = l.held === "hand" && l.want ? gameName(l.want).toLocaleLowerCase() : "";
   const needle = q.trim().toLocaleLowerCase();
-  // Pas le receveur d'aujourd'hui ; sans recherche, les persos du raid (et le gagnant prévu) seulement
+  // Pas le receveur d'aujourd'hui, sauf sur un objet gardé : le maître du butin qui le garde peut l'avoir gardé comme vrai
+  // butin (compté pour lui avec « maître du butin ») ; sans recherche, les persos du raid (et le gagnant prévu) seulement
   const list = useMemo(() => characters
     .map(c => ({ ...c, planned: !!planned && gameName(c.name).toLocaleLowerCase() === planned }))
-    .filter(c => c.id !== l.characterId && (needle ? c.name.toLocaleLowerCase().includes(needle) : c.inRaid || c.planned))
-    .sort((a, b) => Number(b.planned) - Number(a.planned) || Number(b.inRaid) - Number(a.inRaid) || a.name.localeCompare(b.name)), [characters, l.characterId, needle, planned]);
+    .filter(c => (held || c.id !== l.characterId) && (needle ? c.name.toLocaleLowerCase().includes(needle) : c.inRaid || c.planned))
+    .sort((a, b) => Number(b.planned) - Number(a.planned) || Number(b.inRaid) - Number(a.inRaid) || a.name.localeCompare(b.name)), [characters, held, l.characterId, needle, planned]);
   const sub = (c: (typeof list)[number]) => c.planned
     ? `${t("prévu par le maître du butin")}${methodText(l) ? ` · ${t("prend l'attribution : {text}", { text: wantText(l) })}` : ""}`
     : [c.inRaid ? t("présent au raid") : t("pas au raid"), held ? t("compte avec « maître du butin », sans catégorie") : ""].filter(Boolean).join(" · ");

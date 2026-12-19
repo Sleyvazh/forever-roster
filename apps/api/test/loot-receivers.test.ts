@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { lootExclusions, lootReceivers } from "../src/db/schema";
+import { lootSettings } from "@forever/game-data";
+import { eq, inArray } from "drizzle-orm";
+import { characters, lootExclusions, lootReceivers, raids, softReserves } from "../src/db/schema";
+import { srBonuses } from "../src/lib/loot";
 import { findDrop, matchDrops } from "../src/lib/loot-receivers";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -231,6 +233,40 @@ describe("changement de receveur (suivi du butin)", () => {
     const log = await t.view();
     expect(log.loot.map((l: { name: string }) => l.name).sort()).toEqual(["Pikou", "Vex"]);
     expect(log.loot.every((l: { held: string | null }) => l.held === null)).toBe(true);
+  });
+
+  it("Présence & butin : un objet gardé par le ML n'est ni dans ses objets relevés ni son dernier objet", async () => {
+    const t = await guild(at => [
+      { itemId: 16834, name: "Thalion", at, boss: "Lucifron", method: "council", response: "bis" },
+      { itemId: 16833, name: "Thalion", at: at + 10, boss: "Lucifron", method: "ml", state: "wait" },
+      { itemId: 16835, name: "Thalion", at: at + 20, boss: "Lucifron", method: "sr", state: "hand", want: "Pikou" }]);
+    const att = (await t.p2.c.get(`/api/groups/${t.g.id}/attendance`)).json();
+    const thalion = att.characters.find((c: { name: string }) => c.name === "Thalion");
+    expect(thalion).toMatchObject({ loot: 1, counted: 1, lastItem: { id: 16834 } });
+  });
+
+  it("historique SR+ : le receveur changé par un officier compte, un objet gardé par le ML non", async () => {
+    const t = await guild(at => [
+      { itemId: 16833, name: "Thalion", at, boss: "Lucifron", method: "ml", state: "wait" },
+      { itemId: 16834, name: "Thalion", at: at + 1, boss: "Lucifron", method: "ml" },
+      { itemId: 16835, name: "Pikou", at: at + 2, boss: "Lucifron", method: "sr" }]);
+    const db = env.app.ctx.db;
+    await db.update(raids).set({ lootMode: "softres" }).where(eq(raids.id, t.raid.id));
+    const owner = new Map((await db.select({ id: characters.id, userId: characters.userId }).from(characters)
+      .where(inArray(characters.id, [t.thalion.id, t.vex.id, t.pikou.id]))).map(c => [c.id, c.userId]));
+    const reserves = [
+      { characterId: t.thalion.id, name: "Thalion", itemId: 16833 },
+      { characterId: t.vex.id, name: "Vex", itemId: 16834 },
+      { characterId: t.pikou.id, name: "Pikou", itemId: 16835 }];
+    await db.insert(softReserves).values(reserves.map(r => ({ raidId: t.raid.id, characterId: r.characterId, userId: owner.get(r.characterId)!, itemId: r.itemId })));
+    // Le casque gardé par Thalion est remis à Vex, le collier noté pour Pikou est changé pour Vex
+    expect((await t.change({ itemId: 16834, at: t.at + 1, name: "Thalion", characterId: t.vex.id })).statusCode).toBe(200);
+    expect((await t.change({ itemId: 16835, at: t.at + 2, name: "Pikou", characterId: t.vex.id })).statusCode).toBe(200);
+    const next = { id: t.raid.id, groupId: t.g.id, name: "Molten Core", scheduledAt: new Date(Date.now() + 86400e3) };
+    const bonus = await srBonuses(db, next, reserves, lootSettings({ srPlus: true, srPlusStep: 10 }));
+    expect(bonus.get(`${t.thalion.id}:16833`)).toBe(10); // en attente chez le ML : pas reçu
+    expect(bonus.get(`${t.vex.id}:16834`)).toBe(0); // reçu par Vex (changement de receveur)
+    expect(bonus.get(`${t.pikou.id}:16835`)).toBe(10); // plus à Pikou
   });
 
   it("matchDrops : un à un, heure exacte d'abord", () => {
