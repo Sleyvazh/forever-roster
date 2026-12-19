@@ -1,14 +1,14 @@
-import { gameName, instanceOf, JOURNAL_RAIDS, journalBosses, PLAN_ROLE_LETTER, TACTIC_BLOCKS, type JournalExport, type RaidPrep, type TacticBlock } from "@forever/game-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { gameName, instanceOf, JOURNAL_RAIDS, journalBosses, matchJournalBoss, PLAN_ROLE_LETTER, TACTIC_BLOCKS, type JournalExport, type RaidPrep, type TacticBlock } from "@forever/game-data";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { raids, tacticEdits } from "../db/schema";
+import { raidLogs, raids, tacticEdits } from "../db/schema";
 import { HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "./heals";
 import { groupNames } from "./prep";
 
 /**
  * Données du Journal de raid d'une guilde pour l'addon (bloc FRJ, addon 1.12.0) : plans de salle des raids de la soirée
- * et retouches de la tactique des boss des raids à venir du Journal. Chances et places des boss : tâches suivantes
- * (tableaux vides ici).
+ * et retouches de la tactique des boss des raids à venir du Journal, chances de butin vues par les guildes du site.
+ * Places des boss : tâche suivante (tableau vide ici).
  */
 
 /** Raid lu par l'export du FRG (les raids à venir que le bloc FRG liste déjà). */
@@ -38,7 +38,7 @@ export async function journalExportData(db: Db, groupId: string, raidRows: Journ
   const edits = rows.filter(r => order(r.block) >= 0)
     .sort((a, b) => keys.indexOf(a.boss) - keys.indexOf(b.boss) || order(a.block) - order(b.block))
     .map(r => ({ boss: r.boss, block: r.block as TacticBlock, version: r.version, lines: r.lines }));
-  return { ...empty, plans, edits };
+  return { ...empty, plans, edits, chances: await journalChances(db, now) };
 }
 
 /**
@@ -65,4 +65,48 @@ async function exportPlans(db: Db, groupId: string, raidRows: JournalRaidRow[], 
       })) }));
     return bosses.length ? [{ raidId: r.id, at: Math.floor(r.scheduledAt!.getTime() / 1000), bosses }] : [];
   });
+}
+
+/** Durée de garde en mémoire des chances de butin : une heure. */
+const CHANCES_TTL_MS = 3_600_000;
+let chancesCache: { at: number; data: JournalExport["chances"] } | null = null;
+
+/** Vide la mémoire des chances (tests). */
+export function resetJournalChances(): void { chancesCache = null; }
+
+/**
+ * Chances de butin vues par toutes les guildes du site : par boss du Journal, nombre de kills et, par objet, nombre de
+ * kills où il est tombé. Un bilan compte au plus un kill par boss ; un objet compte une fois par bilan et boss (objets
+ * distincts du butin rangé sous ce boss), seulement s'il est dans la table de butin du boss. Bilans sans kill, boss et
+ * instances inconnus : ignorés. Rien n'identifie une guilde, une soirée ou un joueur. Gardé une heure en mémoire
+ * (`now` sert à l'expiration). Ordre : raids du Journal, boss du catalogue, objets par numéro.
+ */
+export async function journalChances(db: Db, now: Date): Promise<JournalExport["chances"]> {
+  if (chancesCache && now.getTime() - chancesCache.at >= 0 && now.getTime() - chancesCache.at < CHANCES_TTL_MS) return chancesCache.data;
+  const rows = await db.select({ kills: raidLogs.kills, loot: raidLogs.loot, name: raids.name, prep: raids.prep })
+    .from(raidLogs).innerJoin(raids, eq(raids.id, raidLogs.raidId))
+    .where(sql`jsonb_array_length(${raidLogs.kills}) > 0`);
+  const counts = new Map<string, { kills: number; items: Map<number, number> }>();
+  for (const r of rows) {
+    const raidKey = journalRaidOf(r);
+    if (!raidKey) continue;
+    const killed = new Set(r.kills.flatMap(k => { const b = matchJournalBoss(raidKey, k.boss); return b ? [b] : []; }));
+    const dropped = new Map<string, Set<number>>();
+    for (const l of r.loot) {
+      const b = matchJournalBoss(raidKey, l.boss);
+      if (b) (dropped.get(b) ?? dropped.set(b, new Set()).get(b)!).add(l.itemId);
+    }
+    for (const b of killed) {
+      const c = counts.get(b) ?? counts.set(b, { kills: 0, items: new Map() }).get(b)!;
+      c.kills++;
+      const table = journalBosses(raidKey).find(x => x.key === b)?.loot ?? [];
+      for (const id of dropped.get(b) ?? []) if (table.includes(id)) c.items.set(id, (c.items.get(id) ?? 0) + 1);
+    }
+  }
+  const data = JOURNAL_RAIDS.flatMap(raidKey => journalBosses(raidKey).flatMap(b => {
+    const c = counts.get(b.key);
+    return c ? [{ boss: b.key, kills: c.kills, items: Object.fromEntries([...c.items].sort((x, y) => x[0] - y[0])) as Record<number, number> }] : [];
+  }));
+  chancesCache = { at: now.getTime(), data };
+  return data;
 }
