@@ -7538,6 +7538,26 @@ local function journalReview()
   site()
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F9. Classe illisible (valeur secrète rendue par GetRaidRosterInfo) : couleur neutre, rien de secret gardé ni affiché
+  ------------------------------------------------------------------------------------------------------------------
+  local secretFile = newproxy(true)
+  local smt = getmetatable(secretFile)
+  local function boom() error("attempt to index a secret string value (classe)", 2) end
+  smt.__index, smt.__newindex, smt.__concat, smt.__len, smt.__call = boom, boom, boom, boom, boom
+  local keepSecret = issecretvalue
+  issecretvalue = function(v) return v == secretFile end
+  local keepRoster = GetRaidRosterInfo
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, r[1] == "Gorrak" and secretFile or r[4] end end
+  eq(JU.Kit.classOf("Gorrak"), nil, "F9 : classe secrète : pas de classe (couleur neutre)")
+  eq(JU.Kit.classOf("Vex"), "ROGUE", "F9 : classe lisible : gardée")
+  roster[1][2] = 0
+  pm = plan()
+  eq(pm.positions[1].players[1].class, nil, "F9 : volet Plan : Gorrak sans couleur de classe")
+  check(JP.Row(1) and JP.Row(1).plain:GetText() == "Gorrak", "F9 : volet Plan : « Gorrak » écrit en couleur neutre")
+  GetRaidRosterInfo = keepRoster
+  issecretvalue = keepSecret
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil

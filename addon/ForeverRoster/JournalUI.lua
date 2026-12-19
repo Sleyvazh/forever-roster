@@ -300,12 +300,15 @@ local function resetRow(r)
   r.item:SetPoint("LEFT", 0, 0)
 end
 
--- Couleur de classe d'un joueur du raid (rien de connu : texte clair)
+-- Couleur de classe d'un joueur du raid (rien de connu, ou classe illisible : texte clair)
 local function classOf(name)
   local short = ns.Group.First(name)
   for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
     local n, _, _, _, _, file = GetRaidRosterInfo(i)
-    if n and not ns.secret(n) and ns.Group.First(n) == short then return file end
+    if n and not ns.secret(n) and ns.Group.First(n) == short then
+      if ns.secret(file) or type(file) ~= "string" then return nil end
+      return file
+    end
   end
   if UnitClass then
     local ok, _, file = pcall(UnitClass, name)
