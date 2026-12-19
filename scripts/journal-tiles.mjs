@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Journal de raid : relevé des tuiles de la carte d'un raid et assemblage en feuille.
 //   node scripts/journal-tiles.mjs <clé du raid> [--listfile <dossier cloné ou world-minimaps.csv>] [--groupes groupes.json]
-//                                  [--taille 256] [--dossier <dossier du jeu>] [--sortie <dossier>] [--apercu]
+//                                  [--taille 256] [--dossier <dossier du jeu>] [--sortie <dossier>] [--apercu] [--verifier-sortie]
+//   --verifier-sortie : dit seulement si --sortie serait acceptée avec --apercu (code 0) ou refusée (code 1), sans rien écrire
+//   ni ouvrir de connexion.
 //   --apercu : seul réglage qui ouvre une connexion (téléchargement des tuiles sur wago.tools, puis aperçu). Sans lui,
 //   le script ne touche jamais au réseau et n'écrit que le JSON. --sortie : dossier d'écriture ; par défaut un dossier neuf
 //   sous le dossier temporaire du système (affiché à la fin). Avec --apercu, une sortie dans le dépôt est refusée (les
@@ -9,7 +11,7 @@
 //
 // ÉTAT : la lecture de la liste des fichiers et l'assemblage ont été lancés (Onyxia : 26 tuiles .blp dans 18 groupes ;
 // les 26 autres des 52 fichiers de la liste sont des `.blp.meta`). La partie jeu (`partieJeu()`, option --apercu) a été
-// essayée UNE fois depuis l'environnement de Claude, dont le réseau refuse wago.tools : aucune réponse, donc elle n'a
+// essayée UNE fois depuis l'environnement de Claude : son réseau a refusé wago.tools, rien n'a été reçu, donc elle n'a
 // JAMAIS abouti. L'adresse de téléchargement (`/api/casc/<n>`) et le format des fichiers reçus (lisibles par un
 // navigateur ?) sont des suppositions NON VÉRIFIÉES. Le lecteur du fichier racine (WMO) qui donnerait la place de chaque
 // groupe n'est PAS écrit (disposition binaire inconnue, rien n'est inventé) : on donne les origines à la main avec
@@ -63,18 +65,22 @@ function lireListe(source, dossier) {
   return out;
 }
 
-/** Vrai si `cible` est le dépôt ou dedans (liens résolus pour la partie qui existe déjà). */
-function dansLeDepot(cible) {
+/** Chemin de sortie résolu UNE fois : absolu, `..` réduits, puis chemin réel (liens suivis) du plus long préfixe existant. */
+function resoudreSortie(cible) {
   let p = path.resolve(cible);
   const reste = [];
   while (!existsSync(p) && path.dirname(p) !== p) { reste.unshift(path.basename(p)); p = path.dirname(p); }
-  const reel = path.join(realpathSync(p), ...reste);
+  return path.join(realpathSync(p), ...reste);
+}
+
+/** Vrai si `reel` (sortie de resoudreSortie) est le dépôt ou dedans. Un dossier `..cache` du dépôt est bien dedans. */
+function dansLeDepot(reel) {
   const rel = path.relative(realpathSync(root), reel);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || !(rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel));
 }
 
 /**
- * PARTIE JAMAIS ABOUTIE (une seule tentative, refusée : wago.tools est bloqué depuis la session de Claude) : télécharge les tuiles de la feuille et écrit un
+ * PARTIE JAMAIS ABOUTIE (une seule tentative, refusée par le réseau de l'environnement de Claude : rien reçu) : télécharge les tuiles de la feuille et écrit un
  * aperçu HTML (tuiles posées en absolu). Adresse `https://wago.tools/api/casc/<numéro>` et format lisible par un
  * navigateur : NON VÉRIFIÉS ; si les fichiers restent en .blp, il faut les convertir avant d'ouvrir l'aperçu.
  */
@@ -101,7 +107,7 @@ async function partieJeu(raid, feuille, index, sortie) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { listfile: { type: "string" }, groupes: { type: "string" }, taille: { type: "string", default: "256" }, dossier: { type: "string" }, sortie: { type: "string" }, apercu: { type: "boolean", default: false } },
+    options: { listfile: { type: "string" }, groupes: { type: "string" }, taille: { type: "string", default: "256" }, dossier: { type: "string" }, sortie: { type: "string" }, apercu: { type: "boolean", default: false }, "verifier-sortie": { type: "boolean", default: false } },
   });
   const raid = positionals[0];
   if (!raid) fin("Usage : node scripts/journal-tiles.mjs <clé du raid : bd, hyjal ou ony> [--listfile …] [--groupes groupes.json] [--apercu]");
@@ -112,8 +118,16 @@ async function main() {
   const taille = Number(values.taille);
   if (!Number.isInteger(taille) || taille <= 0) fin("--taille : un entier positif (pixels d'une tuile).");
 
-  if (values.apercu && values.sortie && dansLeDepot(values.sortie)) {
-    fin(`--apercu télécharge des fichiers du jeu : refusé dans le dépôt (${values.sortie}). Choisissez un dossier hors du dépôt, ou omettez --sortie (dossier temporaire).`);
+  // Sortie résolue une seule fois : le dossier vérifié est celui où l'on écrit
+  const sortieDemandee = values.sortie === undefined ? undefined : resoudreSortie(values.sortie);
+  if (values["verifier-sortie"]) {
+    if (sortieDemandee === undefined) fin("--verifier-sortie demande --sortie.");
+    if (dansLeDepot(sortieDemandee)) fin(`Refusée avec --apercu : ${sortieDemandee} est dans le dépôt.`);
+    console.log(`Acceptée avec --apercu : ${sortieDemandee} est hors du dépôt.`);
+    process.exit(0);
+  }
+  if (values.apercu && sortieDemandee !== undefined && dansLeDepot(sortieDemandee)) {
+    fin(`--apercu télécharge des fichiers du jeu : refusé dans le dépôt (${sortieDemandee}). Choisissez un dossier hors du dépôt, ou omettez --sortie (dossier temporaire).`);
   }
   const { parseTileName, assembleSheets } = await chargerCarte();
   const tuiles = [];
@@ -132,7 +146,7 @@ async function main() {
   }
   const origines = JSON.parse(readFileSync(values.groupes, "utf8"));
   const feuilles = assembleSheets(tuiles, origines, taille, "Carte");
-  const sortie = values.sortie ?? mkdtempSync(path.join(tmpdir(), `journal-tiles-${raid}-`));
+  const sortie = sortieDemandee ?? mkdtempSync(path.join(tmpdir(), `journal-tiles-${raid}-`));
   mkdirSync(sortie, { recursive: true });
   const json = path.join(sortie, `journal-${raid}.json`);
   writeFileSync(json, JSON.stringify({ sheets: feuilles }, null, 2) + "\n");
