@@ -7,7 +7,7 @@ import type { Db } from "../db/client";
 import { characters, groupCharacters, lootCorrections, lootExclusions, raidLogs, raids, raidSignups, users, type RaidLogLoot } from "../db/schema";
 import { groupLootSettings } from "./loot";
 import { groupGame, nameIndex } from "./log-names";
-import { effectiveLoot, findDrop, raidReceivers, type EffectiveLoot } from "./loot-receivers";
+import { effectiveLoot, matchDrops, raidReceivers, type EffectiveLoot } from "./loot-receivers";
 import { type Lang } from "./i18n";
 
 /**
@@ -138,10 +138,10 @@ export async function raidExclusions(db: Db, logs: { raidId: string; loot: RaidL
   const out: Exclusions = new Set();
   if (!logs.length) return out;
   const lootOf = new Map(logs.map(l => [l.raidId, l.loot]));
-  for (const e of await db.select().from(lootExclusions).where(inArray(lootExclusions.raidId, logs.map(l => l.raidId)))) {
-    const loot = lootOf.get(e.raidId) ?? [];
-    const i = findDrop(loot, e.itemId, e.at, e.recipient);
-    if (i >= 0) out.add(dropKey(e.raidId, loot[i]!));
+  const rows = await db.select().from(lootExclusions).where(inArray(lootExclusions.raidId, logs.map(l => l.raidId)));
+  for (const raidId of new Set(rows.map(e => e.raidId))) {
+    const mine = rows.filter(e => e.raidId === raidId), loot = lootOf.get(raidId) ?? [];
+    matchDrops(loot, mine.map(e => ({ itemId: e.itemId, at: e.at, name: e.recipient }))).forEach(i => { if (i >= 0) out.add(dropKey(raidId, loot[i]!)); });
   }
   return out;
 }

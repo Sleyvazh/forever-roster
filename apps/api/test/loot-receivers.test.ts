@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { findDrop } from "../src/lib/loot-receivers";
+import { eq } from "drizzle-orm";
+import { lootExclusions, lootReceivers } from "../src/db/schema";
+import { findDrop, matchDrops } from "../src/lib/loot-receivers";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 let env: TestEnv;
@@ -167,6 +169,75 @@ describe("changement de receveur (suivi du butin)", () => {
     expect(sheet.loot[0]).toMatchObject({ itemId: 16833, character: "Vex", skip: null });
     const mine = (await t.p1.c.get(`/api/groups/${t.g.id}/members/${(await t.p1.c.get("/api/auth/me")).json().user.id}/sheet`)).json();
     expect(mine.loot).toHaveLength(0);
+  });
+
+  it("après un nouvel envoi, annuler puis changer de nouveau ne laisse qu'une ligne", async () => {
+    const t = await guild(at => [{ itemId: 16833, name: "Thalion", at, boss: "Lucifron", method: "ml", state: "wait" }]);
+    const rows = async () => (await env.app.ctx.db.select().from(lootReceivers).where(eq(lootReceivers.raidId, t.raid.id))).length;
+    await t.change({ itemId: 16833, at: t.at, name: "Thalion", characterId: t.vex.id });
+    await t.send([{ itemId: 16833, name: "Thalion", at: t.at + 1, boss: "Lucifron", method: "ml", state: "wait" }]);
+    // Changer encore : la ligne existante est remplacée, pas doublée
+    expect((await t.change({ itemId: 16833, at: t.at + 1, name: "Thalion", characterId: t.pikou.id })).statusCode).toBe(200);
+    expect(await rows()).toBe(1);
+    let c = await t.counts();
+    expect([c.Pikou!.own, c.Vex!.own, c.Thalion!.own]).toEqual([1, 0, 0]);
+    // Annuler avec le nom affiché, puis avec le nom du bilan
+    expect((await t.change({ itemId: 16833, at: t.at + 1, name: "Pikou", characterId: null })).statusCode).toBe(200);
+    expect(await rows()).toBe(0);
+    c = await t.counts();
+    expect([c.Pikou!.own, c.Vex!.own, c.Thalion!.own]).toEqual([0, 0, 0]);
+    // Un envoi qui renomme l'objet (échange suivi) : annuler tient aussi
+    await t.change({ itemId: 16833, at: t.at + 1, name: "Thalion", characterId: t.vex.id });
+    await t.send([{ itemId: 16833, name: "Pikou", at: t.at + 1, boss: "Lucifron", method: "ml", from: "Thalion" }]);
+    expect((await t.counts()).Vex).toMatchObject({ own: 1 });
+    await t.change({ itemId: 16833, at: t.at + 1, name: "Vex", characterId: null });
+    expect(await rows()).toBe(0);
+    expect((await t.counts()).Pikou).toMatchObject({ own: 1 });
+  });
+
+  it("l'exclusion se retire après un changement de receveur ou un nouvel envoi, sans doublon", async () => {
+    const t = await guild(at => [{ itemId: 16833, name: "Thalion", at, boss: "Lucifron", method: "ml" }]);
+    const rows = async () => (await env.app.ctx.db.select().from(lootExclusions).where(eq(lootExclusions.raidId, t.raid.id))).length;
+    const excl = (body: object) => t.gm.c.put(`${t.url}/loot-exclusions`, { itemId: 16833, ...body });
+    await excl({ name: "Thalion", at: t.at, excluded: true });
+    await t.change({ itemId: 16833, at: t.at, name: "Thalion", characterId: t.vex.id });
+    const l = (await t.view()).loot[0];
+    // gameName reste le nom du bilan, même après un changement de receveur
+    expect(l).toMatchObject({ name: "Vex", gameName: "Thalion", excluded: true });
+    // le site envoie gameName ; le nom affiché passe aussi
+    expect((await excl({ name: l.gameName, at: t.at, excluded: true })).statusCode).toBe(200);
+    expect(await rows()).toBe(1);
+    await t.send([{ itemId: 16833, name: "Thalion", at: t.at + 1, boss: "Lucifron", method: "ml" }]);
+    expect((await t.view()).loot[0].excluded).toBe(true);
+    await excl({ name: "Vex", at: t.at + 1, excluded: false });
+    expect(await rows()).toBe(0);
+    expect((await t.view()).loot[0].excluded).toBe(false);
+    expect((await t.counts()).Vex).toMatchObject({ own: 1 });
+  });
+
+  it("deux exemplaires gardés, nouvel envoi décalé d'une seconde : chacun reste à son receveur", async () => {
+    const t = await guild(at => [
+      { itemId: 16833, name: "Thalion", at, boss: "Lucifron", method: "ml", state: "wait" },
+      { itemId: 16833, name: "Thalion", at: at + 1, boss: "Lucifron", method: "ml", state: "wait" }]);
+    await t.change({ itemId: 16833, at: t.at, name: "Thalion", characterId: t.vex.id });
+    await t.change({ itemId: 16833, at: t.at + 1, name: "Thalion", characterId: t.pikou.id });
+    let c = await t.counts();
+    expect([c.Vex!.own, c.Pikou!.own, c.Thalion!.own]).toEqual([1, 1, 0]);
+    await t.send([
+      { itemId: 16833, name: "Thalion", at: t.at + 1, boss: "Lucifron", method: "ml", state: "wait" },
+      { itemId: 16833, name: "Thalion", at: t.at + 2, boss: "Lucifron", method: "ml", state: "wait" }]);
+    c = await t.counts();
+    expect([c.Vex!.own, c.Pikou!.own, c.Thalion!.own]).toEqual([1, 1, 0]);
+    const log = await t.view();
+    expect(log.loot.map((l: { name: string }) => l.name).sort()).toEqual(["Pikou", "Vex"]);
+    expect(log.loot.every((l: { held: string | null }) => l.held === null)).toBe(true);
+  });
+
+  it("matchDrops : un à un, heure exacte d'abord", () => {
+    const loot = [{ itemId: 5, name: "A", at: 101 }, { itemId: 5, name: "A", at: 102 }];
+    expect(matchDrops(loot, [{ itemId: 5, at: 100 }, { itemId: 5, at: 101 }])).toEqual([1, 0]);
+    expect(matchDrops(loot, [{ itemId: 5, at: 101 }, { itemId: 5, at: 101 }])).toEqual([0, 1]);
+    expect(matchDrops(loot, [{ itemId: 5, at: 90 }])).toEqual([-1]);
   });
 
   it("findDrop : heure exacte, puis prénom, 2 s au plus", () => {

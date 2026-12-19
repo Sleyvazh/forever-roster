@@ -106,7 +106,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
     return {
       itemId: l.itemId, itemName: it?.name ?? `Objet ${l.itemId}`, quality: it?.quality ?? 4, boss: l.boss, at: l.at,
       method: l.method ?? null, response: l.response ?? null, detail: l.detail ?? "",
-      name: c?.name ?? l.name, gameName: l.name, characterId: c?.id ?? null, cls: c?.cls ?? "",
+      name: c?.name ?? l.name, gameName: l.reassigned?.previous ?? l.name, characterId: c?.id ?? null, cls: c?.cls ?? "",
       bis: !!c && Object.values(c.gear ?? {}).some(g => g?.bisId === l.itemId),
       // Lot I : compte des objets reçus (spé principale), sauf exclusion par un officier
       // Suivi du butin : objet gardé par le maître du butin (en attente, à remettre, gardé), receveur changé sur le site
