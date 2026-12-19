@@ -816,6 +816,208 @@ do
 
   GetLootMethod, GetRaidRosterInfo, time, issecretvalue = keep.GetLootMethod, keep.GetRaidRosterInfo, keep.time, keep.issecretvalue
 end
+-- Suivi du butin (suite) : attributions, « Pour moi » et échanges partagés entre les addons du raid
+do
+  local keep = { GetLootMethod = GetLootMethod, GetRaidRosterInfo = GetRaidRosterInfo, GetNumGroupMembers = GetNumGroupMembers, ROSTER = ROSTER,
+    GetTime = GetTime, IsInRaid = IsInRaid, IsInGroup = IsInGroup, IsInGuild = IsInGuild, time = time, GetLootSlotLink = GetLootSlotLink,
+    GetMasterLootCandidate = GetMasterLootCandidate, GiveMasterLoot = GiveMasterLoot }
+  local RANKS = { Pikou = 2, Ysalis = 1 }
+  local roster = { "Thalion", "Tournicoti", "Greta", "Vex", "Pikou", "Ysalis" }
+  IsInRaid = function() return true end
+  IsInGroup = function() return true end
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local n = roster[i] return n, n and (RANKS[n] or 0) end
+  local mlName, mlIdx = "master", 1
+  GetLootMethod = function() return mlName, nil, mlIdx end
+  local ML = function() return R.MasterLooter() end
+  local t0 = keep.time()
+  local gt = t0 + 100000 -- horloge du jeu : l'allocation des messages se recharge entre deux envois
+  GetTime = function() return gt end
+  local function mark() gt = gt + 20 return #sent end
+  local log = R.Current()
+  local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Objet " .. id .. "]|h|r" end
+  local function loot(id, who) fire("CHAT_MSG_LOOT", "Vous recevez le butin : " .. link(id) .. ".", who, "", "", who) end
+  local function entries(id) local out = {} for _, l in ipairs(log.loot) do if l.id == id then out[#out + 1] = l end end return out end
+  local function chat(pat) for i = #printed, math.max(1, #printed - 5), -1 do if printed[i]:find(pat) then return true end end return false end
+  local function msg(m, who, dist) fire("CHAT_MSG_ADDON", "FRoster", m, dist or "RAID", who .. "-Forever EU") end
+  local function sentSince(n, pat) local out = {} for i = n + 1, #sent do if sent[i].msg:find(pat) then out[#out + 1] = sent[i] end end return out end
+  assert(ML() == "Thalion", "maître du butin : Thalion")
+
+  -- LG du ML : attribution notée (reçue : log.given inchangé) ; LG d'un autre : ignoré
+  local given = log.given or 0
+  loot(31001, "Greta")
+  msg("LG;31001;Greta;council;bis;3 voix;0", "Thalion")
+  local e = entries(31001)[1]
+  assert(e.method == "council" and e.response == "bis" and e.detail == "3 voix" and (log.given or 0) == given, "LG du maître du butin : attribution notée, log.given inchangé")
+  loot(31002, "Greta")
+  msg("LG;31002;Greta;council;bis;3 voix;0", "Vex")
+  assert(not entries(31002)[1].method and ForeverRosterDB.awards["31002:Greta"] == nil, "LG d'un joueur qui n'est pas le maître du butin : ignoré")
+  -- mes propres messages qui reviennent : ignorés
+  msg("LG;31002;Greta;council;bis;3 voix;0", "Tournicoti")
+  assert(not entries(31002)[1].method, "mon propre LG revenu : ignoré")
+  -- gardé (1) : l'objet du ML devient à remettre
+  loot(31003, "Thalion")
+  msg("LG;31003;Pikou;sr;;85;1", "Thalion")
+  e = entries(31003)[1]
+  assert(e.state == "hand" and e.want == "Pikou" and e.method == "sr" and e.detail == "85", "LG gardé : à remettre à Pikou")
+
+  -- ML illisible : le chef de raid est cru, un simple membre non
+  mlName = "group"
+  assert(ML() == nil, "ML inconnu")
+  loot(31004, "Greta")
+  msg("LG;31004;Greta;roll;;jet 55;0", "Vex")
+  assert(not entries(31004)[1].method, "ML inconnu : un simple membre n'est pas cru")
+  msg("LG;31004;Greta;roll;;jet 55;0", "Pikou")
+  assert(entries(31004)[1].method == "roll", "ML inconnu : le chef de raid est cru")
+  loot(31005, "Greta")
+  msg("LG;31005;Greta;roll;;jet 61;0", "Ysalis")
+  assert(entries(31005)[1].method == "roll", "ML inconnu : un assistant est cru")
+  assert(RA.TrustedLooter("Pikou") and not RA.TrustedLooter("Vex") and not RA.TrustedLooter("Inconnu"), "RA.TrustedLooter sans ML")
+  -- rang illisible (valeur secrète) : pas cru, pas d'erreur
+  local secret = setmetatable({}, { __index = function() error("secret", 2) end })
+  local realIssecret = issecretvalue
+  issecretvalue = function(v) return v == secret end
+  GetRaidRosterInfo = function(i) return secret, secret end
+  local before = errors()
+  assert(RA.TrustedLooter("Pikou") == false and errors() == before, "rang illisible : pas cru, pas d'erreur")
+  issecretvalue = realIssecret
+  GetRaidRosterInfo = function(i) local n = roster[i] return n, n and (RANKS[n] or 0) end
+  mlName = "master"
+
+  -- LM du ML : « Pour moi » appliqué
+  loot(31006, "Thalion")
+  assert(entries(31006)[1].state == "wait", "objet en attente")
+  msg("LM;31006", "Vex")
+  assert(entries(31006)[1].state == "wait", "LM d'un autre que le ML : ignoré")
+  msg("LM;31006", "Thalion")
+  e = entries(31006)[1]
+  assert(e.method == "ml" and e.detail == "pour lui" and not e.state, "LM du ML : l'objet est à lui")
+
+  -- LT : le donneur ou le receveur est cru, un tiers non
+  loot(31007, "Thalion")
+  msg("LT;31007;Thalion;Greta;1", "Vex")
+  assert(entries(31007)[1].who == "Thalion", "LT d'un tiers : ignoré")
+  msg("LT;31007;Thalion;Greta;1", "Greta")
+  e = entries(31007)[1]
+  assert(e.who == "Greta" and e.from == "Thalion" and e.method == "ml", "LT du receveur : objet déplacé")
+  -- échange signalé deux fois : un seul déplacement
+  loot(31008, "Thalion")
+  loot(31008, "Thalion")
+  msg("LT;31008;Thalion;Greta;1", "Thalion")
+  msg("LT;31008;Thalion;Greta;1", "Greta")
+  local two = entries(31008)
+  assert(two[1].who == "Greta" and two[2].who == "Thalion", "échange signalé deux fois : un seul objet déplacé")
+  -- deux exemplaires dans un échange : deux déplacements, puis le même message ignoré
+  loot(31009, "Thalion") loot(31009, "Thalion") loot(31009, "Thalion")
+  msg("LT;31009;Thalion;Vex;2", "Thalion")
+  msg("LT;31009;Thalion;Vex;2", "Vex")
+  two = entries(31009)
+  assert(two[1].who == "Vex" and two[2].who == "Vex" and two[3].who == "Thalion", "deux exemplaires : deux déplacements, le 2e message ne bouge rien")
+  -- passé 60 s, un nouvel échange identique compte
+  time = function() return t0 + 61 end
+  msg("LT;31009;Thalion;Vex;1", "Vex")
+  assert(two[3].who == "Vex", "après 60 s : un nouvel échange compte")
+  time = keep.time
+  -- par la guilde : accepté même si le receveur n'est pas dans le groupe ; au raid : refusé
+  loot(31013, "Thalion")
+  msg("LT;31013;Thalion;Orvane;1", "Thalion")
+  assert(entries(31013)[1].who == "Thalion", "RAID : receveur hors du groupe, ignoré")
+  msg("LT;31013;Thalion;Orvane;1", "Thalion", "GUILD")
+  assert(entries(31013)[1].who == "Orvane", "GUILD : accepté")
+  msg("LT;;;;", "Thalion") msg("LT;abc;Thalion;Greta;1", "Thalion") msg("LG;abc", "Thalion") msg("LM", "Thalion")
+  assert(errors() == before, "messages mal formés : aucune erreur")
+
+  -- ReportTrade : envoyé au raid, et le message de l'autre joueur ne refait pas la remise
+  loot(31014, "Thalion")
+  local n = mark()
+  R.Handed(31014, "Thalion", "Greta")
+  RA.ReportTrade(31014, "Thalion", "Greta", 1)
+  local s = sentSince(n, "^LT;")
+  assert(#s == 1 and s[1].msg == "LT;31014;Thalion;Greta;1" and s[1].dist == "RAID", "ReportTrade : LT au raid")
+  loot(31014, "Thalion")
+  msg("LT;31014;Thalion;Greta;1", "Greta")
+  assert(entries(31014)[2].who == "Thalion", "le message de l'autre joueur ne refait pas la remise")
+  -- hors raid : par la guilde
+  IsInRaid = function() return false end
+  IsInGroup = function() return false end
+  IsInGuild = function() return true end
+  n = mark()
+  RA.ReportTrade(31015, "Thalion", "Greta", 2)
+  s = sentSince(n, "^LT;")
+  assert(#s == 1 and s[1].msg == "LT;31015;Thalion;Greta;2" and s[1].dist == "GUILD", "ReportTrade hors raid : par la guilde")
+  IsInRaid = function() return true end
+  IsInGroup = function() return true end
+
+  -- RA.Give corps fermé : LG gardé (1), objet à remettre au gagnant, objet en attente retiré
+  local function handoverOf(id) local out = {} for _, h in ipairs(RA.Handover()) do if h.itemId == id then out[#out + 1] = h end end return out end
+  local item = { itemId = 31020, link = link(31020), name = "Objet 31020" }
+  RA.AddHandover(item, nil, nil, nil, nil)
+  assert(#handoverOf(31020) == 1 and handoverOf(31020)[1].winner == nil, "objet en attente dans la liste")
+  n = mark()
+  RA.Give(item, "Greta", "council", "bis", "3 voix")
+  s = sentSince(n, "^LG;")
+  assert(#s == 1 and s[1].msg == "LG;31020;Greta;council;bis;3 voix;1" and s[1].dist == "RAID", "Give corps fermé : LG gardé : " .. tostring(s[1] and s[1].msg))
+  local h = handoverOf(31020)
+  assert(#h == 1 and h[1].winner == "Greta", "l'objet en attente est retiré, celui du gagnant ajouté")
+  assert(ForeverRosterDB.awards["31020:Greta"] and ForeverRosterDB.awards["31020:Greta"].keep, "attribution gardée chez moi")
+  -- gagnant = moi, corps fermé : attribution ordinaire
+  item = { itemId = 31021, link = link(31021), name = "Objet 31021" }
+  n = mark()
+  RA.Give(item, "Tournicoti", "sr", "", "90")
+  s = sentSince(n, "^LG;")
+  assert(#s == 1 and s[1].msg == "LG;31021;Tournicoti;sr;;90;0" and #handoverOf(31021) == 0, "Give pour moi : LG non gardé, rien à remettre")
+  -- corps ouvert : LG non gardé
+  item = { itemId = 31022, link = link(31022), name = "Objet 31022", slot = 1 }
+  GetLootSlotLink = function() return link(31022) end
+  GetMasterLootCandidate = function(slot, i) return ({ "Greta-Forever" })[i] end
+  local gave
+  GiveMasterLoot = function(slot, idx) gave = idx end
+  n = mark()
+  RA.Give(item, "Greta", "roll", nil, "jet 70")
+  s = sentSince(n, "^LG;")
+  assert(gave == 1 and #s == 1 and s[1].msg == "LG;31022;Greta;roll;;jet 70;0" and #handoverOf(31022) == 0, "Give corps ouvert : LG non gardé")
+  -- RA.Keep : gardé (1) pour un autre, ordinaire pour moi
+  item = { itemId = 31023, link = link(31023), name = "Objet 31023" }
+  n = mark()
+  RA.Keep(item, "Pikou", "council", "bis", "2 voix")
+  s = sentSince(n, "^LG;")
+  assert(#s == 1 and s[1].msg == "LG;31023;Pikou;council;bis;2 voix;1" and #handoverOf(31023) == 1, "Keep pour un autre : LG gardé, à remettre")
+  item = { itemId = 31024, link = link(31024), name = "Objet 31024" }
+  n = mark()
+  RA.Keep(item, "Tournicoti", "council", "bis", "2 voix")
+  s = sentSince(n, "^LG;")
+  assert(#s == 1 and s[1].msg == "LG;31024;Tournicoti;council;bis;2 voix;0" and #handoverOf(31024) == 0, "Keep pour moi : LG ordinaire, rien à remettre")
+
+  -- DropHandover
+  RA.AddHandover({ itemId = 31025, link = link(31025) }, "Greta", "sr", "", "1")
+  RA.AddHandover({ itemId = 31025, link = link(31025) }, nil)
+  RA.AddHandover({ itemId = 31025, link = link(31025) }, "Vex", "sr", "", "1")
+  assert(RA.DropHandover(31025, "Vex") and #handoverOf(31025) == 2 and handoverOf(31025)[2].winner == nil, "DropHandover : le gagnant demandé")
+  assert(RA.DropHandover(31025, "Orvane") and #handoverOf(31025) == 1 and handoverOf(31025)[1].winner == "Greta", "DropHandover : sinon le plus ancien sans gagnant")
+  assert(RA.DropHandover(31025, nil) and #handoverOf(31025) == 0 and not RA.DropHandover(31025, nil), "DropHandover : sinon le plus ancien ; plus rien : faux")
+
+  -- RA.Mine (bouton « Pour moi ») : je suis le maître du butin
+  mlIdx = 2
+  assert(ML() == "Tournicoti", "je suis le maître du butin")
+  loot(31026, "Tournicoti")
+  local pend = { itemId = 31026, link = link(31026), name = "Objet 31026", at = time() }
+  RA.AddHandover(pend, nil)
+  local entry = handoverOf(31026)[1]
+  n = mark()
+  assert(RA.Mine(entry), "Pour moi")
+  s = sentSince(n, "^LM;")
+  e = entries(31026)[1]
+  assert(#s == 1 and s[1].msg == "LM;31026" and e.method == "ml" and e.detail == "pour lui" and not e.state, "Pour moi : LM envoyé, objet à moi")
+  assert(#handoverOf(31026) == 0 and chat("noté pour toi : il compte dans tes objets reçus%."), "Pour moi : entrée retirée, ligne de chat")
+  mlIdx = 1
+
+  GetLootMethod, GetRaidRosterInfo, GetNumGroupMembers, IsInRaid, IsInGroup, IsInGuild, time = keep.GetLootMethod, keep.GetRaidRosterInfo, keep.GetNumGroupMembers, keep.IsInRaid, keep.IsInGroup, keep.IsInGuild, keep.time
+  GetTime = keep.GetTime
+  GetLootSlotLink, GetMasterLootCandidate, GiveMasterLoot = keep.GetLootSlotLink, keep.GetMasterLootCandidate, keep.GiveMasterLoot
+  for k in pairs(ForeverRosterDB.awards) do ForeverRosterDB.awards[k] = nil end
+  local hl = RA.Handover() -- les objets à remettre de ces essais ne restent pas pour la suite
+  for i = #hl, 1, -1 do table.remove(hl, i) end
+end
 -- Égalité en jet libre : relance entre ex æquo
 RA.AddItem("|cffa335ee|Hitem:18814::::::::60:::::|h[Choker]|h|r")
 RA.StartRoll(RA.items[1], "free")

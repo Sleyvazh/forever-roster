@@ -599,6 +599,7 @@ T["le classement a changé pendant la confirmation : regarde la fenêtre du buti
 T["Raid d'essai : annoncé dans ton chat seulement, rien n'est noté pour le site."] = "Test raid: announced in your chat only, nothing is recorded for the website."
 T["Annoncé en /raid, et l'objet lui est donné tout de suite."] = "Announced in /raid, and the item goes to them right away."
 T["Annoncé en /raid, et noté pour toi."] = "Announced in /raid, and recorded for you."
+T["%s noté pour toi : il compte dans tes objets reçus."] = "%s recorded for you: it counts in your items received."
 T["Annoncé en /raid. Corps fermé : l'objet part dans les objets à remettre, à lui échanger."] = "Announced in /raid. Corpse closed: the item goes to the items to hand over, to trade them."
 
 -- Fiche du boss

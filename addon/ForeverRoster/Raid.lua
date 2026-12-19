@@ -814,7 +814,19 @@ end
 local function stillThere(item)
   return item.slot and GetLootSlotLink and itemId(GetLootSlotLink(item.slot)) == item.itemId
 end
+-- Attribution partagée aux autres addons du raid : LG;objet;gagnant;méthode;réponse;détail;<0|1 gardé>
+local function shareAward(itemId, winner, method, response, detail, kept)
+  if RA.test then return end -- raid d'essai : rien ne part
+  local F = ns.Format
+  send("LG;" .. itemId .. ";" .. short(winner) .. ";" .. F.clean(method or ""):sub(1, 20) .. ";" .. F.clean(response or ""):sub(1, 20) .. ";"
+    .. F.clean(detail or ""):sub(1, 40) .. ";" .. (kept and "1" or "0"))
+end
+local function hasPending(itemId)
+  for _, h in ipairs(RA.Handover()) do if h.itemId == itemId and not h.winner then return true end end
+  return false
+end
 -- Donner l'objet : par le butin de maître si le corps est ouvert, sinon il part dans les objets à remettre
+-- (« gardé » pour le gagnant, sauf si c'est moi : alors c'est une attribution ordinaire)
 function RA.Give(item, winner, method, response, detail)
   local link = sayLink(item)
   local idx = stillThere(item) and candidate(item.slot, winner)
@@ -822,10 +834,14 @@ function RA.Give(item, winner, method, response, detail)
     RA.test.award(item, winner, method, detail, response)
   elseif idx and GiveMasterLoot then
     ns.Recorder.Award(item.itemId, winner, method, response, detail)
+    shareAward(item.itemId, winner, method, response, detail, false)
     GiveMasterLoot(item.slot, idx)
   else
-    ns.Recorder.Award(item.itemId, winner, method, response, detail)
-    if winner ~= me() then RA.AddHandover(item, winner, method, response, detail) end
+    local kept = winner ~= me()
+    ns.Recorder.Award(item.itemId, winner, method, response, detail, kept)
+    shareAward(item.itemId, winner, method, response, detail, kept)
+    if hasPending(item.itemId) then RA.DropHandover(item.itemId, nil) end -- le corps est fermé : c'est cet exemplaire-là qui part
+    if kept then RA.AddHandover(item, winner, method, response, detail) end
   end
   if detail and detail ~= "" then RA.Say(L("%s pour %s (%s)", link, winner, RA.DetailText(detail)))
   else RA.Say(L("%s pour %s", link, winner)) end
@@ -836,8 +852,13 @@ end
 -- Garder l'objet (le maître du butin le prend) pour le remettre plus tard par échange
 function RA.Keep(item, winner, method, response, detail)
   local idx = not RA.test and stillThere(item) and candidate(item.slot, me())
+  local kept = winner and winner ~= me()
+  if winner and not RA.test then
+    ns.Recorder.Award(item.itemId, winner, method, response, detail, kept)
+    shareAward(item.itemId, winner, method, response, detail, kept)
+  end
   if idx and GiveMasterLoot then GiveMasterLoot(item.slot, idx) end
-  if winner then RA.AddHandover(item, winner, method, response, detail) end
+  if kept then RA.AddHandover(item, winner, method, response, detail) end
   for i = #RA.items, 1, -1 do if RA.items[i] == item then table.remove(RA.items, i) end end
   if RA.session and RA.session.item == item then RA.session = nil end
   refresh()
@@ -884,6 +905,32 @@ function RA.AddHandover(item, winner, method, response, detail)
   local list = handoverList()
   list[#list + 1] = { itemId = item.itemId, link = item.link, name = item.name, quality = item.quality, winner = winner, method = method, response = response, detail = detail, at = time() }
 end
+-- Retire de la liste un objet de ce numéro : celui du gagnant donné, sinon le plus ancien sans gagnant, sinon le plus ancien
+function RA.DropHandover(itemId, partner)
+  local list, pick = handoverList(), nil
+  partner = partner and short(partner)
+  for i, h in ipairs(list) do
+    if h.itemId == itemId and partner and h.winner and short(h.winner) == partner then pick = i break end
+  end
+  if not pick then for i, h in ipairs(list) do if h.itemId == itemId and not h.winner then pick = i break end end end
+  if not pick then for i, h in ipairs(list) do if h.itemId == itemId then pick = i break end end end
+  if not pick then return false end
+  table.remove(list, pick)
+  return true
+end
+-- « Pour moi » (maître du butin) : l'objet en attente est à moi et compte dans mes objets reçus ; les autres addons le savent
+function RA.Mine(entry)
+  if not entry then return false end
+  if not RA.test then
+    ns.Recorder.Mine(entry.itemId, me())
+    send("LM;" .. entry.itemId)
+  end
+  local list = handoverList()
+  for i = #list, 1, -1 do if list[i] == entry then table.remove(list, i) break end end
+  ns.print(L("%s noté pour toi : il compte dans tes objets reçus.", entry.link or ns.Group.displayLink(entry.itemId)))
+  refresh()
+  return true
+end
 function RA.Handover()
   local list, now = handoverList(), time()
   for i = #list, 1, -1 do if now - list[i].at > TRADE_WINDOW then table.remove(list, i) end end
@@ -901,6 +948,7 @@ local function bagSlotOf(id)
 end
 function RA.Trade(entry)
   if RA.test then return RA.test.trade(entry) end
+  if not entry.winner then return false end -- objet en attente : pas de gagnant à qui l'échanger
   local unit = unitFor(entry.winner)
   if not unit then ns.print(L("%s n'est pas dans le groupe.", entry.winner)) return false end
   if CheckInteractDistance and not CheckInteractDistance(unit, 2) then ns.print(L("%s est trop loin pour échanger.", entry.winner)) return false end
@@ -1186,6 +1234,74 @@ function RA.SendTracked(kind, sid, msg, targets, info)
   if settled(g) then finish(g) else arm() end
   return g
 end
+--------------------------------------------------------------------------------------------------------------------
+-- Suivi du butin : attributions (LG), « Pour moi » (LM) et échanges (LT) partagés entre les addons du raid
+--------------------------------------------------------------------------------------------------------------------
+-- Qui est cru pour une attribution : le maître du butin ; s'il est inconnu, le chef de raid ou un assistant
+function RA.TrustedLooter(sender)
+  sender = short(sender)
+  if sender == "" then return false end
+  local ml = ns.Recorder.MasterLooter()
+  if ml then return sender == ml end
+  if IsInRaid and IsInRaid() and GetRaidRosterInfo then
+    for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
+      local ok, name, rank = pcall(GetRaidRosterInfo, i)
+      if ok and not ns.secret(name) and not ns.secret(rank) and name and short(name) == sender then
+        return type(rank) == "number" and rank >= 1
+      end
+    end
+    return false
+  end
+  local unit = unitFor(sender)
+  return unit ~= nil and UnitIsGroupLeader ~= nil and UnitIsGroupLeader(unit) == true
+end
+local TRADE_DEDUP = 60
+RA.seenTrades = {} -- « objet:donneur:receveur » → { at, n } : remises déjà notées pour cet échange (60 s)
+local function tradeKey(itemId, from, to) return itemId .. ":" .. short(from) .. ":" .. short(to) end
+local function seenCount(key)
+  local seen = RA.seenTrades[key]
+  if seen and time() - seen.at > TRADE_DEDUP then RA.seenTrades[key] = nil seen = nil end
+  return seen and seen.n or 0
+end
+local function markSeen(key, n)
+  local seen = RA.seenTrades[key]
+  if seen then seen.n = seen.n + n else RA.seenTrades[key] = { at = time(), n = n } end
+end
+-- Échange fini chez moi (TradeWatch) : prévenir les autres, et noter mes remises pour ne pas les refaire à leur message
+function RA.ReportTrade(itemId, from, to, n)
+  itemId, n = tonumber(itemId), tonumber(n) or 1
+  if RA.test or not itemId or short(from) == "" or short(to) == "" then return false end
+  markSeen(tradeKey(itemId, from, to), n)
+  local dist = (IsInRaid and IsInRaid() and "RAID") or (IsInGuild and IsInGuild() and "GUILD") or nil
+  if not dist then return false end
+  return send("LT;" .. itemId .. ";" .. short(from) .. ";" .. short(to) .. ";" .. n, dist) and true or false
+end
+local function fromOthers(sender) return sender ~= "" and sender ~= short(me()) end
+handlers.LG = function(sender, f)
+  local id, winner = tonumber(f[2]), short(f[3])
+  if not fromOthers(sender) or not id or winner == "" or ns.text(f[4]) == "" or not RA.TrustedLooter(sender) then return end
+  ns.Recorder.Award(id, winner, ns.text(f[4]), ns.text(f[5]), ns.text(f[6]), f[7] == "1", sender)
+end
+handlers.LM = function(sender, f)
+  local id = tonumber(f[2])
+  if not fromOthers(sender) or not id or not RA.TrustedLooter(sender) then return end
+  ns.Recorder.Mine(id, sender)
+end
+handlers.LT = function(sender, f, dist)
+  local id, from, to, n = tonumber(f[2]), short(f[3]), short(f[4]), math.floor(tonumber(f[5]) or 1)
+  if not fromOthers(sender) or not id or from == "" or to == "" or n < 1 or n > 20 then return end
+  if sender ~= from and sender ~= to then return end -- seuls le donneur et le receveur rapportent leur échange
+  if dist ~= "GUILD" and not (inGroup(from) and inGroup(to)) then return end
+  local key = tradeKey(id, from, to)
+  local todo = n - seenCount(key)
+  if todo <= 0 then return end
+  markSeen(key, todo)
+  for _ = 1, todo do
+    if not ns.Recorder.Handed(id, from, to) then break end
+  end
+  refresh()
+end
+
 handlers.LK = function(sender, f)
   for id in ns.text(f[2]):gmatch("[0-9a-z]+") do
     local g = W.byId[id]
