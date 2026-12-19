@@ -36,6 +36,11 @@ const schema = z.object({
   INTERNAL_API_SECRET: z.union([z.literal(""), z.string().min(32, "INTERNAL_API_SECRET : 32 caractères minimum")]).default(""),
   INTERNAL_PORT: z.coerce.number().int().default(3001),
   /**
+   * Dossier des tuiles des cartes du Journal (PNG nommés `<numéro de fichier>.png`, relevés par scripts/fetch-journal-tiles.sh,
+   * jamais dans Git). Vide : le site n'a aucune tuile à servir.
+   */
+  JOURNAL_TILES_DIR: z.string().trim().default(""),
+  /**
    * Partage entre joueurs : clé privée RSA 2048 du site (fichier PEM encodé en base64 sur une ligne) qui signe les
    * données des groupes (RRG, FRG). Vide : blocs non signés, que l'addon ne partage pas. Vérifiée au démarrage.
    */

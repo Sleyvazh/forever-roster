@@ -1,14 +1,14 @@
-import { gameName, instanceOf, JOURNAL_RAIDS, journalBosses, matchJournalBoss, PLAN_ROLE_LETTER, TACTIC_BLOCKS, type JournalExport, type RaidPrep, type TacticBlock } from "@forever/game-data";
+import { gameName, instanceOf, JOURNAL_RAIDS, journalBosses, matchJournalBoss, PLAN_ROLE_LETTER, TACTIC_BLOCKS, type JournalExport, type JournalPlace, type RaidPrep, type TacticBlock } from "@forever/game-data";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { raidLogs, raids, tacticEdits } from "../db/schema";
+import { journalPlaces, raidLogs, raids, tacticEdits } from "../db/schema";
 import { HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "./heals";
 import { groupNames } from "./prep";
 
 /**
  * Données du Journal de raid d'une guilde pour l'addon (bloc FRJ, addon 1.12.0) : plans de salle des raids de la soirée
  * et retouches de la tactique des boss des raids à venir du Journal, chances de butin vues par les guildes du site.
- * Places des boss : tâche suivante (tableau vide ici).
+ * Places des boss sur les cartes : posées par les admins du site, communes à toutes les guildes (comme les chances).
  */
 
 /** Raid lu par l'export du FRG (les raids à venir que le bloc FRG liste déjà). */
@@ -30,7 +30,8 @@ export async function journalExportData(db: Db, groupId: string, raidRows: Journ
   const keys = [...new Set([...raidRows].sort((a, b) => dist(a) - dist(b))
     .flatMap(r => { const k = journalRaidOf(r); return k ? journalBosses(k).map(b => b.key) : []; }))];
   const chances = await journalChances(db, now);
-  if (!keys.length) return { plans: [], edits: [], places: [], chances };
+  const places = await journalPlaceList(db);
+  if (!keys.length) return { plans: [], edits: [], places, chances };
   const plans = await exportPlans(db, groupId, raidRows, now);
   const rows = await db.select({ boss: tacticEdits.boss, block: tacticEdits.block, lines: tacticEdits.lines, version: tacticEdits.version })
     .from(tacticEdits).where(and(eq(tacticEdits.groupId, groupId), inArray(tacticEdits.boss, keys)));
@@ -38,7 +39,27 @@ export async function journalExportData(db: Db, groupId: string, raidRows: Journ
   const edits = rows.filter(r => order(r.block) >= 0)
     .sort((a, b) => keys.indexOf(a.boss) - keys.indexOf(b.boss) || order(a.block) - order(b.block))
     .map(r => ({ boss: r.boss, block: r.block as TacticBlock, version: r.version, lines: r.lines }));
-  return { plans, edits, places: [], chances };
+  return { plans, edits, places, chances };
+}
+
+/** Cadre lu en base : quatre entiers, sinon pas de cadre (une valeur abîmée ne doit pas casser l'export). */
+function readFrame(v: unknown): JournalPlace["frame"] {
+  const f = v as Record<string, unknown> | null;
+  if (!f || typeof f !== "object") return null;
+  const nums = (["x", "y", "w", "h"] as const).map(k => f[k]);
+  return nums.every(n => Number.isInteger(n)) ? { x: f.x as number, y: f.y as number, w: f.w as number, h: f.h as number } : null;
+}
+
+/**
+ * Places des boss sur les cartes, pour toutes les guildes : ordre des raids du Journal puis du catalogue ; une ligne dont
+ * le boss n'est plus au catalogue est laissée de côté.
+ */
+export async function journalPlaceList(db: Db): Promise<JournalPlace[]> {
+  const rows = new Map((await db.select().from(journalPlaces)).map(r => [r.boss, r]));
+  return JOURNAL_RAIDS.flatMap(raidKey => journalBosses(raidKey).flatMap(b => {
+    const r = rows.get(b.key);
+    return r ? [{ boss: b.key, sheet: r.sheet, x: r.x, y: r.y, frame: readFrame(r.frame) }] : [];
+  }));
 }
 
 /**

@@ -59,6 +59,10 @@ services:
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-}
       # Partage entre joueurs : clé privée qui signe les données des groupes (base64 du PEM) ; vide = non signées
       SYNC_SIGNING_KEY: ${SYNC_SIGNING_KEY:-}
+      # Tuiles des cartes du Journal (PNG de Blizzard rangés par scripts/fetch-journal-tiles.sh, jamais dans Git)
+      JOURNAL_TILES_DIR: /icons/journal
+    volumes:
+      - ./icons:/icons:ro
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

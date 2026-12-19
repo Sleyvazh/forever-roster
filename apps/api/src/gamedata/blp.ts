@@ -141,3 +141,9 @@ export async function blpToJpeg(blp: Buffer) {
   return sharp(img.data, { raw: { width: img.width, height: img.height, channels: 4 } })
     .resize(56, 56, { fit: "fill" }).flatten({ background: "#000000" }).jpeg({ quality: 90 }).toBuffer();
 }
+
+/** BLP → PNG à la taille d'origine, transparence gardée (tuiles des cartes du Journal). */
+export async function blpToPng(blp: Buffer) {
+  const img = decodeBlp(blp);
+  return sharp(img.data, { raw: { width: img.width, height: img.height, channels: 4 } }).png().toBuffer();
+}

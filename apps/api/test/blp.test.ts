@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { BlpRefused, blpToJpeg, decodeBlp, fetchBlp } from "../src/gamedata/blp";
+import { BlpRefused, blpToJpeg, blpToPng, decodeBlp, fetchBlp } from "../src/gamedata/blp";
 import { cropBox, findRoleAtlases } from "../src/gamedata/roles";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,14 @@ describe("textures BLP du jeu", () => {
     const jpg = await blpToJpeg(readFileSync(path.join(here, "fixtures/icon-palette.blp")));
     expect([...jpg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
     expect(await sharp(jpg).metadata()).toMatchObject({ width: 56, height: 56, format: "jpeg" });
+  });
+
+  it("convertit en PNG à la taille d'origine (tuiles des cartes du Journal)", async () => {
+    const src = readFileSync(path.join(here, "fixtures/icon-palette.blp"));
+    const { width, height } = decodeBlp(src);
+    const png = await blpToPng(src);
+    expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(await sharp(png).metadata()).toMatchObject({ width, height, format: "png" });
   });
 });
 

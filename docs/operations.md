@@ -448,6 +448,19 @@ wago.tools (rien à faire) de celles **refusées** : pour celles-là, relancer `
 
 Si une icône reste introuvable, le site affiche le pictogramme de son emplacement.
 
+### Tuiles des cartes du Journal (Journal de raid)
+
+Les cartes des trois raids du Journal (Barrow Deeps, Hyjal Summit, Onyxia's Lair) sont faites de tuiles du jeu, rangées en feuilles dans `JOURNAL_SHEETS` (`packages/game-data/src/journal-maps.ts`, liste vide tant que Flo n'a pas validé l'aperçu). Les images, elles, sont des fichiers de Blizzard : elles restent sur le serveur et ne vont **jamais dans Git**.
+
+```bash
+bash scripts/fetch-journal-tiles.sh              # serveur, ~/forever-roster ; relançable à tout moment
+```
+
+- **Quand** : après chaque mise en ligne qui ajoute ou change des tuiles dans `JOURNAL_SHEETS` (le script lit la liste dans l'API déjà construite, `dist/journal-tiles.js`, donc le site doit avoir été redéployé d'abord). Sans tuile dans `JOURNAL_SHEETS`, il le dit et ne fait rien.
+- **Où** : `icons/journal/<numéro de fichier>.png` (dossier ignoré par Git, comme le reste de `icons/`). L'API le lit en lecture seule (`JOURNAL_TILES_DIR=/icons/journal` dans `docker-compose.yml`) et sert chaque tuile sous `GET /api/journal/tiles/<numéro>.png`, seulement si le numéro est dans `JOURNAL_SHEETS`.
+- **Comment** : une tuile n'est téléchargée qu'une fois (wago.tools, format BLP converti en PNG par `apps/api/src/gamedata/blp.ts`), deux à la fois ; les refus (429) sont redemandés comme pour les icônes. Le bilan sépare les tuiles **absentes** des tuiles **refusées** (relancer plus tard).
+- **Vérifier** : la page d'administration « Cartes des raids » affiche, par feuille, « N sur M » tuiles présentes (`present` dans `GET /api/journal/maps`).
+
 ## Clé de signature du partage entre joueurs
 
 Les addons partagent les données des groupes entre joueurs (docs/addon-format.md, « Partage entre joueurs (signature du site) ») : un seul joueur colle « Copier pour le jeu », les autres les reçoivent en jeu. Pour qu'un joueur ne puisse pas envoyer de fausses données, le site **signe** chaque bloc avec une clé privée RSA qui **ne quitte jamais le serveur** ; les addons vérifient avec la clé publique, compilée dans l'addon (`addon/shared/SiteKey.lua`).
