@@ -956,32 +956,15 @@ function RA.Trade(entry)
   if InitiateTrade then InitiateTrade(unit) end
   return true
 end
--- Fenêtre d'échange ouverte : l'objet est posé dans la 1re case ; échange fini : il quitte la liste et change de main
+-- Fenêtre d'échange ouverte : l'objet est posé dans la 1re case
 ns.on("TRADE_SHOW", function()
   local e = RA.trading
   if not e then return end
-  e.before = ns.ItemCount(e.itemId)
   local bag, slot = bagSlotOf(e.itemId)
   local pick = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
   if bag and pick and ClickTradeButton then pick(bag, slot) ClickTradeButton(1) end
 end)
-ns.on("TRADE_CLOSED", function()
-  local e = RA.trading
-  if not e then return end
-  C_Timer.After(1, function()
-    RA.trading = nil
-    local now = ns.ItemCount(e.itemId)
-    if e.before and now < e.before then
-      local list = db("handover")
-      for i = #list, 1, -1 do if list[i] == e then table.remove(list, i) end end
-      local moved, prev = ns.Recorder.Handed(e.itemId, me(), e.winner)
-      -- objet en attente, ou sans méthode : il prend l'attribution de la remise
-      if moved and (prev == "wait" or not moved.method) then moved.method, moved.response, moved.detail = e.method, e.response, e.detail end
-      ns.print(L("%s remis à %s.", e.link or ns.Group.displayLink(e.itemId), e.winner))
-    end
-    refresh()
-  end)
-end)
+-- Fin de l'échange : repérée par TradeWatch.lua (le relevé, l'envoi aux autres et la ligne de chat y sont)
 
 -- Conseil du butin : le maître du butin propose l'objet, chacun répond (BiS, Upgrade, Off-Spec, Transmo, Passer),
 -- les membres du conseil votent. Réponses et votes ne sont envoyés qu'au conseil (et au maître du butin).
@@ -1258,11 +1241,14 @@ end
 local TRADE_DEDUP = 60
 RA.seenTrades = {} -- « objet:donneur:receveur » → { at, n } : remises déjà notées pour cet échange (60 s)
 local function tradeKey(itemId, from, to) return itemId .. ":" .. short(from) .. ":" .. short(to) end
+function RA.TradeKey(itemId, from, to) return tradeKey(itemId, from, to) end
 local function seenCount(key)
   local seen = RA.seenTrades[key]
   if seen and time() - seen.at > TRADE_DEDUP then RA.seenTrades[key] = nil seen = nil end
   return seen and seen.n or 0
 end
+-- Remises déjà notées pour cette clé dans les 60 s (par le message d'un autre addon ou par mon propre échange)
+function RA.TradeSeen(key) return seenCount(key) end
 local function markSeen(key, n)
   local seen = RA.seenTrades[key]
   if seen then seen.n = seen.n + n else RA.seenTrades[key] = { at = time(), n = n } end

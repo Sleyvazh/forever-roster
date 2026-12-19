@@ -28,6 +28,7 @@ Recorder.lua
 Companion.lua
 UI.lua
 Raid.lua
+TradeWatch.lua
 RaidUI.lua
 NoteFrame.lua
 RaidDocs.lua

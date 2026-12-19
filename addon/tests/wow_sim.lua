@@ -466,7 +466,25 @@ local COUNTS = { [13457] = 6, [13510] = 0, [19865] = 0 }
 function GetItemCount(id) return COUNTS[id] or 0 end
 local TARGET
 local realUnitName = UnitName
-UnitName = function(u) if u == "target" then return TARGET end return realUnitName(u) end
+-- Échange d'objets : partenaire (UnitName("NPC")) et cases des deux côtés (GetTrade…ItemLink)
+TRADE = { npc = nil, mine = {}, theirs = {} }
+ERR_TRADE_COMPLETE = "Échange terminé."
+UnitName = function(u) if u == "target" then return TARGET end if u == "NPC" then return TRADE.npc end return realUnitName(u) end
+function GetTradePlayerItemLink(i) return TRADE.mine[i] end
+function GetTradeTargetItemLink(i) return TRADE.theirs[i] end
+-- Un échange de bout en bout : ouverture, cases posées, acceptation des deux, message de fin (sauf cancel), fermeture
+function tradeSim(partner, mine, theirs, how)
+  TRADE.npc, TRADE.mine, TRADE.theirs = partner, {}, {}
+  fire("TRADE_SHOW")
+  for i, l in ipairs(mine or {}) do TRADE.mine[i] = l fire("TRADE_PLAYER_ITEM_CHANGED", i) end
+  for i, l in ipairs(theirs or {}) do TRADE.theirs[i] = l fire("TRADE_TARGET_ITEM_CHANGED", i) end
+  fire("TRADE_ACCEPT_UPDATE", 1, 1)
+  if how ~= "cancel" then fire("UI_INFO_MESSAGE", 0, ERR_TRADE_COMPLETE) end
+  TRADE.mine, TRADE.theirs = {}, {} -- le jeu vide les cases à la fermeture
+  fire("TRADE_CLOSED")
+  TRADE.npc = nil
+end
+function tradeLink(id, color) return "|cff" .. (color or "a335ee") .. "|Hitem:" .. id .. "::::::::60:::::|h[Objet " .. id .. "]|h|r" end
 function UnitGUID(u) if u == "target" and TARGET == "Ragnaros" then return "Creature-0-4372-409-2817-11502-00004A1B2C" end return nil end
 function UnitCanAttack() return true end
 function UnitIsDead() return false end
@@ -642,9 +660,7 @@ assert(not gw:IsShown() and said[#said]:find("pour Vesper %(85%)") and #RA.Hando
 fire("CHAT_MSG_LOOT", "Vous recevez le butin : |cffa335ee|Hitem:19865::::::::60:::::|h[Band of Accuria]|h|r.", "Tournicoti", "", "", "Tournicoti")
 COUNTS[19865] = 1
 assert(RA.Trade(RA.Handover()[1]) and traded == "raid3", "échange avec le gagnant")
-fire("TRADE_SHOW")
-COUNTS[19865] = 0
-fire("TRADE_CLOSED")
+tradeSim("Vesper", { tradeLink(19865) }, {})
 assert(#RA.Handover() == 0, "objet remis")
 assert(ns.Export.Build({}):find("\nL;19865;Vesper;%d+;[^;\n]*;sr;;85;;;Tournicoti\n"), "butin noté au gagnant, avec la méthode et « remis par »")
 -- Suivi du butin : le maître du butin est Thalion ; objets en attente, attributions gardées, remises
@@ -662,9 +678,7 @@ do
     RA.AddHandover({ itemId = 19870, link = "[Objet 19870]" }, "Vesper", "sr", "", "85")
     COUNTS[19870] = 1
     assert(RA.Trade(RA.Handover()[#RA.Handover()]), "échange avec le gagnant")
-    fire("TRADE_SHOW")
-    COUNTS[19870] = 0
-    fire("TRADE_CLOSED")
+    tradeSim("Vesper", { tradeLink(19870) }, {})
     assert(R.Block(cur):find("\nL;19870;Vesper;%d+;[^;\n]*;sr;;85;;;Tournicoti\n"), "maître du butin connu : l'attribution de la remise est gardée")
     GetLootMethod = keep.GetLootMethod
   end
@@ -947,6 +961,100 @@ do
   assert(#s == 1 and s[1].msg == "LT;31015;Thalion;Greta;2" and s[1].dist == "GUILD", "ReportTrade hors raid : par la guilde")
   IsInRaid = function() return true end
   IsInGroup = function() return true end
+
+  -- TradeWatch : fin d'échange repérée (cases + ERR_TRADE_COMPLETE) → relevé, LT, chat
+  do
+    local ME, realPlayer, realSecret = "Thalion", UnitName, issecretvalue
+    UnitName = function(u) if u == "player" then return ME end return realPlayer(u) end
+    assert(ns.TradeWatch and ns.TradeWatch.Done, "TradeWatch chargé")
+    local function lastPrinted(pat) for i = #printed, math.max(1, #printed - 6), -1 do if printed[i]:find(pat) then return true end end return false end
+    local function handoverOf(id) local out = {} for _, h in ipairs(RA.Handover()) do if h.itemId == id then out[#out + 1] = h end end return out end
+    local function who(id) local out = {} for _, x in ipairs(entries(id)) do out[#out + 1] = x.who end return table.concat(out, ",") end
+    -- à la main : Thalion donne à Vex
+    loot(32001, "Thalion")
+    local n = mark()
+    tradeSim("Vex", { tradeLink(32001) }, {})
+    e = entries(32001)[1]
+    s = sentSince(n, "^LT;")
+    assert(e.who == "Vex" and e.from == "Thalion" and e.method == "ml", "échange à la main : relevé au nom de Vex, de Thalion")
+    assert(#s == 1 and s[1].msg == "LT;32001;Thalion;Vex;1" and s[1].dist == "RAID", "échange à la main : LT envoyé")
+    assert(lastPrinted("remis à Vex %(échange à la main%) : noté à son nom au bilan"), "échange à la main : ligne de chat")
+    -- par le bouton « Échanger » : attribution de la remise gardée, entrée retirée des objets à remettre
+    loot(32002, "Thalion")
+    local ho = { itemId = 32002, link = link(32002), winner = "Greta", method = "sr", response = "", detail = "85", at = t0 }
+    RA.AddHandover(ho, "Greta", "sr", "", "85")
+    RA.trading = RA.Handover()[#RA.Handover()]
+    tradeSim("Greta", { tradeLink(32002) }, {})
+    e = entries(32002)[1]
+    assert(e.who == "Greta" and e.method == "sr" and e.detail == "85" and #handoverOf(32002) == 0 and RA.trading == nil, "bouton : attribution gardée, entrée retirée")
+    assert(lastPrinted("remis à Greta%."), "bouton : « remis à Greta. »")
+    -- objet reçu : Greta reçoit de Thalion
+    loot(32003, "Thalion")
+    ME = "Greta"
+    n = mark()
+    tradeSim("Thalion", {}, { tradeLink(32003) })
+    ME = "Thalion"
+    s = sentSince(n, "^LT;")
+    assert(who(32003) == "Greta" and #s == 1 and s[1].msg == "LT;32003;Thalion;Greta;1", "objet reçu : relevé de Greta, LT envoyé")
+    assert(lastPrinted("reçu de Thalion : noté pour toi au bilan"), "objet reçu : ligne de chat")
+    -- objet pas du raid, qualité basse, échange annulé : rien
+    n = mark()
+    local function trades() local c = 0 for _, l in ipairs(printed) do if l:find("remis à") or l:find("reçu de") then c = c + 1 end end return c end
+    local p0 = trades()
+    tradeSim("Vex", { tradeLink(32004) }, {})
+    assert(#sentSince(n, "^LT;") == 0 and trades() == p0 and not R.Block(log):find("\nL;32004;"), "objet pas du raid : rien envoyé, rien écrit")
+    loot(32006, "Thalion")
+    tradeSim("Vex", { tradeLink(32006) }, {}, "cancel")
+    assert(who(32006) == "Thalion" and #sentSince(n, "^LT;") == 0 and trades() == p0, "échange annulé : rien")
+    loot(32010, "Thalion")
+    tradeSim("Vex", { tradeLink(32010, "ffffff") }, {})
+    assert(who(32010) == "Thalion" and #sentSince(n, "^LT;") == 0, "qualité non suivie : rien")
+    -- deux exemplaires dans deux cases : deux déplacements, LT avec n = 2
+    loot(32007, "Thalion") loot(32007, "Thalion") loot(32007, "Thalion")
+    n = mark()
+    tradeSim("Vex", { tradeLink(32007), tradeLink(32007) }, {})
+    s = sentSince(n, "^LT;")
+    assert(who(32007) == "Vex,Vex,Thalion" and #s == 1 and s[1].msg == "LT;32007;Thalion;Vex;2", "deux exemplaires : deux déplacements, LT n = 2")
+    -- le LT du partenaire arrive avant la fin de mon échange : un seul exemplaire bouge
+    loot(32008, "Thalion") loot(32008, "Thalion")
+    msg("LT;32008;Thalion;Vex;1", "Vex")
+    assert(who(32008) == "Vex,Thalion", "LT du partenaire : un exemplaire déplacé")
+    n = mark()
+    tradeSim("Vex", { tradeLink(32008) }, {})
+    assert(who(32008) == "Vex,Thalion" and #sentSince(n, "^LT;") == 0, "LT d'abord, puis ma fin d'échange : un seul exemplaire, rien de renvoyé")
+    assert(RA.TradeSeen(RA.TradeKey(32008, "Thalion", "Vex")) == 1, "le compte de l'échange reste à 1")
+    -- LT n = 1 d'abord, deux exemplaires dans mon échange : le second seulement bouge, LT n = 1
+    loot(32009, "Thalion") loot(32009, "Thalion") loot(32009, "Thalion")
+    msg("LT;32009;Thalion;Vex;1", "Vex")
+    n = mark()
+    tradeSim("Vex", { tradeLink(32009), tradeLink(32009) }, {})
+    s = sentSince(n, "^LT;")
+    assert(who(32009) == "Vex,Vex,Thalion" and #s == 1 and s[1].msg == "LT;32009;Thalion;Vex;1" and RA.TradeSeen(RA.TradeKey(32009, "Thalion", "Vex")) == 2, "LT n = 1 d'abord : 2 exemplaires, un seul de plus, compte 2")
+    -- partenaire illisible (secret) : rien, pas d'erreur
+    loot(32011, "Thalion")
+    local e0 = errors()
+    issecretvalue = function(v) return v == "SECRET" end
+    n = mark()
+    tradeSim("SECRET", { tradeLink(32011) }, {})
+    issecretvalue = realSecret
+    assert(who(32011) == "Thalion" and #sentSince(n, "^LT;") == 0 and errors() == e0, "partenaire illisible : rien, aucune erreur")
+    -- 2 h 30 après la fin du raid : encore noté ; 3 h 30 après : le relevé n'est plus là, rien
+    local realCurrent, oldStop = R.Current, log.stop
+    loot(32012, "Thalion")
+    log.stop = t0 + 3600 -- fin du raid une heure après le début de la soirée
+    R.Current = function() return nil end
+    time = function() return log.stop + 2.5 * 3600 end
+    tradeSim("Vex", { tradeLink(32012) }, {})
+    assert(who(32012):find("Vex"), "2 h 30 après la fin : l'échange est noté")
+    n = mark()
+    local x = entries(32012)[1]
+    x.who = "Thalion"
+    time = function() return log.stop + 3.5 * 3600 end
+    tradeSim("Vex", { tradeLink(32012) }, {})
+    assert(x.who == "Thalion" and #sentSince(n, "^LT;") == 0, "3 h 30 après la fin : relevé introuvable, rien")
+    time, R.Current, log.stop = keep.time, realCurrent, oldStop
+    UnitName = realPlayer
+  end
 
   -- RA.Give corps fermé : LG gardé (1), objet à remettre au gagnant, objet en attente retiré
   local function handoverOf(id) local out = {} for _, h in ipairs(RA.Handover()) do if h.itemId == id then out[#out + 1] = h end end return out end
@@ -4847,7 +4955,8 @@ local function bisInGame()
     LootButton1, LootButton2 = CreateFrame(), CreateFrame()
     GetNumLootItems = function() return 2 end
     GetLootSlotLink = function(i) return link(i == 1 and 13340 or 2589) end
-    local p0 = #printed
+    local function trades() local c = 0 for _, l in ipairs(printed) do if l:find("remis à") or l:find("reçu de") then c = c + 1 end end return c end
+    local p0 = trades()
     fire("LOOT_OPENED")
     check(H.LootMark(1) and H.LootMark(1):IsShown() and not (H.LootMark(2) and H.LootMark(2):IsShown()), "fenêtre de butin : « BiS ! » sur la cape seulement")
     check(said(L("%s est dans ta BiS : %d / %d", link(13340), 2, 4), p0 + 1), "butin : ligne dans le chat")
