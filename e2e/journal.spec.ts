@@ -217,3 +217,38 @@ test("Hyjal : « Copier vers… » garde les joueurs, un modèle appliqué donne
 
   await db.end();
 });
+
+test("Tactique : un bloc en cours d'écriture est gardé en changeant de boss ou d'onglet, et la page prévient avant de partir", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const { db, group, raid } = await prepare(page, context, "Hyjal Summit", "hyjal");
+  const tank = page.getByRole("textbox", { name: "Tank", exact: true });
+  const bossTactic = async (boss: string) => {
+    await page.getByRole("tab", { name: new RegExp(`^${boss}`) }).click();
+    await page.getByRole("tab", { name: "Tactique", exact: true }).click();
+    await expect(tank).toBeVisible();
+  };
+  const draft = "Gorrak tient le boss dos au mur\nBrakka prend les adds";
+
+  await test.step("bloc Tank de Bandalar écrit, pas enregistré : gardé en passant par un autre boss et par l'onglet Plan", async () => {
+    await page.goto(`/groups/${group}/raids/${raid}/preparation`);
+    await bossTactic("Bandalar");
+    await tank.fill(draft);
+    await bossTactic("Ancient of Decay");
+    await expect(tank).not.toHaveValue(draft);
+    await bossTactic("Bandalar");
+    await expect(tank).toHaveValue(draft);
+    await page.getByRole("tab", { name: "Plan", exact: true }).click();
+    await expect(page.locator(".bp-board")).toBeVisible();
+    await page.getByRole("tab", { name: "Tactique", exact: true }).click();
+    await expect(tank).toHaveValue(draft);
+    await expect(page.locator(".bt-block").filter({ has: tank }).getByRole("button", { name: "Enregistrer", exact: true })).toBeEnabled();
+  });
+
+  await test.step("quitter la page avec un brouillon : le navigateur demande confirmation", async () => {
+    const asked = new Promise<string>(resolve => page.once("dialog", d => { resolve(d.type()); void d.dismiss(); }));
+    await page.close({ runBeforeUnload: true });
+    expect(await asked).toBe("beforeunload");
+  });
+
+  await db.end();
+});

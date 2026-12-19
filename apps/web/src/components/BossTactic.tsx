@@ -22,6 +22,16 @@ export const useTactics = (groupId: string) =>
 const BLOCK_LABEL: Record<TacticBlock, string> = {
   tank: N("Tank"), heal: N("Soigneurs"), melee: N("Corps à corps"), ranged: N("Distance"), spells: N("Sorts du boss"),
 };
+/** Brouillons par groupe, boss et bloc (texte pas encore enregistré) : gardés en changeant d'onglet ou de boss, comme ceux du
+ * plan (BossPlan.tsx), jusqu'à l'enregistrement ou au retour à la base. */
+const drafts = new Map<string, string>();
+let warnOn = false;
+const warnUnsaved = () => {
+  if (warnOn || typeof window === "undefined") return;
+  warnOn = true;
+  window.addEventListener("beforeunload", e => { if (drafts.size > 0) e.preventDefault(); });
+};
+
 const when = (iso: string) => new Intl.DateTimeFormat(dateLocale(), { day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
 
 export function BossTactic({ groupId, bossKey }: { groupId: string; bossKey: string }) {
@@ -49,7 +59,13 @@ function Block({ groupId, row, block, canEdit }: { groupId: string; row: TacticR
   const base = row.base?.[block] ?? [];
   const shown = edit ? edit.lines : base;
   const saved = shown.join("\n");
-  const [text, setText] = useState(saved);
+  const draftKey = `${groupId}|${row.key}|${block}`;
+  const [text, setTextState] = useState(() => drafts.get(draftKey) ?? saved);
+  const setText = (next: string) => {
+    if (next === saved) drafts.delete(draftKey);
+    else { drafts.set(draftKey, next); warnUnsaved(); }
+    setTextState(next);
+  };
   const [showBase, setShowBase] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,8 +74,9 @@ function Block({ groupId, row, block, canEdit }: { groupId: string; row: TacticR
     setError(null); setBusy(true);
     try {
       await put(`/groups/${groupId}/tactics/${encodeURIComponent(row.key)}`, { block, lines });
+      drafts.delete(draftKey);
       await qc.invalidateQueries({ queryKey: ["tactics", groupId] });
-      setText(lines === null ? base.join("\n") : lines.join("\n"));
+      setTextState(lines === null ? base.join("\n") : lines.join("\n"));
     } catch (e) { setError(e instanceof ApiError ? e.message : t("Enregistrement impossible.")); }
     setBusy(false);
   };
@@ -76,6 +93,7 @@ function Block({ groupId, row, block, canEdit }: { groupId: string; row: TacticR
             <button type="button" className="btn sm" disabled={busy || text === saved} onClick={() => void send(text.split("\n"))}>{t("Enregistrer")}</button>
             {base.length > 0 && <button type="button" className="btn ghost sm" aria-pressed={showBase} onClick={() => setShowBase(!showBase)}>{showBase ? t("Masquer la base") : t("Voir la base")}</button>}
             {edit && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void send(null)}>{t("Revenir à la base")}</button>}
+            {text !== saved && <small className="muted">{t("Changements non enregistrés.")}</small>}
           </div>
           {showBase && <ul className="bt-list bt-base" aria-label={t("Base")}>{base.map((l, i) => <li key={i}>{l}</li>)}</ul>}
           {error && <div className="alert error" role="alert">{error}</div>}
