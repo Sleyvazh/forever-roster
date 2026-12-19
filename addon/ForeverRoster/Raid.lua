@@ -926,8 +926,9 @@ ns.on("TRADE_CLOSED", function()
     if e.before and now < e.before then
       local list = db("handover")
       for i = #list, 1, -1 do if list[i] == e then table.remove(list, i) end end
-      local moved = ns.Recorder.Handed(e.itemId, me(), e.winner)
-      if moved and not moved.method then moved.method, moved.response, moved.detail = e.method, e.response, e.detail end
+      local moved, prev = ns.Recorder.Handed(e.itemId, me(), e.winner)
+      -- objet en attente, ou sans méthode : il prend l'attribution de la remise
+      if moved and (prev == "wait" or not moved.method) then moved.method, moved.response, moved.detail = e.method, e.response, e.detail end
       ns.print(L("%s remis à %s.", e.link or ns.Group.displayLink(e.itemId), e.winner))
     end
     refresh()

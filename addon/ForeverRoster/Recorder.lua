@@ -198,7 +198,7 @@ function R.IsLead(log)
   if (log.given or 0) > 0 then return true end
   return (log.leadTicks or 0) * 2 >= math.max(1, log.ticks or 0) and (log.leadTicks or 0) > 0
 end
--- Objet remis (échange) de from à to : le butin noté change de main. Rend l'entrée déplacée, ou nil.
+-- Objet remis (échange) de from à to : le butin noté change de main. Rend l'entrée déplacée et son état d'avant, ou nil.
 function R.Handed(itemId, from, to)
   local log = R.Current() or R.Last()
   if not log then return nil end
@@ -213,10 +213,11 @@ function R.Handed(itemId, from, to)
   end
   local e = hand or wait or last
   if not e then return nil end
+  local prev = e.state
   if e.state == "wait" or (e.state == "hand" and e.want ~= to) then e.method, e.response, e.detail = "ml", nil, nil end
   e.who, e.from, e.state, e.want = to, from, nil, nil
   log.updated = time()
-  return e
+  return e, prev -- prev : état d'avant la remise (« wait », « hand » ou nil)
 end
 -- « Pour moi » du maître du butin : l'objet en attente est à lui (le plus ancien de ce numéro)
 function R.Mine(itemId, who)

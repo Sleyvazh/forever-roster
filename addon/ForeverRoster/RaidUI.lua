@@ -326,6 +326,7 @@ RA.councilWindow = function() return councilWin end
 -- Objets reçus par un joueur : compte du site sur la période du groupe (ses persos ensemble si le groupe compte par joueur)
 -- plus ceux de ce soir pas encore sur le site, avec la même règle (spé principale)
 function RA.LootCounts(l)
+  if l.state then return false end -- en attente ou à remettre : ne compte pour personne tant qu'il n'est pas remis
   if l.method == "council" and (l.response == "off" or l.response == "transmo") then return false end
   if l.method == "roll" then
     local d = ns.text(l.detail)

@@ -650,6 +650,24 @@ assert(ns.Export.Build({}):find("\nL;19865;Vesper;%d+;[^;\n]*;sr;;85;;;Tournicot
 -- Suivi du butin : le maître du butin est Thalion ; objets en attente, attributions gardées, remises
 do
   local keep = { GetLootMethod = GetLootMethod, GetRaidRosterInfo = GetRaidRosterInfo, time = time, issecretvalue = issecretvalue }
+  -- Échange fini alors que le maître du butin (moi, Tournicoti) est connu : l'attribution de la remise est gardée
+  do
+    GetLootMethod = function() return "master", 0, 1 end
+    assert(R.MasterLooter() == "Tournicoti", "je suis le maître du butin")
+    local cur = R.Current()
+    fire("CHAT_MSG_LOOT", "Vous recevez le butin : |cffa335ee|Hitem:19870::::::::60:::::|h[Objet 19870]|h|r.", "Tournicoti", "", "", "Tournicoti")
+    local mine
+    for _, l in ipairs(cur.loot) do if l.id == 19870 then mine = l end end
+    assert(mine and mine.state == "wait", "mon objet est en attente")
+    RA.AddHandover({ itemId = 19870, link = "[Objet 19870]" }, "Vesper", "sr", "", "85")
+    COUNTS[19870] = 1
+    assert(RA.Trade(RA.Handover()[#RA.Handover()]), "échange avec le gagnant")
+    fire("TRADE_SHOW")
+    COUNTS[19870] = 0
+    fire("TRADE_CLOSED")
+    assert(R.Block(cur):find("\nL;19870;Vesper;%d+;[^;\n]*;sr;;85;;;Tournicoti\n"), "maître du butin connu : l'attribution de la remise est gardée")
+    GetLootMethod = keep.GetLootMethod
+  end
   local ML = "Thalion"
   GetLootMethod = function() return "master", nil, 1 end
   GetRaidRosterInfo = function(i) if i == 1 then return ML end return keep.GetRaidRosterInfo(i) end
@@ -693,14 +711,33 @@ do
   loot(30006, "Thalion")
   local two = entries(30006)
   assert(two[1].state == "hand" and two[1].want == "Pikou" and two[2].state == "wait", "deux exemplaires : un hand, un wait")
-  local moved = R.Handed(30006, "Thalion", "Vex")
-  assert(moved == two[2] and moved.who == "Vex" and moved.from == "Thalion" and moved.method == "ml" and not moved.state, "remise à Vex : le wait part, méthode ml")
-  assert(two[1].state == "hand" and two[1].who == "Thalion", "le hand de Pikou n'a pas bougé")
+  local moved, prev = R.Handed(30006, "Thalion", "Pikou")
+  assert(moved == two[1] and prev == "hand" and moved.who == "Pikou" and moved.method == "sr" and moved.detail == "90" and not moved.state and not moved.want, "remise à Pikou d'abord : le hand prévu pour lui, attribution gardée")
+  assert(two[2].state == "wait" and two[2].who == "Thalion", "le wait n'a pas bougé")
+  moved, prev = R.Handed(30006, "Thalion", "Vex")
+  assert(moved == two[2] and prev == "wait" and moved.who == "Vex" and moved.from == "Thalion" and moved.method == "ml" and not moved.state, "remise à Vex : le wait part, méthode ml")
   assert(R.Block(log):find("\nL;30006;Vex;%d+;[^;\n]*;ml;;;;;Thalion\n"), "bloc : L;id;Vex;heure;boss;ml;;;;;Thalion")
-  moved = R.Handed(30006, "Thalion", "Pikou")
-  assert(moved == two[1] and moved.who == "Pikou" and moved.method == "sr" and moved.detail == "90" and not moved.state and not moved.want, "remise à Pikou : l'attribution prévue est gardée")
   assert(R.Handed(30006, "Thalion", "Greta") == nil, "plus rien à remettre")
+  -- un hand prévu pour Pikou remis à un troisième : méthode ml, sans réponse ni détail
+  R.Award(30020, "Pikou", "council", "bis", "3 votes", true)
+  loot(30020, "Thalion")
+  moved, prev = R.Handed(30020, "Thalion", "Greta")
+  assert(moved and prev == "hand" and moved.who == "Greta" and moved.method == "ml" and moved.response == nil and moved.detail == nil and not moved.want, "hand pour un autre remis à Greta : ml, sans réponse ni détail")
 
+  -- Objets reçus ce soir : un objet en attente ou à remettre ne compte pour personne, le receveur compte une fois remis
+  do
+    local _, nightT = RA.Received("Thalion")
+    local _, nightV = RA.Received("Vex")
+    R.Award(30021, "Vex", "council", "bis", "3 votes", true)
+    loot(30021, "Thalion")
+    loot(30022, "Thalion")
+    local _, afterT = RA.Received("Thalion")
+    assert(afterT == nightT, "objets en attente ou à remettre : rien au compte du maître du butin")
+    R.Handed(30021, "Thalion", "Vex")
+    local _, handT = RA.Received("Thalion")
+    local _, handV = RA.Received("Vex")
+    assert(handT == nightT and handV == nightV + 1, "remis : compte pour le receveur, une fois")
+  end
   -- attribution après l'objet : même résultat que dans l'ordre normal
   loot(30007, "Greta")
   assert(not entries(30007)[1].method, "objet sans attribution")
