@@ -1,5 +1,5 @@
 import {
-  classColor, fillPlanFromCompo, PLAN_LIMITS, PLAN_ROLES, PLAN_SIZE,
+  classColor, copyPlan, fillPlanFromCompo, PLAN_LIMITS, PLAN_ROLES, PLAN_SIZE,
   type BossPlan as Plan, type PlanPerson, type PlanPosition, type PlanRole, type RaidPlans,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -161,13 +161,7 @@ export function BossPlan({ groupId, raidId, bossKey, bossName }: { groupId: stri
     if (plan.positions.some(p => p.characterIds.length) && !window.confirm(t("Remplacer les joueurs des positions par ceux de la compo ?"))) return;
     setPlan(fillPlanFromCompo(plan, d.people).positions);
   };
-  const copyTo = (targets: string[]) => {
-    let next = plans;
-    for (const boss of targets) {
-      next = { ...next, bosses: [...next.bosses.filter(b => b.boss !== boss), { boss, positions: structuredClone(plan.positions), version: next.bosses.find(b => b.boss === boss)?.version ?? 0 }] };
-    }
-    setDraft(next);
-  };
+  const copyTo = (targets: string[]) => setDraft(copyPlan(plans, bossKey, targets));
   const save = async () => {
     if (!draft) return;
     setSaving(true); setError(null);
@@ -303,6 +297,9 @@ export function BossPlan({ groupId, raidId, bossKey, bossName }: { groupId: stri
   );
 }
 
+/** Referme le menu déroulant (« Modèles ▾ », « Copier vers… ▾ ») après son action : il cacherait le bouton Enregistrer. */
+const closeMenu = (e: ReactMouseEvent) => { const menu = e.currentTarget.closest("details"); if (menu) menu.open = false; };
+
 /** « Modèles ▾ » : appliquer (qui peut modifier), enregistrer les positions affichées et supprimer (officiers). */
 function Templates({ groupId, officer, positions, apply, onError }: {
   groupId: string; officer: boolean; positions: PlanPosition[]; apply: (p: PlanPosition[]) => void; onError: (msg: string) => void;
@@ -314,9 +311,10 @@ function Templates({ groupId, officer, positions, apply, onError }: {
   const run = async (fn: () => Promise<unknown>) => {
     try { await fn(); await qc.invalidateQueries({ queryKey: ["plan-templates", groupId] }); } catch (e) { onError(e instanceof ApiError ? e.message : t("Action impossible.")); }
   };
-  const use = (x: PlanTemplate) => {
+  const use = (x: PlanTemplate, e: ReactMouseEvent) => {
     if (positions.length && !window.confirm(t("Remplacer les positions de ce boss par le modèle « {name} » ?", { name: x.name }))) return;
     apply(x.positions);
+    closeMenu(e);
   };
   const saveAs = () => void run(async () => {
     const n = name.trim();
@@ -338,7 +336,7 @@ function Templates({ groupId, officer, positions, apply, onError }: {
         <ul>
           {list.map(x => (
             <li key={x.id}>
-              <button type="button" className="link" onClick={() => use(x)}>{x.name}</button>
+              <button type="button" className="link" onClick={e => use(x, e)}>{x.name}</button>
               {officer && <button type="button" className="hs-x" aria-label={t("Supprimer le modèle « {name} »", { name: x.name })} onClick={() => remove(x)}>✕</button>}
             </li>
           ))}
@@ -375,7 +373,7 @@ function CopyTo({ bosses, onCopy }: { bosses: { key: string; name: string }[]; o
             }} /> {b.name}
           </label>
         ))}
-        <button type="button" className="btn sm" disabled={!picked.size} onClick={() => { onCopy([...picked]); setPicked(new Set()); }}>
+        <button type="button" className="btn sm" disabled={!picked.size} onClick={e => { onCopy([...picked]); setPicked(new Set()); closeMenu(e); }}>
           {tn(picked.size, "Copier vers 1 plan", "Copier vers {n} plans", { n: picked.size })}
         </button>
       </div>

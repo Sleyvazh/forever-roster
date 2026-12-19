@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 
@@ -30,8 +30,8 @@ const shot = async (page: Page) => {
   await page.screenshot({ path: process.env.SHOTS.replace(/\.png$/, "-page.png"), fullPage: true });
 };
 
-test("fiche d'Onyxia : une position créée, un joueur ajouté, plan relu après rechargement", async ({ page, context }) => {
-  test.setTimeout(90_000);
+/** Officier Thalion connecté, sa guilde, neuf persos dans la compo et un raid du Journal (dans un jour). */
+async function prepare(page: Page, context: BrowserContext, raidName: string, instance: string) {
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
   const stamp = Date.now();
@@ -44,7 +44,7 @@ test("fiche d'Onyxia : une position créée, un joueur ajouté, plan relu après
   if (process.env.SHOTS) await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 1360, height: 900 });
 
-  const group = (await db.query("INSERT INTO groups (name) VALUES ('Les Veilleurs du Plan') RETURNING id")).rows[0].id as string;
+  const group = (await db.query("INSERT INTO groups (name) VALUES ($1) RETURNING id", [`Les Veilleurs du Plan ${stamp}`])).rows[0].id as string;
   await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'officer')", [group, me]);
   const char = async (name: string, cls: string, spec: string) => {
     const id = (await db.query("INSERT INTO characters (user_id, name, race, cls, spec1, spec2, level, professions) VALUES ($1, $2, 'Orc', $3, $4, '', 60, $5) RETURNING id",
@@ -60,9 +60,15 @@ test("fiche d'Onyxia : une position créée, un joueur ajouté, plan relu après
   const ids: string[] = [];
   for (const [n, cls, spec] of compo) ids.push(await char(n, cls, spec));
   const slots = JSON.stringify(ids.map((characterId, i) => ({ group: Math.floor(i / 5) + 1, pos: (i % 5) + 1, characterId })));
-  const prep = JSON.stringify({ instance: "ony", consumables: [], bosses: [] });
-  const raid = (await db.query("INSERT INTO raids (group_id, name, scheduled_at, created_by, prep, size, slots) VALUES ($1, 'Onyxia jeudi', now() + interval '1 day', $2, $3, 40, $4) RETURNING id",
-    [group, me, prep, slots])).rows[0].id as string;
+  const prep = JSON.stringify({ instance, consumables: [], bosses: [] });
+  const raid = (await db.query("INSERT INTO raids (group_id, name, scheduled_at, created_by, prep, size, slots) VALUES ($1, $2, now() + interval '1 day', $3, $4, 40, $5) RETURNING id",
+    [group, raidName, me, prep, slots])).rows[0].id as string;
+  return { db, group, raid, ids };
+}
+
+test("fiche d'Onyxia : une position créée, un joueur ajouté, plan relu après rechargement", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const { db, group, raid, ids } = await prepare(page, context, "Onyxia jeudi", "ony");
   const board = page.locator(".bp-board");
   const openPlan = async () => {
     await page.goto(`/groups/${group}/raids/${raid}/preparation`);
@@ -137,6 +143,76 @@ test("fiche d'Onyxia : une position créée, un joueur ajouté, plan relu après
     expect(Math.abs(star.x - 500)).toBeLessThanOrEqual(8);
     expect(Math.abs(star.y - 150)).toBeLessThanOrEqual(8);
     await shot(page);
+  });
+
+  await db.end();
+});
+
+test("Hyjal : « Copier vers… » garde les joueurs, un modèle appliqué donne les positions sans joueurs", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const { db, group, raid, ids } = await prepare(page, context, "Hyjal Summit", "hyjal");
+  const board = page.locator(".bp-board");
+  const bossPlan = async (boss: string) => {
+    await page.getByRole("tab", { name: new RegExp(`^${boss}`) }).click();
+    await page.getByRole("tab", { name: "Plan", exact: true }).click();
+    await expect(board).toBeVisible();
+  };
+  const stored = async (key: string) => ((await db.query("SELECT plans FROM raids WHERE id = $1", [raid])).rows[0].plans.bosses as { boss: string; positions: { marker: number; name: string; characterIds: string[] }[] }[])
+    .find(b => b.boss === key);
+  const clickPlan = async (fx: number, fy: number) => {
+    const box = (await board.boundingBox())!;
+    await board.click({ position: { x: box.width * fx, y: box.height * fy } });
+  };
+
+  await test.step("plan de Bandalar, copié vers Ancient of Decay, enregistré", async () => {
+    await page.goto(`/groups/${group}/raids/${raid}/preparation`);
+    await bossPlan("Bandalar");
+    await page.getByRole("button", { name: "Marqueur Étoile" }).click();
+    await clickPlan(0.5, 0.2);
+    await page.getByRole("textbox", { name: "Nom de la position Étoile" }).fill("Tank");
+    await page.getByRole("combobox", { name: "Ajouter un joueur : Tank" }).selectOption({ label: "Gorrak" });
+    await page.getByRole("button", { name: "Marqueur Triangle" }).click();
+    await clickPlan(0.3, 0.7);
+    await page.getByRole("textbox", { name: "Nom de la position Triangle" }).fill("Distance");
+    await page.getByRole("combobox", { name: "Ajouter un joueur : Distance" }).selectOption({ label: "Orvane" });
+    await page.getByText("Copier vers… ▾").click();
+    await page.getByRole("checkbox", { name: "Ancient of Decay" }).check();
+    await page.getByRole("button", { name: "Copier vers 1 plan" }).click();
+    await page.getByRole("button", { name: "Enregistrer le plan" }).click();
+    await expect(page.getByText("Enregistré · envoyé à l'addon avec la synchro de la soirée")).toBeVisible();
+  });
+
+  await test.step("rechargé : Ancient of Decay a les mêmes positions et les mêmes joueurs", async () => {
+    await page.reload();
+    await bossPlan("Ancient of Decay");
+    await expect(page.getByText("Positions · 2")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Nom de la position Étoile" })).toHaveValue("Tank");
+    await expect(page.locator(".bp-row").nth(0)).toContainText("Gorrak");
+    await expect(page.locator(".bp-row").nth(1)).toContainText("Orvane");
+    const copy = await stored("hyjal:ancient of decay"), src = await stored("hyjal:bandalar");
+    expect(copy!.positions).toEqual(src!.positions);
+    expect(copy!.positions.map(p => [p.marker, p.name, p.characterIds])).toEqual([[1, "Tank", [ids[0]]], [4, "Distance", [ids[4]]]]);
+  });
+
+  await test.step("modèle enregistré depuis Bandalar, appliqué à Time-Lost Battalion : positions sans joueurs", async () => {
+    await bossPlan("Bandalar");
+    await page.getByText("Modèles ▾").click();
+    await page.getByRole("textbox", { name: "Nom du modèle" }).fill("Hyjal, deux flancs");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Hyjal, deux flancs", exact: true })).toBeVisible();
+    await bossPlan("Time-Lost Battalion");
+    await expect(page.getByText("Positions · 0")).toBeVisible();
+    await page.getByText("Modèles ▾").click();
+    await page.getByRole("button", { name: "Hyjal, deux flancs", exact: true }).click();
+    await expect(page.getByText("Positions · 2")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Nom de la position Triangle" })).toHaveValue("Distance");
+    await expect(page.locator(".bp-chip")).toHaveCount(0);
+    await page.getByRole("button", { name: "Enregistrer le plan" }).click();
+    await expect(page.getByText("Enregistré · envoyé à l'addon avec la synchro de la soirée")).toBeVisible();
+    const applied = await stored("hyjal:time lost battalion");
+    expect(applied!.positions.map(p => [p.marker, p.name, p.characterIds])).toEqual([[1, "Tank", []], [4, "Distance", []]]);
+    // Bandalar garde ses joueurs
+    expect((await stored("hyjal:bandalar"))!.positions.map(p => p.characterIds)).toEqual([[ids[0]], [ids[4]]]);
   });
 
   await db.end();
