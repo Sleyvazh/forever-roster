@@ -273,7 +273,7 @@ END;<nombre de lignes P, Q, K, C et E>
   (8 au plus, nom de 24 caractères, 10 persos, prénoms en jeu). Coordonnées entières de 0 à 1000. `<version>` : secondes Unix.
 - **K** : place du boss sur la carte du raid (feuille de tuiles, x, y) et cadre du zoom ; sans cadre, les quatre derniers
   champs sont vides (`K;ony:onyxia;1;500;400;;;;`).
-- **C** : chances de butin, comptées sur `<kills>` kills de la guilde ; objets par numéro, triés.
+- **C** : chances de butin, comptées sur `<kills>` kills de toutes les guildes du site (les mêmes pour chaque groupe) ; objets par numéro, triés.
 - **E** : retouche d'un bloc de la tactique (`tank`, `heal`, `melee`, `ranged`, `spells`) par la guilde, points séparés
   par `|` (le site retire `;` et `|` de chaque point : `sanitizeTacticBlock`). Seulement les boss des raids du Journal à
   venir que le bloc FRG liste déjà, le raid le plus proche d'abord ; aucun raid à venir dans ces instances : aucune ligne E.

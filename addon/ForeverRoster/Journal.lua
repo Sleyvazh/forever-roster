@@ -1,5 +1,6 @@
 -- Journal de raid (logique, sans écran) : les trois raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair) et leurs boss, lus
--- dans JournalData.lua (fichier généré), et le suivi du run de ce perso : boss tués, essais, remise à zéro du mercredi.
+-- dans JournalData.lua (fichier généré), et le suivi du run de ce perso : boss tués, essais, remise à zéro du raid (celle du jeu
+-- quand elle est lisible, sinon mercredi 5 h).
 -- Le suivi est gardé dans ns.charDB().journalRun[raidKey] = { kills = { [bossKey] = heure }, tries = { [bossKey] = n },
 -- resetAt = heure }. Valeurs illisibles (ns.secret) : on se tait. Les écrans (JournalUI.lua) viennent plus tard.
 local _, ns = ...
@@ -165,8 +166,8 @@ function J.Progress(raidKey)
   return killed, #(raid.bosses or {}), killed > 0 and tonight
 end
 
--- Données de guilde du Journal (sauvegarde ForeverRosterDB.journal : un bloc par groupe, avec plans, retouches, places
--- et chances ; J.Load les range). Fusion de mes groupes : retouches, la version la plus haute pour un même boss et un
+-- Données du site pour le Journal (sauvegarde ForeverRosterDB.journal : un bloc par groupe, avec plans et retouches de la guilde,
+-- places et chances communes à toutes les guildes du site ; J.Load les range). Fusion de mes groupes : retouches, la version la plus haute pour un même boss et un
 -- même bloc ; places et chances, celles du bloc le plus récemment généré (at) ; plans, par id de raid (aucun conflit).
 -- Fusion gardée : même table rendue tant que la sauvegarde (reconnue à son identité) et le compteur de changements (J.Load)
 -- sont les mêmes. Elle ne doit pas être modifiée par l'appelant.
@@ -264,7 +265,8 @@ function J.Dropped(raidKey, bossKey)
   return out
 end
 
--- Combien de fois cet objet est tombé sur ce boss (n) sur combien de kills, d'après les chances de la guilde ; rien sous 10 kills
+-- Combien de fois cet objet est tombé sur ce boss (n) sur combien de kills, d'après les chances du site (kills de toutes les
+-- guildes du site, ligne C du bloc FRJ) ; rien sous 10 kills
 local MIN_KILLS = 10
 function J.Chance(bossKey, itemId)
   local c = J.Data().chances[bossKey]
