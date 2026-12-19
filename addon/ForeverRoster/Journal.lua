@@ -300,8 +300,9 @@ local BLOCKS = { "tank", "heal", "melee", "ranged", "spells" }
 J.BLOCKS = BLOCKS
 
 -- Tactique d'un boss : la base dans la langue du jeu (français, sinon anglais), chaque bloc retouché par la guilde étant
--- remplacé par la retouche, telle qu'écrite. { phases, blocks = { [bloc] = { lines, edited } }, ref, unsure, editedAt }, ou
--- nil sans base ni retouche. editedAt : la retouche la plus récente de ce boss (heure Unix).
+-- remplacé par la retouche, telle qu'écrite. Une retouche vide (bloc vidé sur le site) remplace aussi la base : le bloc est là,
+-- sans point ({ lines = {}, edited = true }), et n'affiche rien. { phases, blocks = { [bloc] = { lines, edited } }, ref, unsure,
+-- editedAt }, ou nil sans phase ni point. editedAt : la retouche la plus récente de ce boss (heure Unix).
 function J.Tactic(raidKey, bossKey)
   local boss = J.Boss(raidKey, bossKey)
   if not boss then return nil end
@@ -315,14 +316,14 @@ function J.Tactic(raidKey, bossKey)
   for _, key in ipairs(BLOCKS) do
     local e = edits[key]
     local lines, edited = text and text[key] or nil, false
-    if type(e) == "table" and type(e.lines) == "table" and #e.lines > 0 then
+    if type(e) == "table" and type(e.lines) == "table" then
       lines, edited = e.lines, true
       local v = tonumber(e.version)
       if v and (not out.editedAt or v > out.editedAt) then out.editedAt = v end
     end
-    if type(lines) == "table" and #lines > 0 then
+    if type(lines) == "table" and (edited or #lines > 0) then
       out.blocks[key] = { lines = lines, edited = edited }
-      any = true
+      if #lines > 0 then any = true end
     end
   end
   return any and out or nil

@@ -7437,6 +7437,25 @@ local function journalReview()
   site()
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F4. Bloc de tactique vidé par la guilde (ligne « E;<boss>;tank;<version>; ») : il remplace la base et n'affiche rien
+  ------------------------------------------------------------------------------------------------------------------
+  local baseTank = J.Tactic("ony", "ony:onyxia").blocks.tank
+  check(baseTank and #baseTank.lines > 0 and not baseTank.edited, "F4 : sans retouche, le bloc Tanks d'Onyxia est celui de la base")
+  site({ "E;ony:onyxia;tank;" .. (clock - 50) .. ";" })
+  local t = J.Tactic("ony", "ony:onyxia")
+  local tank = t and t.blocks.tank
+  check(tank and tank.edited == true and #tank.lines == 0, "F4 : bloc Tanks vidé : retouche vide, edited vrai (pas la base)")
+  eq(t and t.editedAt, clock - 50, "F4 : la retouche vide compte pour « retouchée par ta guilde »")
+  JU.Open("ony", "ony:onyxia", "tactic")
+  local shownTank = false
+  for _, blk in ipairs(JU.Model().tactic.blocks) do if blk.key == "tank" then shownTank = true end end
+  check(not shownTank, "F4 : volet Tactique : le bloc Tanks vidé n'affiche rien (ni la base)")
+  for _, line in ipairs(J.Summary("ony", "ony:onyxia")) do
+    check(not line:find(baseTank.lines[1], 1, true), "F4 : le résumé annoncé ne reprend pas la base du bloc vidé")
+  end
+  site()
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil

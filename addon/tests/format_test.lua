@@ -641,6 +641,10 @@ do
   check(lines[2] == point159a and valid(lines[2] or ""), "F3 : point de 160 caractères (161 octets) lu entier, sans octet coupé")
   check(lines[3] == point160 and valid(lines[3] or ""), "F3 : point de 161 caractères coupé à 160 caractères, UTF-8 valide")
   check(b and b.name == group48, "F3 : nom de groupe de 48 caractères accentués lu entier")
+  -- Bloc de tactique vidé par la guilde (F4) : « E;<boss>;<bloc>;<version>; », aucun point → retouche vide (pas absente)
+  local v = F.ParseFRJ("FRJ;1;g1;100;X\nE;ony:onyxia;tank;9;\nEND;1")
+  local empty = v and v[1] and v[1].edits["ony:onyxia"] and v[1].edits["ony:onyxia"].tank
+  check(empty and empty.version == 9 and type(empty.lines) == "table" and #empty.lines == 0, "F4 : ligne E sans point lue comme une retouche vide")
   -- La même position relue dans une retouche du raid (Plans.lua lit ses lignes Q par F.PlanPosition)
   local q = F.PlanPosition(F.split("Q;1;2;m;250;400;" .. name24 .. ";Gorrak"), 3)
   check(q and q.name == name24, "F3 : F.PlanPosition (retouche du raid) : nom de 24 caractères accentués entier")

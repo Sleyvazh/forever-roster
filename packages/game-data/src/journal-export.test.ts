@@ -97,6 +97,11 @@ describe("bloc du Journal (FRJ)", () => {
     expect(lines).toContain("C;ony:onyxia;3;");
   });
 
+  it("un bloc de tactique vidé part comme une retouche vide (« E;<boss>;<bloc>;<version>; ») : l'addon n'affiche alors pas la base", () => {
+    const text = journalAddonExport(G1, AT, { ...EMPTY, edits: [{ boss: "ony:onyxia", block: "tank", version: 3, lines: [] }] }, {});
+    expect(text.split("\n")).toContain("E;ony:onyxia;tank;3;");
+  });
+
   it("débordement : 13 plans à 40 joueurs + 110 retouches → sous 59 000 octets, plans du raid le plus proche complets, signature valide", async () => {
     const { sign } = await testSigner();
     const people = Array.from({ length: 40 }, (_, i) => `Personnage${i + 1}`);

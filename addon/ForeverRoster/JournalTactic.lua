@@ -69,7 +69,7 @@ JU.Models.tactic = function(m, raid, boss)
   for i, p in ipairs(t.phases) do tm.phases[i] = data(#t.phases > 1 and ("P" .. i .. " · " .. p) or p) end
   for _, key in ipairs(J.BLOCKS) do
     local b = t.blocks[key]
-    if b then
+    if b and #b.lines > 0 then -- un bloc vidé par la guilde n'affiche rien (pas même la base)
       for _, line in ipairs(b.lines) do data(line) end
       local open = isOpen(boss.key, key)
       tm.blocks[#tm.blocks + 1] = { key = key, label = key == "spells" and spellsLabel(boss.name) or J.RoleLabel(key), lines = b.lines,
