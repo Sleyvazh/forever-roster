@@ -5425,17 +5425,31 @@ local function journalLogic()
   inst("Molten Core", "raid", 409)
   fire("ENCOUNTER_END", 663, "Lucifron", 9, 40, 1)
   check(J.Killed("ony", "ony:lucifron") == nil and J.Raid("mc") == nil, "autre raid : rien")
+  local savedRun = ns.charDB().journalRun
+  reset()
   issecretvalue = function(v) return v == "SECRET" end
   inst("Onyxia's Lair", "raid", 249)
   fire("ENCOUNTER_END", 1084, "SECRET", 9, 40, "SECRET")
   fire("ENCOUNTER_END", "SECRET", "SECRET", 9, 40, 1)
   issecretvalue = keep.issecretvalue
+  check(J.Killed("ony", "ony:onyxia") == nil and J.Tries("ony", "ony:onyxia") == 0, "rencontre illisible : ni kill ni essai")
+  ns.charDB().journalRun = savedRun
+  -- errors() voit-il ce que ns.safe avale ? (il compte les lignes imprimées avec « erreur », dont celle de ns.safe)
+  local e0 = errors()
+  ns.safe("test", function() error("boum") end)
+  check(errors() == e0 + 1, "errors() compte les erreurs avalées par ns.safe")
+  before = before + 1 -- celle-là est voulue
 
-  -- /reload : le perso est relu dans la sauvegarde, kills et essais sont toujours là
-  local saved = ns.charDB().journalRun
+  -- /reload : la sauvegarde est écrite sur disque (copie profonde), la table vivante est jetée, la copie relue
+  local function deep(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = deep(v) end return c end
+  local resetBd = ns.charDB().journalRun.bd.resetAt
+  local disk = deep(ns.charDB().journalRun)
   ns.charDB().journalRun = nil
-  ns.charDB().journalRun = saved
-  check(J.Killed("ony", "ony:onyxia") and J.Tries("bd", "bd:chillhowl") == 3, "après /reload : kills et essais")
+  check(J.Killed("ony", "ony:onyxia") == nil, "table vivante jetée : plus de kill")
+  ns.charDB().journalRun = disk
+  check(J.Tries("bd", "bd:chillhowl") == 3 and J.Tries("bd", "bd:zzz") == 0 and ns.charDB().journalRun.bd.resetAt == resetBd and resetBd,
+    "après /reload : essais et resetAt")
+  check(J.Killed("ony", "ony:onyxia") == NOW and J.Killed("bd", "bd:chillhowl") == NOW, "après /reload : kills")
   fire("PLAYER_ENTERING_WORLD")
   check(J.Killed("ony", "ony:onyxia") and J.Tries("bd", "bd:chillhowl") == 3, "entrée dans le monde : rien perdu")
 
@@ -5492,7 +5506,7 @@ local function journalLogic()
   GetNumSavedInstances = function() return 2 end
   GetSavedInstanceInfo = function(i)
     if i == 1 then return "Molten Core", 1, 0, 1, true, false, 0, true, 40, "", 1, 1 end
-    return "Barrow Deeps", 2, 0, 1, true, false, 0, true, 10, "", 3, 2
+    return "Barrow Deeps", 2, 3600, 1, true, false, 0, true, 10, "", 3, 2
   end
   GetSavedInstanceEncounterInfo = function(i, e)
     if i == 1 then return "Lucifron", 0, true end
@@ -5502,6 +5516,25 @@ local function journalLogic()
   check(J.Killed("bd", "bd:chillhowl") and J.Killed("bd", "bd:elder tangleclaw") and not J.Killed("bd", "bd:khalith the dreadspinner"),
     "verrou : les boss tués du jeu sont cochés")
   eq((J.Progress("bd")), 2, "verrou : deux kills")
+  local _, _, ceSoir = J.Progress("bd")
+  eq(ceSoir, false, "verrou : kills repris du verrou, jamais « ce soir »")
+  eq(ns.charDB().journalRun.bd.resetAt, NOW + 3600, "verrou : remise à zéro donnée par le jeu")
+  J.Kill("bd", "bd:amethrax")
+  J.Kill("bd", "bd:chillhowl") -- vu en vrai : plus « repris »
+  eq(ns.charDB().journalRun.bd.synced["bd:chillhowl"], nil, "kill vu en vrai : plus marqué repris")
+  -- sans durée lisible (0, absente, illisible) : mercredi 5 h
+  reset()
+  local realInfo = GetSavedInstanceInfo
+  GetSavedInstanceInfo = function(i) local r = { realInfo(i) } r[3] = 0 return unpack(r) end
+  fire("PLAYER_ENTERING_WORLD")
+  eq(ns.charDB().journalRun.bd.resetAt, ns.TavernCore.NextGrant(NOW), "verrou : durée 0, mercredi 5 h")
+  reset()
+  issecretvalue = function(v) return v == "SECRET" end
+  GetSavedInstanceInfo = function(i) local r = { realInfo(i) } r[3] = "SECRET" return unpack(r) end
+  fire("PLAYER_ENTERING_WORLD")
+  eq(ns.charDB().journalRun.bd.resetAt, ns.TavernCore.NextGrant(NOW), "verrou : durée illisible, mercredi 5 h")
+  issecretvalue = keep.issecretvalue
+  GetSavedInstanceInfo = realInfo
   reset()
   issecretvalue = function(v) return v == "SECRET" end
   GetSavedInstanceEncounterInfo = function() return "SECRET", 0, "SECRET" end

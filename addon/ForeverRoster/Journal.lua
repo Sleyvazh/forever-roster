@@ -110,13 +110,16 @@ function J.ResetIfDue(now)
   return changed
 end
 
-function J.Kill(raidKey, bossKey, at)
+-- synced : kill repris du verrou du jeu (date inconnue) ; il ne compte jamais pour « ce soir »
+function J.Kill(raidKey, bossKey, at, synced)
   if not J.Boss(raidKey, bossKey) then return end
   local now = tonumber(at) or ns.Now()
   J.ResetIfDue(now)
   local r = run(raidKey, true)
   r.kills = r.kills or {}
   r.kills[bossKey] = now
+  r.synced = r.synced or {}
+  r.synced[bossKey] = synced and true or nil
   J.Notify()
 end
 function J.Try(raidKey, bossKey)
@@ -155,7 +158,8 @@ function J.Progress(raidKey)
     local at = J.Killed(raidKey, boss.key)
     if at then
       killed = killed + 1
-      if now - at >= TONIGHT then tonight = false end
+      local r = run(raidKey)
+      if now - at >= TONIGHT or (r.synced and r.synced[boss.key]) then tonight = false end
     end
   end
   return killed, #(raid.bosses or {}), killed > 0 and tonight
@@ -184,7 +188,7 @@ function J.Data()
   return out
 end
 
--- Verrou du jeu : à l'entrée dans le raid, cocher les boss que GetSavedInstanceEncounterInfo dit tués. Seulement si les
+-- Verrou du jeu (kills repris sans date : jamais « ce soir » ; la remise à zéro est celle que dit le jeu, sinon mercredi 5 h) : à l'entrée dans le raid, cocher les boss que GetSavedInstanceEncounterInfo dit tués. Seulement si les
 -- trois fonctions existent ; une valeur illisible ou une erreur n'arrête rien.
 function J.SyncSaved(raidKey)
   if not (GetNumSavedInstances and GetSavedInstanceInfo and GetSavedInstanceEncounterInfo) then return end
@@ -193,14 +197,17 @@ function J.SyncSaved(raidKey)
   local okN, count = pcall(GetNumSavedInstances)
   if not okN or ns.secret(count) or type(count) ~= "number" then return end
   for i = 1, count do
-    local ok, name, _, _, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, i)
+    local ok, name, _, resetSecs, _, locked, _, _, _, _, _, numEncounters = pcall(GetSavedInstanceInfo, i)
     if ok and not ns.secret(name) and not ns.secret(locked) and not ns.secret(numEncounters) and locked
       and type(name) == "string" and norm(name) == norm(raid.name) and type(numEncounters) == "number" then
+      if not ns.secret(resetSecs) and type(resetSecs) == "number" and resetSecs > 0 then
+        run(raidKey, true).resetAt = ns.Now() + resetSecs
+      end
       for e = 1, numEncounters do
         local ok2, bossName, _, isKilled = pcall(GetSavedInstanceEncounterInfo, i, e)
         if ok2 and not ns.secret(bossName) and not ns.secret(isKilled) and isKilled then
           local bossKey = J.Match(raidKey, nil, bossName)
-          if bossKey and not J.Killed(raidKey, bossKey) then J.Kill(raidKey, bossKey) end
+          if bossKey and not J.Killed(raidKey, bossKey) then J.Kill(raidKey, bossKey, nil, true) end
         end
       end
     end
