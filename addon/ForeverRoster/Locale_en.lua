@@ -1290,3 +1290,9 @@ T["Où mettre %s ? Clique sur une position (Échap : annuler)."] = "Where should
 T["Cette position est pleine (10 joueurs au plus)."] = "That position is full (10 players at most)."
 T["plan envoyé par %s à %s"] = "plan sent by %s at %s"
 T["plan retouché à %s"] = "plan edited at %s"
+-- Journal de raid (1.12.0) : la carte du raid
+T["molette : zoom · glisser : déplacer"] = "wheel: zoom · drag: pan"
+T["tué"] = "killed"
+T["numéro : ordre du run"] = "number: run order"
+T["1 boss sans place"] = "1 boss not placed"
+T["%d boss sans place"] = "%d bosses not placed"

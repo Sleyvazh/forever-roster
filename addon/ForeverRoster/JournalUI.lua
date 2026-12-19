@@ -1,7 +1,7 @@
 -- Journal de raid (1.12.0), l'écran : l'onglet « Journal » de la fenêtre. En haut le choix du raid et « N boss tués sur M » ;
 -- à gauche « Carte du raid » puis les boss dans l'ordre du run (coche : tué, « prochain ») ; à droite la page du boss, avec
 -- ses trois volets Tactique, Plan et Butin. Le volet Butin dit ce qui est tombé ce soir (et à qui) puis ce que le boss peut
--- donner. La Carte ne montre qu'un texte d'attente (les volets Tactique et Plan sont dans JournalTactic.lua et JournalPlan.lua) : chacun est une fonction de JU.Panes
+-- donner. La Carte du raid est dans JournalMap.lua, les volets Tactique et Plan dans JournalTactic.lua et JournalPlan.lua : chacun est une fonction de JU.Panes
 -- (fn(v, m) → hauteur) qu'une tâche suivante remplace sans toucher au reste. Rien n'est créé avant la première ouverture
 -- de l'onglet ; aucun redessin pendant une rencontre (reporté à sa fin). Aucune logique de données ici : tout vient de Journal.lua.
 local _, ns = ...
@@ -162,6 +162,7 @@ function JU.Model()
   if not boss then
     m.bossKey, m.tab = nil, "map"
     m.title, m.subtitle = raid.name, (#m.bosses == 1 and L["1 boss"] or L("%d boss", #m.bosses))
+    if JU.Models.map then JU.Models.map(m, raid) end
     return m
   end
   m.boss = boss
@@ -457,17 +458,17 @@ local function drawList(v, m)
 end
 
 --------------------------------------------------------------------------------------------------------------------
--- Volets : fn(v, m) → hauteur du contenu. La Carte attend sa tâche (18) ; Tactique : JournalTactic.lua ; Plan : JournalPlan.lua.
+-- Volets : fn(v, m) → hauteur du contenu. Carte : JournalMap.lua ; Tactique : JournalTactic.lua ; Plan : JournalPlan.lua.
 --------------------------------------------------------------------------------------------------------------------
 JU.Panes = {}
 -- Ce qu'un volet écrit dans un autre fichier peut emprunter à l'écran (JournalTactic.lua, JournalPlan.lua) : pastille, texte,
 -- couleurs, classe d'un joueur du raid, clic du joueur (redessine même en rencontre). JU.Clears : fonctions appelées avant chaque dessin pour cacher ce que le volet a posé.
 JU.Clears = {}
 JU.Kit = { pill = newPill, fs = fs, color = color, refresh = refreshByHand, gold = GOLDC, ink = INKC, warn = WARNC, deadc = DEADC,
-  classOf = classOf }
+  green = GREENC, blue = BLUEC, classOf = classOf }
 local function waiting(text) return function(v) return v.text(text(), 0, 6, v.width, INKC) + 12 end end
 JU.Panes.tactic = waiting(function() return L["Pas encore de tactique pour ce boss"] end)
-JU.Panes.map = waiting(function() return L["Pas de carte pour ce raid"] end)
+JU.Panes.map = waiting(function() return L["Pas de carte pour ce raid"] end) -- remplacé par JournalMap.lua
 
 -- Butin : ce qui est tombé ce soir et à qui, puis ce que le boss peut donner
 function JU.Panes.loot(v, m)

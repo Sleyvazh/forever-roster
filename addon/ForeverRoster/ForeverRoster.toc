@@ -41,6 +41,7 @@ JournalData.lua
 Journal.lua
 Plans.lua
 JournalUI.lua
+JournalMap.lua
 JournalTactic.lua
 JournalPlan.lua
 Hooks.lua

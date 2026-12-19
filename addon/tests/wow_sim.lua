@@ -24,6 +24,8 @@ local function frame()
     if k == "GetStringHeight" then return function() return 100 end end
     -- Comme le client : une texture masquée (SetMask) refuse SetTexCoord (erreur vue en jeu, Taverne 1.10.0)
     if k == "SetMask" then return function(self) rawset(self, "masked", true) end end
+    -- Comme le client : SetTexture(numéro de fichier) peut rendre false quand la tuile ne se charge pas (TEXTURE_FAIL : numéros qui échouent)
+    if k == "SetTexture" then return function(self, file) rawset(self, "texture", file) if TEXTURE_FAIL and TEXTURE_FAIL[file] then return false end end end
     if k == "SetTexCoord" then return function(self) if rawget(self, "masked") then error("Texture:SetTexCoord(): Cannot set tex coords when texture has mask.") end end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
     if k == "SetAttribute" then return function(self, a, v)
@@ -6443,7 +6445,7 @@ local function journalPlan()
   roster[1][2] = 2
 
   -- Le fond : ns.JournalMap.Draw s'il existe ; faux (ou erreur), le fond uni reste
-  local calls = {}
+  local calls, realMap = {}, ns.JournalMap
   ns.JournalMap = { Draw = function(frame, raidKey) calls[#calls + 1] = { frame = frame, raid = raidKey } return false end }
   plan()
   check(#calls == 1 and calls[1].raid == "ony" and calls[1].frame == JP.Square(), "JournalMap.Draw appelé avec le cadre du plan et le raid")
@@ -6457,6 +6459,7 @@ local function journalPlan()
   ns.JournalMap = nil
   plan()
   check(shown(JP.Flat()), "sans JournalMap : fond uni, boss au centre")
+  ns.JournalMap = realMap -- (rendu pour la section suivante, la carte)
 
   -- Combat : on dessine, rien de sécurisé, aucune erreur
   InCombatLockdown = function() return true end
@@ -6661,6 +6664,326 @@ local function journalPlan()
   assert(#failed == 0, "section 8 quindecies quinquies (Journal, Plan) :\n  " .. table.concat(failed, "\n  "))
 end
 journalPlan()
+
+-- 8 quindecies sexies. Journal de raid, la carte du raid et le fond du plan (JournalMap.lua, 1.12.0) : les tuiles de la minicarte posées
+-- à l'échelle du cadre (rognées au besoin par SetTexCoord), le recadrage d'une salle, une tuile qui ne se charge pas, la carte des boss
+-- (feuilles en onglets, boss numérotés, molette, glisser, clic), le fond du plan. Toutes les données sont posées ici : aucun raid n'a de
+-- feuille dans JournalData.lua pour l'instant.
+local function journalMap()
+  local J, JU, RA, P = ns.Journal, ns.JournalUI, ns.Raid, ns.Plans
+  local JM, JP = ns.JournalMap, ns.JournalPlan
+  assert(JM and JM.Draw and JM.Point and JM.Tiles, "JournalMap.lua chargé : ns.JournalMap")
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function near(a, b, what) check(type(a) == "number" and math.abs(a - b) < 0.01, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function click(f) rawget(f, "scripts").OnClick(f) end
+  local function shown(f) return f ~= nil and f:IsShown() end
+  local keep = { CreateFrame = CreateFrame, Data = J.Data, GetCursorPosition = GetCursorPosition, time = time, GetServerTime = GetServerTime,
+    IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, Current = RA.Current, test = RA.test,
+    journal = ForeverRosterDB.journal, lang = ForeverRosterDB.lang, last = ForeverRosterDB.journalLast, run = ns.charDB().journalRun,
+    sheets = {}, UnitIsGroupLeader = UnitIsGroupLeader }
+  for _, raid in ipairs(J.Raids()) do keep.sheets[raid.key] = raid.sheets end
+  local ony, bd = J.Raid("ony"), J.Raid("bd")
+  local function sheet(name) return { name = name, w = 512, h = 512, tiles = { { file = 111, x = 0, y = 0, w = 256, h = 256 }, { file = 222, x = 256, y = 0, w = 256, h = 256 } } } end
+  local places = {}
+  J.Data = function() local d = keep.Data() return setmetatable({ places = places }, { __index = d }) end
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 1. JM.Draw : deux tuiles dans un cadre de 250 px
+  ------------------------------------------------------------------------------------------------------------------
+  ony.sheets = { sheet("Cavern") }
+  local f = CreateFrame("Frame")
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == true, "Draw : la feuille d'essai se dessine")
+  local t = JM.Tiles(f)
+  eq(#t, 2, "deux tuiles, deux textures")
+  eq(t[1].file, 111, "tuile 1 : numéro de fichier") eq(t[2].file, 222, "tuile 2 : numéro de fichier")
+  eq(t[1].tex.texture, 111, "tuile 1 : SetTexture(111)") eq(t[2].tex.texture, 222, "tuile 2 : SetTexture(222)")
+  check(shown(t[1].tex) and shown(t[2].tex), "les deux textures sont affichées")
+  -- toute la feuille (512 px) dans 250 px : une tuile de 256 px fait 125 px
+  check(t[1].x == 0 and t[1].y == 0 and t[1].w == 125 and t[1].h == 125, "tuile 1 : 0, 0, 125 × 125")
+  check(t[2].x == 125 and t[2].y == 0 and t[2].w == 125 and t[2].h == 125, "tuile 2 : 125, 0, 125 × 125")
+  check(t[1].l == 0 and t[1].r == 1 and t[1].t == 0 and t[1].b == 1, "tuile entière : texcoords 0 1 0 1")
+  -- quart haut gauche : la première tuile occupe tout le cadre
+  check(JM.Draw(f, "ony", 1, { x = 0, y = 0, w = 500, h = 500 }, 250, 250), "Draw : quart haut gauche")
+  t = JM.Tiles(f)
+  check(t[1].x == 0 and t[1].y == 0 and t[1].w == 250 and t[1].h == 250 and shown(t[1].tex), "quart haut gauche : la première tuile occupe tout le cadre")
+  check(not shown(t[2].tex), "quart haut gauche : la seconde tuile est cachée")
+  -- recadrage au milieu d'une tuile : la tuile est rognée (texcoords) et reste dans le cadre
+  check(JM.Draw(f, "ony", 1, { x = 250, y = 0, w = 500, h = 250 }, 250, 250), "Draw : cadre à cheval sur deux tuiles")
+  t = JM.Tiles(f)
+  check(t[1].x == 0 and t[1].w == 125 and t[1].y == 0 and t[1].h == 250, "à cheval : tuile 1 rognée, 0 → 125 px de large, toute la hauteur")
+  near(t[1].l, 0.5, "à cheval : tuile 1 commence à mi-tuile") near(t[1].r, 1, "à cheval : tuile 1 va jusqu'au bord") near(t[1].b, 0.5, "à cheval : tuile 1 jusqu'à mi-hauteur (la fenêtre n'a que 128 px de haut)")
+  check(t[2].x == 125 and t[2].w == 125 and t[2].l == 0 and t[2].r == 0.5, "à cheval : tuile 2 rognée à sa moitié gauche")
+  for _, tile in ipairs(t) do check(tile.x >= 0 and tile.y >= 0 and tile.x + tile.w <= 250 and tile.y + tile.h <= 250, "aucune tuile ne sort du cadre") end
+  -- millièmes → pixels
+  local px, py = JM.Point(f, nil, 500, 250)
+  check(px == 125 and py == 62.5, "Point sans cadre : (500, 250) → (125, 62,5) dans 250 px")
+  px, py = JM.Point(f, { x = 0, y = 0, w = 500, h = 500 }, 250, 250)
+  check(px == 125 and py == 125, "Point, quart haut gauche : (250, 250) → (125, 125)")
+  px, py = JM.Point(f, { x = 500, y = 500, w = 500, h = 500 }, 750, 750)
+  check(px == 125 and py == 125, "Point, quart bas droit : (750, 750) → (125, 125)")
+
+  -- Tuile qui ne se charge pas : faux, textures cachées
+  TEXTURE_FAIL = { [222] = true }
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == false, "tuile illisible : Draw rend faux")
+  for _, tile in ipairs(JM.Tiles(f)) do check(not shown(tile.tex), "tuile illisible : aucune texture ne reste affichée") end
+  TEXTURE_FAIL = nil
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == true and shown(JM.Tiles(f)[2].tex), "tuile revenue : Draw rend vrai, textures revenues")
+  -- Un SetTexture qui ne rend rien (versions du client sans valeur de retour) compte comme réussi : déjà le cas ci-dessus (111)
+  -- Sans feuille, sans tuile, mauvais numéro : faux sans lever
+  check(JM.Draw(f, "ony", 2, nil, 250, 250) == false, "feuille 2 absente : faux")
+  check(JM.Draw(f, "ony", nil, nil, 250, 250) == false, "pas de feuille demandée : faux")
+  check(JM.Draw(f, "nope", 1, nil, 250, 250) == false, "raid inconnu : faux")
+  check(JM.Draw(f, nil, nil, nil, nil, nil) == false, "tout nil : faux, sans erreur")
+  ony.sheets = {}
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == false, "raid sans feuille : faux")
+  for _, tile in ipairs(JM.Tiles(f)) do check(not shown(tile.tex), "raid sans feuille : textures cachées") end
+  ony.sheets = { { name = "Vide", w = 512, h = 512, tiles = {} } }
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == false, "feuille sans tuile : faux")
+  ony.sheets = { { name = "Abîmée", w = 0, h = 0, tiles = { { file = 1, x = 0, y = 0, w = 0, h = 0 } } } }
+  check(JM.Draw(f, "ony", 1, nil, 250, 250) == false, "feuille de taille nulle : faux, sans erreur")
+  ony.sheets = { sheet("Cavern") }
+
+  -- Pas de fuite : dix redessins ne créent aucune texture de plus
+  local nTex, nFrames = 0, 0
+  CreateFrame = function(...)
+    local fr = keep.CreateFrame(...)
+    nFrames = nFrames + 1
+    local orig = fr.CreateTexture
+    rawset(fr, "CreateTexture", function(self, ...) nTex = nTex + 1 return orig(self, ...) end)
+    return fr
+  end
+  local g = CreateFrame("Frame")
+  JM.Draw(g, "ony", 1, nil, 250, 250)
+  local base = nTex
+  for _ = 1, 10 do JM.Draw(g, "ony", 1, nil, 250, 250) JM.Draw(g, "ony", 1, { x = 0, y = 0, w = 500, h = 500 }, 250, 250) end
+  eq(nTex, base, "dix redessins : aucune texture créée")
+  eq(#JM.Tiles(g), 2, "dix redessins : toujours deux textures")
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 2. La carte du raid : onyxia, une feuille, un boss
+  ------------------------------------------------------------------------------------------------------------------
+  ForeverRosterDB.journal, ForeverRosterDB.lang = nil, nil
+  ns.charDB().journalRun = nil
+  J.Notify()
+  local _, view = debug.getupvalue(JU.IsBuilt, 1)
+  JU.Open("ony", "ony:onyxia", "plan")
+  ony.sheets = {}
+  JU.Open("ony", nil, "map")
+  check(shown(TEXTS["Pas de carte pour ce raid"]) and JU.Model().map.empty, "raid sans feuille : « Pas de carte pour ce raid »")
+  check(not shown(JM.Viewport()), "raid sans feuille : pas de carte")
+  ony.sheets = { sheet("Cavern") }
+  JU.Open("ony", nil, "map")
+  check(not shown(TEXTS["Pas de carte pour ce raid"]), "raid avec feuille : plus de texte d'attente")
+  check(shown(JM.Viewport()) and not shown(JM.Dot(1)), "boss sans place : la carte, sans ce boss")
+  check(not shown(JM.Tab(1)), "une seule feuille : pas d'onglets")
+  check(JM.Note() == nil or not shown(JM.Note()), "aucun boss placé : pas de « sans place »")
+  places["ony:onyxia"] = { sheet = 1, x = 250, y = 500 }
+  JU.Open("ony", nil, "map")
+  local vg = JM.Geometry()
+  check(shown(JM.Dot(1)) and JM.Dot(1).state == "next", "Onyxia placée : point 1, bleu (prochain)")
+  check(JM.Dot(1).num:GetText() == "1", "le point porte le numéro du run")
+  near(vg.dots[1].x, vg.viewport.w * 0.25, "Onyxia à 250 millièmes de la largeur") near(vg.dots[1].y, vg.viewport.h * 0.5, "Onyxia à 500 millièmes de la hauteur")
+  check(shown(JM.Tiles(JM.Viewport())[1].tex), "la carte pose ses tuiles dans la fenêtre de la carte")
+  -- Clic sur le boss : sa page, au dernier volet utilisé (Plan)
+  click(JM.Dot(1))
+  check(JU.Model().bossKey == "ony:onyxia" and JU.Model().tab == "plan", "clic sur le boss 1 : la page d'Onyxia, volet Plan")
+  JU.Open("ony", nil, "map")
+  -- Couleurs : tué, prochain, neutre
+  J.Kill("ony", "ony:onyxia", 1790000000 - 60)
+  JU.Open("ony", nil, "map")
+  eq(JM.Dot(1).state, "killed", "boss tué : point vert")
+  ns.charDB().journalRun = nil
+  J.Notify()
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 3. Deux feuilles (Barrow Deeps) : onglets, boss par feuille, « sans place »
+  ------------------------------------------------------------------------------------------------------------------
+  bd.sheets = { sheet("Cavern"), sheet("Depths") }
+  places["bd:chillhowl"] = { sheet = 1, x = 100, y = 100 }
+  places["bd:elder tangleclaw"] = { sheet = 1, x = 800, y = 600 }
+  places["bd:khalith the dreadspinner"] = { sheet = 2, x = 500, y = 500 }
+  places["bd:amethrax"] = { sheet = 3, x = 500, y = 500 } -- feuille qui n'existe pas : comme sans place
+  JU.Open("bd", nil, "map")
+  check(shown(JM.Tab(1)) and shown(JM.Tab(2)) and not shown(JM.Tab(3)), "deux feuilles : deux onglets")
+  check(shown(JM.Dot(1)) and shown(JM.Dot(2)) and not shown(JM.Dot(3)), "feuille 1 : les boss 1 et 2 seulement")
+  eq(JM.Note() and JM.Note():GetText(), "5 boss sans place", "légende : 5 boss sans place (8 boss, 3 placés sur une feuille qui existe)")
+  check(JM.Dot(1).state == "next" and JM.Dot(2).state == "idle", "prochain en bleu, les autres neutres")
+  click(JM.Tab(2))
+  check(shown(JM.Dot(3)) and not shown(JM.Dot(1)) and not shown(JM.Dot(2)), "feuille 2 : le boss 3 seulement")
+  eq(JM.Dot(3).num:GetText(), "3", "le numéro suit l'ordre du run (3e boss)")
+  eq(JM.State().sheet, 2, "onglet 2 choisi")
+  ForeverRosterDB.lang = "en"
+  JU.Open("bd", nil, "map")
+  eq(JM.Note():GetText(), "5 bosses not placed", "anglais : « 5 bosses not placed »")
+  ForeverRosterDB.lang = nil
+  places["bd:chillhowl"], places["bd:elder tangleclaw"], places["bd:khalith the dreadspinner"], places["bd:amethrax"] = nil, nil, nil, nil
+  places["bd:chillhowl"] = { sheet = 1, x = 100, y = 100 }
+  for _, k in ipairs({ "bd:elder tangleclaw", "bd:khalith the dreadspinner", "bd:well of sorrow", "bd:amethrax", "bd:del lynar songwood", "bd:ravus and darlissa" }) do places[k] = { sheet = 1, x = 500, y = 500 } end
+  JU.Open("bd", nil, "map")
+  eq(JM.Note() and JM.Note():GetText(), "1 boss sans place", "un seul boss sans place : « 1 boss sans place »")
+  places["bd:sonya darkhallow"] = { sheet = 1, x = 500, y = 500 }
+  JU.Open("bd", nil, "map")
+  check(JM.Note() == nil or not shown(JM.Note()), "tous les boss placés : aucune mention")
+  JU.Open("ony", nil, "map")
+  JU.Open("bd", nil, "map")
+  check(JM.State().sheet == 1, "le raid a changé : retour à la première feuille")
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 4. Zoom, glisser, bords de la feuille, remise à zéro au changement de raid
+  ------------------------------------------------------------------------------------------------------------------
+  JU.Open("ony", nil, "map")
+  local st = JM.State()
+  check(st.zoom == 1 and st.view.x == 0 and st.view.y == 0 and st.view.w == 512 and st.view.h == 512, "départ : zoom 1×, toute la feuille")
+  local vp = JM.Geometry().viewport
+  JM.Zoom(1, vp.w * 0.75, vp.h * 0.5)
+  st = JM.State()
+  check(st.zoom > 1, "molette vers l'avant : on zoome")
+  near(st.view.x + 0.75 * st.view.w, 384, "le point sous le curseur ne bouge pas (x)") near(st.view.y + 0.5 * st.view.h, 256, "le point sous le curseur ne bouge pas (y)")
+  for _ = 1, 30 do JM.Zoom(1, 10, 10) end
+  eq(JM.State().zoom, 4, "zoom plafonné à 4×") eq(JM.State().view.w, 128, "à 4× la fenêtre montre 128 px de la feuille")
+  JM.Pan(-100000, -100000)
+  st = JM.State()
+  check(st.view.x + st.view.w == 512 and st.view.y + st.view.h == 512, "glisser trop loin : on s'arrête au bord bas droit de la feuille")
+  JM.Pan(100000, 100000)
+  st = JM.State()
+  check(st.view.x == 0 and st.view.y == 0, "glisser trop loin : on s'arrête au bord haut gauche de la feuille")
+  check(shown(JM.Tiles(JM.Viewport())[1].tex) and not shown(JM.Tiles(JM.Viewport())[2].tex), "zoomé en haut à gauche : la tuile 1 seule")
+  for _, tile in ipairs(JM.Tiles(JM.Viewport())) do
+    check(tile.x >= 0 and tile.y >= 0 and tile.x + tile.w <= JM.Geometry().viewport.w + 0.001, "zoomé : aucune tuile ne sort de la fenêtre")
+  end
+  for _ = 1, 40 do JM.Zoom(-1, 50, 50) end
+  st = JM.State()
+  check(st.zoom == 1 and st.view.x == 0 and st.view.w == 512, "molette vers l'arrière : retour à 1×, bords tenus")
+  -- Les gestes du jeu : molette et glisser par les scripts de la fenêtre de la carte
+  local vf = JM.Viewport()
+  local cx, cy = 400, 300
+  GetCursorPosition = function() return cx, cy end
+  rawset(vf, "GetLeft", function() return 100 end) rawset(vf, "GetTop", function() return 500 end) rawset(vf, "GetEffectiveScale", function() return 1 end)
+  rawget(vf, "scripts").OnMouseWheel(vf, 1)
+  check(JM.State().zoom > 1, "OnMouseWheel : zoom")
+  rawget(vf, "scripts").OnMouseWheel(vf, -1)
+  eq(JM.State().zoom, 1, "OnMouseWheel arrière : 1×")
+  JM.Zoom(2, 10, 10)
+  local x0 = JM.State().view.x
+  rawget(vf, "scripts").OnMouseDown(vf, "LeftButton")
+  check(rawget(vf, "scripts").OnUpdate ~= nil, "glisser : suivi du curseur pendant le geste")
+  cx = cx - 40
+  rawget(vf, "scripts").OnUpdate(vf, 0.016)
+  check(JM.State().view.x > x0, "glisser vers la gauche : la carte avance vers la droite de la feuille")
+  rawget(vf, "scripts").OnMouseUp(vf, "LeftButton")
+  check(rawget(vf, "scripts").OnUpdate == nil, "geste fini : plus de suivi du curseur")
+  GetCursorPosition = keep.GetCursorPosition
+  rawset(vf, "GetLeft", nil) rawset(vf, "GetTop", nil) rawset(vf, "GetEffectiveScale", nil)
+  -- Remise à zéro au changement de raid
+  JM.Zoom(3, 10, 10)
+  check(JM.State().zoom > 1, "zoom avant le changement de raid")
+  JU.Open("bd", nil, "map")
+  JU.Open("ony", nil, "map")
+  check(JM.State().zoom == 1 and JM.State().view.x == 0, "changement de raid : zoom et déplacement remis à zéro")
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 5. Pas de fuite : dix redessins de la carte ne créent ni cadre ni texture
+  ------------------------------------------------------------------------------------------------------------------
+  JU.Open("ony", nil, "map")
+  local f0, t0 = nFrames, nTex
+  for _ = 1, 10 do J.Notify() JU.Open("ony", nil, "map") end
+  eq(nFrames, f0, "dix redessins de la carte : aucun cadre créé") eq(nTex, t0, "dix redessins de la carte : aucune texture créée")
+  CreateFrame = keep.CreateFrame
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 6. Tailles : 760 × 560 (défilant de 392 px) et 640 × 480 (272 px)
+  ------------------------------------------------------------------------------------------------------------------
+  for _, win in ipairs({ 640, 760 }) do
+    local sw = win - 176 - JU.LIST_W - 16
+    rawset(view.sf, "GetWidth", function() return sw end)
+    for _, lang in ipairs({ "fr", "en" }) do
+      ForeverRosterDB.lang = lang
+      JU.Open("ony", nil, "map")
+      local g2 = JM.Geometry()
+      local avail = sw - 4
+      check(g2.box.w == avail, win .. " : la carte prend toute la largeur du volet")
+      check(g2.viewport.x >= 0 and g2.viewport.x + g2.viewport.w <= avail + 0.001, win .. " : la fenêtre de la carte tient dans le volet")
+      check(g2.viewport.w <= avail - 2 * JM.PAD + 0.001 and g2.viewport.h <= JM.MAX_H, win .. " : fenêtre de la carte à la largeur du volet")
+      near(g2.viewport.h / g2.viewport.w, 1, win .. " : feuille carrée, fenêtre carrée")
+      local d = g2.dots[1]
+      check(d and d.x >= 0 and d.x <= g2.viewport.w and d.y >= 0 and d.y <= g2.viewport.h, win .. " : le boss est dans la fenêtre")
+      check(g2.legend.y >= g2.viewport.y + g2.viewport.h and g2.legend.y + g2.legend.h <= g2.box.h, win .. " : la légende sous la carte, dans le cadre")
+      check(g2.hint.y + g2.hint.h <= g2.viewport.y, win .. " : la consigne au-dessus de la carte")
+      check(g2.box.h > 0 and g2.box.y == 0, win .. " : cadre de la carte posé en haut du volet")
+    end
+  end
+  ForeverRosterDB.lang = nil
+  rawset(view.sf, "GetWidth", nil)
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 7. Le fond du plan : feuille et cadre de la place du boss
+  ------------------------------------------------------------------------------------------------------------------
+  local RID, GID = "7d1e43ea-54e8-4b49-888f-5e19b5754f66", "8a1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d"
+  local clock = 1798800000
+  time, GetServerTime = function() return clock end, function() return clock end
+  IsInRaid = function() return true end
+  GetNumGroupMembers = function() return 1 end
+  GetRaidRosterInfo = function(i) if i == 1 then return "Tournicoti", 2, 1, 60, nil, "DRUID" end end
+  UnitIsGroupLeader = function() return true end
+  RA.test = nil
+  RA.Current = function() return { entry = { raid = { id = RID, time = clock + 600, name = "Onyxia's Lair" } }, bosses = {} } end
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  assert(J.Load(table.concat({ "FRJ;1;" .. GID .. ";1798000001;Les Veilleurs", "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
+    "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak", "END;2" }, "\n"), "collage") == 1, "bloc FRJ chargé")
+  local function plan() JU.Open("ony", "ony:onyxia", "plan") return JU.Model().plan end
+  local side = JP.Geometry().square and JP.Geometry().square.w
+  places["ony:onyxia"] = nil
+  plan()
+  side = JP.Geometry().square.w
+  check(shown(JP.Flat()) and #JM.Tiles(JP.Square()) == 0, "boss sans place : le plan garde son fond uni")
+  near(JP.Geometry().boss.x, side / 2, "boss sans place : au centre (x)") near(JP.Geometry().boss.y, side / 2, "boss sans place : au centre (y)")
+  places["ony:onyxia"] = { sheet = 1, x = 250, y = 125, frame = { x = 0, y = 0, w = 500, h = 500 } }
+  plan()
+  side = JP.Geometry().square.w
+  t = JM.Tiles(JP.Square())
+  check(shown(t[1].tex) and (t[2] == nil or not shown(t[2].tex)) and t[1].w == side and t[1].h == side, "place avec cadre : le quart haut gauche de la feuille remplit le plan")
+  check(not shown(JP.Flat()), "place avec cadre : le fond uni se cache")
+  near(JP.Geometry().boss.x, side / 2, "place avec cadre : le boss à sa place dans le cadre (x)") near(JP.Geometry().boss.y, side / 4, "place avec cadre : le boss à sa place dans le cadre (y)")
+  places["ony:onyxia"] = { sheet = 1, x = 250, y = 125 }
+  plan()
+  t = JM.Tiles(JP.Square())
+  check(shown(t[1].tex) and shown(t[2].tex) and t[1].w == side / 2, "place sans cadre : toute la feuille")
+  near(JP.Geometry().boss.x, side / 4, "place sans cadre : le boss à sa place sur la feuille (x)") near(JP.Geometry().boss.y, side / 8, "place sans cadre : le boss à sa place sur la feuille (y)")
+  TEXTURE_FAIL = { [111] = true }
+  plan()
+  check(shown(JP.Flat()), "tuile illisible : le plan garde son fond uni")
+  near(JP.Geometry().boss.x, side / 2, "tuile illisible : boss au centre")
+  TEXTURE_FAIL = nil
+  ony.sheets = {}
+  plan()
+  check(shown(JP.Flat()), "raid sans feuille : fond uni")
+  ony.sheets = { sheet("Cavern") }
+  -- dix redessins du plan : aucune texture de plus
+  CreateFrame = keep.CreateFrame
+  local n1 = #JM.Tiles(JP.Square())
+  for _ = 1, 10 do plan() end
+  eq(#JM.Tiles(JP.Square()), n1, "dix redessins du plan : toujours le même nombre de textures")
+  -- La molette ne zoome pas le fond du plan
+  check(rawget(JP.Square(), "scripts").OnMouseWheel == nil, "fond du plan : pas de zoom")
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- Remise en état
+  ------------------------------------------------------------------------------------------------------------------
+  CreateFrame, J.Data = keep.CreateFrame, keep.Data
+  time, GetServerTime, IsInRaid, GetNumGroupMembers, GetRaidRosterInfo, UnitIsGroupLeader = keep.time, keep.GetServerTime, keep.IsInRaid, keep.GetNumGroupMembers, keep.GetRaidRosterInfo, keep.UnitIsGroupLeader
+  RA.Current, RA.test = keep.Current, keep.test
+  for _, raid in ipairs(J.Raids()) do raid.sheets = keep.sheets[raid.key] end
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast, ForeverRosterDB.planEdits = keep.journal, keep.lang, keep.last, nil
+  ns.charDB().journalRun = keep.run
+  P.ResetSession()
+  if ns.UI.IsOpen() then ns.UI.Toggle() end
+  check(errors() == before, "aucune erreur Lua (Journal, carte)")
+  assert(#failed == 0, "section 8 quindecies sexies (Journal, carte) :\n  " .. table.concat(failed, "\n  "))
+end
+journalMap()
 
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
