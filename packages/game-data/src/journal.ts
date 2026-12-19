@@ -1,4 +1,5 @@
 import { instanceMapId } from "./instances";
+import { JOURNAL_SHEETS, type MapSheet, type MapTile } from "./journal-maps";
 import { bossKey, RAID_INSTANCES } from "./prep";
 import { RAID_LOOT, RAID_TOKENS } from "./raid-loot";
 
@@ -1586,6 +1587,13 @@ const q = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"
 const list = (xs: string[]): string => `{ ${xs.map(q).join(", ")} }`;
 const nums = (xs: number[]): string => `{ ${xs.join(", ")} }`;
 
+/** Feuilles de carte d'un raid : `{ { name, w, h, tiles = { { file, x, y, w, h }, … } }, … }` (`{}` sans feuille). */
+function sheetsLua(sheets: MapSheet[]): string {
+  if (sheets.length === 0) return "{}";
+  const tile = (t: MapTile) => `{ file = ${t.file}, x = ${t.x}, y = ${t.y}, w = ${t.w}, h = ${t.h} }`;
+  return `{ ${sheets.map(s => `{ name = ${q(s.name)}, w = ${s.w}, h = ${s.h}, tiles = { ${s.tiles.map(tile).join(", ")} } }`).join(", ")} }`;
+}
+
 function tacticLua(t: Tactic): string {
   return `{ ${(["phases", ...TACTIC_BLOCKS] as const).map(k => `${k} = ${list(t[k])}`).join(", ")} }`;
 }
@@ -1609,7 +1617,7 @@ export function journalLua(): string {
         : "";
       out.push(`    { key = ${q(boss.key)}, name = ${q(boss.name)}, encounterId = ${boss.encounterId ?? "nil"}, npcIds = ${nums(boss.npcIds)}, aliases = ${list(boss.aliases)}, loot = ${nums(boss.loot)}${t} },`);
     }
-    out.push("  }, sheets = {} },");
+    out.push(`  }, sheets = ${sheetsLua(JOURNAL_SHEETS[raidKey] ?? [])} },`);
   }
   out.push("} }", "");
   return out.join("\n");
