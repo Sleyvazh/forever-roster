@@ -41,6 +41,39 @@ END;4`;
     ]);
   });
 
+  describe("états d'une ligne de butin (suivi jusqu'au receveur)", () => {
+    const head = `FRB;2;${ID};1000;8200;Thalion;Molten Core;Molten Core\nA;Thalwen;1000;8200;121\n`;
+    const read = (lines: string[]) => parseRaidLogs(sealText(`${head}${lines.join("\n")}\nEND;${lines.length + 1}`));
+
+    it("lit les états d'une ligne de butin", () => {
+      const r = read(["L;19865;Thalion;1000;Ragnaros;;;;wait;;", "L;17102;Thalion;1001;Ragnaros;council;bis;2 voix;hand;Pikou;", "L;16866;Vex;1002;Garr;roll;;MS 87;;;Thalion"]);
+      expect(r.errors).toEqual([]);
+      const loot = r.data[0]!.loot;
+      expect(loot[0]).toEqual({ itemId: 19865, name: "Thalion", at: 1000, boss: "Ragnaros", state: "wait" });
+      expect(loot[1]).toMatchObject({ method: "council", response: "bis", detail: "2 voix", state: "hand", want: "Pikou" });
+      expect(loot[2]).toMatchObject({ name: "Vex", method: "roll", detail: "MS 87", from: "Thalion" });
+      expect(loot[2]!.state).toBeUndefined();
+      expect(loot[2]!.want).toBeUndefined();
+    });
+
+    it("une ligne v2 sans les nouveaux champs se lit comme avant", () => {
+      const before = parseRaidLogs(sealText(`${head}L;16828;Thalwen;3000;Lucifron;council;bis;3 votes\nEND;2`)).data[0]!.loot;
+      const after = parseRaidLogs(sealText(`${head}L;16828;Thalwen;3000;Lucifron;council;bis;3 votes;;;\nEND;2`)).data[0]!.loot;
+      expect(after).toEqual(before);
+      expect(after[0]).toEqual({ itemId: 16828, name: "Thalwen", at: 3000, boss: "Lucifron", method: "council", response: "bis", detail: "3 votes" });
+    });
+
+    it("un état inconnu est ignoré", () => {
+      const l = read(["L;19865;Thalion;1000;Ragnaros;;;;zzz;;"]).data[0]!.loot[0]!;
+      expect(l.state).toBeUndefined();
+    });
+
+    it("prénoms : le royaume est retiré du prévu pour et du donneur", () => {
+      const l = read(["L;19865;Vex;1000;Garr;;;;;Pikou-Forever EU;Thalion-Forever EU"]).data[0]!.loot[0]!;
+      expect(l).toMatchObject({ want: "Pikou", from: "Thalion" });
+    });
+  });
+
   it("refuse un bilan tronqué ou sans raid du site", () => {
     expect(parseRaidLogs(LOG.split("\n").slice(0, 3).join("\n")).errors[0]).toMatch(/incomplet/);
     expect(parseRaidLogs(sealText("FRB;1;pas-un-id;1;2;X;Y\nEND;0")).errors[0]).toMatch(/sans raid du site/);

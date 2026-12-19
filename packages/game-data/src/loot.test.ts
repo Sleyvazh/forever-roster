@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  instanceKey, LOOT_CATEGORIES, LOOT_CATEGORY_LABEL, lootCategory, lootCategoryText, lootCountLabel, lootCounts, lootCountShort, lootModeLabel,
-  lootModesOf, lootSettings, lootSkipReason, parseLootHistory, srPlusBonus,
+  instanceKey, LOOT_CATEGORIES, LOOT_HELD, LOOT_TRADE_WINDOW, LOOT_CATEGORY_LABEL, lootCategory, lootCategoryText, lootCountLabel, lootCounts, lootCountShort, lootModeLabel,
+  lootHeld, lootModesOf, lootSettings, lootSkipReason, parseLootHistory, srPlusBonus,
 } from "./loot";
 
 describe("butin", () => {
@@ -112,5 +112,28 @@ ligne au hasard`;
   it("liste en anglais : « Spec 1 »", () => {
     const h = parseLootHistory("Quinlan - BiS 3, Spec 1 4 (total 7)\n  - Onslaught Girdle");
     expect(h.entries.map(e => [e.name, e.bis, e.ms, e.total, e.items])).toEqual([["Quinlan", 3, 4, 7, ["Onslaught Girdle"]]]);
+  });
+});
+
+describe("butin : objets gardés par le maître du butin", () => {
+  it("en attente, à remettre, gardé une fois la fenêtre d'échange passée", () => {
+    expect(lootSkipReason({ state: "wait", at: 1000 })).toBe("en attente");
+    expect(lootSkipReason({ state: "hand", at: 1000, method: "council", response: "bis" }, 1000 + 7199)).toBe("à remettre");
+    expect(lootSkipReason({ state: "hand", at: 1000 }, 1000 + 7200)).toBe("gardé");
+    expect(lootSkipReason({ state: "wait", at: 1000 }, 1000 + 7200)).toBe("gardé");
+    expect(lootSkipReason({ at: 1000, method: "roll", detail: "OS 5" }, 99999)).toBe("jet OS");
+    expect(lootSkipReason({ at: 1000 }, 99999)).toBeNull();
+    expect(LOOT_TRADE_WINDOW).toBe(7200);
+    expect([...LOOT_HELD]).toEqual(["wait", "hand"]);
+  });
+  it("une attribution à remettre ne compte dans aucune catégorie", () => {
+    expect(lootCategory({ state: "hand", at: 1000, method: "council", response: "bis" })).toBeNull();
+    expect(lootCounts({ state: "wait", at: 1000 })).toBe(false);
+  });
+  it("lootHeld : état courant d'un objet gardé", () => {
+    expect(lootHeld({ state: "wait", at: 1000 }, 1000 + 7199)).toBe("wait");
+    expect(lootHeld({ state: "hand", at: 1000 }, 1000 + 100)).toBe("hand");
+    expect(lootHeld({ state: "wait", at: 1000 }, 1000 + 7200)).toBe("kept");
+    expect(lootHeld({ at: 1000 }, 5000)).toBeNull();
   });
 });

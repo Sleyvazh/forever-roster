@@ -89,11 +89,32 @@ export const instanceKey = (name: string) => name.toLowerCase().replace(/\u0153/
  * et tout objet dont on ne sait pas comment il a été donné (journal, maître du butin : les officiers peuvent l'exclure).
  * Non : jet OS, jet libre, conseil Off-Spec ou Transmo.
  */
-export function lootCounts(l: { method?: LootMethod | null; response?: LootResponse | null; detail?: string | null }): boolean {
+export function lootCounts(l: LootLike): boolean {
   return lootSkipReason(l) === null;
 }
-/** Raison pour laquelle un objet ne compte pas d'office (null : il compte). */
-export function lootSkipReason(l: { method?: LootMethod | null; response?: LootResponse | null; detail?: string | null }): string | null {
+/** États d'un objet gardé par le maître du butin (bilan) : `wait` en attente d'un gagnant, `hand` à remettre à un gagnant prévu. */
+export const LOOT_HELD = ["wait", "hand"] as const;
+export type LootHeld = (typeof LOOT_HELD)[number];
+/** Fenêtre d'échange du jeu après la mort du boss (2 h, en secondes) : passé ce délai, l'objet gardé est à lui. */
+export const LOOT_TRADE_WINDOW = 7200;
+
+type LootLike = { method?: LootMethod | null; response?: LootResponse | null; detail?: string | null; state?: LootHeld | null; at?: number };
+
+/**
+ * Objet gardé par le maître du butin : `wait` / `hand` tant que la fenêtre d'échange court, `kept` une fois
+ * passée (`now` >= heure de l'objet + fenêtre), null si l'objet n'est pas gardé.
+ */
+export function lootHeld(l: Pick<LootLike, "state" | "at">, now: number): "wait" | "hand" | "kept" | null {
+  if (!l.state) return null;
+  if (l.at !== undefined && now >= l.at + LOOT_TRADE_WINDOW) return "kept";
+  return l.state;
+}
+/** Raison pour laquelle un objet ne compte pas d'office (null : il compte). `now` : heure unix, pour les objets gardés. */
+export function lootSkipReason(l: LootLike, now?: number): string | null {
+  if (l.state) {
+    const held = now === undefined ? l.state : lootHeld(l, now);
+    return held === "wait" ? "en attente" : held === "hand" ? "à remettre" : "gardé";
+  }
   if (l.method === "council" && (l.response === "off" || l.response === "transmo")) return LOOT_RESPONSE_LABEL[l.response];
   if (l.method === "roll") {
     const d = (l.detail ?? "").trim();
@@ -118,7 +139,7 @@ export const LOOT_CATEGORY_SHORT: Record<LootCategory, string> = { bis: "BiS", u
 export type LootCategoryCounts = Record<LootCategory, number>;
 
 /** Catégorie d'un objet reçu ; null s'il ne compte pas (lootSkipReason) ou s'il compte sans catégorie. */
-export function lootCategory(l: { method?: LootMethod | null; response?: LootResponse | null; detail?: string | null }): LootCategory | null {
+export function lootCategory(l: LootLike): LootCategory | null {
   if (lootSkipReason(l) !== null) return null;
   if (l.method === "council") return l.response === "bis" ? "bis" : l.response === "upgrade" ? "upgrade" : null;
   if (l.method === "roll" && /^MS\b/i.test((l.detail ?? "").trim())) return "ms";

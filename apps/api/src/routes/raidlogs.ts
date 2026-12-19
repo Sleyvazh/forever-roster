@@ -1,4 +1,4 @@
-import { ATTENDED, attendanceStatus, GEAR_SLOTS, gearStats, LOOT_METHODS, LOOT_RESPONSES, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
+import { ATTENDED, attendanceStatus, GEAR_SLOTS, gearStats, LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -30,6 +30,7 @@ export const logInput = z.object({
   loot: z.array(z.object({
     itemId: z.int().min(1), name: logName, at: z.int().min(0), boss: z.string().trim().max(60),
     method: z.enum(LOOT_METHODS).optional(), response: z.enum(LOOT_RESPONSES).optional(), detail: z.string().trim().max(60).optional(),
+    state: z.enum(LOOT_HELD).optional(), want: logName.optional(), from: logName.optional(),
   })).max(200),
   /** Bilan v2 : instance réelle (sinon, le nom du raid sert pour le catalogue de butin). */
   instance: z.string().trim().max(60).optional(),

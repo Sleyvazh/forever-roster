@@ -1,5 +1,5 @@
 import type { SignupStatus } from "./core";
-import { LOOT_METHODS, LOOT_RESPONSES, type LootMethod, type LootResponse } from "./loot";
+import { LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, type LootHeld, type LootMethod, type LootResponse } from "./loot";
 import { sealError, sealState } from "./seal";
 
 /**
@@ -14,6 +14,12 @@ import { sealError, sealState } from "./seal";
  * Version 2 (lot C2) : l'en-tête ajoute l'instance réelle (nom renvoyé par le jeu), et L la façon dont l'objet
  * a été attribué : `L;<objet>;<reçu par>;<heure>;<boss>;<méthode>;<réponse>;<détail>` (champs vides permis).
  *
+ * Suivi du butin (addon 1.11) : trois champs facultatifs de plus, écrits seulement si l'un d'eux est rempli :
+ * `L;<objet>;<reçu par>;<heure>;<boss>;<méthode>;<réponse>;<détail>;<état>;<prévu pour>;<remis par>`.
+ * `<état>` : `wait` (le maître du butin garde l'objet, sans gagnant) ou `hand` (à remettre à `<prévu pour>` ; méthode,
+ * réponse et détail portent alors l'attribution prévue) ; vide : objet reçu. `<remis par>` : le donneur, quand
+ * l'objet a été échangé. Une ligne sans ces champs, ou avec un état inconnu, se lit comme avant ; le compte de END ne change pas.
+ *
  * Lot K1 (addon 1.3) : 9e champ de l'en-tête, `1` si celui qui a relevé menait le raid ou distribuait le butin
  * (chef de raid) : Roster Companion n'envoie tout seul que ce bilan-là. Absent ou `0` sinon.
  *
@@ -24,6 +30,12 @@ import { sealError, sealState } from "./seal";
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
 export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string; method?: LootMethod; response?: LootResponse; detail?: string;
+  /** Suivi du butin : objet gardé par le maître du butin (en attente d'un gagnant / à remettre). */
+  state?: LootHeld;
+  /** Gagnant prévu (prénom), pour un objet à remettre. */
+  want?: string;
+  /** Donneur (prénom), quand l'objet a été échangé. */
+  from?: string;
 }
 export interface RaidLogExport {
   raidId: string; start: number; end: number; recorder: string; raidName: string;
@@ -71,6 +83,10 @@ function parseBlock(lines: string[]): { ok: true; data: RaidLogExport } | { ok: 
       if ((LOOT_METHODS as readonly string[]).includes(f[5] ?? "")) entry.method = f[5] as LootMethod;
       if ((LOOT_RESPONSES as readonly string[]).includes(f[6] ?? "")) entry.response = f[6] as LootResponse;
       if (txt(f[7], 60)) entry.detail = txt(f[7], 60);
+      if ((LOOT_HELD as readonly string[]).includes(f[8] ?? "")) entry.state = f[8] as LootHeld;
+      const want = gameNameOf(f[9] ?? ""), from = gameNameOf(f[10] ?? "");
+      if (want) entry.want = want;
+      if (from) entry.from = from;
       if (data.loot.length < MAX_LOOT) data.loot.push(entry);
     } else if (f[0] === "Q") {
       const at = int(f[1]);

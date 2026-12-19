@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -831,6 +831,8 @@ export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string;
   /** Bilan v2 : comment l'objet a été attribué, réponse du joueur au conseil, détail (votes, jet). */
   method?: LootMethod; response?: LootResponse; detail?: string;
+  /** Suivi du butin : objet gardé par le maître du butin, gagnant prévu (prénom) et donneur (prénom). */
+  state?: LootHeld; want?: string; from?: string;
 }
 export const raidLogs = pgTable("raid_logs", {
   raidId: uuid("raid_id").primaryKey().references(() => raids.id, { onDelete: "cascade" }),

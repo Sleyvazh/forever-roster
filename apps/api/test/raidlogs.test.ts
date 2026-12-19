@@ -1,4 +1,6 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { raidLogs } from "../src/db/schema";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 let env: TestEnv;
@@ -50,6 +52,26 @@ describe("bilan de raid relevé par l'addon", () => {
     expect(byName["Greta Coulé"]).toMatchObject({ cells: ["present"], attended: 1 });
     expect(byName.Grumdal).toMatchObject({ cells: ["absent"], attended: 0 });
     expect((await (await signedIn(env)).c.get(`/api/groups/${g.id}/attendance`)).statusCode).toBe(404);
+  });
+
+  it("garde l'état, le gagnant prévu et le donneur d'un objet", async () => {
+    const gm = await signedIn(env, "OfficierButin");
+    const g = (await gm.c.post("/api/groups", { name: "Les Gardiens" })).json().group;
+    const at = 1_790_000_000;
+    const raid = (await gm.c.post(`/api/groups/${g.id}/raids`, { name: "Molten Core", scheduledAt: new Date(at * 1000).toISOString() })).json().raid;
+    const log = {
+      raidId: raid.id, start: at, end: at + 3600, recorder: "Thalion", attendees: [],
+      loot: [
+        { itemId: 17102, name: "Thalion", at: at + 10, boss: "Ragnaros", method: "council", response: "bis", detail: "2 voix", state: "hand", want: "Pikou" },
+        { itemId: 16866, name: "Vex", at: at + 20, boss: "Garr", from: "Thalion" },
+      ],
+    };
+    const r = await gm.c.post("/api/raid-logs", log);
+    expect(r.statusCode).toBe(200);
+    const [row] = await env.app.ctx.db.select().from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+    expect(row!.loot[0]).toMatchObject({ state: "hand", want: "Pikou" });
+    expect(row!.loot[1]).toMatchObject({ from: "Thalion" });
+    expect((await gm.c.post("/api/raid-logs", { ...log, loot: [{ ...log.loot[0], state: "zzz" }] })).statusCode).toBe(400);
   });
 
   it("refuse un bilan pour un raid inconnu ou mal formé", async () => {
