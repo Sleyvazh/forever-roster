@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootMethod, LootMode, LootResponse, LootSettings, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -375,7 +375,7 @@ export const raids = pgTable("raids", {
   prep: jsonb("prep").$type<RaidPrep>().notNull().default({ instance: null, consumables: [], bosses: [] }),
   /** Plan des soins (addon 1.8.0) : plan de base et plans propres aux boss, repris avec la préparation. */
   heals: jsonb("heals").$type<RaidHeals>().notNull().default({ base: { lines: [], version: 0 }, bosses: [], updatedAt: null }),
-  /** Journal de raid (addon 1.12.0) : plans de salle propres au raid, par boss (forme précisée avec l'éditeur du plan). */
+  /** Journal de raid (addon 1.12.0) : plans de salle propres au raid, un par boss du Journal (versions plan par plan). */
   plans: jsonb("plans").$type<RaidPlans>().notNull().default({ bosses: [], updatedAt: null }),
   /** Format (10, 20 ou 40 joueurs) et rôles visés pour la compo (null : ceux du format). */
   size: smallint("size").notNull().default(40),
@@ -427,12 +427,12 @@ export const healTemplates = pgTable("heal_templates", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [uniqueIndex("heal_templates_group_name_uq").on(t.groupId, t.name)]);
 
-/** Modèles du plan de salle (Journal de raid, addon 1.12.0) : positions nommées, gardées d'une soirée à l'autre. */
+/** Modèles du plan de salle (Journal de raid, addon 1.12.0) : positions nommées, sans persos, gardées d'une soirée à l'autre. */
 export const planTemplates = pgTable("plan_templates", {
   id: uuid("id").primaryKey().defaultRandom(),
   groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  positions: jsonb("positions").$type<unknown[]>().notNull(),
+  positions: jsonb("positions").$type<PlanPosition[]>().notNull(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [uniqueIndex("plan_templates_group_name_uq").on(t.groupId, t.name)]);
@@ -862,8 +862,6 @@ export const raidSignups = pgTable("raid_signups", {
  * remplace.
  */
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
-/** Plans de salle d'un raid (Journal de raid) ; le détail des positions vient avec l'éditeur. */
-export interface RaidPlans { bosses: { boss: string; positions: unknown[] }[]; updatedAt: string | null }
 export type RaidLogKill = { boss: string; at: number; tries: number };
 export interface RaidLogLoot {
   itemId: number; name: string; at: number; boss: string;

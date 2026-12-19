@@ -19,6 +19,8 @@ export type AuditType =
   | "heal_template_saved" | "heal_template_deleted"
   // Journal de raid (19/12/2026) : un officier retouche (ou rend à la base) un bloc de la tactique d'un boss
   | "tactic_edited"
+  // Plan de salle (Journal de raid) : modèles de positions enregistrés ou supprimés par un officier
+  | "plan_template_saved" | "plan_template_deleted"
   | "device_linked" | "device_pair_denied" | "device_unlinked"
   | "battlenet_import_list" | "battlenet_import"
   | "reports_channel_linked"

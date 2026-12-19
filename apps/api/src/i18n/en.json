@@ -528,5 +528,7 @@
  "Au plus {max} po par pari : il te reste {left} po sur celui-ci.": "At most {max} g per bet: you have {left} g left on this one.",
  "Ce joueur n'a pas assez d'or disponible.": "This player doesn't have enough available gold.",
  "Ce joueur a encore de l'or à la caisse : le caissier doit d'abord le lui rendre.": "This player still has gold in the cash box: the cashier must give it back first.",
- "Ce perso n'est pas dans la guilde.": "This character isn't in the guild."
+ "Ce perso n'est pas dans la guilde.": "This character isn't in the guild.",
+ "Ce boss n'est pas dans le Journal de ce raid.": "This boss is not in this raid's Journal.",
+ "Un perso du plan n'est pas dans la guilde.": "A character in the plan is not in the guild."
 }

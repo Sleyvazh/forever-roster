@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { canonicalGroupBlock, groupBlockSignature, journalBosses, splitGroupBlocks, type GroupBlockKind } from "@forever/game-data";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { raids as raidsTable } from "../src/db/schema";
 import { journalExportData } from "../src/lib/journal";
 import { syncSigner } from "../src/lib/sync-signing";
@@ -83,20 +83,21 @@ describe("textes servis", () => {
   it("le bloc FRG d'un groupe est identique octet pour octet avec ou sans Journal", async () => {
     const s = await guild("B", [["Onyxia", 1]]);
     const signer = syncSigner(env.cfg);
-    // Même seconde de génération (la date est dans l'en-tête signé)
+    // Même instant de génération pour les deux exports (la date est dans l'en-tête signé, et la fenêtre de la soirée en
+    // dépend) : l'horloge est figée, sans quoi un passage à la seconde suivante entre les deux changerait le FRG
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     let before, after;
-    for (let i = 0; i < 5; i++) {
+    try {
       before = await groupExport(env.app.ctx.db, s.g.id, s.mem.user.id, signer);
-      if (i === 0) await s.edit("ony:onyxia", "tank", ["Gorrak tient Onyxia"]);
+      await s.edit("ony:onyxia", "tank", ["Gorrak tient Onyxia"]);
       after = await groupExport(env.app.ctx.db, s.g.id, s.mem.user.id, signer);
-      if (before.text.split("\n")[0] === after.text.split("\n")[0]) break;
-    }
-    expect(before!.journal).toBe("");
-    expect(after!.text).toBe(before!.text);
-    expect(after!.journal).toMatch(/^FRJ;1;/);
-    expect(after!.journal).toContain("\nE;ony:onyxia;tank;");
-    expect(after!.journal).toContain("\nM;Greta,Thalion\nZ;a3de5db8;");
-    expect(verified(after!.journal, "FRJ")).toBe(true);
+    } finally { clock.mockRestore(); }
+    expect(before.journal).toBe("");
+    expect(after.text).toBe(before.text);
+    expect(after.journal).toMatch(/^FRJ;1;/);
+    expect(after.journal).toContain("\nE;ony:onyxia;tank;");
+    expect(after.journal).toContain("\nM;Greta,Thalion\nZ;a3de5db8;");
+    expect(verified(after.journal, "FRJ")).toBe(true);
   });
 
   it("/sync/frg et /addon/export : les FRJ précèdent tous les FRG", async () => {
