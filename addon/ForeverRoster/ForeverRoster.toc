@@ -42,6 +42,7 @@ Journal.lua
 Plans.lua
 JournalUI.lua
 JournalTactic.lua
+JournalPlan.lua
 Hooks.lua
 Test.lua
 Guild.lua

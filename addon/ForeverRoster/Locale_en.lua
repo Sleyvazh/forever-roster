@@ -1277,3 +1277,14 @@ T["retouchée par ta guilde le %s"] = "edited by your guild on %s"
 
 -- Journal de raid (1.12.0) : le plan de salle partagé en raid
 T["Ta place : %s %s"] = "Your spot: %s %s"
+
+-- Journal de raid (1.12.0) : le volet Plan
+T["Ta place : %s."] = "Your spot: %s."
+T["Position %d"] = "Position %d"
+T["Déplacer un joueur"] = "Move a player"
+T["Aucun changement"] = "No changes"
+T["1 changement"] = "1 change"
+T["%d changements"] = "%d changes"
+T["Clique sur un joueur, puis sur la position où le mettre."] = "Click a player, then the position to put them in."
+T["Où mettre %s ? Clique sur une position (Échap : annuler)."] = "Where should %s go? Click a position (Esc: cancel)."
+T["Cette position est pleine (10 joueurs au plus)."] = "That position is full (10 players at most)."

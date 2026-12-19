@@ -6243,6 +6243,262 @@ local function journalTactic()
 end
 journalTactic()
 
+-- 8 quindecies quinquies. Journal de raid, volet Plan (JournalPlan.lua, 1.12.0) : « Ta place : … », le carré aux marqueurs, la liste des
+-- positions aux couleurs de classe ; chef et assistants : déplacer un joueur (clic sur lui puis sur une position ou un marqueur),
+-- croix, Annoncer, « n changements », Annuler, Envoyer au raid, toujours aux mêmes places ; fond remplaçable par la carte ; 640 × 480.
+local function journalPlan()
+  local J, U, JU, RA, P = ns.Journal, ns.UI, ns.JournalUI, ns.Raid, ns.Plans
+  local JP = ns.JournalPlan
+  assert(JP and JP.Banner and JP.Button and JP.Row, "JournalPlan.lua chargé : ns.JournalPlan")
+  local keep = { IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers, GetRaidRosterInfo = GetRaidRosterInfo, C_ChatInfo = C_ChatInfo,
+    GetServerTime = GetServerTime, time = time, InCombatLockdown = InCombatLockdown, UnitIsGroupLeader = UnitIsGroupLeader,
+    UnitIsGroupAssistant = UnitIsGroupAssistant, SendChatMessage = SendChatMessage, CreateFrame = CreateFrame, Current = RA.Current,
+    journal = ForeverRosterDB.journal, lang = ForeverRosterDB.lang, last = ForeverRosterDB.journalLast, test = RA.test }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function click(f) rawget(f, "scripts").OnClick(f) end
+  local clock = 1798800000
+  time, GetServerTime = function() return clock end, function() return clock end
+  InCombatLockdown = function() return false end
+  IsInRaid = function() return true end
+  -- Moi (Tournicoti, chef), Gorrak, Lysia (assistante), Vex, Brakka
+  local roster = { { "Tournicoti", 2, 1, "DRUID" }, { "Gorrak", 0, 1, "WARRIOR" }, { "Lysia", 1, 2, "PRIEST" }, { "Vex", 0, 3, "ROGUE" }, { "Brakka", 0, 3, "WARRIOR" } }
+  GetNumGroupMembers = function() return #roster end
+  GetRaidRosterInfo = function(i) local r = roster[i] if r then return r[1], r[2], r[3], 60, nil, r[4] end end
+  UnitIsGroupLeader = function() return roster[1][2] == 2 end
+  UnitIsGroupAssistant = function() return roster[1][2] == 1 end
+  local said = {}
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function() return 0 end }
+  SendChatMessage = function(text) said[#said + 1] = text end
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
+  local RID, GID, at = "7d1e43ea-54e8-4b49-888f-5e19b5754f66", "8a1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d", 1798000000
+  local function site(left, who2)
+    at = at + 1
+    local text = table.concat({ "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
+      "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
+      "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak",
+      "Q;" .. RID .. ";1;2;m;250;400;" .. (left or "Mêlée gauche") .. ";" .. (who2 or "Tournicoti,Greta"),
+      "Q;" .. RID .. ";1;3;h;480;300;Soins;Ysalis,Thalion",
+      "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou",
+      "Q;" .. RID .. ";1;5;a;520;760;Adds;Brakka", "END;6" }, "\n")
+    assert(J.Load(text, "collage") == 1, "bloc FRJ chargé")
+  end
+  RA.test = nil
+  RA.Current = function() return { entry = { raid = { id = RID, time = clock + 600, name = "Onyxia's Lair" } }, bosses = {} } end
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.planEdits = nil, nil, nil
+  P.ResetSession()
+  -- Aucun bouton sécurisé : tout CreateFrame du volet est relevé, avec son gabarit
+  local templates = {}
+  CreateFrame = function(kind, name, parent, template)
+    if template then templates[#templates + 1] = template end
+    return keep.CreateFrame(kind, name, parent, template)
+  end
+  site()
+  local shown = function(f) return f and f:IsShown() end
+  local function names(marker)
+    for _, p in ipairs(P.Doc(1).positions) do if p.marker == marker then return table.concat(p.names, ",") end end
+  end
+  local function plan() JU.Open("ony", "ony:onyxia", "plan") return JU.Model().plan end
+
+  -- Simple membre : bandeau « Ta place : Mêlée gauche. », ma position entourée d'or, pas un bouton
+  roster[1][2] = 0
+  local pm = plan()
+  check(pm.n == 1 and not pm.empty and #pm.positions == 5 and not pm.canEdit, "membre : le plan d'Onyxia, sans droit de retouche")
+  eq(pm.placeText, "Ta place : Mêlée gauche.", "texte de ma place")
+  check(shown(JP.Banner()) and JP.Banner().text:GetText() == "Ta place : Mêlée gauche.", "bandeau « Ta place : Mêlée gauche. » affiché")
+  check(shown(JP.Ring()) and shown(JP.Square()), "carré du plan, ma place entourée d'or")
+  check(shown(JP.Marker(1)) and shown(JP.Marker(5)) and not JP.Marker(6), "un marqueur par position")
+  check(pm.positions[2].mine and not pm.positions[1].mine, "seule ma position est la mienne")
+  check(shown(JP.Row(2)) and shown(JP.Row(5)) and #pm.positions[3].players == 2, "une ligne par position, ses joueurs")
+  eq(pm.positions[1].players[1].class, "WARRIOR", "joueur du raid : sa classe")
+  check(JP.Row(1).plain:GetText():find("Gorrak", 1, true) and JP.Row(2).plain:GetText():find("|cffff7c0aTournicoti|r", 1, true),
+    "joueurs écrits à la couleur de leur classe")
+  for _, key in ipairs({ "move", "announce", "cancel", "send" }) do check(not shown(JP.Button(key)), "membre : bouton « " .. key .. " » absent") end
+  check(not pm.canMove and not pm.canSend and not shown(JP.Keys()), "membre : aucune commande")
+  -- Joueur absent de tout plan : pas de bandeau
+  site(nil, "Greta")
+  pm = plan()
+  check(pm.mine == nil and not shown(JP.Banner()) and not shown(JP.Ring()), "absent du plan : ni bandeau ni anneau")
+  site()
+  -- Anglais
+  ForeverRosterDB.lang = "en"
+  site("Left melee")
+  pm = plan()
+  check(pm.placeText == "Your spot: Left melee." and JP.Banner().text:GetText() == "Your spot: Left melee.", "anglais : « Your spot: Left melee. »")
+  ForeverRosterDB.lang = nil
+  site()
+
+  -- Chef : commandes aux mêmes places, grisées quand elles ne servent à rien
+  roster[1][2] = 2
+  pm = plan()
+  check(pm.canEdit and pm.canMove and pm.canAnnounce and not pm.canSend, "chef : déplacer et annoncer permis, envoyer non")
+  for _, key in ipairs({ "move", "announce", "cancel", "send" }) do check(shown(JP.Button(key)), "chef : bouton « " .. key .. " » présent") end
+  check(JP.Button("move").frEnabled and JP.Button("announce").frEnabled and not JP.Button("cancel").frEnabled and not JP.Button("send").frEnabled,
+    "Annuler et Envoyer grisés sans changement (mais présents)")
+  eq(JP.Counter():GetText(), "Aucun changement", "compteur sans changement")
+  -- Les boutons grisés ne font rien
+  click(JP.Button("send")) click(JP.Button("cancel"))
+  check(P.Pending() == 0 and #said == 0, "boutons grisés : rien ne part")
+  -- Hors du mode, les joueurs ne se choisissent pas
+  check(JP.Player("Vex") == nil, "hors du mode : pas de bouton par joueur")
+  click(JP.Button("move"))
+  check(JU.Model().plan.moving and JP.Player("Vex") ~= nil, "« Déplacer un joueur » : chaque joueur devient cliquable")
+  eq(JP.Hint():GetText(), "Clique sur un joueur, puis sur la position où le mettre.", "consigne du mode")
+  -- Vex (position 4) vers la position 3 : choisi, visiblement, puis un clic sur la ligne
+  local vex = JP.Player("Vex")
+  click(vex)
+  check(JU.Model().plan.selected == "Vex" and JP.Player("Vex").sel:IsShown(), "Vex choisi, surligné")
+  check(JP.Hint():GetText():find("Vex", 1, true), "la consigne nomme Vex")
+  click(JP.Row(3))
+  eq(P.Pending(), 1, "Vex déplacé : un changement")
+  eq(names(3), "Ysalis,Thalion", "le plan reçu n'a pas bougé avant l'envoi")
+  pm = JU.Model().plan
+  eq(pm.changesText, "1 changement", "« 1 changement »")
+  eq(JP.Counter():GetText(), "1 changement", "compteur à l'écran : 1 changement")
+  check(pm.selected == nil and JP.Button("send").frEnabled and JP.Button("cancel").frEnabled, "choix levé ; Annuler et Envoyer dégrisés")
+  local at3 = false
+  for _, pl in ipairs(pm.positions[3].players) do if pl.name == "Vex" then at3 = true end end
+  check(at3 and #pm.positions[4].players == 1, "l'écran montre déjà Vex en position 3")
+  -- Envoyer au raid : 0 changement, le plan envoyé s'applique
+  click(JP.Button("send"))
+  eq(P.Pending(), 0, "Envoyer : plus de changement")
+  eq(JP.Counter():GetText(), "Aucun changement", "compteur après envoi")
+  eq(names(3), "Ysalis,Thalion,Vex", "retouche appliquée")
+  check(not JP.Button("send").frEnabled, "Envoyer regrisé")
+  -- Annuler remet le plan reçu ; clic sur le marqueur du plan
+  click(JP.Player("Greta")) -- choisi
+  click(JP.Marker(1))
+  eq(P.Pending(), 1, "clic sur le marqueur du plan : déplacé aussi")
+  click(JP.Button("cancel"))
+  eq(P.Pending(), 0, "Annuler : plus de changement")
+  eq(names(1) .. "|" .. names(2), "Gorrak|Tournicoti,Greta", "Annuler remet le plan reçu")
+  -- Trois changements : « 3 changements » / « 3 changes »
+  for _, who in ipairs({ "Greta", "Pikou", "Brakka" }) do click(JP.Player(who)) click(JP.Row(1)) end
+  eq(P.Pending(), 3, "trois joueurs déplacés")
+  eq(JP.Counter():GetText(), "3 changements", "« 3 changements »")
+  ForeverRosterDB.lang = "en"
+  plan()
+  eq(JP.Counter():GetText(), "3 changes", "anglais : « 3 changes »")
+  ForeverRosterDB.lang = nil
+  plan()
+  click(JP.Button("cancel"))
+  -- Un second clic sur le joueur choisi, et Échap, lèvent le choix
+  click(JP.Player("Vex"))
+  check(JU.Model().plan.selected == "Vex", "Vex choisi")
+  click(JP.Player("Vex"))
+  check(JU.Model().plan.selected == nil and P.Pending() == 0, "second clic sur le joueur choisi : choix levé, rien ne bouge")
+  click(JP.Player("Vex"))
+  check(shown(JP.Keys()), "choix en cours : la touche Échap est écoutée")
+  rawget(JP.Keys(), "scripts").OnKeyDown(JP.Keys(), "ESCAPE")
+  check(JU.Model().plan.selected == nil and P.Pending() == 0 and JU.Model().plan.moving, "Échap : choix levé, le mode reste")
+  rawget(JP.Keys(), "scripts").OnKeyDown(JP.Keys(), "A")
+  check(JU.Model().plan.selected == nil, "une autre touche ne change rien")
+  -- Croix : le joueur sort du plan
+  local _, cross = JP.Player("Pikou")
+  click(cross)
+  eq(P.Pending(), 1, "croix : Pikou retiré du plan (un changement)")
+  check(JP.Player("Pikou") == nil, "Pikou n'est plus dans aucune position")
+  click(JP.Button("cancel"))
+  -- Position pleine : le choix reste, la consigne le dit
+  for i = 1, 10 do P.Move(1, "B" .. i, 4) end
+  plan()
+  click(JP.Player("Brakka")) click(JP.Row(4))
+  check(JU.Model().plan.selected == "Brakka" and JP.Hint():GetText() == "Cette position est pleine (10 joueurs au plus).", "position pleine : refus dit à l'écran")
+  click(JP.Button("cancel"))
+  -- Quitter le mode
+  click(JP.Button("move"))
+  check(not JU.Model().plan.moving and JP.Player("Vex") == nil and JU.Model().plan.selected == nil, "second clic : on sort du mode")
+
+  -- Annoncer : une ligne par position au chat du raid ; rien pendant une rencontre
+  said = {}
+  click(JP.Button("announce"))
+  check(#said == 5 and said[1] == "{rt1} Tank : Gorrak", "Annoncer : cinq lignes au raid")
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  said = {}
+  local d0 = JU.Draws()
+  click(JP.Button("move"))
+  eq(JU.Draws(), d0 + 1, "rencontre : un clic du joueur redessine")
+  check(not JU.Model().plan.canAnnounce and not JP.Button("announce").frEnabled and shown(JP.Button("announce")), "rencontre : Annoncer grisé, à sa place")
+  click(JP.Button("announce"))
+  eq(#said, 0, "rencontre : rien au chat")
+  click(JP.Button("move"))
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+
+  -- Assistant : mêmes commandes
+  roster[1][2] = 1
+  check(plan().canEdit and shown(JP.Button("send")), "assistant : les commandes sont là")
+
+  -- Boss sans plan : « Pas de plan pour ce boss », ni bandeau ni commande
+  JU.Open("ony", nil, "plan")
+  JU.Open("bd", "bd:chillhowl", "plan")
+  pm = JU.Model().plan
+  check(pm.empty and pm.emptyText == "Pas de plan pour ce boss" and #pm.positions == 0, "boss sans plan : texte d'attente")
+  check(not shown(JP.Button("move")) and not shown(JP.Button("send")), "boss sans plan : pas de commande")
+  check(not shown(JP.Banner()) and not shown(JP.Square()), "boss sans plan : ni bandeau ni carré")
+  ForeverRosterDB.lang = "en"
+  JU.Open("bd", "bd:chillhowl", "plan")
+  eq(JU.Model().plan.emptyText, "No plan for this boss", "anglais : « No plan for this boss »")
+  ForeverRosterDB.lang = nil
+  roster[1][2] = 2
+
+  -- Le fond : ns.JournalMap.Draw s'il existe ; faux (ou erreur), le fond uni reste
+  local calls = {}
+  ns.JournalMap = { Draw = function(frame, raidKey) calls[#calls + 1] = { frame = frame, raid = raidKey } return false end }
+  plan()
+  check(#calls == 1 and calls[1].raid == "ony" and calls[1].frame == JP.Square(), "JournalMap.Draw appelé avec le cadre du plan et le raid")
+  check(shown(JP.Flat()), "Draw rend faux : le fond uni reste")
+  ns.JournalMap.Draw = function() return true end
+  plan()
+  check(not shown(JP.Flat()), "Draw rend vrai : le fond uni se cache")
+  ns.JournalMap.Draw = function() error("tuile illisible") end
+  plan()
+  check(shown(JP.Flat()) and shown(JP.Marker(1)), "Draw plante : fond uni, plan intact")
+  ns.JournalMap = nil
+  plan()
+  check(shown(JP.Flat()), "sans JournalMap : fond uni, boss au centre")
+
+  -- Combat : on dessine, rien de sécurisé, aucune erreur
+  InCombatLockdown = function() return true end
+  plan() click(JP.Button("move"))
+  InCombatLockdown = function() return false end
+  click(JP.Button("move"))
+  local secure = false
+  for _, tpl in ipairs(templates) do if tostring(tpl):find("Secure") then secure = true end end
+  check(not secure, "aucun bouton sécurisé n'est créé par le volet Plan")
+
+  -- Fenêtre au minimum (640 × 480 : un volet d'environ 260 px) puis très large : rien ne casse, dans les deux langues
+  local _, view = debug.getupvalue(JU.IsBuilt, 1)
+  check(view and view.sf, "vue du Journal retrouvée pour le test de taille")
+  for _, w in ipairs({ 274, 420, 560, 900 }) do
+    rawset(view.sf, "GetWidth", function() return w end)
+    for _, lang in ipairs({ "fr", "en" }) do
+      ForeverRosterDB.lang = lang
+      for _, raid in ipairs(J.Raids()) do
+        for _, b in ipairs(raid.bosses) do JU.Open(raid.key, b.key, "plan") end
+      end
+      plan()
+      click(JP.Button("move")) click(JP.Player("Vex")) click(JP.Button("move"))
+      click(JP.Button("move")) click(JP.Player("Vex")) click(JP.Row(3))
+      click(JP.Button("cancel"))
+      click(JP.Button("move"))
+    end
+  end
+  rawset(view.sf, "GetWidth", nil)
+  ForeverRosterDB.lang = nil
+  check(errors() == before, "aucune erreur Lua (Journal, volet Plan)")
+
+  CreateFrame = keep.CreateFrame
+  for _, k in ipairs({ "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "C_ChatInfo", "GetServerTime", "time", "InCombatLockdown",
+    "UnitIsGroupLeader", "UnitIsGroupAssistant", "SendChatMessage" }) do _G[k] = keep[k] end
+  RA.Current, RA.test = keep.Current, keep.test
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast, ForeverRosterDB.planEdits = keep.journal, keep.lang, keep.last, nil
+  P.ResetSession()
+  if U.IsOpen() then U.Toggle() end
+  assert(#failed == 0, "section 8 quindecies quinquies (Journal, Plan) :\n  " .. table.concat(failed, "\n  "))
+end
+journalPlan()
+
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même
 -- fichier, mêmes fonctions de compression), soit l'ancienne (addon/tests/fixtures/Share-1.7.3.lua, celle de la 1.7.3),
