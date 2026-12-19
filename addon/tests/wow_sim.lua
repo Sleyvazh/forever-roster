@@ -5988,11 +5988,11 @@ local function journalScreen()
   JU.Open("ony", nil, "map")
   ForeverRosterDB.lang = nil
 
-  -- Ouverture automatique : en entrant dans le raid, hors combat, une fois par entrée
+  -- Ouverture automatique : en entrant dans le raid, hors combat, une fois par raid et par session de jeu (relecture finale, F6)
   local function closeAll() if U.IsOpen() then U.Toggle() end end
   ns.charDB().journalRun = nil
   outside()
-  fire("PLAYER_ENTERING_WORLD")
+  fire("PLAYER_ENTERING_WORLD", true) -- connexion : session neuve (F6 : l'ouverture automatique est gardée pour la session)
   U.Show("accueil")
   closeAll()
   inOnyxia()
@@ -6023,7 +6023,7 @@ local function journalScreen()
   fire("PLAYER_ENTERING_WORLD")
   eq(JU.Model().key, "ony", "nouvelle entrée : le raid d'ici est de nouveau choisi")
   ForeverRosterDB.journalAutoOpen = nil
-  outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
+  outside() fire("PLAYER_ENTERING_WORLD", true) inOnyxia() -- reconnexion (F6)
   fire("PLAYER_ENTERING_WORLD")
   check(U.IsOpen() and ForeverRosterDB.tab == "journal" and U.pages.journal:IsShown(), "entrée dans Onyxia : la fenêtre s'ouvre sur le Journal")
   check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "ouverture automatique : le raid d'ici, le prochain boss")
@@ -6032,7 +6032,7 @@ local function journalScreen()
   eq(ForeverRosterDB.tab, "accueil", "une fois par entrée : pas de réouverture au changement de zone")
   outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
   fire("PLAYER_ENTERING_WORLD")
-  eq(ForeverRosterDB.tab, "journal", "nouvelle entrée : il s'ouvre de nouveau")
+  eq(ForeverRosterDB.tab, "accueil", "nouvelle entrée, même session : il ne s'ouvre plus (F6 : une fois par raid et par session)")
   -- /reload dans le raid : rien ne s'ouvre
   U.Show("accueil") closeAll()
   fire("PLAYER_ENTERING_WORLD", false, true)
@@ -7454,6 +7454,35 @@ local function journalReview()
     check(not line:find(baseTank.lines[1], 1, true), "F4 : le résumé annoncé ne reprend pas la base du bloc vidé")
   end
   site()
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- F6. Ouverture automatique : une fois par raid et par session de jeu (pas à chaque retour du cimetière)
+  ------------------------------------------------------------------------------------------------------------------
+  local function closeAll() if U.IsOpen() then U.Toggle() end end
+  local function inOny() GetInstanceInfo = function() return "Onyxia's Lair", "raid", 1, "", 40, 0, false, 249 end end
+  ForeverRosterDB.journalAutoOpen = nil
+  closeAll()
+  inBD() fire("PLAYER_ENTERING_WORLD", true) -- connexion dans le raid : session neuve
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "F6 : connexion dans Barrow Deeps : le Journal s'ouvre")
+  closeAll()
+  outside() fire("PLAYER_ENTERING_WORLD") -- relâché, au cimetière
+  inBD() fire("PLAYER_ENTERING_WORLD") -- de retour dans le raid
+  check(not U.IsOpen(), "F6 : entrer, fermer, sortir, rentrer : la fenêtre reste fermée")
+  U.Show("accueil")
+  outside() fire("PLAYER_ENTERING_WORLD") inBD() fire("PLAYER_ENTERING_WORLD")
+  eq(ForeverRosterDB.tab, "accueil", "F6 : fenêtre ouverte sur un autre onglet : l'onglet n'est pas changé au retour dans le raid")
+  closeAll()
+  inOny() fire("PLAYER_ENTERING_WORLD")
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "F6 : un autre des trois raids : il s'ouvre une fois")
+  closeAll()
+  outside() fire("PLAYER_ENTERING_WORLD") inOny() fire("PLAYER_ENTERING_WORLD")
+  check(not U.IsOpen(), "F6 : Onyxia, retour : fermée")
+  inBD() fire("PLAYER_ENTERING_WORLD", false, true) -- /reload dans le raid : rien ne s'ouvre
+  check(not U.IsOpen(), "F6 : /reload dans le raid : rien ne s'ouvre")
+  outside() fire("PLAYER_ENTERING_WORLD", true) inBD() fire("PLAYER_ENTERING_WORLD")
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "F6 : après une reconnexion, la prochaine entrée l'ouvre de nouveau")
+  closeAll()
+  outside() fire("PLAYER_ENTERING_WORLD")
 
   ------------------------------------------------------------------------------------------------------------------
   -- Fin

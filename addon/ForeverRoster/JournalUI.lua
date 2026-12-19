@@ -21,7 +21,8 @@ local SUBTABS = { { "tactic", N("Tactique") }, { "plan", N("Plan") }, { "loot", 
 local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du raid ; tab : dernier volet d'un boss
 local view -- le dessin, créé à la première ouverture
 local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
-local selectedFor, openedFor -- raids où la sélection, puis l'ouverture automatique, ont déjà eu lieu (une fois par entrée)
+local selectedFor -- raid où la sélection automatique a déjà eu lieu (une fois par entrée)
+local openedFor = {} -- raids où l'ouverture automatique a déjà eu lieu : une fois par raid et par session de jeu (gardé en sortant)
 local force, stale = false, true -- action du joueur (dessin permis en rencontre) ; page cachée depuis le dernier dessin
 local drawing = false -- dessin en cours (le crochet OnSizeChanged du défilant ne relance rien pendant un dessin)
 -- Boss choisi à la main (clic dans la liste, sur la carte, autre raid) depuis la dernière sélection automatique : un kill ou la
@@ -646,26 +647,28 @@ ns.on("ENCOUNTER_END", function(id, name, _, _, success)
   end)
 end)
 
--- Entrée dans un des trois raids : le Journal choisit ce raid et le prochain boss (toujours), puis s'ouvre si la case des
--- Options le permet, hors combat, une fois par entrée (pas au /reload). Bloquée par un combat, l'ouverture est retentée à
--- sa fin (PLAYER_REGEN_ENABLED) tant qu'on est dans le raid. Un raid choisi à la main ensuite reste choisi jusqu'à la
--- prochaine entrée.
-local function entering(isReloadingUi)
+-- Entrée dans un des trois raids : le Journal choisit ce raid et le prochain boss (à chaque entrée), puis s'ouvre si la case
+-- des Options le permet, hors combat, une seule fois par raid et par session de jeu : ni au retour du cimetière, ni au /reload
+-- (une connexion repart de zéro). Bloquée par un combat, l'ouverture est retentée à sa fin (PLAYER_REGEN_ENABLED) tant qu'on
+-- est dans le raid. Un raid choisi à la main ensuite reste choisi jusqu'à la prochaine entrée.
+local function entering(isInitialLogin, isReloadingUi)
+  if isInitialLogin == true then openedFor = {} end
   local raidKey = J.Here()
-  if not raidKey then selectedFor, openedFor = nil, nil return end
-  if isReloadingUi == true then selectedFor, openedFor = raidKey, raidKey return end
+  if not raidKey then selectedFor = nil return end
+  if isReloadingUi == true then selectedFor, openedFor[raidKey] = raidKey, true return end
   if selectedFor ~= raidKey then
     selectedFor = raidKey
     JU.Select()
     if view and ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
   end
-  if openedFor == raidKey then return end
-  if ForeverRosterDB.journalAutoOpen == false then openedFor = raidKey return end
+  if openedFor[raidKey] then return end
+  if ForeverRosterDB.journalAutoOpen == false then openedFor[raidKey] = true return end
   if InCombatLockdown and InCombatLockdown() then return end
-  openedFor = raidKey
+  openedFor[raidKey] = true
   JU.Open(sel.raid, sel.boss)
 end
-ns.on("PLAYER_ENTERING_WORLD", function(_, isReloadingUi) ns.safe(LABEL, entering, isReloadingUi) end)
+ns.on("PLAYER_ENTERING_WORLD", function(isInitialLogin, isReloadingUi) ns.safe(LABEL, entering, isInitialLogin, isReloadingUi) end)
+ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 
 -- (c) Hors combat, cibler un boss vivant du raid où l'on se trouve : sa page (un clic du joueur l'emporte jusqu'au prochain
 -- début de rencontre ou kill). Valeurs illisibles : rien.
@@ -685,7 +688,6 @@ ns.on("PLAYER_TARGET_CHANGED", function()
     end
   end)
 end)
-ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 
 function JU.FillOptions(rows)
   local on = ForeverRosterDB.journalAutoOpen ~= false
