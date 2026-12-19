@@ -233,6 +233,131 @@ function J.Possible(raidKey, bossKey)
   return out
 end
 
+-- Tactique -------------------------------------------------------------------------------------------------------------
+local BLOCKS = { "tank", "heal", "melee", "ranged", "spells" }
+J.BLOCKS = BLOCKS
+
+-- Tactique d'un boss : la base dans la langue du jeu (français, sinon anglais), chaque bloc retouché par la guilde étant
+-- remplacé par la retouche, telle qu'écrite. { phases, blocks = { [bloc] = { lines, edited } }, ref, unsure, editedAt }, ou
+-- nil sans base ni retouche. editedAt : la retouche la plus récente de ce boss (heure Unix).
+function J.Tactic(raidKey, bossKey)
+  local boss = J.Boss(raidKey, bossKey)
+  if not boss then return nil end
+  local base = type(boss.tactic) == "table" and boss.tactic or nil
+  local text = base and ((ns.Lang() == "fr" and base.fr or base.en) or base.fr or base.en) or nil
+  local edits = J.Data().edits[bossKey]
+  if type(edits) ~= "table" then edits = {} end
+  local out = { phases = {}, blocks = {}, ref = base and base.ref or nil, unsure = base and base.unsure and true or false }
+  for _, p in ipairs(text and text.phases or {}) do out.phases[#out.phases + 1] = p end
+  local any = #out.phases > 0
+  for _, key in ipairs(BLOCKS) do
+    local e = edits[key]
+    local lines, edited = text and text[key] or nil, false
+    if type(e) == "table" and type(e.lines) == "table" and #e.lines > 0 then
+      lines, edited = e.lines, true
+      local v = tonumber(e.version)
+      if v and (not out.editedAt or v > out.editedAt) then out.editedAt = v end
+    end
+    if type(lines) == "table" and #lines > 0 then
+      out.blocks[key] = { lines = lines, edited = edited }
+      any = true
+    end
+  end
+  return any and out or nil
+end
+
+-- Mon rôle dans le raid : tank, heal, melee, ranged. D'abord mon inscription au raid du site (rôle et type de DPS ;
+-- lanceur de sorts = distance), sinon ma spécialisation, sinon nil.
+local RANGED_CLASS = { MAGE = true, WARLOCK = true, PRIEST = true, HUNTER = true, EVOKER = true }
+local MELEE_CLASS = { ROGUE = true, WARRIOR = true, DEATHKNIGHT = true, DEMONHUNTER = true, MONK = true, PALADIN = true }
+local function specRole()
+  if not (GetSpecialization and GetSpecializationRole) then return nil end
+  local ok, role, idx = pcall(function() local i = GetSpecialization() return i and GetSpecializationRole(i), i end)
+  if not ok or ns.secret(role) or type(role) ~= "string" then return nil end
+  if role == "TANK" then return "tank" end
+  if role == "HEALER" then return "heal" end
+  if role ~= "DAMAGER" then return nil end
+  local okC, _, class = pcall(UnitClass, "player")
+  if not okC or ns.secret(class) or type(class) ~= "string" then return nil end
+  if RANGED_CLASS[class] then return "ranged" end
+  if MELEE_CLASS[class] then return "melee" end
+  if class == "SHAMAN" then return idx == 2 and "melee" or "ranged" end
+  if class == "DRUID" then return idx == 2 and "melee" or "ranged" end
+  return nil
+end
+function J.MyRole()
+  local first = ns.Group.First
+  local who = first(ns.text(UnitName and UnitName("player")))
+  local RA = ns.Raid
+  local d = who ~= "" and RA and RA.Current and RA.Current() or nil
+  for name, r in pairs(d and d.roster or {}) do
+    if first(name) == who and type(r) == "table" then
+      local role, dps = ns.text(r.role):lower(), ns.text(r.dps):lower()
+      if role == "tank" then return "tank" end
+      if role == "heal" or role == "healer" then return "heal" end
+      if role == "dps" then
+        if dps == "melee" then return "melee" end
+        if dps == "ranged" or dps == "caster" then return "ranged" end
+      end
+    end
+  end
+  return specRole()
+end
+
+-- Consignes de la guilde pour ce boss, d'après la fiche du raid en cours (Strat.lua) : le rappel de strat et « Ta tâche »
+-- (mes lignes de la fiche). nil sans fiche pour ce boss, ou sans rappel ni tâche pour moi.
+function J.Guild(raidKey, bossKey)
+  local S = ns.Strat
+  if not (S and S.Sheets) then return nil end
+  for _, sheet in ipairs(S.Sheets()) do
+    if J.Match(raidKey, sheet.encounterId, sheet.name) == bossKey then
+      local strat, tasks = {}, {}
+      for _, x in ipairs(sheet.strat or {}) do if x ~= "" then strat[#strat + 1] = x end end
+      for _, t in ipairs(S.Tasks(sheet)) do
+        local s = S.TaskText(t)
+        if t.text ~= "" and not t.place then s = s .. " : " .. t.text end
+        tasks[#tasks + 1] = s
+      end
+      if #strat == 0 and #tasks == 0 then return nil end
+      return { strat = strat, task = #tasks > 0 and table.concat(tasks, " · ") or nil }
+    end
+  end
+  return nil
+end
+
+-- Résumé annoncé au raid : les phases jointes par « · », puis « <Rôle> : <premier point> » pour chaque rôle qui en a un
+-- (libellés dans la langue de mon jeu) ; cinq lignes au plus, aucune sans tactique.
+local N = ns.N
+local ROLE_LABEL = { tank = N("Tanks"), heal = N("Soigneurs"), melee = N("DPS mêlée"), ranged = N("DPS à distance") }
+function J.RoleLabel(key) return ns.L[ROLE_LABEL[key]] end
+function J.Summary(raidKey, bossKey)
+  local t = J.Tactic(raidKey, bossKey)
+  local out = {}
+  if not t then return out end
+  if #t.phases > 0 then out[#out + 1] = table.concat(t.phases, " · ") end
+  for _, key in ipairs({ "tank", "heal", "melee", "ranged" }) do
+    local b = t.blocks[key]
+    if b and b.lines[1] then out[#out + 1] = ns.L("%s :", J.RoleLabel(key)) .. " " .. b.lines[1] end
+  end
+  while #out > 5 do out[#out] = nil end
+  return out
+end
+
+-- Annonce : le chef et ses assistants (le raid d'essai aussi), jamais pendant une rencontre. Chaque ligne part au chat de
+-- raid, coupée en morceaux de 250 (RA.Say) ; raid d'essai : dans ta fenêtre de chat, marquée « [essai] ».
+function J.CanAnnounce()
+  local S = ns.Strat
+  return S and S.CanEdit and S.CanEdit() and true or false
+end
+function J.Announce(raidKey, bossKey)
+  local S = ns.Strat
+  if not J.CanAnnounce() or (S.InEncounter and S.InEncounter()) then return false end
+  local lines = J.Summary(raidKey, bossKey)
+  if #lines == 0 then return false end
+  for _, line in ipairs(lines) do ns.Raid.Say(line) end
+  return true
+end
+
 -- Verrou du jeu (kills repris sans date : jamais « ce soir » ; la remise à zéro est celle que dit le jeu, sinon mercredi 5 h) : à l'entrée dans le raid, cocher les boss que GetSavedInstanceEncounterInfo dit tués. Seulement si les
 -- trois fonctions existent ; une valeur illisible ou une erreur n'arrête rien.
 function J.SyncSaved(raidKey)

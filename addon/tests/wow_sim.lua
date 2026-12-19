@@ -5706,9 +5706,9 @@ local function journalScreen()
   eq(ForeverRosterDB.journalLast, "ony", "dernier raid consulté gardé")
   eq(m.progress, "0 boss tué sur 1", "progression sans kill")
 
-  -- Les autres volets : un texte d'attente, la carte à la place de la page
+  -- Les autres volets : la tactique, un texte d'attente, la carte à la place de la page
   JU.Open("ony", "ony:onyxia", "tactic")
-  check(TEXTS["Pas encore de tactique pour ce boss"] ~= nil and JU.Model().tab == "tactic", "volet Tactique : texte d'attente")
+  check(JU.Model().tab == "tactic" and JU.Model().tactic and not JU.Model().tactic.empty, "volet Tactique : la tactique de base d'Onyxia (détail plus bas)")
   JU.Open("ony", "ony:onyxia", "plan")
   check(TEXTS["Pas de plan pour ce boss"] ~= nil and JU.Model().tab == "plan", "volet Plan : texte d'attente")
   JU.Open("ony", nil, "map")
@@ -5894,6 +5894,213 @@ local function journalScreen()
   assert(#failed == 0, "section 8 quindecies ter (Journal, écran) :\n  " .. table.concat(failed, "\n  "))
 end
 journalScreen()
+
+-- 8 quindecies quater. Journal de raid, volet Tactique (Journal.lua, JournalTactic.lua, 1.12.0) : la tactique du boss par phase et par
+-- rôle (mon rôle ouvert, les autres repliés), les retouches de la guilde, les consignes de la guilde en tête, le résumé
+-- de cinq lignes annoncé au raid par le chef (raid d'essai : « [essai] », rien au chat).
+local function journalTactic()
+  local J, U, JU, RA = ns.Journal, ns.UI, ns.JournalUI, ns.Raid
+  local JT = ns.JournalTactic
+  assert(JT and JT.Header and JT.Toggle, "JournalTactic.lua chargé")
+  local keep = { GetInstanceInfo = GetInstanceInfo, time = time, GetServerTime = GetServerTime, journal = ForeverRosterDB.journal,
+    lang = ForeverRosterDB.lang, last = ForeverRosterDB.journalLast, test = RA.test, print = ns.print, say = SendChatMessage,
+    stratEdits = ForeverRosterDB.stratEdits }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function pill(s) for _, x in ipairs(JU.Drawn().pills) do if x.text == s then return x end end end
+  local NOW = 1790000000
+  time = function() return NOW end
+  GetServerTime = function() return NOW end
+  GetInstanceInfo = function() return "Orgrimmar", "none", 1, "", 0, 0, false, 1 end
+  ForeverRosterDB.journal, ForeverRosterDB.lang = nil, nil
+  local boss = J.Boss("ony", "ony:onyxia")
+  local base = boss.tactic
+
+  -- Raid du site (raid d'essai) : Tournicoti est inscrit « DPS mêlée », fiche d'Onyxia avec rappel et tâche
+  local roster = { Tournicoti = { role = "DPS", dps = "melee" }, Thalion = { role = "Tank", dps = "" } }
+  local sheet = { name = "Onyxia", encounterId = 1084, npcIds = {}, rows = { { label = "Dragonnets ouest", names = { "Tournicoti", "Vex" }, text = "" } },
+    strat = { "Stop DPS à 67 %", "Pas de DoT avant la phase 2" } }
+  RA.test = { members = { "Tournicoti", "Thalion", "Vex" }, send = function() end,
+    data = { entry = { raid = { id = "essai-journal", name = "Soirée", time = NOW }, group = { name = "Groupe" } }, bosses = { sheet }, roster = roster } }
+
+  -- Mon rôle : tank, heal, dps mêlée ; dps à distance ou lanceur de sorts → distance
+  eq(J.MyRole(), "melee", "MyRole : DPS mêlée")
+  roster.Tournicoti = { role = "DPS", dps = "caster" }
+  eq(J.MyRole(), "ranged", "MyRole : lanceur de sorts → distance")
+  roster.Tournicoti = { role = "DPS", dps = "ranged" }
+  eq(J.MyRole(), "ranged", "MyRole : DPS à distance")
+  roster.Tournicoti = { role = "Tank", dps = "" }
+  eq(J.MyRole(), "tank", "MyRole : tank")
+  roster.Tournicoti = { role = "Heal", dps = "" }
+  eq(J.MyRole(), "heal", "MyRole : soigneur")
+  roster.Tournicoti = nil
+  eq(J.MyRole(), nil, "MyRole : pas inscrit, pas de spé connue → rien")
+  roster.Tournicoti = { role = "DPS", dps = "melee" }
+
+  -- Volet en français : base, 3 phases, 4 blocs de rôle + sorts ; mon rôle (DPS mêlée) ouvert, les autres repliés
+  local t = J.Tactic("ony", "ony:onyxia")
+  check(t and #t.phases == 3 and t.phases[1] == base.fr.phases[1] and t.unsure == true and t.ref == base.ref and not t.editedAt, "Tactic : base en français, à confirmer")
+  check(t.blocks.tank.lines[1] == base.fr.tank[1] and not t.blocks.tank.edited, "Tactic : bloc de base non retouché")
+  JU.Open("ony", "ony:onyxia", "tactic")
+  local m = JU.Model()
+  local tm = m.tactic
+  check(tm and #tm.blocks == 5, "Model : cinq blocs (tanks, soigneurs, mêlée, distance, sorts)")
+  local keys = {}
+  for _, b in ipairs(tm.blocks) do keys[#keys + 1] = b.key end
+  eq(table.concat(keys, ","), "tank,heal,melee,ranged,spells", "ordre des blocs")
+  eq(tm.blocks[1].label .. "|" .. tm.blocks[2].label .. "|" .. tm.blocks[3].label .. "|" .. tm.blocks[4].label .. "|" .. tm.blocks[5].label,
+    "Tanks|Soigneurs|DPS mêlée|DPS à distance|Les sorts d'Onyxia", "libellés des blocs (français, élision d')")
+  check(tm.blocks[3].open and tm.blocks[3].mine and not tm.blocks[1].open and not tm.blocks[2].open and not tm.blocks[4].open and not tm.blocks[5].open,
+    "mon rôle ouvert, les autres repliés")
+  eq(tm.blocks[1].countText, #base.fr.tank .. " points", "bloc replié : nombre de points")
+  eq(tm.blocks[5].countText, #base.fr.spells .. " sorts", "bloc des sorts : nombre de sorts")
+  check(tm.unsure and pill("à confirmer"), "« à confirmer » : pastille, car la tactique est incertaine")
+  eq(#tm.phases, 3, "trois phases")
+  check(tm.phases[1] == "P1 · " .. base.fr.phases[1] and pill("P1 · " .. base.fr.phases[1]), "phases en pastilles : P1 · …")
+  check(not tm.empty and not m.subtitle:find("retouchée", 1, true), "pas de retouche : le sous-titre garde l'état du boss")
+
+  -- Un clic sur l'en-tête plie ou déplie le bloc (clic du joueur : redessine)
+  local d0 = JU.Draws()
+  rawget(JT.Header(3), "scripts").OnClick(JT.Header(3))
+  check(not JU.Model().tactic.blocks[3].open, "clic : le bloc de mon rôle se replie")
+  rawget(JT.Header(1), "scripts").OnClick(JT.Header(1))
+  check(JU.Model().tactic.blocks[1].open and not JU.Model().tactic.blocks[1].mine, "clic : un autre bloc s'ouvre")
+  check(JU.Draws() > d0, "les clics redessinent")
+  JU.Open("ony", "ony:onyxia", "tactic")
+  check(JU.Model().tactic.blocks[1].open and not JU.Model().tactic.blocks[3].open, "le pli choisi est gardé en rouvrant")
+  JT.Toggle("ony:onyxia", "tank") JT.Toggle("ony:onyxia", "melee") -- retour à l'état de départ
+
+  -- Consignes de la guilde : rappel de strat et « Ta tâche » de la fiche du raid en cours
+  local g = J.Guild("ony", "ony:onyxia")
+  check(g and #g.strat == 2 and g.strat[1] == "Stop DPS à 67 %" and g.task and g.task:find("Dragonnets ouest", 1, true), "Guild : rappel et tâche de la fiche")
+  check(JU.Model().tactic.guild and JU.Model().tactic.guild.task == g.task, "Model : consignes de la guilde en tête")
+  check(J.Guild("bd", "bd:chillhowl") == nil, "Guild : rien pour un boss sans fiche")
+  sheet.rows, sheet.strat = {}, {}
+  check(J.Guild("ony", "ony:onyxia") == nil and JU.Model().tactic.guild == nil, "Guild : fiche vide, aucune boîte")
+  sheet.rows = { { label = "Dragonnets ouest", names = { "Tournicoti", "Vex" }, text = "" } }
+  sheet.strat = { "Stop DPS à 67 %", "Pas de DoT avant la phase 2" }
+
+  -- Résumé : 5 lignes, la deuxième commence par « Tanks : »
+  local sum = J.Summary("ony", "ony:onyxia")
+  eq(#sum, 5, "Summary : cinq lignes")
+  eq(sum[1], table.concat(base.fr.phases, " · "), "Summary : les phases jointes par ·")
+  eq(sum[2], "Tanks : " .. base.fr.tank[1], "Summary : « Tanks : » + premier point")
+  eq(sum[3], "Soigneurs : " .. base.fr.heal[1], "Summary : soigneurs")
+  eq(sum[4], "DPS mêlée : " .. base.fr.melee[1], "Summary : mêlée")
+  eq(sum[5], "DPS à distance : " .. base.fr.ranged[1], "Summary : distance")
+
+  -- Annonce : le chef (ici le raid d'essai) ; une ligne « [essai] » par ligne du résumé, rien au chat
+  local out, chat = {}, {}
+  ns.print = function(s) out[#out + 1] = s end
+  SendChatMessage = function(...) chat[#chat + 1] = { ... } end
+  check(tm.canAnnounce and JU.Model().tactic.canAnnounce and J.CanAnnounce(), "le raid d'essai peut annoncer : bouton présent")
+  check(JT.AnnounceButton() and JT.AnnounceButton():IsShown(), "bouton « Annoncer le résumé au raid » affiché")
+  check(J.Announce("ony", "ony:onyxia"), "Announce : part")
+  eq(#out, 5, "Announce (essai) : cinq lignes dans ta fenêtre de chat")
+  local allEssai = #out == 5
+  for _, line in ipairs(out) do if not line:find("[essai]", 1, true) then allEssai = false end end
+  check(allEssai and out[2]:find("Tanks : ", 1, true), "Announce (essai) : chaque ligne marquée [essai]")
+  eq(#chat, 0, "Announce (essai) : rien au chat du raid")
+  -- Pendant une rencontre : on se tait
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  out = {}
+  check(not J.Announce("ony", "ony:onyxia") and #out == 0, "Announce : pas pendant une rencontre")
+  local dE = JU.Draws()
+  J.Notify()
+  eq(JU.Draws(), dE, "rencontre : un changement de données ne redessine pas le volet")
+  rawget(JT.Header(1), "scripts").OnClick(JT.Header(1))
+  eq(JU.Draws(), dE + 1, "rencontre : un clic du joueur sur un bloc redessine")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  JT.Toggle("ony:onyxia", "tank")
+
+  -- Un simple membre n'annonce pas : pas de bouton
+  RA.test = nil
+  local keepLeader, keepIn, keepRaid = UnitIsGroupLeader, IsInGroup, IsInRaid
+  UnitIsGroupLeader = function() return false end
+  out = {}
+  check(not J.CanAnnounce() and not J.Announce("ony", "ony:onyxia") and #out == 0, "simple membre : Announce refusé")
+  JU.Open("ony", "ony:onyxia", "tactic")
+  check(not JU.Model().tactic.canAnnounce and not (JT.AnnounceButton() and JT.AnnounceButton():IsShown()), "simple membre : bouton absent")
+  check(JU.Model().tactic.guild == nil, "sans raid du site : pas de boîte de la guilde")
+  -- Chef (hors raid d'essai) : le bouton apparaît et l'annonce part au chat du raid, par morceaux
+  UnitIsGroupLeader = function() return true end
+  IsInGroup, IsInRaid = function() return true end, function() return true end
+  JU.Open("ony", "ony:onyxia", "tactic")
+  check(JU.Model().tactic.canAnnounce, "chef : bouton présent")
+  chat = {}
+  check(J.Announce("ony", "ony:onyxia") and #chat == 5 and chat[1][2] == "RAID" and chat[2][1]:find("^Tanks : "), "chef : cinq lignes au chat de raid")
+  UnitIsGroupLeader, IsInGroup, IsInRaid = keepLeader, keepIn, keepRaid
+  RA.test = { members = { "Tournicoti", "Thalion", "Vex" }, send = function() end,
+    data = { entry = { raid = { id = "essai-journal", name = "Soirée", time = NOW }, group = { name = "Groupe" } }, bosses = { sheet }, roster = roster } }
+
+  -- Client en anglais : la base en anglais, libellés anglais
+  ForeverRosterDB.lang = "en"
+  JU.Open("ony", "ony:onyxia", "tactic")
+  tm = JU.Model().tactic
+  eq(tm.blocks[3].label, "Melee DPS", "anglais : Melee DPS")
+  eq(tm.blocks[4].label .. "|" .. tm.blocks[5].label .. "|" .. tm.blocks[2].label, "Ranged DPS|Onyxia's spells|Healers", "anglais : libellés")
+  eq(tm.blocks[3].lines[1], base.en.melee[1], "anglais : la base en anglais")
+  eq(tm.blocks[1].countText, #base.en.tank .. " points", "anglais : « n points »")
+  check(pill("to be confirmed") and tm.phases[1] == "P1 · " .. base.en.phases[1], "anglais : pastille et phases")
+  eq(J.Summary("ony", "ony:onyxia")[2], "Tanks: " .. base.en.tank[1], "anglais : résumé « Tanks: »")
+  eq(J.Guild("ony", "ony:onyxia").task ~= nil and true or false, true, "anglais : la tâche de la fiche")
+
+  -- Bloc retouché par la guilde : affiché tel quel (même en anglais) ; l'en-tête dit la date de la retouche la plus récente
+  local V1, V2 = NOW - 5 * 86400, NOW - 2 * 86400
+  ForeverRosterDB.journal = { g = { edits = { ["ony:onyxia"] = {
+    melee = { version = V1, lines = { "Reste au flanc, jamais devant." } },
+    spells = { version = V2, lines = { "Souffle : sors du cône." } } } } } }
+  JU.Open("ony", "ony:onyxia", "tactic")
+  m = JU.Model()
+  tm = m.tactic
+  check(tm.blocks[3].edited and tm.blocks[3].lines[1] == "Reste au flanc, jamais devant.", "retouche : le bloc est celui de la guilde, tel quel")
+  check(tm.blocks[5].edited and #tm.blocks[5].lines == 1 and not tm.blocks[1].edited, "retouche : seuls les blocs retouchés changent")
+  eq(tm.editedAt, V2, "retouche : date la plus récente du boss")
+  eq(m.subtitle, "edited by your guild on " .. date("%m/%d", V2), "anglais : « edited by your guild on <date> »")
+  eq(J.Tactic("ony", "ony:onyxia").blocks.melee.lines[1], "Reste au flanc, jamais devant.", "Tactic : bloc retouché à la place du bloc de base")
+  eq(J.Summary("ony", "ony:onyxia")[4], "Melee DPS: Reste au flanc, jamais devant.", "Summary : premier point du bloc retouché")
+  ForeverRosterDB.lang = nil
+  JU.Open("ony", "ony:onyxia", "tactic")
+  m = JU.Model()
+  eq(m.subtitle, "retouchée par ta guilde le " .. date("%d/%m", V2), "français : « retouchée par ta guilde le <date> »")
+  eq(m.tactic.blocks[3].lines[1], "Reste au flanc, jamais devant.", "français : bloc retouché tel quel")
+
+  -- Boss sans tactique de base ni retouche : « Pas encore de tactique pour ce boss » ; le raid sans données du site non plus
+  ForeverRosterDB.journal = nil
+  local other = J.Boss("bd", "bd:chillhowl")
+  local keepTactic = other.tactic
+  other.tactic = nil
+  check(J.Tactic("bd", "bd:chillhowl") == nil, "Tactic : rien sans base ni retouche")
+  eq(#J.Summary("bd", "bd:chillhowl"), 0, "Summary : rien sans tactique")
+  JU.Open("bd", "bd:chillhowl", "tactic")
+  m = JU.Model()
+  check(m.tactic.empty and m.tactic.emptyText == "Pas encore de tactique pour ce boss" and #m.tactic.blocks == 0 and not m.tactic.canAnnounce, "boss sans tactique : texte d'attente, pas de bouton")
+  -- Sans base mais avec une retouche : les blocs retouchés seuls
+  ForeverRosterDB.journal = { g = { edits = { ["bd:chillhowl"] = { tank = { version = V1, lines = { "Tournez le boss." } } } } } }
+  JU.Open("bd", "bd:chillhowl", "tactic")
+  tm = JU.Model().tactic
+  check(not tm.empty and #tm.blocks == 1 and tm.blocks[1].key == "tank" and tm.blocks[1].edited, "retouche sans base : le bloc retouché seul")
+  other.tactic = keepTactic
+  ForeverRosterDB.journal = nil
+
+  -- Tous les boss, les deux langues, fenêtre au minimum : rien ne casse
+  for _, lang in ipairs({ "fr", "en" }) do
+    ForeverRosterDB.lang = lang
+    for _, raid in ipairs(J.Raids()) do
+      for _, b in ipairs(raid.bosses) do JU.Open(raid.key, b.key, "tactic") end
+    end
+  end
+  check(errors() == before, "aucune erreur Lua (Journal, volet Tactique)")
+
+  ns.print, SendChatMessage = keep.print, keep.say
+  time, GetServerTime, GetInstanceInfo = keep.time, keep.GetServerTime, keep.GetInstanceInfo
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast = keep.journal, keep.lang, keep.last
+  RA.test = keep.test
+  if U.IsOpen() then U.Toggle() end
+  assert(#failed == 0, "section 8 quindecies quater (Journal, Tactique) :\n  " .. table.concat(failed, "\n  "))
+end
+journalTactic()
 
 -- 8 duodecies. Partage compressé (1.7.4 : copie de Share.lua de Forever Roster, LibDeflate, Inflate.lua, préfixes
 -- réservés de Raid.lua). Tournicoti (moi) est l'addon complet ; les autres joueurs sont soit la nouvelle version (même

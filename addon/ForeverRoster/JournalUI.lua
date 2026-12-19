@@ -1,7 +1,7 @@
 -- Journal de raid (1.12.0), l'écran : l'onglet « Journal » de la fenêtre. En haut le choix du raid et « N boss tués sur M » ;
 -- à gauche « Carte du raid » puis les boss dans l'ordre du run (coche : tué, « prochain ») ; à droite la page du boss, avec
 -- ses trois volets Tactique, Plan et Butin. Le volet Butin dit ce qui est tombé ce soir (et à qui) puis ce que le boss peut
--- donner. Les volets Tactique, Plan et la Carte ne montrent qu'un texte d'attente : chacun est une fonction de JU.Panes
+-- donner. Les volets Plan et la Carte ne montrent qu'un texte d'attente (le volet Tactique est dans JournalTactic.lua) : chacun est une fonction de JU.Panes
 -- (fn(v, m) → hauteur) qu'une tâche suivante remplace sans toucher au reste. Rien n'est créé avant la première ouverture
 -- de l'onglet ; aucun redessin pendant une rencontre (reporté à sa fin). Aucune logique de données ici : tout vient de Journal.lua.
 local _, ns = ...
@@ -145,6 +145,9 @@ local function dropTag(e)
   return methodText(e), false
 end
 
+-- Volets qui complètent le modèle : JU.Models[volet](m, raid, boss) ajoute ce que le volet affiche (JournalTactic.lua)
+JU.Models = {}
+
 function JU.Model()
   local raid = validRaid(sel.raid) and J.Raid(sel.raid)
   if not raid then return nil end
@@ -182,6 +185,7 @@ function JU.Model()
       if e.kills then m.showChances, m.kills = true, e.kills end
     end
   end
+  if JU.Models[m.tab] then JU.Models[m.tab](m, raid, boss) end
   return m
 end
 
@@ -439,9 +443,13 @@ local function drawList(v, m)
 end
 
 --------------------------------------------------------------------------------------------------------------------
--- Volets : fn(v, m) → hauteur du contenu. Tactique, Plan et Carte attendent leur tâche (8, 14, 18).
+-- Volets : fn(v, m) → hauteur du contenu. Plan et Carte attendent leur tâche (14, 18) ; Tactique : JournalTactic.lua.
 --------------------------------------------------------------------------------------------------------------------
 JU.Panes = {}
+-- Ce qu'un volet écrit dans un autre fichier peut emprunter à l'écran (JournalTactic.lua) : pastille, texte, couleurs, clic du
+-- joueur (redessine même en rencontre). JU.Clears : fonctions appelées avant chaque dessin pour cacher ce que le volet a posé.
+JU.Clears = {}
+JU.Kit = { pill = newPill, fs = fs, color = color, refresh = refreshByHand, gold = GOLDC, ink = INKC, warn = WARNC, deadc = DEADC }
 local function waiting(text) return function(v) return v.text(text(), 0, 6, v.width, INKC) + 12 end end
 JU.Panes.tactic = waiting(function() return L["Pas encore de tactique pour ce boss"] end)
 JU.Panes.plan = waiting(function() return L["Pas de plan pour ce boss"] end)
@@ -516,6 +524,7 @@ local function draw(v, m)
   if m.bossKey then v.segRule:Show() else v.segRule:Hide() end
   -- Contenu : le volet choisi (ou la carte)
   releasePool(v.pool.rows) releasePool(v.pool.texts) releasePool(v.pool.lines)
+  for _, fn in ipairs(JU.Clears) do fn() end
   drawn.sections, drawn.pills = {}, {}
   local sw = width(v.sf, 400)
   v.width = sw - 4
