@@ -235,15 +235,21 @@ test("un enregistrement refusé garde le brouillon et montre le message du serve
   await db.end();
 });
 
-test("raid sans feuille : message pour le serveur, aucun boss à poser ; un joueur non admin ne voit pas la section", async ({ page, context }) => {
+test("raid sans feuille : carte pas encore relevée ; feuille sans tuile : message pour le serveur ; un joueur non admin ne voit pas la section", async ({ page, context }) => {
   const db = await admin(context);
   if (process.env.SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); }
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto("/admin/signalements");
-  // Barrow Deeps : sa carte n'est pas encore validée (JOURNAL_SHEETS.bd vide), réponse réelle du serveur
-  await page.getByRole("button", { name: "Barrow Deeps" }).click();
+  // La page s'ouvre sur le premier raid qui a une feuille (Onyxia), pas sur Barrow Deeps (premier de la liste, sans feuille)
+  await expect(page.getByRole("button", { name: "Onyxia's Lair" })).toHaveAttribute("aria-pressed", "true");
+  // Onyxia : une feuille, mais aucune tuile sur le serveur des tests (réponse réelle) : la commande à lancer sur le serveur
   await expect(page.getByText("Pas de carte pour ce raid.")).toBeVisible();
   await expect(page.locator("code", { hasText: "bash scripts/fetch-journal-tiles.sh" })).toBeVisible();
+  // Barrow Deeps : sa carte n'est pas encore relevée (JOURNAL_SHEETS.bd vide) : le script n'y peut rien, il n'est pas nommé
+  await page.getByRole("button", { name: "Barrow Deeps" }).click();
+  await expect(page.getByText("La carte de ce raid n'a pas encore été relevée.")).toBeVisible();
+  await expect(page.getByText("Pas de carte pour ce raid.")).toHaveCount(0);
+  await expect(page.locator("code", { hasText: "bash scripts/fetch-journal-tiles.sh" })).toHaveCount(0);
   await expect(page.locator(".jm-map")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Retirer", exact: true })).toHaveCount(0);
   await shot(page, "s2-cartes-vide");
@@ -618,5 +624,102 @@ test("vraie feuille d'Onyxia : 11 tuiles à leur taille d'origine, tournées, à
   expect(wrong.slice(0, 10), `${wrong.length} points faux sur ${checked}`).toEqual([]);
   expect(tiles).toBeGreaterThan(3000);
   await reader.close();
+  await db.end();
+});
+
+/**
+ * Le fond d'un plan sur le site (éditeur de plan, onglet « Plan » de la préparation) : le même recadrage que l'addon. L'admin pose
+ * Onyxia et trace sa salle sur la vraie feuille (771 × 636, tuiles générées aux tailles d'origine) ; l'éditeur de plan montre
+ * les tuiles dans le carré, coupées à la fenêtre du cadre, et le boss à sa place. Nombres : vecteur partagé « large » de
+ * apps/web/src/journalMap.test.ts et addon/tests/wow_sim.lua (carré de 250 : image 0 ; 90,6291 ; 250 × 68,7419, boss 62,5 ; 107,8146),
+ * ramenés à la taille du carré affiché. Sans cadre : le carré uni, le boss au centre.
+ */
+test("éditeur de plan : Onyxia cadrée montre sa salle derrière le plan, le boss à sa place ; sans cadre, le carré uni", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const db = await admin(context);
+  const me = (await db.query("SELECT user_id FROM sessions ORDER BY created_at DESC LIMIT 1")).rows[0].user_id as string;
+  const stamp = Date.now();
+  const group = (await db.query("INSERT INTO groups (name) VALUES ($1) RETURNING id", [`Les Veilleurs des Cartes ${stamp}`])).rows[0].id as string;
+  await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'officer')", [group, me]);
+  const prep = JSON.stringify({ instance: "ony", consumables: [], bosses: [] });
+  const raid = (await db.query("INSERT INTO raids (group_id, name, scheduled_at, created_by, prep, size, slots) VALUES ($1, 'Onyxia jeudi', now() + interval '1 day', $2, $3, 40, '[]') RETURNING id",
+    [group, me, prep])).rows[0].id as string;
+  type T = { file: number; w: number; h: number; rot: 0 | 90 };
+  let tiles: T[] = [];
+  await page.route("**/api/journal/maps", async route => {
+    const res = await route.fetch();
+    const json = await res.json() as { raids: { key: string; sheets: { tiles: T[]; present: number }[] }[] };
+    const s = json.raids.find(r => r.key === "ony")!.sheets[0]!;
+    tiles = s.tiles;
+    s.present = s.tiles.length; // le serveur des tests n'a pas de tuiles : on lui fait dire qu'elles y sont toutes
+    await route.fulfill({ response: res, json });
+  });
+  await page.route("**/api/journal/tiles/*.png", route => {
+    const i = tiles.findIndex(x => x.file === Number(route.request().url().match(/(\d+)\.png/)![1]));
+    const t = tiles[i]!;
+    const [w, h] = t.rot === 90 ? [t.h, t.w] : [t.w, t.h];
+    // une couleur par tuile, damier de 16 px : la capture montre les tuiles et leur coupe
+    return route.fulfill({ contentType: "image/png", body: pngOf(w, h, (x, y) => ((x >> 4) + (y >> 4)) % 2 ? [40 + i * 20, 90, 150] : [200 - i * 10, 120, 40]) });
+  });
+  await page.setViewportSize({ width: 1360, height: 1100 });
+
+  await test.step("l'admin pose Onyxia (250, 350) et trace sa salle (100, 300, 600 × 200)", async () => {
+    await page.goto("/admin/signalements");
+    await page.getByRole("button", { name: "Onyxia's Lair" }).click();
+    await page.getByRole("button", { name: "Poser au centre" }).click();
+    await page.getByLabel("Boss x").fill("250");
+    await page.getByLabel("Boss y").fill("350");
+    await page.getByRole("button", { name: "Tracer le cadre" }).click();
+    await page.getByRole("button", { name: "Ajouter un cadre" }).click();
+    await page.getByLabel("Largeur").fill("600");
+    await page.getByLabel("Hauteur").fill("200");
+    await page.getByLabel("x", { exact: true }).fill("100");
+    await page.getByLabel("y", { exact: true }).fill("300");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByText("Enregistré · part dans la synchro de chaque guilde")).toBeVisible();
+    expect(await place(db)).toEqual({ sheet: 1, x: 250, y: 350, frame: { x: 100, y: 300, w: 600, h: 200 } });
+  });
+
+  const bg = page.locator(".bp-bg");
+  const boss = page.locator(".bp-boss");
+  const openPlan = async () => {
+    await page.goto(`/groups/${group}/raids/${raid}/preparation`);
+    await page.getByRole("tab", { name: "Plan", exact: true }).click();
+    await expect(page.locator(".bp-board")).toBeVisible();
+  };
+  const centre = async (l: typeof boss) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+
+  await test.step("l'éditeur de plan : les tuiles dans la fenêtre du cadre, le boss à sa place (vecteur « large »)", async () => {
+    await openPlan();
+    await expect(page.locator(".bp-bg .jm-tile").first()).toBeVisible();
+    await expect.poll(() => page.locator(".bp-bg .jm-tile").evaluateAll(els => els.length > 0 && els.every(e => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    const sq = (await bg.boundingBox())!;
+    const k = sq.width / 250;
+    const crop = (await page.locator(".bp-crop").boundingBox())!;
+    expect(Math.abs(crop.x - sq.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(crop.y - (sq.y + 90.6291 * k))).toBeLessThanOrEqual(1);
+    expect(Math.abs(crop.width - 250 * k)).toBeLessThanOrEqual(1);
+    expect(Math.abs(crop.height - 68.7419 * k)).toBeLessThanOrEqual(1);
+    const c = await centre(boss);
+    expect(Math.abs(c.x - (sq.x + 62.5 * k))).toBeLessThanOrEqual(1);
+    expect(Math.abs(c.y - (sq.y + 107.8146 * k))).toBeLessThanOrEqual(1);
+    if (process.env.SHOTS) await page.locator(".bp").screenshot({ path: `${process.env.SHOTS}/plan-editeur-onyxia.png` });
+    // Les marqueurs restent en millièmes du carré : un clic au centre pose l'étoile au centre, sur l'image
+    await page.getByRole("button", { name: "Marqueur Étoile" }).click();
+    await page.locator(".bp-board").click({ position: { x: sq.width / 2, y: sq.height / 2 } });
+    await expect(page.getByText("Positions · 1")).toBeVisible();
+  });
+
+  await test.step("sans cadre : le carré uni, le boss au centre", async () => {
+    await db.query("UPDATE journal_places SET frame = NULL WHERE boss = $1", [ONY]);
+    await openPlan();
+    await expect(page.locator(".bp-board")).toBeVisible();
+    await expect(page.locator(".bp-bg .jm-tile")).toHaveCount(0);
+    await expect(page.locator(".bp-crop")).toHaveCount(0);
+    const sq = (await bg.boundingBox())!;
+    const c = await centre(boss);
+    expect(Math.abs(c.x - (sq.x + sq.width / 2))).toBeLessThanOrEqual(1);
+    expect(Math.abs(c.y - (sq.y + sq.height / 2))).toBeLessThanOrEqual(1);
+  });
   await db.end();
 });

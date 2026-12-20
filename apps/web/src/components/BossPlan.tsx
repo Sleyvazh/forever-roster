@@ -192,7 +192,7 @@ export function BossPlan({ groupId, raidId, bossKey, bossName }: { groupId: stri
       <section className="bp-card bp-left" aria-label={t("Plan de la salle")}>
         <div ref={board} className={`bp-board${armed ? " armed" : ""}`} onClick={onBoardClick} onKeyDown={onBoardKey}
           {...(edit ? { tabIndex: 0, role: "group", "aria-label": armed ? armedHint! : t("Plan de la salle") } : {})}>
-          <PlanBackground bossName={bossName}>
+          <PlanBackground bossKey={bossKey} bossName={bossName}>
             {plan.positions.map(p => {
               const style = { left: `${p.x / 10}%`, top: `${p.y / 10}%` };
               const label = t("{marker} : {name}", { marker: markerName(p.marker), name: p.name || "—" });

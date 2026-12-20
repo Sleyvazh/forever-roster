@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { ApiError, get, put } from "../api";
 import { clamp, clampView, frameFromCorners, frameFromFields, moveFrame, resizeFrame, SIDE, zoomAt, type Frame, type View } from "../journalMap";
 import { t, tn, tx } from "../i18n";
+import { TileLayer, type MapsData, type Place } from "./TileLayer";
 
 /**
  * « Cartes des raids » (page des admins du site, maquette 6) : l'admin choisit un raid et une feuille, pose chaque boss sur la
@@ -11,11 +12,6 @@ import { t, tn, tx } from "../i18n";
  * boss changé) ; « Retirer » demande confirmation puis part tout de suite. Classes CSS « jm- ».
  */
 
-interface Tile { file: number; x: number; y: number; w: number; h: number; rot?: 0 | 90 }
-interface Sheet { name: string; w: number; h: number; tiles: Tile[]; present: number }
-interface Place { boss: string; sheet: number; x: number; y: number; frame: Frame | null }
-interface MapRaid { key: string; name: string; sheets: Sheet[]; bosses: { key: string; name: string; place: Place | null }[] }
-interface MapsData { raids: MapRaid[] }
 type Mode = "place" | "frame";
 
 /** Pas d'une flèche au clavier (Maj : plus grand), en millièmes. */
@@ -62,7 +58,8 @@ export function JournalMapsAdmin() {
   }, [dirty]);
 
   const raids = q.data?.raids ?? [];
-  const raid = raids.find(r => r.key === raidKey) ?? raids[0];
+  // Sans choix : le premier raid qui a une feuille (les autres n'ont rien à poser tant que leur carte n'est pas relevée)
+  const raid = raids.find(r => r.key === raidKey) ?? raids.find(r => r.sheets.length > 0) ?? raids[0];
   const sheet = raid?.sheets[sheetNo - 1] ?? raid?.sheets[0];
   const mapped = !!raid && !!sheet && raid.sheets.some(s => s.present > 0);
   const view1 = { z: 1, tx: 0, ty: 0 };
@@ -249,7 +246,12 @@ export function JournalMapsAdmin() {
               </div>
             )}
           </div>
-          {!mapped || !sheet ? (
+          {raid.sheets.length === 0 ? (
+            // Pas de feuille dans le catalogue : la carte n'est pas relevée, aucun script du serveur n'y peut rien
+            <div className="jm-empty">
+              <p>{t("La carte de ce raid n'a pas encore été relevée.")}</p>
+            </div>
+          ) : !mapped || !sheet ? (
             <div className="jm-empty">
               <p>{t("Pas de carte pour ce raid.")}</p>
               <p>{tx("Sur le serveur : {cmd} télécharge les tuiles, puis recharge cette page.", { cmd: <code>{FETCH_COMMAND}</code> })}</p>
@@ -343,7 +345,7 @@ export function JournalMapsAdmin() {
               );
             })}
           </div>
-          <p className="jm-note">{t("Un boss « à poser » n'apparaît pas sur la carte en jeu, et son plan garde un fond uni. Sans cadre, le plan montre toute la feuille.")}</p>
+          <p className="jm-note">{t("Un boss « à poser » n'apparaît pas sur la carte en jeu, et son plan garde un fond uni. Sans cadre non plus : l'image de la salle ne passe derrière le plan qu'avec le cadre tracé.")}</p>
           {error && <div className="alert error" role="alert">{error}</div>}
           <footer className="jm-foot">
             <span className="jm-meta" role="status">
@@ -358,20 +360,4 @@ export function JournalMapsAdmin() {
       </div>
     </section>
   );
-}
-
-/**
- * Une tuile à sa place sur la feuille, en pourcentages de la feuille (donc exacts à tout zoom). `x, y, w, h` : le rectangle
- * qu'occupe l'image une fois tournée ; `rot: 90` : l'image (h de large, w de haut) est tournée d'un quart de tour dans le
- * sens horaire autour de son coin haut-gauche, posé au coin haut-DROIT du rectangle (left = x + w). Image absente : un fond
- * neutre qui occupe le rectangle (jamais la boîte tournée).
- */
-function TileLayer({ tile, sheet, missing, onMissing }: { tile: Tile; sheet: Sheet; missing: boolean; onMissing: () => void }) {
-  const px = (v: number) => `${(v / sheet.w) * 100}%`, py = (v: number) => `${(v / sheet.h) * 100}%`;
-  if (missing) return <span className="jm-tile missing" style={{ left: px(tile.x), top: py(tile.y), width: px(tile.w), height: py(tile.h) }} aria-hidden />;
-  const turned = tile.rot === 90;
-  const style = turned
-    ? { left: px(tile.x + tile.w), top: py(tile.y), width: px(tile.h), height: py(tile.w), transformOrigin: "0 0", transform: "rotate(90deg)" }
-    : { left: px(tile.x), top: py(tile.y), width: px(tile.w), height: py(tile.h) };
-  return <img className="jm-tile" style={style} src={`/api/journal/tiles/${tile.file}.png`} alt="" draggable={false} loading="lazy" onError={onMissing} />;
 }

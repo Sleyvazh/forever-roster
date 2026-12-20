@@ -1,7 +1,7 @@
 /**
  * Géométrie de la page « Cartes des raids » (composants/JournalMapsAdmin.tsx) : points et cadres sont en millièmes de la
  * feuille (entiers de 0 à 1000, comme le bloc FRJ), la vue (zoom et décalage) en pixels de la carte affichée.
- * Fonctions pures, vérifiées par e2e/journal-cartes.spec.ts.
+ * Fonctions pures, vérifiées par e2e/journal-cartes.spec.ts (et planCrop par src/journalMap.test.ts).
  */
 
 export const SIDE = 1000;
@@ -48,4 +48,29 @@ export function zoomAt(v: View, factor: number, px: number, py: number, width: n
   const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.z * factor));
   const k = z / v.z;
   return clampView({ z, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k }, width, height);
+}
+
+/** Côté du carré d'un plan dans l'addon (JournalPlan.lua, MAX_SIDE) et marge du point du boss (la moitié de ses 22 px). */
+export const PLAN_SIDE = 250, BOSS_MARGIN = 11;
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface PlanCrop { image: Rect; sheet: Rect; boss: { x: number; y: number } }
+
+/**
+ * Fond d'un plan : la partie de la feuille (`sheet`, en pixels de la feuille) dans le cadre de la salle (`frame`, millièmes de la
+ * feuille), posée dans un carré de `side` pixels, comme JM.Draw et JM.Point de l'addon (addon/ForeverRoster/JournalMap.lua) : une
+ * seule échelle pour les deux axes, la plus grande qui fait tenir le cadre dans le carré, image centrée (bandes de fond uni sur les
+ * deux autres côtés). `image` : la fenêtre du cadre dans le carré ; `sheet` : toute la feuille dans le carré (elle déborde, la
+ * fenêtre la coupe) ; `boss` : le point du boss (millièmes de la feuille) dans le carré, tenu à `margin` pixels des bords comme
+ * JP.DrawBackground. Aucun arrondi, comme l'addon (flottants des deux côtés). Mêmes vecteurs de test que addon/tests/wow_sim.lua.
+ */
+export function planCrop(sheet: { w: number; h: number }, frame: Frame, boss: { x: number; y: number }, side = PLAN_SIDE, margin = BOSS_MARGIN): PlanCrop {
+  const vx = frame.x / SIDE * sheet.w, vy = frame.y / SIDE * sheet.h, vw = frame.w / SIDE * sheet.w, vh = frame.h / SIDE * sheet.h;
+  const sc = Math.min(side / vw, side / vh);
+  const ox = (side - vw * sc) / 2, oy = (side - vh * sc) / 2;
+  const keep = (n: number) => Math.min(side - margin, Math.max(margin, n));
+  return {
+    image: { x: ox, y: oy, w: vw * sc, h: vh * sc },
+    sheet: { x: ox - vx * sc, y: oy - vy * sc, w: sheet.w * sc, h: sheet.h * sc },
+    boss: { x: keep(ox + (boss.x / SIDE * sheet.w - vx) * sc), y: keep(oy + (boss.y / SIDE * sheet.h - vy) * sc) },
+  };
 }
