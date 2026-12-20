@@ -51,6 +51,7 @@ local BTN_PAD_L, BTN_GAP_STATE, BTN_GAP_ARROW, ARROW_W, BTN_PAD_R = 10, 4, 2, 16
 local btnGeo = {}
 local function makeButton(v)
   local b = CreateFrame("Button", nil, v.page)
+  b:Hide() -- (le client montre un cadre créé : caché jusqu'à ce que la construction entière ait réussi, Place le montre)
   b:SetHeight(K.tall(24))
   b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints() K.solid(b.bg, C.panel2)
   b.edges = K.edges(b, C.line2)
@@ -71,27 +72,38 @@ end
 
 -- Tout ce que la mise en page étroite peut demander se crée ici, une fois, hors rencontre : le bouton, le menu et ses lignes (autant que
 -- le plus grand raid du Journal). Pendant une rencontre rien ne se crée : le dessin manquant est refait à la fin du combat.
-local pending -- bouton d'une construction ratée, repris à la suivante (rien n'est refait en double)
+local failure -- message de la construction ratée (une seule tentative par session) : la mise en page étroite est alors indisponible
+local finish
 local function build(v)
   if btn and ui then return true end
-  if JU.Encounter() then JU.MarkDirty() return false end
-  -- btn et ui ne sont posés ensemble que si les deux existent : une construction ratée (erreur du jeu) ne laisse rien de bancal et ne lève
-  -- rien ; elle recommence au prochain dessin hors rencontre
+  if failure then return false end
+  if JU.Encounter() then JU.MarkDirty() return false end -- reportée, pas ratée : refaite à la fin du combat
+  -- Tout est créé caché ; btn et ui ne sont posés ensemble, et rien n'est montré ni sensible à la souris, qu'une fois la construction entière
+  -- réussie. Une erreur du jeu : une seule tentative, le message est gardé (et écrit au journal du partage, /fr partage), la page garde la
+  -- liste des boss (JU.Narrow rend faux) ; rien ne se recrée aux dessins suivants.
   local b, u
-  local ok = pcall(function()
-    pending = pending or makeButton(v)
-    b = pending
+  local ok, err = pcall(function()
+    b = makeButton(v)
     u = create(v)
   end)
-  if not ok or not b or not u then return false end
-  btn, ui, pending = b, u, nil
+  if not ok or not b or not u then
+    failure = tostring(err or "incomplete build")
+    if ns.Share and ns.Share.Log then pcall(ns.Share.Log, "Journal : mise en page étroite indisponible : " .. failure) end -- nolocale
+    return false
+  end
+  btn, ui = b, u
+  finish(u)
   return true
+end
+function JN.Prepare(v)
+  vw = v
+  return build(v)
 end
 
 -- Pose le bouton (mise en page étroite) : le boss de la page, son état ; « Carte du raid » sur la carte
 function JN.Place(v, m)
   vw = v
-  if not build(v) then return end
+  if not (btn and ui) and not build(v) then return end
   local text, stateText = L["Carte du raid"], ""
   if m.bossKey then
     text = m.number .. " · " .. m.title
@@ -130,8 +142,8 @@ end
 create = function(v)
   local u = { rows = {} }
   u.scrim = CreateFrame("Frame", nil, v.page)
+  u.scrim:Hide()
   u.scrim:SetAllPoints(v.page)
-  u.scrim:EnableMouse(true)
   -- Au-dessus de tout ce que porte la page (volets, pied, défilant) : rien de la page ne traverse
   if u.scrim.SetFrameLevel and v.page.GetFrameLevel then u.scrim:SetFrameLevel((v.page:GetFrameLevel() or 1) + 60) end
   u.dim = u.scrim:CreateTexture(nil, "BACKGROUND") u.dim:SetAllPoints() K.solid(u.dim, C.bg, 0.7)
@@ -147,12 +159,15 @@ create = function(v)
   end)
   u.scrim:SetScript("OnHide", function() capture(false) if btn then edgeColor(false) end end) -- la page se cache avec le menu ouvert
   u.panel = CreateFrame("Frame", nil, u.scrim)
-  u.panel:EnableMouse(true)
+  u.panel:Hide()
   u.panel.bg = u.panel:CreateTexture(nil, "BACKGROUND") u.panel.bg:SetAllPoints() K.solid(u.panel.bg, { 0.043, 0.063, 0.125 }, 1)
   u.panel.edges = K.edges(u.panel, C.gold)
   u.map = JU.NewBossRow(u.panel) -- « Carte du raid » : hors du défilant, toujours en tête
+  u.map:Hide()
   u.sf, u.bar = K.scrollFrame(u.panel)
+  u.sf:Hide()
   u.body = CreateFrame("Frame", nil, u.sf)
+  u.body:Hide()
   u.body:SetSize(PANEL_W - 2 - u.bar, 10)
   u.sf:SetScrollChild(u.body)
   -- Molette sur la liste comme sur le panneau (la ligne fixe aussi) : deux lignes par cran
@@ -163,14 +178,23 @@ create = function(v)
     local cur = type(at) == "number" and at or ui.scroll or 0
     JN.Scroll_(math.max(0, math.min(top, cur - delta * 2 * ui.geo.rowH)))
   end
-  u.sf:EnableMouseWheel(true) u.sf:SetScript("OnMouseWheel", wheel)
-  u.panel:EnableMouseWheel(true) u.panel:SetScript("OnMouseWheel", wheel)
+  u.sf:SetScript("OnMouseWheel", wheel)
+  u.panel:SetScript("OnMouseWheel", wheel)
+  u.wheel = wheel
   -- Autant de lignes que le plus grand raid du Journal : ouvrir le menu ne crée jamais rien
   local most = 0
   for _, raid in ipairs(ns.Journal.Raids()) do most = math.max(most, #(raid.bosses or {})) end
-  for i = 1, most do u.rows[i] = JU.NewBossRow(u.body) end
-  u.scrim:Hide()
+  for i = 1, most do u.rows[i] = JU.NewBossRow(u.body) u.rows[i]:Hide() end
   return u
+end
+
+-- Construction réussie : seulement maintenant la souris et la molette sont prises (les cadres restent cachés jusqu'à l'ouverture du menu)
+finish = function(u)
+  u.scrim:EnableMouse(true)
+  u.panel:EnableMouse(true)
+  u.sf:EnableMouseWheel(true)
+  u.panel:EnableMouseWheel(true)
+  u.sf:Show() u.body:Show() -- (leur parent, le panneau, est caché : rien ne se voit)
 end
 
 -- Remplit les lignes d'après le modèle m (crée les lignes qui manquent : seulement à l'ouverture, jamais pendant que le menu est ouvert
@@ -266,4 +290,5 @@ end
 function JN.Capacity() return ui and #ui.rows or 0 end
 function JN.ScrollOffset() return ui and ui.scroll or nil end
 function JN.ButtonGeometry() return btnGeo end
-function JN.Reset() btn, ui, vw, pending = nil, nil, nil, nil end
+function JN.Failure() return failure end
+function JN.Unavailable() return failure ~= nil end

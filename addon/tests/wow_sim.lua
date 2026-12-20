@@ -12,7 +12,8 @@ function print(...) local t = {} for i = 1, select("#", ...) do t[#t + 1] = tost
 -- de la mémoire utilisée, et une vérification pouvait échouer sans que l'addon ait changé (vu le 12/11/2026).
 TEXTS = {}
 local function frame()
-  local f = { shown = false, text = "", scripts = {} }
+  -- Comme le vrai client, un cadre créé est montré : seulement quand un test allume SIM_SHOWN_DEFAULT (les autres tests comptent sur « caché »)
+  local f = { shown = SIM_SHOWN_DEFAULT == true, text = "", scripts = {} }
   return setmetatable(f, { __index = function(t, k)
     if k == "Show" then return function(self) self.shown = true local h = rawget(self, "scripts").OnShow if h then h(self) end end end
     if k == "Hide" then return function(self) self.shown = false local h = rawget(self, "scripts").OnHide if h then h(self) end end end
@@ -7939,10 +7940,19 @@ local function journalNarrow()
   J.Kill("hyjal", hy.bosses[4].key, clock - 13 * 3600)
 
   -- Compte des cadres et des défilants créés (preuve : aucun cadre de plus à la seconde ouverture, à la seconde bascule)
-  local nFrames, scrolls, mouse, failOnce = 0, {}, {}, nil
+  local nFrames, scrolls, mouse, failOnce, failAt = 0, {}, {}, nil, nil
+  local function reloadNarrow() -- (le module repart à neuf : ni bouton, ni menu, ni échec gardé)
+    assert(loadfile("addon/ForeverRoster/JournalNarrow.lua"))("ForeverRoster", ns)
+    JN = ns.JournalNarrow
+  end
   CreateFrame = function(kind, ...)
     if failOnce and kind == "Frame" then failOnce = nil error("échec simulé de CreateFrame") end
+    if failAt then
+      failAt.n = failAt.n - 1
+      if failAt.n <= 0 then failAt.fired = true error("échec simulé du n-ième CreateFrame") end
+    end
     local f = keep.CreateFrame(kind, ...)
+    if failAt then failAt.frames[#failAt.frames + 1] = f end
     nFrames = nFrames + 1
     rawset(f, "EnableMouse", function(self, on) mouse[self] = on end)
     if kind == "ScrollFrame" then
@@ -8396,20 +8406,23 @@ local function journalNarrow()
   click(JP.Button("move"))
 
   ------------------------------------------------------------------------------------------------------------------
-  -- 13. Fix 2.1 : une construction qui échoue ne laisse rien de bancal ; fix 2.2 : le bouton coupé regrandit
+  -- 13. Fix 2.1 : une construction qui échoue ne laisse rien de bancal (une seule tentative depuis le correctif 3) ; fix 2.2 : le bouton coupé regrandit
   ------------------------------------------------------------------------------------------------------------------
   setWin(640)
-  JN.Reset() -- (hors jeu : repart d'un Journal sans bouton ni menu)
+  reloadNarrow() -- (repart d'un Journal sans bouton ni menu)
   local e0 = errors()
   failOnce = true
   JU.Open("hyjal", hy.bosses[3].key, "loot")
   eq(errors(), e0, "construction ratée : aucune erreur n'arrive au joueur")
   check(JN.Button() == nil and not failOnce, "construction ratée : ni bouton ni menu à moitié faits")
+  check(JN.Unavailable(), "construction ratée : une seule tentative, la mise en page étroite est indisponible")
+  reloadNarrow() -- (la suite repart d'un module neuf)
+  setWin(640)
   JU.Open("hyjal", hy.bosses[3].key, "loot")
-  eq(errors(), e0, "second dessin : aucune erreur")
-  check(JN.Button() and shown(JN.Button()) and JN.Panel() and JN.Capacity() >= 13, "second dessin : tout est construit")
+  eq(errors(), e0, "module neuf : aucune erreur")
+  check(JN.Button() and shown(JN.Button()) and JN.Panel() and JN.Capacity() >= 13, "module neuf : tout est construit")
   click(JN.Button())
-  check(JN.IsOpen(), "après la reprise, le menu s'ouvre")
+  check(JN.IsOpen(), "le menu s'ouvre")
   click(JN.Button())
   -- Le nom coupé, puis court, puis long dans une fenêtre plus large : le bouton prend sa pleine largeur à chaque fois
   SIM_TEXTWIDTH = true
@@ -8429,6 +8442,45 @@ local function journalNarrow()
   eq(w3.labelW, 328 - 120, "nom long dans une fenêtre de 700 : nom coupé à 208 px")
   SIM_TEXTWIDTH = nil
   rawset(JN.Button().label, "simTextW", nil) rawset(JN.Button().state, "simTextW", nil)
+  setWin(640)
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 14. Fix 3 : une construction qui échoue (cadres créés montrés, comme dans le client) ne laisse rien de visible, ne lève rien, garde son
+  -- message et rend la page à la liste des boss ; une seule tentative, aucun cadre créé ensuite
+  ------------------------------------------------------------------------------------------------------------------
+  setWin(640)
+  reloadNarrow()
+  local e14 = errors()
+  SIM_SHOWN_DEFAULT = true
+  failAt = { n = 6, frames = {} }
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  SIM_SHOWN_DEFAULT = nil
+  local made = failAt
+  failAt = nil
+  check(made.fired and #made.frames >= 3, "échec injecté au 6e CreateFrame, dans une étape tardive de la construction (" .. #made.frames .. " cadres faits avant)")
+  local visible = 0
+  for _, f in ipairs(made.frames) do if f:IsShown() or mouse[f] == true then visible = visible + 1 end end
+  eq(visible, 0, "construction ratée : aucun cadre de la mise en page étroite montré ni sensible à la souris")
+  eq(errors(), e14, "construction ratée : rien n'arrive au joueur")
+  check(type(JN.Failure()) == "string" and JN.Failure():find("échec simulé", 1, true), "construction ratée : le message est gardé (" .. tostring(JN.Failure()) .. ")")
+  check(JN.Unavailable() and not JU.Narrow(), "construction ratée : la mise en page étroite est indisponible, JU.Narrow() rend faux")
+  check(JN.Button() == nil and shown(view.col), "construction ratée : pas de bouton, la colonne des boss est là (liste)")
+  local rowFor6 = JU.BossRow(1 + 6)
+  check(rowFor6 and shown(rowFor6), "construction ratée : la liste montre ses boss à 640 × 480")
+  if rowFor6 then click(rowFor6) end
+  eq(JU.Model().bossKey, hy.bosses[6].key, "construction ratée : un boss se choisit dans la liste")
+  local fN = nFrames
+  for _ = 1, 10 do JU.Open("hyjal", hy.bosses[6].key, "loot") U.Refresh() end
+  eq(nFrames, fN, "construction ratée : dix dessins de plus ne créent aucun cadre")
+  -- Construction reportée par une rencontre : pas un échec, elle se fait à la fin du combat
+  setWin(760)
+  reloadNarrow()
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  setWin(640)
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  check(not JN.Unavailable() and JN.Button() == nil, "rencontre : construction reportée, pas échouée")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  check(JN.Button() and shown(JN.Button()) and JN.Panel() and not JN.Unavailable() and JU.Narrow(), "fin de rencontre : la construction reportée s'achève")
   setWin(640)
 
   ------------------------------------------------------------------------------------------------------------------

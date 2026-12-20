@@ -29,6 +29,7 @@ local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du
 local view -- le dessin, créé à la première ouverture
 -- Mise en page étroite ? La largeur réelle de la page du Journal (p, ou celle du dessin) ; inconnue ou pas encore calculée : normale
 function JU.Narrow(p)
+  if JU.Top and JU.Top.Unavailable and JU.Top.Unavailable() then return false end -- construction ratée : la liste des boss, comme avant
   p = p or (view and view.page)
   local w = p and p.GetWidth and p:GetWidth()
   return type(w) == "number" and w > 60 and w < JU.NARROW_PAGE_W
@@ -629,6 +630,7 @@ local function draw(v, m)
   stale = false
   local raid = m.raid
   local narrow = JU.Narrow(v.page)
+  if narrow and JU.Top and not JU.Top.Prepare(v) then narrow = JU.Narrow(v.page) end -- (construction ratée : plus étroite)
   v.narrow = narrow
   layout(v, narrow, narrow and m.tab == "loot")
   v.pick:SetText(raid.name .. ARROW)
