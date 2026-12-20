@@ -7589,6 +7589,24 @@ local function journalReview()
   end
   local nA, nB = 2, 3 -- plans de Chillhowl et d'Elder Tangleclaw
   local function kill(name) fire("ENCOUNTER_START", 0, name, 14, 20) fire("ENCOUNTER_END", 0, name, 14, 20, 1) end
+  -- D1 au niveau du volet : un clic sur une position pleine, puis une retouche reçue : le volet la montre
+  freshBD(2)
+  do
+    local full = ns.RaidDocs.copy(P.Doc(nA))
+    full.positions[2].names = { "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10" }
+    clock = clock + 10
+    for _, m in ipairs(P.Pack(R8, clock, { [nA] = full })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia-Forever EU") end
+    check(not P.Move(nA, "Vex", 2) and P.Working(nA) == nil, "F10 : position pleine : refusé, pas de copie de travail")
+    local late = ns.RaidDocs.copy(P.Doc(nA))
+    late.positions[1].names = { "Gorrak", "Zed" }
+    clock = clock + 10
+    for _, m in ipairs(P.Pack(R8, clock, { [nA] = late })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia-Forever EU") end
+    JU.Open("bd", "bd:chillhowl", "plan")
+    local seen = false
+    for _, pl in ipairs(JU.Model().plan.positions[1].players) do if pl.name == "Zed" then seen = true end end
+    check(seen and JP.Row(1) and JP.Row(1).plain:GetText():find("Zed", 1, true), "F10 : après un refus et une retouche reçue, le volet Plan montre la retouche")
+    check(JU.Model().plan.pending == 0, "F10 : ... sans changement fantôme")
+  end
   -- Un changement pas envoyé sur le plan montré : la page reste après le kill
   freshBD(2)
   eq(page(), "bd:chillhowl", "F10 : page de départ : Chillhowl")
@@ -9797,16 +9815,34 @@ local function plansSim()
   advance(2)
   receiveFrom("Lysia-Forever EU", clock - 900, { "Gorrak", "Ancien" })
   assert(P.Retouch(n) and P.Retouch(n).by == nil, "réponse à ma demande : pas d'expéditeur (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
-  -- (c) réponse à la demande d'un AUTRE (entendue au raid) : pas crédité non plus
+  -- (c) la demande d'un AUTRE ne touche pas mon jugement : une retouche d'origine du chef, juste après, garde son expéditeur
   ForeverRosterDB.planEdits = nil
   P.ResetSession()
   advance(100)
   fire("CHAT_MSG_ADDON", "FRoster", "PQ;" .. R8 .. ";0", "RAID", "Newbie")
   advance(2)
-  receiveFrom("Lysia-Forever EU", clock - 900, { "Gorrak", "Ancien" })
-  assert(P.Retouch(n) and P.Retouch(n).by == nil, "réponse à la demande d'un autre : pas d'expéditeur")
-  -- (d) la demande est passée : une retouche, même ancienne (file de combat), garde son expéditeur
-  advance(120)
+  receiveFrom("Lysia-Forever EU", clock - 1, { "Gorrak", "Origine" })
+  assert(P.Retouch(n) and P.Retouch(n).by == "Lysia", "retouche d'origine juste après la demande d'un autre : expéditeur gardé (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
+  -- (c2) ma demande, puis trois plans relayés à 10 s d'écart (le dernier à plus de 20 s de la demande) : aucun n'a d'expéditeur ;
+  -- 31 s après le dernier, une retouche d'origine garde le sien
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  assert(P.AskEdits(), "ma demande")
+  for i = 1, 3 do
+    advance(10)
+    receiveFrom("Lysia-Forever EU", clock - 60 * (4 - i), { "Gorrak", "Relais" .. i })
+    assert(P.Retouch(n) and P.Retouch(n).by == nil, "plan relayé n°" .. i .. " (" .. (10 * i) .. " s après ma demande) : pas d'expéditeur (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
+  end
+  advance(31)
+  receiveFrom("Lysia-Forever EU", clock - 5, { "Gorrak", "Origine2" })
+  assert(P.Retouch(n) and P.Retouch(n).by == "Lysia", "31 s après le dernier plan relayé : l'expéditeur est gardé (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
+  -- (d) rien ne vient après ma demande : fenêtre fermée 30 s plus tard ; retouche ancienne (file d'un combat) : expéditeur gardé
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  assert(P.AskEdits(), "ma demande")
+  advance(31)
   receiveFrom("Lysia-Forever EU", clock - 300, { "Gorrak", "Plustard" })
   assert(P.Retouch(n) and P.Retouch(n).by == "Lysia", "hors d'une demande : l'expéditeur est gardé")
   -- (e) mon propre envoi garde mon nom, même pendant une demande

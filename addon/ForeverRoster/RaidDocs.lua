@@ -16,7 +16,7 @@ ns.RaidDocs = RD
 local KEEP = 12 * 3600       -- retouches gardées jusqu'à 12 h après l'heure du raid (comme la compo)
 local MAX_PARTS = 40         -- morceaux d'une retouche
 local ASK_GAP = 60           -- une demande de retouches au plus par minute
-local RELAY = 20             -- une demande de rattrapage (la mienne ou une entendue) : les retouches reçues pendant ces secondes sont des réponses
+local RELAY = 30             -- après MA demande de rattrapage : les retouches reçues sont des réponses, tant que la dernière date de moins de 30 s
 
 local function RA() return ns.Raid end
 local function first(n) return ns.Group.First(n) end
@@ -251,11 +251,16 @@ function RD.New(spec)
       if version > ((cur and docs[cur] and docs[cur].version) or 0) then newer[n] = p end
     end
     -- Une réponse de rattrapage (<ask>) renvoie des retouches faites par d'autres : celui qui les relaie n'en est pas l'auteur. Le
-    -- message ne dit pas qu'il est un relais (le format est celui de la 1.11.0, qui ne le lirait plus avec un champ de plus) : on le
-    -- sait parce qu'il arrive pendant une demande de rattrapage, la mienne ou celle d'un autre entendue au raid. Hors de ces
-    -- secondes l'expéditeur est gardé, quel que soit l'âge de la version (une retouche envoyée pendant un combat de boss part
-    -- à la fin du combat).
-    local by = (time() >= session.relayUntil) and sender or nil
+    -- message ne dit pas qu'il est un relais (format de la 1.11.0 : un champ de plus ne serait plus lu). Seul celui qui a demandé
+    -- peut être trompé (un relais d'une version que j'ai déjà est ignoré : pas plus récent), donc seule MA demande ouvre une
+    -- fenêtre : les retouches reçues pendant qu'elle dure sont prises sans expéditeur. Elle dure 30 s après ma demande, et chaque
+    -- retouche reçue dedans la prolonge de 30 s (une réponse en plusieurs plans passe au débit du jeu). Hors fenêtre l'expéditeur
+    -- est gardé, quel que soit l'âge de la version (une retouche d'origine envoyée pendant un combat de boss part à sa fin). Limite :
+    -- une réponse retenue des minutes par le combat du relayeur serait créditée à lui (un mauvais prénom, une fois, sur un plan
+    -- envoyé des heures avant ; aucune donnée n'est fausse).
+    local relayed = time() < session.relayUntil
+    if relayed then session.relayUntil = time() + RELAY end
+    local by = (not relayed) and sender or nil
     if next(newer) then remember(id, at, newer, version, by) changed() end
   end
   local function onEdit(sender, f, _, msg)
@@ -291,7 +296,6 @@ function RD.New(spec)
     if same(sender, me()) then return end
     local id = D.Docs()
     if not id or f[2] ~= id:sub(1, 8) then return end
-    session.relayUntil = time() + RELAY -- les retouches qui vont arriver sont des réponses de rattrapage
     local mine, theirs = newest(id), tonumber(f[3]) or 0
     if mine <= theirs or not D.CanEdit() then return end
     local asked = time()
