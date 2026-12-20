@@ -11,6 +11,8 @@
 -- cadre), image centrée ; le reste du cadre est un fond uni (une texture que Draw pose derrière les tuiles). JM.Point suit la même
 -- échelle et les mêmes décalages. Dans le plan, les positions des marqueurs restent, elles, en millièmes du CARRÉ (pas de l'image) :
 -- l'éditeur du site montre la même image dans le même carré, les deux s'accordent.
+-- Une tuile tournée (rot = 90 : son image est tournée d'un quart de tour horaire pour tenir dans son rectangle x, y, w, h) prend la forme à
+-- huit arguments de SetTexCoord ; sa place et sa taille à l'écran sont celles du rectangle.
 -- Un recadrage se fait par SetTexCoord, jamais en rognant le cadre parent (SetClipsChildren) : chaque tuile est coupée à la fenêtre
 -- (calcul d'intersection), donc le résultat ne dépend d'aucune méthode du client, ne déborde jamais du cadre et se vérifie en
 -- pixels dans le simulateur. Les textures sont créées une fois par cadre puis réutilisées (un volet se redessine à chaque
@@ -95,6 +97,10 @@ local function sheetOf(raidKey, index)
   if type(sheet) ~= "table" or type(sheet.tiles) ~= "table" or #sheet.tiles == 0 then return nil end
   local w, h = num(tonumber(sheet.w)), num(tonumber(sheet.h))
   if not (w and h and w > 0 and h > 0) then return nil end
+  -- rot : 0 (ou absent) ou 90 ; toute autre valeur : feuille illisible plutôt qu'une image fausse
+  for _, tile in ipairs(sheet.tiles) do
+    if type(tile) ~= "table" or (tile.rot ~= nil and tile.rot ~= 0 and tile.rot ~= 90) then return nil end
+  end
   return sheet, w, h
 end
 JM.SheetOf = sheetOf
@@ -145,7 +151,13 @@ local function render(frame, sheet, view, W, H, sw, sh)
       e.tex:ClearAllPoints()
       e.tex:SetPoint("TOPLEFT", frame, "TOPLEFT", e.x, -e.y)
       e.tex:SetSize(e.w, e.h)
-      e.tex:SetTexCoord(e.l, e.r, e.t, e.b)
+      if tile.rot == 90 then
+        -- Image tournée d'un quart de tour horaire : haut-gauche du rectangle ← bas-gauche de l'image, etc. Un point (p, q) du rectangle
+        -- (fractions depuis sa gauche et son haut) est le point (u, v) = (q, 1 − p) de l'image ; ordre du client : HG, BG, HD, BD
+        e.tex:SetTexCoord(e.t, 1 - e.l, e.b, 1 - e.l, e.t, 1 - e.r, e.b, 1 - e.r)
+      else
+        e.tex:SetTexCoord(e.l, e.r, e.t, e.b)
+      end
       e.tex:Show()
       used = used + 1
     elseif e then
@@ -394,7 +406,7 @@ JU.Clears[#JU.Clears + 1] = function()
   geo = { dots = {} }
   if not ui then return end
   stopDrag()
-  ui.box:Hide()
+  ui.box:Hide() ui.vp:Hide()
   for _, d in ipairs(ui.dots) do d:Hide() end
   for _, t in ipairs(ui.tabs) do t:Hide() end
 end

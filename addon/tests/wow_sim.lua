@@ -6843,6 +6843,59 @@ local function journalMap()
   check(not shown(JM.Back(fb)), "1b tuile illisible : pas de fond uni d'image non plus")
   TEXTURE_FAIL = nil
 
+  -- 1c. Tuiles tournées d'un quart de tour (rot = 90) : coins UL, LL, UR, LR en SetTexCoord à huit arguments ; rot = 0 ou absent : quatre arguments
+  local function mixed(rotB)
+    return { name = "Mixed", w = 512, h = 512, tiles = {
+      { file = 501, x = 0, y = 0, w = 256, h = 256, rot = 0 }, -- A : telle quelle
+      { file = 502, x = 256, y = 0, w = 128, h = 256, rot = rotB }, -- B : tournée, rectangle 128 × 256 (image 256 × 128)
+      { file = 503, x = 0, y = 256, w = 256, h = 256 }, -- C : sans rot (= 0)
+    } }
+  end
+  local function coords(tile) return rawget(tile.tex, "rec_coord") or {} end
+  local function eqList(got, exp, what)
+    check(#got == #exp, what .. " : " .. #exp .. " arguments (obtenu " .. #got .. ")")
+    for i, v in ipairs(exp) do near(got[i], v, what .. " : argument " .. i) end
+  end
+  ony.sheets = { mixed(90) }
+  local m1 = CreateFrame("Frame")
+  check(JM.Draw(m1, "ony", 1, nil, 250, 250), "1c feuille mêlée : se dessine")
+  t = JM.Tiles(m1)
+  local sc1 = 250 / 512
+  eqList(coords(t[2]), { 0, 1, 1, 1, 0, 0, 1, 0 }, "1c tuile tournée entière : (0,1, 1,1, 0,0, 1,0)")
+  eqList(coords(t[1]), { 0, 1, 0, 1 }, "1c tuile rot = 0 : quatre arguments inchangés")
+  eqList(coords(t[3]), { 0, 1, 0, 1 }, "1c tuile sans rot : comme rot = 0")
+  -- Le rectangle à l'écran est celui d'une tuile non tournée de mêmes x, y, w, h
+  local m2 = CreateFrame("Frame")
+  ony.sheets = { mixed(0) }
+  JM.Draw(m2, "ony", 1, nil, 250, 250)
+  local ra, rb = rec(JM.Tiles(m1)[2]), rec(JM.Tiles(m2)[2])
+  check(ra.x == rb.x and ra.y == rb.y and ra.w == rb.w and ra.h == rb.h, "1c tuile tournée : même rectangle à l'écran qu'une tuile non tournée")
+  near(ra.x, 256 * sc1, "1c tuile tournée : x") near(ra.w, 128 * sc1, "1c tuile tournée : largeur 128 pour une image de 256 × 128") near(ra.h, 256 * sc1, "1c tuile tournée : hauteur")
+  eqList(coords(JM.Tiles(m2)[2]), { 0, 1, 0, 1 }, "1c même tuile en rot = 0 : quatre arguments")
+  ony.sheets = { mixed(90) }
+  -- coupée à gauche (l = 0,25) : le cadre commence à x = 288
+  JM.Draw(m1, "ony", 1, { x = 562.5, y = 0, w = 437.5, h = 500 }, 250, 250)
+  t = JM.Tiles(m1)
+  eqList(coords(t[2]), { 0, 0.75, 1, 0.75, 0, 0, 1, 0 }, "1c tournée coupée à gauche")
+  -- coupée en haut (t = 0,5)
+  JM.Draw(m1, "ony", 1, { x = 500, y = 250, w = 500, h = 500 }, 250, 250)
+  t = JM.Tiles(m1)
+  eqList(coords(t[2]), { 0.5, 1, 1, 1, 0.5, 0, 1, 0 }, "1c tournée coupée en haut")
+  -- coupée à droite et en bas : r = 0,5, b = 0,5 → UL (0, 1), LL (0,5, 1), UR (0, 0,5), LR (0,5, 0,5)
+  JM.Draw(m1, "ony", 1, { x = 500, y = 0, w = 125, h = 250 }, 250, 250)
+  t = JM.Tiles(m1)
+  eqList(coords(t[2]), { 0, 1, 0.5, 1, 0, 0.5, 0.5, 0.5 }, "1c tournée coupée à droite et en bas")
+  -- Rotation inconnue : la feuille n'est pas dessinable (plutôt qu'une image fausse)
+  ony.sheets = { mixed(45) }
+  check(JM.Draw(m1, "ony", 1, nil, 250, 250) == false, "1c rot = 45 : Draw rend faux")
+  for _, tile in ipairs(JM.Tiles(m1)) do check(not shown(tile.tex), "1c rot = 45 : textures cachées") end
+  -- Une texture masquée refuse aussi la forme à huit arguments
+  local mt = CreateFrame("Frame"):CreateTexture()
+  mt:SetMask("x")
+  check(not pcall(mt.SetTexCoord, mt, 0, 1, 1, 1, 0, 0, 1, 0), "1c texture masquée : SetTexCoord à huit arguments refusé")
+  check(not pcall(mt.SetTexCoord, mt, 0, 1, 0, 1), "1c texture masquée : SetTexCoord à quatre arguments refusé")
+  ony.sheets = { sheet("Cavern") }
+
   -- Tuile qui ne se charge pas : faux, textures cachées
   TEXTURE_FAIL = { [222] = true }
   check(JM.Draw(f, "ony", 1, nil, 250, 250) == false, "tuile illisible : Draw rend faux")
@@ -7028,6 +7081,32 @@ local function journalMap()
       end
     end
   end
+  -- Carte zoomée et déplacée sur une feuille aux tuiles tournées : valeurs recalculées ici par la formule (u = q, v = 1 − p)
+  ony.sheets = { mixed(90) }
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
+  JM.Zoom(5, 100, 60) JM.Pan(-12, -7)
+  do
+    local view2 = JM.State().view
+    local sawTurned = false
+    for i, tile in ipairs(ony.sheets[1].tiles) do
+      local x0, y0, x1, y1 = math.max(tile.x, view2.x), math.max(tile.y, view2.y), math.min(tile.x + tile.w, view2.x + view2.w), math.min(tile.y + tile.h, view2.y + view2.h)
+      local e = JM.Tiles(JM.Viewport())[i]
+      if x1 > x0 and y1 > y0 and tile.rot == 90 then
+        sawTurned = true
+        local l, r, tt, b = (x0 - tile.x) / tile.w, (x1 - tile.x) / tile.w, (y0 - tile.y) / tile.h, (y1 - tile.y) / tile.h
+        check(l > 0 or tt > 0 or r < 1 or b < 1, "zoomée, tuile tournée : coupée par la fenêtre")
+        eqList(coords(e), { tt, 1 - l, b, 1 - l, tt, 1 - r, b, 1 - r }, "zoomée, tuile tournée " .. i)
+      elseif x1 > x0 and y1 > y0 then
+        eqList(coords(e), { (x0 - tile.x) / tile.w, (x1 - tile.x) / tile.w, (y0 - tile.y) / tile.h, (y1 - tile.y) / tile.h }, "zoomée, tuile non tournée " .. i)
+      end
+    end
+    check(sawTurned, "zoomée : la tuile tournée est dans la fenêtre")
+  end
+  ony.sheets = { mixed(45) }
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
+  check(JU.Model().map.empty and not shown(JM.Viewport()), "rot inconnu : la carte du raid dit qu'il n'y a pas de carte")
+  ony.sheets = { sheet("Cavern") }
+  JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
   -- Carte d'une feuille 512 × 256 : la fenêtre garde le format de la feuille
   ony.sheets = { wide() }
   JU.Open("bd", nil, "map") JU.Open("ony", nil, "map")
@@ -7153,6 +7232,12 @@ local function journalMap()
   check(shown(t[1].tex) and (t[2] == nil or not shown(t[2].tex)) and t[1].w == side and t[1].h == side, "place avec cadre : le quart haut gauche de la feuille remplit le plan")
   check(not shown(JP.Flat()), "place avec cadre : le fond uni se cache")
   near(JP.Geometry().boss.x, side / 2, "place avec cadre : le boss à sa place dans le cadre (x)") near(JP.Geometry().boss.y, side / 4, "place avec cadre : le boss à sa place dans le cadre (y)")
+  -- Fond du plan avec une tuile tournée : SetTexCoord à huit arguments
+  ony.sheets = { mixed(90) }
+  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500 }
+  plan()
+  eqList(coords(JM.Tiles(JP.Square())[2]), { 0, 1, 1, 1, 0, 0, 1, 0 }, "plan : tuile tournée, huit arguments")
+  ony.sheets = { sheet("Cavern") }
   check(rawget(JP.Boss().ring, "masked") == true and rawget(JP.Boss(), "edges") == nil, "plan : le point du boss est rond (même disque que la carte)")
   rc = rawget(JP.Boss().ring, "rec_color")
   check(rc and math.abs(rc[1] - 0.44) < 0.001 and rc[3] == 1, "plan : anneau bleu")
