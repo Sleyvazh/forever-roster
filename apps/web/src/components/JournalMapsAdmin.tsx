@@ -36,6 +36,8 @@ export function JournalMapsAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [panMode, setPanMode] = useState(false);
+  /** Boss dont le point doit recevoir le focus dès qu'il est affiché (après « Poser au centre » : le bouton disparaît). */
+  const [focusDot, setFocusDot] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
   const [missing, setMissing] = useState<Set<number>>(new Set());
   const outer = useRef<HTMLDivElement>(null);
@@ -46,6 +48,11 @@ export function JournalMapsAdmin() {
   const dirty = Object.keys(drafts).length > 0;
   // « Déplacer la vue » n'a de sens que zoomé : il se coupe tout seul au retour à 1×
   useEffect(() => { if (view.z <= 1) setPanMode(false); }, [view.z]);
+  useEffect(() => {
+    if (!focusDot) return;
+    const dot = document.querySelector<HTMLElement>(`.jm-dot[data-boss="${CSS.escape(focusDot)}"]`);
+    if (dot) { dot.focus(); setFocusDot(null); }
+  }, [focusDot, drafts]);
   // Quitter avec des changements non enregistrés : le navigateur demande confirmation (comme l'éditeur de plan)
   useEffect(() => {
     if (!dirty) return;
@@ -146,7 +153,8 @@ export function JournalMapsAdmin() {
       if (viewRef.current.z > 1) return pan(e, () => setPoint(cur.key, at.x, at.y));
       return setPoint(cur.key, at.x, at.y);
     }
-    if (!cur.place) return;
+    // Le cadre se trace sur la feuille de son boss : posé ici d'abord
+    if (!cur.place || cur.place.sheet !== sheetNo) return;
     track(e, ev => { const f = frameFromCorners(at, toSheet(ev.clientX, ev.clientY)); if (f) setFrame(cur.key, f); });
   };
   /** Glisser un point. */
@@ -262,7 +270,7 @@ export function JournalMapsAdmin() {
                     </div>
                   )}
                   {onSheet.map(b => (
-                    <button key={b.key} type="button" className={`jm-dot${b.key === cur?.key ? " on" : ""}`} style={{ left: `${b.place!.x / 10}%`, top: `${b.place!.y / 10}%` }}
+                    <button key={b.key} data-boss={b.key} type="button" className={`jm-dot${b.key === cur?.key ? " on" : ""}`} style={{ left: `${b.place!.x / 10}%`, top: `${b.place!.y / 10}%` }}
                       aria-label={t("{name} (boss {n})", { name: b.name, n: b.n })} aria-pressed={b.key === cur?.key}
                       onPointerDown={onDotDown(b.key)} onKeyDown={onDotKey(b.key, b.place!)} onClick={e => { e.stopPropagation(); choose(b.key); }}>{b.n}</button>
                   ))}
@@ -289,7 +297,7 @@ export function JournalMapsAdmin() {
                         onChange={e => { const v = e.target.valueAsNumber; if (!Number.isFinite(v)) return; setPoint(cur.key, k === "x" ? v : onThis ? cur.place!.x : SIDE / 2, k === "y" ? v : onThis ? cur.place!.y : SIDE / 2); }} />
                     </label>
                   ))}
-                  {!onThis && <button type="button" className="btn sm" onClick={() => setPoint(cur.key, SIDE / 2, SIDE / 2)}>{t("Poser au centre")}</button>}
+                  {!onThis && <button type="button" className="btn sm" onClick={() => { setPoint(cur.key, SIDE / 2, SIDE / 2); setFocusDot(cur.key); }}>{t("Poser au centre")}</button>}
                   {mode === "frame" && cur.place && (
                     <>
                       {(["x", "y", "w", "h"] as const).map(k => (
@@ -300,14 +308,15 @@ export function JournalMapsAdmin() {
                       ))}
                       {frame
                         ? <button type="button" className="btn sm" onClick={() => setFrame(cur.key, null)}>{t("Retirer le cadre")}</button>
-                        : <button type="button" className="btn sm" onClick={() => setFrame(cur.key, { x: 250, y: 250, w: 500, h: 500 })}>{t("Ajouter un cadre")}</button>}
+                        : <button type="button" className="btn sm" disabled={!onThis} onClick={() => setFrame(cur.key, { x: 250, y: 250, w: 500, h: 500 })}>{t("Ajouter un cadre")}</button>}
                     </>
                   )}
                 </fieldset>
               )}
               <p className="jm-meta" role="status">
                 {!cur ? "" : mode === "place" ? t("Clique sur la carte pour poser {boss}. Molette : zoom.", { boss: cur.name })
-                  : cur.place ? t("Glisse sur la carte pour tracer le cadre de la salle de {boss}. Molette : zoom.", { boss: cur.name })
+                  : onThis ? t("Glisse sur la carte pour tracer le cadre de la salle de {boss}. Molette : zoom.", { boss: cur.name })
+                    : cur.place ? t("Pose d'abord {boss} sur cette feuille pour tracer son cadre.", { boss: cur.name })
                     : t("Pose d'abord {boss} sur la carte pour tracer son cadre.", { boss: cur.name })}
               </p>
               <p className="jm-meta">{t("Tuiles de la feuille : {present} sur {total} présentes sur le serveur.", { present: sheet.present, total: sheet.tiles.length })}</p>

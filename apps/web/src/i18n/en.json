@@ -3531,5 +3531,6 @@
  "Position du boss et cadre de la salle, en millièmes de la carte": "Boss position and room frame, in thousandths of the map",
  "Boss x": "Boss x",
  "Boss y": "Boss y",
- "Poser au centre": "Place at the center"
+ "Poser au centre": "Place at the center",
+ "Pose d'abord {boss} sur cette feuille pour tracer son cadre.": "Place {boss} on this sheet first to draw its frame."
 }

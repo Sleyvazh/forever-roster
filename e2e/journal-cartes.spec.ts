@@ -350,6 +350,28 @@ test("deux feuilles : un boss posé sur la feuille 1 vient sur la feuille 2 sans
     await expect(row("Bandalar")).toContainText("Feuille 1 · sans cadre");
     await expect(dotOf(page, 1)).toBeVisible();
   });
+
+  await test.step("le cadre se trace sur la feuille du boss : ailleurs, « Pose d'abord… » et les commandes du cadre sont éteintes", async () => {
+    // Ancient of Decay est sur la feuille 1 : on regarde la feuille 2
+    await row("Ancient of Decay").getByRole("button", { name: /Ancient of Decay/ }).click();
+    await expect(row("Ancient of Decay")).toContainText("Feuille 1 · sans cadre");
+    await page.getByRole("button", { name: "Feuille 2", exact: true }).click();
+    await page.getByRole("button", { name: "Tracer le cadre" }).click();
+    await expect(page.getByText("Pose d'abord Ancient of Decay sur cette feuille")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ajouter un cadre" })).toBeDisabled();
+    const m = (await map.boundingBox())!;
+    await page.mouse.move(m.x + m.width * 0.1, m.y + m.height * 0.6);
+    await page.mouse.down();
+    await page.mouse.move(m.x + m.width * 0.4, m.y + m.height * 0.9, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator(".jm-frame")).toHaveCount(0);
+    await expect(row("Ancient of Decay")).toContainText("Feuille 1 · sans cadre");
+    // Le poser ici (sans cadre), puis son cadre devient possible
+    await page.getByRole("button", { name: "Poser au centre" }).click();
+    await expect(row("Ancient of Decay")).toContainText("Feuille 2 · sans cadre");
+    await page.getByRole("button", { name: "Ajouter un cadre" }).click();
+    await expect(row("Ancient of Decay")).toContainText("Feuille 2 · cadre tracé");
+  });
   await db.end();
 });
 
@@ -363,7 +385,8 @@ test("au clavier seul : poser au centre, déplacer aux flèches, régler par les
     const dot = page.getByRole("button", { name: "Bandalar (boss 1)" });
     await expect(dot).toBeVisible();
     await expect(page.getByLabel("Boss x")).toHaveValue("500");
-    await dot.focus();
+    // Le bouton a disparu : le focus est passé au point, les flèches marchent tout de suite
+    await expect(dot).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Shift+ArrowUp");
     await expect(page.getByLabel("Boss x")).toHaveValue("505");
@@ -394,6 +417,7 @@ test("modifier pendant un enregistrement n'est pas perdu ; pas de second enregis
   await map.click({ position: { x: 100, y: 60 } });
   await save.click();
   await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Retirer", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Annuler les changements" })).toBeDisabled();
   // pendant l'envoi, le point est déplacé
   await map.click({ position: { x: 400, y: 120 } });
@@ -411,11 +435,16 @@ test("modifier pendant un enregistrement n'est pas perdu ; pas de second enregis
   await db.end();
 });
 
-test("zoomé, « Déplacer la vue » fait glisser la vue sans poser ni tracer ; il se coupe avec le zoom", async ({ page, context }) => {
+test("zoomé, en mode « Tracer le cadre » avec un boss posé, « Déplacer la vue » fait glisser la vue sans bouger le boss ni tracer ; il se coupe avec le zoom", async ({ page, context }) => {
   const db = await admin(context);
   await fakeServer(page);
+  await page.setViewportSize({ width: 1360, height: 1500 });
   await hyjal(page);
   const map = page.locator(".jm-map");
+  await page.getByRole("button", { name: "Poser au centre" }).click();
+  await page.getByRole("button", { name: "Tracer le cadre" }).click();
+  await expect(page.getByText(/tracer le cadre de la salle de Bandalar/)).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
   const m = (await map.boundingBox())!;
   await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
   await page.mouse.wheel(0, -600);
@@ -425,15 +454,14 @@ test("zoomé, « Déplacer la vue » fait glisser la vue sans poser ni tracer ; 
   const before = await transform();
   await pan.click();
   await expect(pan).toHaveAttribute("aria-pressed", "true");
-  // en mode « Tracer le cadre » aussi : le glisser déplace la vue
-  await page.getByRole("button", { name: "Poser le boss" }).click();
-  await page.mouse.move(m.x + 300, m.y + 100);
+  await page.mouse.move(m.x + 120, m.y + 60);
   await page.mouse.down();
-  await page.mouse.move(m.x + 200, m.y + 60, { steps: 6 });
+  await page.mouse.move(m.x + 60, m.y + 30, { steps: 6 });
   await page.mouse.up();
   expect(await transform()).not.toBe(before);
-  await expect(page.locator(".jm-dot")).toHaveCount(0);
-  await expect(page.getByText("Changements non enregistrés")).toHaveCount(0);
+  await expect(page.locator(".jm-frame")).toHaveCount(0);
+  await expect(page.getByLabel("Boss x")).toHaveValue("500");
+  await expect(page.getByLabel("Boss y")).toHaveValue("500");
   await page.getByRole("button", { name: "Réinitialiser le zoom" }).click();
   await page.mouse.wheel(0, -600);
   await expect(page.getByRole("button", { name: "Déplacer la vue" })).toHaveAttribute("aria-pressed", "false");
