@@ -35,6 +35,7 @@ export function JournalMapsAdmin() {
   const [view, setView] = useState<View>({ z: 1, tx: 0, ty: 0 });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [panMode, setPanMode] = useState(false);
   const [savedNow, setSavedNow] = useState(false);
   const [missing, setMissing] = useState<Set<number>>(new Set());
   const outer = useRef<HTMLDivElement>(null);
@@ -43,6 +44,8 @@ export function JournalMapsAdmin() {
   viewRef.current = view;
 
   const dirty = Object.keys(drafts).length > 0;
+  // « Déplacer la vue » n'a de sens que zoomé : il se coupe tout seul au retour à 1×
+  useEffect(() => { if (view.z <= 1) setPanMode(false); }, [view.z]);
   // Quitter avec des changements non enregistrés : le navigateur demande confirmation (comme l'éditeur de plan)
   useEffect(() => {
     if (!dirty) return;
@@ -56,7 +59,7 @@ export function JournalMapsAdmin() {
   const sheet = raid?.sheets[sheetNo - 1] ?? raid?.sheets[0];
   const mapped = !!raid && !!sheet && raid.sheets.some(s => s.present > 0);
   const view1 = { z: 1, tx: 0, ty: 0 };
-  const resetView = () => setView(view1);
+  const resetView = () => { setView(view1); setPanMode(false); };
 
   // Wheel : un écouteur non passif, pour que la page ne défile pas pendant le zoom
   useEffect(() => {
@@ -80,14 +83,21 @@ export function JournalMapsAdmin() {
   const cur = bosses.find(b => b.key === selKey);
   const onSheet = bosses.filter(b => b.place && b.place.sheet === sheetNo);
 
-  /** Change le brouillon d'un boss à partir de sa place actuelle (brouillon ou enregistrée). */
+  /**
+   * Change le brouillon d'un boss à partir de sa place actuelle (brouillon ou enregistrée) ; le boss devient le boss choisi.
+   * Toute action vaut pour la feuille AFFICHÉE : un boss posé sur une autre feuille vient ici, sans son cadre (ses
+   * coordonnées ne valent que sur sa feuille).
+   */
   const edit = (key: string, fn: (p: Place | null) => Place) => {
     const base = bosses.find(b => b.key === key)?.place ?? null;
     setDrafts(d => ({ ...d, [key]: fn(d[key] ?? base) }));
+    setSel(key);
     setSavedNow(false);
   };
-  const setPoint = (key: string, x: number, y: number) => edit(key, p => ({ boss: key, sheet: sheetNo, frame: null, ...p, x: clamp(x), y: clamp(y) }));
-  const setFrame = (key: string, frame: Frame | null) => edit(key, p => ({ ...p!, frame }));
+  const setPoint = (key: string, x: number, y: number) => edit(key, p => ({
+    boss: key, sheet: sheetNo, x: clamp(x), y: clamp(y), frame: p && p.sheet === sheetNo ? p.frame : null,
+  }));
+  const setFrame = (key: string, frame: Frame | null) => edit(key, p => ({ ...p!, sheet: sheetNo, frame }));
 
   const choose = (key: string) => {
     setSel(key);
@@ -130,13 +140,13 @@ export function JournalMapsAdmin() {
   /** Appui sur le fond de la carte : poser le boss (clic) ou déplacer la vue (glissé zoomé), ou tracer le cadre (glissé). Maj : déplacer la vue. */
   const onMapDown = (e: ReactPointerEvent) => {
     if (e.button !== 0 || !cur) return;
-    if (e.shiftKey) return pan(e);
+    if (e.shiftKey || panMode) return pan(e);
     const at = toSheet(e.clientX, e.clientY);
     if (mode === "place") {
       if (viewRef.current.z > 1) return pan(e, () => setPoint(cur.key, at.x, at.y));
       return setPoint(cur.key, at.x, at.y);
     }
-    if (!cur.place || cur.place.sheet !== sheetNo) return;
+    if (!cur.place) return;
     track(e, ev => { const f = frameFromCorners(at, toSheet(ev.clientX, ev.clientY)); if (f) setFrame(cur.key, f); });
   };
   /** Glisser un point. */
@@ -147,6 +157,7 @@ export function JournalMapsAdmin() {
     track(e, ev => { const at = toSheet(ev.clientX, ev.clientY); setPoint(key, at.x, at.y); });
   };
   const onDotKey = (key: string, p: Place) => (e: ReactKeyboardEvent) => {
+    // Entrée ou Espace sur le point : le clic du bouton choisit ce boss (onClick)
     const step = e.shiftKey ? BIG_STEP : STEP;
     const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     const d = by[e.key];
@@ -176,32 +187,39 @@ export function JournalMapsAdmin() {
   };
 
   const remove = async (key: string, name: string) => {
-    if (!window.confirm(t("Retirer {name} de la carte ? Il n'apparaîtra plus sur la carte en jeu.", { name }))) return;
-    setError(null);
+    if (saving || !window.confirm(t("Retirer {name} de la carte ? Il n'apparaîtra plus sur la carte en jeu.", { name }))) return;
+    setSaving(true); setError(null);
     try {
       if (raid.bosses.find(b => b.key === key)?.place) await put(`/admin/journal/places/${encodeURIComponent(key)}`, null);
       await qc.invalidateQueries({ queryKey: ["journal-maps"] });
       setDrafts(d => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key)));
     } catch (e) { setError(e instanceof ApiError ? e.message : t("Enregistrement impossible.")); }
+    setSaving(false);
   };
-  /** Un PUT par boss changé ; ce qui échoue reste en brouillon, avec le message du serveur. */
+  /**
+   * Un PUT par boss changé ; ce qui échoue reste en brouillon, avec le message du serveur. La carte reste modifiable pendant
+   * l'envoi : un brouillon n'est effacé que s'il vaut encore ce qui a été envoyé.
+   */
   const save = async () => {
+    if (saving) return;
     setSaving(true); setError(null);
-    const done: string[] = [];
+    const sent = new Map<string, string>();
     let failure: string | null = null;
     for (const [key, p] of Object.entries(drafts)) {
-      try { await put(`/admin/journal/places/${encodeURIComponent(key)}`, { sheet: p.sheet, x: p.x, y: p.y, frame: p.frame }); done.push(key); }
+      const body = { sheet: p.sheet, x: p.x, y: p.y, frame: p.frame };
+      try { await put(`/admin/journal/places/${encodeURIComponent(key)}`, body); sent.set(key, JSON.stringify(body)); }
       catch (e) { failure = e instanceof ApiError ? e.message : t("Enregistrement impossible."); }
     }
-    if (done.length) await qc.invalidateQueries({ queryKey: ["journal-maps"] });
-    setDrafts(d => Object.fromEntries(Object.entries(d).filter(([k]) => !done.includes(k))));
+    if (sent.size) await qc.invalidateQueries({ queryKey: ["journal-maps"] });
+    setDrafts(d => Object.fromEntries(Object.entries(d).filter(([k, p]) => sent.get(k) !== JSON.stringify({ sheet: p.sheet, x: p.x, y: p.y, frame: p.frame }))));
     setError(failure);
-    setSavedNow(done.length > 0 && !failure);
+    setSavedNow(sent.size > 0 && !failure);
     setSaving(false);
   };
   const discard = () => { setDrafts({}); setError(null); };
 
-  const frame = cur?.place && cur.place.sheet === sheetNo ? cur.place.frame : null;
+  const onThis = !!cur?.place && cur.place.sheet === sheetNo;
+  const frame = onThis ? cur!.place!.frame : null;
   const mapLabel = t("Carte de {raid}, feuille {n}", { raid: raid.name, n: sheetNo });
   const anyPlace = raids.some(r => r.bosses.some(b => b.place));
 
@@ -230,16 +248,11 @@ export function JournalMapsAdmin() {
             </div>
           ) : (
             <>
-              <div ref={outer} className={`jm-map${mode === "frame" ? " draw" : ""}${view.z > 1 ? " zoomed" : ""}`} style={{ aspectRatio: `${sheet.w} / ${sheet.h}` }}
+              <div ref={outer} className={`jm-map${mode === "frame" ? " draw" : ""}${view.z > 1 ? " zoomed" : ""}${panMode ? " panning" : ""}`} style={{ aspectRatio: `${sheet.w} / ${sheet.h}` }}
                 role="group" aria-label={mapLabel} onPointerDown={onMapDown}>
                 <div ref={inner} className="jm-inner" style={{ transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.z})`, ["--z" as string]: view.z }}>
-                  {sheet.tiles.map(tile => {
-                    const box = { left: `${(tile.x / sheet.w) * 100}%`, top: `${(tile.y / sheet.h) * 100}%`, width: `${(tile.w / sheet.w) * 100}%`, height: `${(tile.h / sheet.h) * 100}%` };
-                    return missing.has(tile.file)
-                      ? <span key={tile.file} className="jm-tile missing" style={box} aria-hidden />
-                      : <img key={tile.file} className="jm-tile" style={box} src={`/api/journal/tiles/${tile.file}.png`} alt="" draggable={false} loading="lazy"
-                        onError={() => setMissing(s => new Set(s).add(tile.file))} />;
-                  })}
+                  {sheet.tiles.map(tile => <TileLayer key={tile.file} tile={tile} sheet={sheet} missing={missing.has(tile.file)}
+                    onMissing={() => setMissing(m => new Set(m).add(tile.file))} />)}
                   {frame && cur && (
                     <div className="jm-frame" style={{ left: `${frame.x / 10}%`, top: `${frame.y / 10}%`, width: `${frame.w / 10}%`, height: `${frame.h / 10}%` }}
                       onPointerDown={mode === "frame" ? onFrameDown(false) : undefined}>
@@ -251,10 +264,15 @@ export function JournalMapsAdmin() {
                   {onSheet.map(b => (
                     <button key={b.key} type="button" className={`jm-dot${b.key === cur?.key ? " on" : ""}`} style={{ left: `${b.place!.x / 10}%`, top: `${b.place!.y / 10}%` }}
                       aria-label={t("{name} (boss {n})", { name: b.name, n: b.n })} aria-pressed={b.key === cur?.key}
-                      onPointerDown={onDotDown(b.key)} onKeyDown={onDotKey(b.key, b.place!)} onClick={e => e.stopPropagation()}>{b.n}</button>
+                      onPointerDown={onDotDown(b.key)} onKeyDown={onDotKey(b.key, b.place!)} onClick={e => { e.stopPropagation(); choose(b.key); }}>{b.n}</button>
                   ))}
                 </div>
-                {view.z > 1 && <button type="button" className="btn sm jm-reset" onPointerDown={e => e.stopPropagation()} onClick={resetView}>{t("Réinitialiser le zoom")}</button>}
+                {view.z > 1 && (
+                  <div className="jm-reset" onPointerDown={e => e.stopPropagation()}>
+                    <button type="button" className={`btn sm${panMode ? " primary" : ""}`} aria-pressed={panMode} onClick={() => setPanMode(m => !m)}>{t("Déplacer la vue")}</button>
+                    <button type="button" className="btn sm" onClick={resetView}>{t("Réinitialiser le zoom")}</button>
+                  </div>
+                )}
               </div>
               <div className="jm-modes">
                 <div className="seg" role="group" aria-label={t("Que faire sur la carte")}>
@@ -262,18 +280,29 @@ export function JournalMapsAdmin() {
                   <button type="button" className={mode === "frame" ? "on" : ""} aria-pressed={mode === "frame"} onClick={() => setMode("frame")}>{t("Tracer le cadre")}</button>
                 </div>
               </div>
-              {mode === "frame" && cur?.place && (
+              {cur && (
                 <fieldset className="jm-fields">
-                  <legend className="sr-only">{t("Cadre de la salle, en millièmes de la carte")}</legend>
-                  {(["x", "y", "w", "h"] as const).map(k => (
-                    <label key={k}><span>{{ x: "x", y: "y", w: t("Largeur"), h: t("Hauteur") }[k]}</span>
-                      <input type="number" min={0} max={SIDE} step={1} disabled={!frame} value={frame?.[k] ?? ""}
-                        onChange={e => frame && setFrame(cur.key, frameFromFields(frame, k, e.target.valueAsNumber))} />
+                  <legend className="sr-only">{t("Position du boss et cadre de la salle, en millièmes de la carte")}</legend>
+                  {(["x", "y"] as const).map(k => (
+                    <label key={k}><span>{k === "x" ? t("Boss x") : t("Boss y")}</span>
+                      <input type="number" min={0} max={SIDE} step={1} value={onThis ? cur.place![k] : ""}
+                        onChange={e => { const v = e.target.valueAsNumber; if (!Number.isFinite(v)) return; setPoint(cur.key, k === "x" ? v : onThis ? cur.place!.x : SIDE / 2, k === "y" ? v : onThis ? cur.place!.y : SIDE / 2); }} />
                     </label>
                   ))}
-                  {frame
-                    ? <button type="button" className="btn sm" onClick={() => setFrame(cur.key, null)}>{t("Retirer le cadre")}</button>
-                    : <button type="button" className="btn sm" onClick={() => setFrame(cur.key, { x: 250, y: 250, w: 500, h: 500 })}>{t("Ajouter un cadre")}</button>}
+                  {!onThis && <button type="button" className="btn sm" onClick={() => setPoint(cur.key, SIDE / 2, SIDE / 2)}>{t("Poser au centre")}</button>}
+                  {mode === "frame" && cur.place && (
+                    <>
+                      {(["x", "y", "w", "h"] as const).map(k => (
+                        <label key={k}><span>{{ x: "x", y: "y", w: t("Largeur"), h: t("Hauteur") }[k]}</span>
+                          <input type="number" min={0} max={SIDE} step={1} disabled={!frame} value={frame?.[k] ?? ""}
+                            onChange={e => frame && setFrame(cur.key, frameFromFields(frame, k, e.target.valueAsNumber))} />
+                        </label>
+                      ))}
+                      {frame
+                        ? <button type="button" className="btn sm" onClick={() => setFrame(cur.key, null)}>{t("Retirer le cadre")}</button>
+                        : <button type="button" className="btn sm" onClick={() => setFrame(cur.key, { x: 250, y: 250, w: 500, h: 500 })}>{t("Ajouter un cadre")}</button>}
+                    </>
+                  )}
                 </fieldset>
               )}
               <p className="jm-meta" role="status">
@@ -300,7 +329,7 @@ export function JournalMapsAdmin() {
                     </span>
                   </button>
                   <span className={`jm-st ${p ? "ok" : "todo"}`}>{p ? t("Posé") : t("À poser")}</span>
-                  {p && mapped ? <button type="button" className="btn sm ghost" onClick={() => void remove(b.key, b.name)}>{t("Retirer")}</button> : <span />}
+                  {p && mapped ? <button type="button" className="btn sm ghost" disabled={saving} onClick={() => void remove(b.key, b.name)}>{t("Retirer")}</button> : <span />}
                 </div>
               );
             })}
@@ -312,12 +341,20 @@ export function JournalMapsAdmin() {
               {dirty ? t("Changements non enregistrés") : savedNow || anyPlace ? t("Enregistré · part dans la synchro de chaque guilde") : t("Aucune place enregistrée pour l'instant.")}
             </span>
             <span className="jm-act">
-              {dirty && <button type="button" className="btn sm" onClick={discard}>{t("Annuler les changements")}</button>}
-              <button type="button" className="btn gold" disabled={!dirty || saving} onClick={() => void save()}>{t("Enregistrer")}</button>
+              {dirty && <button type="button" className="btn sm" disabled={saving} onClick={discard}>{t("Annuler les changements")}</button>}
+              <button type="button" className="btn primary" disabled={!dirty || saving} onClick={() => void save()}>{t("Enregistrer")}</button>
             </span>
           </footer>
         </div>
       </div>
     </section>
   );
+}
+
+/** Une tuile à sa place sur la feuille (pourcentages du rectangle qu'elle occupe) ; image absente : fond neutre. */
+function TileLayer({ tile, sheet, missing, onMissing }: { tile: Tile; sheet: Sheet; missing: boolean; onMissing: () => void }) {
+  const box = { left: `${(tile.x / sheet.w) * 100}%`, top: `${(tile.y / sheet.h) * 100}%`, width: `${(tile.w / sheet.w) * 100}%`, height: `${(tile.h / sheet.h) * 100}%` };
+  return missing
+    ? <span className="jm-tile missing" style={box} aria-hidden />
+    : <img className="jm-tile" style={box} src={`/api/journal/tiles/${tile.file}.png`} alt="" draggable={false} loading="lazy" onError={onMissing} />;
 }

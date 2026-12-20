@@ -3508,7 +3508,6 @@
  "Que faire sur la carte": "What to do on the map",
  "Poser le boss": "Place the boss",
  "Tracer le cadre": "Draw the frame",
- "Cadre de la salle, en millièmes de la carte": "Room frame, in thousandths of the map",
  "Largeur": "Width",
  "Hauteur": "Height",
  "Retirer le cadre": "Remove the frame",
@@ -3527,5 +3526,10 @@
  "Un boss « à poser » n'apparaît pas sur la carte en jeu, et son plan garde un fond uni. Sans cadre, le plan montre toute la feuille.": "A boss that is “to place” does not appear on the in-game map, and its plan keeps a plain background. Without a frame, the plan shows the whole sheet.",
  "Changements non enregistrés": "Unsaved changes",
  "Enregistré · part dans la synchro de chaque guilde": "Saved · goes out with each guild's sync",
- "Aucune place enregistrée pour l'instant.": "No place saved yet."
+ "Aucune place enregistrée pour l'instant.": "No place saved yet.",
+ "Déplacer la vue": "Move the view",
+ "Position du boss et cadre de la salle, en millièmes de la carte": "Boss position and room frame, in thousandths of the map",
+ "Boss x": "Boss x",
+ "Boss y": "Boss y",
+ "Poser au centre": "Place at the center"
 }
