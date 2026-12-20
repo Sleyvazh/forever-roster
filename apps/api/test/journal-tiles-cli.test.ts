@@ -31,10 +31,12 @@ describe("tuiles des cartes : programme du serveur", () => {
     expect(TILE_BRANCHES[0]).toBe("wowf");
   });
 
-  it("ne garde que des numéros relevés dans JOURNAL_SHEETS (vide aujourd'hui : rien)", () => {
-    expect(knownTiles()).toEqual([]);
+  it("ne garde que des numéros relevés dans JOURNAL_SHEETS (aujourd'hui les 11 tuiles d'Onyxia ; aucune feuille : rien)", () => {
+    expect(knownTiles()).toEqual([213045, 213046, 213047, 213048, 213049, 213050, 213051, 213052, 213053, 213054, 213055]);
     const avant = JOURNAL_SHEETS.ony;
     try {
+      JOURNAL_SHEETS.ony = [];
+      expect(knownTiles()).toEqual([]); // bd et hyjal sont vides : plus aucun numéro
       JOURNAL_SHEETS.ony = [{ name: "Essai", w: 512, h: 256, tiles: [
         { file: 213046, x: 256, y: 0, w: 256, h: 256, rot: 90 }, { file: 213045, x: 0, y: 0, w: 256, h: 256, rot: 90 },
       ] }];

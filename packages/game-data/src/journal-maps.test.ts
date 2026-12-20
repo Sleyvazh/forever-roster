@@ -11,9 +11,15 @@ const box = (g: { min: number[]; max: number[] }): WmoGroupBox => ({ min: g.min 
 const onyGroups = Object.fromEntries(Object.entries(ony.groups).map(([k, g]) => [k, box(g)]));
 
 describe("feuilles de carte des raids", () => {
-  it("un raid sans tuiles a une liste vide, et chaque raid du Journal a sa clé", () => {
+  it("chaque raid du Journal a sa clé ; les raids dont la carte n'est pas validée ont une liste vide", () => {
     expect(Object.keys(JOURNAL_SHEETS).sort()).toEqual([...JOURNAL_RAIDS].sort());
     for (const raid of JOURNAL_RAIDS) expect(Array.isArray(JOURNAL_SHEETS[raid])).toBe(true);
+    expect(JOURNAL_SHEETS.bd).toEqual([]);
+    expect(JOURNAL_SHEETS.hyjal).toEqual([]);
+  });
+
+  it("Onyxia porte la feuille du relevé (attendu de la fixture), sous le nom du raid dans le catalogue", () => {
+    expect(JOURNAL_SHEETS.ony).toEqual([{ ...ony.expected, name: "Onyxia's Lair" }]);
   });
 
   it("chaque tuile tient dans sa feuille", () => {

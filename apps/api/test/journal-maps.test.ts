@@ -23,7 +23,7 @@ beforeAll(async () => { env = await setup({ SYNC_SIGNING_KEY: KEY, JOURNAL_TILES
 afterAll(async () => { await env.close(); rmSync(TILES, { recursive: true, force: true }); });
 beforeEach(async () => { resetJournalChances(); await db().delete(journalPlaces); });
 
-/** Liste de feuilles posée le temps d'un test (JOURNAL_SHEETS reste vide dans le paquet). */
+/** Liste de feuilles posée le temps d'un test (le paquet porte la vraie feuille d'Onyxia ; bd et hyjal restent vides). */
 const sheet = (name: string, files: number[]): MapSheet => ({ name, w: 512, h: 256, tiles: files.map((file, i) => ({ file, x: i * 256, y: 0, w: 256, h: 256, rot: 90 as const })) });
 const original = { ...JOURNAL_SHEETS };
 afterEach(() => { Object.assign(JOURNAL_SHEETS, original); });
@@ -58,11 +58,15 @@ describe("Cartes des raids : places des boss", () => {
     expect(maps.raids.map((r: { key: string }) => r.key)).toEqual(["bd", "hyjal", "ony"]);
     const ony = maps.raids.find((r: { key: string }) => r.key === "ony");
     expect(ony.name).toBe("Onyxia's Lair");
-    expect(ony.sheets).toEqual([]);
+    // La vraie feuille relevée d'Onyxia part telle quelle, avec le compte des tuiles présentes (aucune dans ce dossier)
+    expect(ony.sheets).toEqual(JOURNAL_SHEETS.ony!.map(s => ({ ...s, present: 0 })));
+    expect(ony.sheets[0]).toMatchObject({ name: "Onyxia's Lair", w: 771, h: 636 });
+    expect(ony.sheets[0].tiles).toHaveLength(11);
     expect(ony.bosses).toEqual([{ key: ONY, name: "Onyxia", place: { boss: ONY, ...place } }]);
     const bd = maps.raids.find((r: { key: string }) => r.key === "bd");
     expect(bd.bosses.length).toBeGreaterThan(1);
     expect(bd.bosses.every((b: { place: unknown }) => b.place === null)).toBe(true);
+    expect(bd.sheets).toEqual([]); // carte pas encore validée : liste vide
     // Reposer le même boss remplace sa place (sans cadre cette fois), et le journal du compte garde la trace
     expect((await a.c.put(url(ONY), { sheet: 1, x: 5, y: 6, frame: null })).json().place).toEqual({ boss: ONY, sheet: 1, x: 5, y: 6, frame: null });
     expect(await db().select().from(journalPlaces)).toHaveLength(1);
@@ -218,8 +222,19 @@ describe("Cartes des raids : tuiles", () => {
     for (const f of ["999", "secret", "..%2F101", "101x", "-101", "1e2", "0101a"]) {
       expect([f, (await a.c.get(`/api/journal/tiles/${f}.png`)).statusCode]).toEqual([f, 404]);
     }
-    // Sans aucune feuille relevée (état d'aujourd'hui), aucune tuile n'est servie
+    // Sans aucune feuille relevée (comme bd et hyjal aujourd'hui), aucune tuile n'est servie
     JOURNAL_SHEETS.ony = [];
     expect((await a.c.get("/api/journal/tiles/101.png")).statusCode).toBe(404);
+  });
+
+  it("la vraie feuille d'Onyxia : ses 11 numéros sont servis quand ils sont là, comptés présents", async () => {
+    const a = await admin();
+    const files = JOURNAL_SHEETS.ony!.flatMap(s => s.tiles.map(t => t.file));
+    expect(files).toHaveLength(11);
+    for (const f of files.slice(0, 4)) writeFileSync(path.join(TILES, `${f}.png`), png);
+    const ony = (await a.c.get("/api/journal/maps")).json().raids.find((r: { key: string }) => r.key === "ony");
+    expect(ony.sheets[0].present).toBe(4);
+    expect((await a.c.get(`/api/journal/tiles/${files[0]}.png`)).statusCode).toBe(200);
+    expect((await a.c.get(`/api/journal/tiles/${files[10]}.png`)).statusCode).toBe(404); // dans la feuille, pas téléchargée
   });
 });

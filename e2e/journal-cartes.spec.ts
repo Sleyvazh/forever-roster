@@ -8,10 +8,12 @@ import pg from "pg";
  * Onyxia sur la carte d'un clic, la déplace au clavier, trace le cadre de sa salle (à la souris, puis aux quatre champs),
  * enregistre, recharge, puis la retire. Noms inventés.
  *
- * `JOURNAL_SHEETS` est vide tant que les feuilles ne sont pas relevées : le test ajoute une feuille d'essai (deux tuiles
- * de 256 × 256, feuille de 512 × 256) à la réponse réelle de GET /api/journal/maps avec page.route, et sert deux tuiles
- * générées ; la tuile 2 est « absente du serveur » (404). Les PUT vont au vrai serveur (feuille 1 acceptée tant que le raid
- * n'a pas de feuille), et la place enregistrée est relue dans la base. Capture : SHOTS=/dossier npx playwright test journal-cartes
+ * `JOURNAL_SHEETS` porte la vraie feuille d'Onyxia (11 tuiles, 771 × 636) ; bd et hyjal sont vides. La plupart des tests
+ * remplacent la feuille d'Onyxia par une feuille d'essai (deux tuiles de 256 × 256, feuille de 512 × 256) dans la réponse
+ * réelle de GET /api/journal/maps avec page.route, et servent deux tuiles générées ; la tuile 2 est « absente du serveur »
+ * (404). Les PUT vont au vrai serveur (la feuille 1 d'Onyxia existe), et la place enregistrée est relue dans la base. Le
+ * test « vraie feuille d'Onyxia » garde la réponse réelle et sert des PNG générés aux tailles d'origine des tuiles (aucun
+ * fichier du jeu, aucun réseau). Capture : SHOTS=/dossier npx playwright test journal-cartes
  */
 const test = base.extend<{ page: Page }>({
   page: async ({ page }, use) => {
@@ -238,7 +240,8 @@ test("raid sans feuille : message pour le serveur, aucun boss à poser ; un joue
   if (process.env.SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); }
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto("/admin/signalements");
-  await page.getByRole("button", { name: "Onyxia's Lair" }).click();
+  // Barrow Deeps : sa carte n'est pas encore validée (JOURNAL_SHEETS.bd vide), réponse réelle du serveur
+  await page.getByRole("button", { name: "Barrow Deeps" }).click();
   await expect(page.getByText("Pas de carte pour ce raid.")).toBeVisible();
   await expect(page.locator("code", { hasText: "bash scripts/fetch-journal-tiles.sh" })).toBeVisible();
   await expect(page.locator(".jm-map")).toHaveCount(0);
@@ -519,6 +522,101 @@ test("tuiles tournées : une tuile rot 90 est dessinée tournée d'un quart de t
   near(belowControl, [5, 7, 13]);
   // Position et taille à l'écran : le rectangle tourné occupe le tiers gauche (32 sur 96) de toute la hauteur
   expect(box.width / box.height).toBeCloseTo(96 / 64, 1);
+  await reader.close();
+  await db.end();
+});
+
+/**
+ * La vraie feuille d'Onyxia (JOURNAL_SHEETS.ony, réponse réelle du serveur, seul `present` est forcé) : chaque tuile est servie par un PNG généré à sa
+ * taille D'ORIGINE (rot 90 : `h` de large, `w` de haut), en quatre quadrants de couleurs propres à la tuile. La couleur
+ * attendue en un point de la feuille est celle de la DERNIÈRE tuile qui le couvre (ordre de la feuille), lue dans son image par
+ * la règle des coins ; on relève une grille de points sur la capture, loin des bords et des limites de quadrants.
+ */
+test("vraie feuille d'Onyxia : 11 tuiles à leur taille d'origine, tournées, à leur place, dans l'ordre (couleurs relevées)", async ({ page, context }) => {
+  const db = await admin(context);
+  type T = { file: number; x: number; y: number; w: number; h: number; rot: 0 | 90 };
+  let sheet: { name: string; w: number; h: number; tiles: T[] } | null = null;
+  await page.route("**/api/journal/maps", async route => {
+    const res = await route.fetch();
+    const json = await res.json() as { raids: { key: string; sheets: (NonNullable<typeof sheet> & { present: number })[] }[] };
+    const sheets = json.raids.find(r => r.key === "ony")!.sheets;
+    sheet = sheets[0] ?? null;
+    // Le serveur des tests n'a pas de dossier de tuiles (present = 0, la page dirait « Pas de carte ») : on lui fait dire
+    // que les 11 sont là ; la feuille elle-même reste celle du serveur
+    if (sheet) sheets[0]!.present = sheet.tiles.length;
+    await route.fulfill({ response: res, json });
+  });
+  const colorOf = (i: number, quad: number): [number, number, number] => [20 + i * 20, 40 + quad * 60, 128];
+  const sizes: Record<string, [number, number]> = {};
+  await page.route("**/api/journal/tiles/*.png", route => {
+    const file = Number(route.request().url().match(/(\d+)\.png/)![1]);
+    const i = sheet!.tiles.findIndex(t => t.file === file);
+    const t = sheet!.tiles[i]!;
+    const [w, h] = t.rot === 90 ? [t.h, t.w] : [t.w, t.h];
+    sizes[file] = [w, h];
+    // quadrants de l'image : 0 haut-gauche, 1 haut-droit, 2 bas-gauche, 3 bas-droit
+    return route.fulfill({ contentType: "image/png", body: pngOf(w, h, (x, y) => colorOf(i, (y < h / 2 ? 0 : 2) + (x < w / 2 ? 0 : 1))) });
+  });
+  await page.setViewportSize({ width: 1360, height: 1300 });
+  await page.goto("/admin/signalements");
+  await page.getByRole("button", { name: "Onyxia's Lair" }).click();
+  const inner = page.locator(".jm-inner");
+  await expect(inner).toBeVisible();
+  expect(sheet).not.toBeNull();
+  const s = sheet!;
+  expect([s.name, s.w, s.h, s.tiles.length]).toEqual(["Onyxia's Lair", 771, 636, 11]);
+  await expect(page.locator(".jm-tile")).toHaveCount(11);
+  await expect(page.locator(".jm-tile.missing")).toHaveCount(0);
+  await expect.poll(() => page.locator(".jm-tile").evaluateAll(els => els.every(e => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  // Chaque image a bien sa taille d'origine (celle que le serveur rangera) : rot 90 → largeur = h, hauteur = w
+  const natural = await page.locator(".jm-tile").evaluateAll(els => els.map(e => { const m = (e as HTMLImageElement).src.match(/(\d+)\.png/)!; return [Number(m[1]), (e as HTMLImageElement).naturalWidth, (e as HTMLImageElement).naturalHeight]; }));
+  for (const [file, w, h] of natural) expect([file, w, h]).toEqual([file, ...sizes[file!]!]);
+  const box = (await inner.boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(771 / 636, 2);
+  const shot = await inner.screenshot();
+
+  // Couleur attendue au point (X, Y) de la feuille, ou null trop près d'un bord de tuile ou d'une limite de quadrant
+  const M = 3;
+  const expected = (X: number, Y: number): [number, number, number] | "bg" | null => {
+    let found: [number, number, number] | "bg" = "bg";
+    for (const [i, t] of s.tiles.entries()) {
+      const p = (X - t.x) / t.w, q = (Y - t.y) / t.h;
+      if (Math.abs(X - t.x) < M || Math.abs(X - t.x - t.w) < M || Math.abs(Y - t.y) < M || Math.abs(Y - t.y - t.h) < M) {
+        if (X > t.x - M && X < t.x + t.w + M && Y > t.y - M && Y < t.y + t.h + M) return null;
+      }
+      if (p < 0 || p > 1 || q < 0 || q > 1) continue;
+      const [u, v] = t.rot === 90 ? [q, 1 - p] : [p, q]; // règle des coins : point (p, q) du rectangle ← point (u, v) de l'image
+      if (Math.abs(u - 0.5) * (t.rot === 90 ? t.h : t.w) < M || Math.abs(v - 0.5) * (t.rot === 90 ? t.w : t.h) < M) return null;
+      found = colorOf(i, (v < 0.5 ? 0 : 2) + (u < 0.5 ? 0 : 1));
+    }
+    return found;
+  };
+  const points: [number, number][] = [];
+  for (let Y = 5; Y < 636; Y += 9) for (let X = 5; X < 771; X += 9) points.push([X, Y]);
+  const reader = await context.newPage();
+  await reader.goto("about:blank");
+  const got = await reader.evaluate(async ({ b64, pts, w, h }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    return pts.map(([X, Y]) => { const i = (Math.floor(Y / h * img.height) * img.width + Math.floor(X / w * img.width)) * 4; return [d[i]!, d[i + 1]!, d[i + 2]!]; });
+  }, { b64: shot.toString("base64"), pts: points, w: 771, h: 636 });
+  let checked = 0, tiles = 0;
+  const wrong: string[] = [];
+  for (const [k, [X, Y]] of points.entries()) {
+    const want = expected(X, Y);
+    if (want === null || want === "bg") continue; // le fond de la carte n'est pas l'objet de ce test
+    checked++;
+    if (!got[k]!.every((v, j) => Math.abs(v - want[j]!) <= 8)) wrong.push(`(${X}, ${Y}) : ${got[k]} au lieu de ${want}`);
+    else tiles++;
+  }
+  expect(wrong.slice(0, 10), `${wrong.length} points faux sur ${checked}`).toEqual([]);
+  expect(tiles).toBeGreaterThan(3000);
   await reader.close();
   await db.end();
 });

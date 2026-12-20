@@ -450,17 +450,17 @@ Si une icône reste introuvable, le site affiche le pictogramme de son emplaceme
 
 ### Tuiles des cartes du Journal (Journal de raid)
 
-Les cartes des trois raids du Journal (Barrow Deeps, Hyjal Summit, Onyxia's Lair) sont faites de tuiles du jeu, rangées en feuilles dans `JOURNAL_SHEETS` (`packages/game-data/src/journal-maps.ts`, liste vide tant que Flo n'a pas validé l'aperçu). Les images, elles, sont des fichiers de Blizzard : elles restent sur le serveur et ne vont **jamais dans Git**.
+Les cartes des trois raids du Journal (Barrow Deeps, Hyjal Summit, Onyxia's Lair) sont faites de tuiles du jeu, rangées en feuilles dans `JOURNAL_SHEETS` (`packages/game-data/src/journal-maps.ts`, liste vide tant que Flo n'a pas validé l'aperçu). Aujourd'hui seul **Onyxia's Lair** a sa feuille : 11 tuiles, fichiers 213045 à 213055 (relevé du 20/12/2026) ; Barrow Deeps et Hyjal Summit restent vides. Les images, elles, sont des fichiers de Blizzard : elles restent sur le serveur et ne vont **jamais dans Git**.
 
 ```bash
 bash scripts/fetch-journal-tiles.sh              # serveur, ~/forever-roster ; relançable à tout moment
 ```
 
-- **Quand** : après chaque mise en ligne qui ajoute ou change des tuiles dans `JOURNAL_SHEETS` (le script lit la liste dans l'API déjà construite, `dist/journal-tiles.js`, donc le site doit avoir été redéployé d'abord). Sans tuile dans `JOURNAL_SHEETS`, il le dit et ne fait rien.
+- **Quand** : après chaque mise en ligne qui ajoute ou change des tuiles dans `JOURNAL_SHEETS` (le script lit la liste dans l'API déjà construite, `dist/journal-tiles.js`, donc le site doit avoir été redéployé d'abord). Sans tuile dans `JOURNAL_SHEETS`, il le dit et ne fait rien. **À faire une fois après la mise en ligne de la carte d'Onyxia** : le script télécharge ses 11 tuiles (≈ 200 Ko en tout, 11 demandes à wago.tools) ; tant qu'elles manquent, la page « Cartes des raids » dit « Pas de carte pour ce raid » pour Onyxia, donc on ne peut pas y poser le boss (l'addon, lui, lit les tuiles dans les fichiers du jeu : il n'attend pas ce script). Les passages suivants ne retéléchargent rien (« 11 au total, 0 à télécharger »).
 - **Où** : `icons/journal/<numéro de fichier>.png` (dossier ignoré par Git, comme le reste de `icons/`). L'API le lit en lecture seule (`JOURNAL_TILES_DIR=/icons/journal` dans `docker-compose.yml`) et sert chaque tuile sous `GET /api/journal/tiles/<numéro>.png`, seulement si le numéro est dans `JOURNAL_SHEETS`.
 - **Comment** : une tuile n'est téléchargée qu'une fois (`https://wago.tools/api/casc/<numéro>?download&branch=wowf`, branche Forever d'abord, puis `wow_classic_era`, `wow_classic`, `wow` ; format BLP converti en PNG par `apps/api/src/gamedata/blp.ts`), deux à la fois ; les refus (429) sont redemandés comme pour les icônes. Chaque PNG est écrit en `<numéro>.png.part` puis renommé : une tuile coupée en route ne compte jamais comme présente, et les `.part` restés d'un passage interrompu sont effacés au passage suivant. Le bilan sépare les tuiles **absentes** des tuiles **refusées** (relancer plus tard).
 - **Orientation** : le PNG garde l'image telle que le jeu la range (pour une tuile de donjon, nord à gauche). Il n'est pas tourné sur le serveur : chaque tuile d'une feuille porte `rot` (0 ou 90, degrés dans le sens horaire) et la page la tourne à l'affichage (règle des coins dans `MapTile`, `packages/game-data/src/journal-maps.ts`).
-- **Vérifier** : la page d'administration « Cartes des raids » affiche, par feuille, « N sur M » tuiles présentes (`present` dans `GET /api/journal/maps`).
+- **Vérifier** : la page d'administration « Cartes des raids » affiche, par feuille, « N sur M » tuiles présentes (`present` dans `GET /api/journal/maps`) ; pour Onyxia, « 11 sur 11 » et la carte nord en haut (grande salle à droite, entrée en haut à gauche). `ls icons/journal` : `213045.png` à `213055.png`.
 
 ## Clé de signature du partage entre joueurs
 

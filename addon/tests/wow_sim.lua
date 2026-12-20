@@ -5894,9 +5894,16 @@ local function journalScreen()
   check(JU.Model().tab == "tactic" and JU.Model().tactic and not JU.Model().tactic.empty, "volet Tactique : la tactique de base d'Onyxia (détail plus bas)")
   JU.Open("ony", "ony:onyxia", "plan")
   check(TEXTS["Pas de plan pour ce boss"] ~= nil and JU.Model().tab == "plan", "volet Plan : texte d'attente")
+  -- Carte du raid : le Gouffre (bd) n'a pas encore de feuille (texte d'attente) ; Onyxia a la sienne (relevée), sans texte d'attente
+  JU.Open("bd", nil, "map")
+  m = JU.Model()
+  check(TEXTS["Pas de carte pour ce raid"] ~= nil and m.tab == "map" and m.bossKey == nil and m.title == J.Raid("bd").name, "Carte du raid sans feuille (bd) : texte d'attente, titre du raid")
   JU.Open("ony", nil, "map")
   m = JU.Model()
-  check(TEXTS["Pas de carte pour ce raid"] ~= nil and m.tab == "map" and m.bossKey == nil and m.title == "Onyxia's Lair", "Carte du raid : texte d'attente, titre du raid")
+  local JM, waitText = ns.JournalMap, TEXTS["Pas de carte pour ce raid"]
+  check(not (waitText and waitText.text == "Pas de carte pour ce raid" and waitText:IsShown()) and JM.Viewport() and JM.Viewport():IsShown()
+    and m.tab == "map" and m.bossKey == nil and m.title == "Onyxia's Lair" and m.map and not m.map.empty,
+    "Carte du raid d'Onyxia : sa feuille, pas de texte d'attente, titre du raid")
   check(type(JU.Panes.tactic) == "function" and type(JU.Panes.plan) == "function" and type(JU.Panes.map) == "function" and type(JU.Panes.loot) == "function",
     "un volet se remplace sans toucher au reste (JU.Panes)")
 
@@ -5977,8 +5984,10 @@ local function journalScreen()
   check(section("NO RECORD FOR THIS RAID"), "anglais : No record for this raid")
   JU.Open("ony", "ony:onyxia", "plan")
   check(TEXTS["No plan for this boss"] ~= nil, "anglais : No plan for this boss")
+  JU.Open("bd", nil, "map")
+  check(TEXTS["No map for this raid"] ~= nil and TEXTS["Raid map"] ~= nil, "anglais : No map for this raid, Raid map (bd, sans feuille)")
   JU.Open("ony", nil, "map")
-  check(TEXTS["No map for this raid"] ~= nil and TEXTS["Raid map"] ~= nil, "anglais : No map for this raid, Raid map")
+  check(TEXTS["wheel: zoom · drag: pan"] ~= nil and TEXTS["wheel: zoom · drag: pan"]:IsShown() and not (TEXTS["No map for this raid"].text == "No map for this raid" and TEXTS["No map for this raid"]:IsShown()), "anglais : la carte d'Onyxia, consigne traduite, pas de texte d'attente")
   eq(JU.Model().subtitle, "1 boss", "anglais : la carte d'Onyxia dit « 1 boss » (pas « 1 bosses »)")
   eq(JU.Model().progress, "1 of 1 boss killed tonight", "anglais : « 1 of 1 boss killed tonight » (pas « 1 bosses »)")
   J.Kill("bd", "bd:chillhowl", NOW - 60) J.Kill("bd", "bd:elder tangleclaw", NOW - 30)
@@ -6745,6 +6754,26 @@ local function journalMap()
   J.Data = function() local d = keep.Data() return setmetatable({ places = places }, { __index = d }) end
 
   ------------------------------------------------------------------------------------------------------------------
+  -- 0. La vraie feuille d'Onyxia (JournalData.lua, relevé du 20/12/2026) dans un cadre à sa taille (771 × 636) : chaque texture
+  -- reçoit exactement le rectangle de sa tuile et la forme tournée entière de SetTexCoord (rendu hors jeu comparé à l'aperçu du relevé)
+  ------------------------------------------------------------------------------------------------------------------
+  do
+    local real = keep.sheets.ony and keep.sheets.ony[1]
+    check(real and real.name == "Onyxia's Lair" and real.w == 771 and real.h == 636 and #real.tiles == 11, "Onyxia : la feuille relevée est dans JournalData.lua")
+    local f0 = CreateFrame("Frame")
+    check(JM.Draw(f0, "ony", 1, nil, 771, 636) == true, "Onyxia : la vraie feuille se dessine")
+    local n = 0
+    for i, e in ipairs(JM.Tiles(f0)) do
+      local tile, tx = real.tiles[i], e.tex
+      local pt, sz, co = rawget(tx, "rec_point") or {}, rawget(tx, "rec_size") or {}, rawget(tx, "rec_coord") or {}
+      if tx:IsShown() and tile and tx.texture == tile.file and pt[1] == "TOPLEFT" and pt[3] == "TOPLEFT" and pt[4] == tile.x and pt[5] == -tile.y
+        and sz[1] == tile.w and sz[2] == tile.h and #co == 8 and co[1] == 0 and co[2] == 1 and co[3] == 1 and co[4] == 1 and co[5] == 0 and co[6] == 0
+        and co[7] == 1 and co[8] == 0 then n = n + 1 end
+    end
+    eq(n, 11, "Onyxia : 11 textures à la place et à la taille de leur tuile, SetTexCoord(0,1, 1,1, 0,0, 1,0)")
+  end
+
+  ------------------------------------------------------------------------------------------------------------------
   -- 1. JM.Draw : deux tuiles dans un cadre de 250 px
   ------------------------------------------------------------------------------------------------------------------
   ony.sheets = { sheet("Cavern") }
@@ -7034,8 +7063,12 @@ local function journalMap()
   st = JM.State()
   check(st.view.x == 0 and st.view.y == 0, "glisser trop loin : on s'arrête au bord haut gauche de la feuille")
   check(shown(JM.Tiles(JM.Viewport())[1].tex) and not shown(JM.Tiles(JM.Viewport())[2].tex), "zoomé en haut à gauche : la tuile 1 seule")
+  -- Seules les textures affichées comptent : la fenêtre a déjà servi à la vraie feuille d'Onyxia (11 tuiles, section 8 quindecies ter),
+  -- ses textures 3 à 11 restent créées, cachées, avec leur dernière place
   for _, tile in ipairs(JM.Tiles(JM.Viewport())) do
-    check(tile.x >= 0 and tile.y >= 0 and tile.x + tile.w <= JM.Geometry().viewport.w + 0.001, "zoomé : aucune tuile ne sort de la fenêtre")
+    if shown(tile.tex) then
+      check(tile.x >= 0 and tile.y >= 0 and tile.x + tile.w <= JM.Geometry().viewport.w + 0.001, "zoomé : aucune tuile affichée ne sort de la fenêtre")
+    end
   end
   for _ = 1, 40 do JM.Zoom(-1, 50, 50) end
   st = JM.State()

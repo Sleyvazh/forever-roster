@@ -3,7 +3,7 @@
  * stockés dans Git). Une « feuille » pose ces tuiles les unes contre les autres, en pixels, NORD EN HAUT, pour que l'addon
  * et le site les dessinent d'un coup. Ce module porte les types, la lecture des noms de tuiles, la lecture des boîtes des
  * groupes d'une racine WMO et l'assemblage ; `scripts/journal-tiles.mjs` fait le relevé (liste des fichiers, fichiers du
- * jeu, aperçu). Les tuiles d'un raid arrivent dans `JOURNAL_SHEETS` quand Flo a validé l'aperçu (liste vide d'ici là).
+ * jeu, aperçu). Les tuiles d'un raid arrivent dans `JOURNAL_SHEETS` quand Flo a validé l'aperçu (liste vide d'ici là ; Onyxia y est).
  * Le module n'importe rien : le script le transpile tel quel.
  *
  * Recette vérifiée sur les fichiers du jeu (relevé du 20/12/2026, Repaire d'Onyxia, 4 WMO de MD_BarrowDens, HyjalPast) :
@@ -46,10 +46,31 @@ export interface MapTile { file: number; x: number; y: number; w: number; h: num
 export interface MapSheet { name: string; w: number; h: number; tiles: MapTile[] }
 
 /**
- * Feuilles de carte par raid (clés de `JOURNAL_RAIDS`). Vide tant qu'aucune carte n'a été relevée : l'addon sait
+ * Feuilles de carte par raid (clés de `JOURNAL_RAIDS`). Vide tant qu'aucune carte n'a été validée : l'addon sait
  * alors qu'il n'y a pas de carte pour ce raid.
+ *
+ * - `ony` : relevé du 20/12/2026 (racine `KL_OnyxiasLair_B`, fichiers 213045–213055), comparé au plan officiel du jeu.
+ *   C'est la feuille attendue de `fixtures/journal-maps-ony.json` (même taille, mêmes tuiles, même ordre) ; un test
+ *   le vérifie. Le nom est celui du raid dans le catalogue.
+ * - `bd`, `hyjal` : relevés faits, cartes pas encore validées par Flo.
  */
-export const JOURNAL_SHEETS: Record<string, MapSheet[]> = { bd: [], hyjal: [], ony: [] };
+export const JOURNAL_SHEETS: Record<string, MapSheet[]> = {
+  bd: [],
+  hyjal: [],
+  ony: [{ name: "Onyxia's Lair", w: 771, h: 636, tiles: [
+    { file: 213052, x: 259, y: 8, w: 256, h: 256, rot: 90 },
+    { file: 213053, x: 515, y: 8, w: 256, h: 256, rot: 90 },
+    { file: 213054, x: 259, y: 264, w: 256, h: 256, rot: 90 },
+    { file: 213055, x: 515, y: 264, w: 256, h: 256, rot: 90 },
+    { file: 213045, x: 213, y: 380, w: 256, h: 256, rot: 90 },
+    { file: 213046, x: 469, y: 380, w: 256, h: 256, rot: 90 },
+    { file: 213047, x: 153, y: 287, w: 256, h: 256, rot: 90 },
+    { file: 213050, x: 129, y: 175, w: 128, h: 256, rot: 90 },
+    { file: 213051, x: 145, y: 130, w: 64, h: 64, rot: 90 },
+    { file: 213049, x: 73, y: 0, w: 256, h: 256, rot: 90 },
+    { file: 213048, x: 0, y: 36, w: 128, h: 128, rot: 90 },
+  ] }],
+};
 
 /** Nom de tuile lu : tuile WMO (racine, groupe, deux nombres bruts) ou tuile de terrain (carte, colonne, ligne). */
 export type TileName =
