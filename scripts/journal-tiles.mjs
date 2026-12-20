@@ -16,7 +16,8 @@
 // Cache : --cache, par défaut `<dossier temporaire du système>/forever-journal-tiles-cache` (gardé d'un lancement à
 // l'autre : rien n'est téléchargé deux fois ; fichiers `<numéro>.bin`, comme le relevé du 20/12/2026). Sortie : --sortie,
 // par défaut un dossier neuf sous le dossier temporaire du système (affiché à la fin). Cache et sortie DANS le dépôt sont
-// refusés : les fichiers du jeu et l'aperçu qui en est fait ne doivent jamais finir dans Git.
+// refusés (la sortie par défaut aussi, si le dossier temporaire du système est dans le dépôt) : les fichiers du jeu et
+// l'aperçu qui en est fait ne doivent jamais finir dans Git.
 //   --verifier-sortie : dit seulement si --sortie serait acceptée (code 0) ou refusée (code 1), sans rien écrire ni
 //   ouvrir de connexion.
 //
@@ -189,6 +190,11 @@ async function main() {
   if (sortieDemandee !== undefined && dansLeDepot(sortieDemandee)) {
     fin(`Sortie refusée dans le dépôt (${sortieDemandee}) : l'aperçu est fait d'images du jeu. Choisissez un dossier hors du dépôt, ou omettez --sortie (dossier temporaire).`);
   }
+  // Sans --sortie : un dossier neuf sous le dossier temporaire du système, refusé lui aussi s'il est dans le dépôt (TMPDIR réglé dedans)
+  const temporaire = resoudre(tmpdir());
+  if (sortieDemandee === undefined && dansLeDepot(temporaire)) {
+    fin(`Sortie par défaut refusée : le dossier temporaire (${temporaire}) est dans le dépôt, et l'aperçu est fait d'images du jeu. Donnez --sortie hors du dépôt.`);
+  }
   const cache = resoudre(values.cache ?? path.join(tmpdir(), "forever-journal-tiles-cache"));
   if (dansLeDepot(cache)) fin(`Cache refusé dans le dépôt (${cache}) : les fichiers du jeu ne doivent jamais finir dans Git.`);
   const maxRequetes = Number(values["max-requetes"]);
@@ -244,7 +250,7 @@ async function main() {
     if (tailles.size !== 1 || tailles.has(-1)) fin(`Tuiles de terrain de tailles différentes ou non carrées (${[...tailles].join(", ")}) : cas non relevé.`);
     feuille = assembleTerrainSheet({ name: nom, size: [...tailles][0], tiles: choisies.map(c => ({ file: c.file, col: c.n.col, row: c.n.row })) });
   }
-  const sortie = sortieDemandee ?? mkdtempSync(path.join(tmpdir(), `journal-tiles-${raid}-`));
+  const sortie = sortieDemandee ?? mkdtempSync(path.join(temporaire, `journal-tiles-${raid}-`));
   mkdirSync(sortie, { recursive: true });
   const json = path.join(sortie, `journal-${raid}.json`);
   writeFileSync(json, JSON.stringify({ sheets: [feuille] }, null, 2) + "\n");

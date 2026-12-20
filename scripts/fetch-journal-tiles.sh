@@ -4,7 +4,7 @@
 # chaque tuile est téléchargée une fois depuis les fichiers du jeu (https://wago.tools/api/casc/<numéro>?download&branch=wowf,
 # forme vérifiée) puis convertie en PNG (<numéro>.png, écrit en <numéro>.png.part puis renommé : un fichier coupé en route
 # ne compte jamais comme présent). Le PNG n'est PAS tourné : la page du site le tourne d'après `rot` de la feuille.
-# L'API les sert à la page « Cartes des raids » et au Journal du site (JOURNAL_TILES_DIR=/icons/journal).
+# L'API les sert à la page « Cartes des raids » et au fond des plans de salle de l'éditeur de plan (JOURNAL_TILES_DIR=/icons/journal).
 # Sans tuile dans JOURNAL_SHEETS, il n'y a rien à faire. Peut être relancé seul sans risque.
 set -euo pipefail
 cd "$(dirname "$0")/.."
