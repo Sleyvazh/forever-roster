@@ -62,6 +62,9 @@ export const EVENT_LABEL: Record<string, string> = {
   gold_cashier_set: N("a nommé le caissier des paris en or"), gold_cashier_unset: N("a retiré le caissier des paris en or"),
   gold_limits_set: N("a changé les plafonds de la caisse en or"),
   tactic_edited: N("a retouché la tactique d'un boss"),
+  // Plans de salle du Journal : modèles de la guilde ; place d'un boss sur la carte d'un raid (admins du site, journal du compte)
+  plan_template_saved: N("a enregistré un modèle de plan de salle"), plan_template_deleted: N("a supprimé un modèle de plan de salle"),
+  journal_place_set: N("a posé un boss sur la carte d'un raid"), journal_place_removed: N("a retiré un boss de la carte d'un raid"),
   group_raid_channels: N("a changé où vont les raids sur Discord"),
   // Inscrits Discord sans compte (16/12/2026) : lien à ses persos (compte sans connexion), retrait, reprise par le joueur,
   // inscriptions libres rattachées au compte d'un membre

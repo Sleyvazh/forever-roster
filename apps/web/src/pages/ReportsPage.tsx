@@ -6,6 +6,7 @@ import { useMe } from "../auth";
 import { ReportDialog, ReportShot, ReportTags, reportDate, STATUS_LABEL } from "../components/Report";
 import { SiteStatus } from "../components/SiteStatus";
 import { GameDataAdmin } from "../components/GameDataAdmin";
+import { JournalMapsAdmin } from "../components/JournalMapsAdmin";
 import { N, t, tx } from "../i18n";
 
 /** « Mes signalements » : ceux des deux adresses, avec la réponse de l'équipe. */
@@ -97,6 +98,7 @@ export function AdminReportsPage() {
       </div>
       <SiteStatus />
       <GameDataAdmin />
+      <JournalMapsAdmin />
       <div>
         <h2>{t("Signalements")}</h2>
         <p className="hint" style={{ margin: "4px 0 0" }}>{t("Bugs, idées et questions des joueurs, sur les deux adresses. Ta réponse s'affiche dans « Mes signalements » de son auteur.")}</p>
