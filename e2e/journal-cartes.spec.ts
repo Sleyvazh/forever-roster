@@ -85,6 +85,15 @@ async function admin(context: BrowserContext, siteAdmin = true) {
   await db.query("DELETE FROM journal_places");
   return db;
 }
+/**
+ * Les places du Journal valent pour tout le site (chaque guilde les reçoit dans son export) : chaque test part d'une table vide
+ * (admin) et la laisse vide en finissant, réussi ou non, pour ne rien laisser aux fichiers suivants (même base pour tout le lancement).
+ */
+test.afterEach(async () => {
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  try { await db.query("DELETE FROM journal_places"); } finally { await db.end(); }
+});
 type Place = { sheet: number; x: number; y: number; frame: { x: number; y: number; w: number; h: number } | null };
 const place = async (db: pg.Client): Promise<Place | null> => (await db.query("SELECT sheet, x, y, frame FROM journal_places WHERE boss = $1", [ONY])).rows[0] ?? null;
 const shot = async (page: Page, name: string) => {
