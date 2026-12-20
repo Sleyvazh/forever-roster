@@ -71,11 +71,20 @@ end
 
 -- Tout ce que la mise en page étroite peut demander se crée ici, une fois, hors rencontre : le bouton, le menu et ses lignes (autant que
 -- le plus grand raid du Journal). Pendant une rencontre rien ne se crée : le dessin manquant est refait à la fin du combat.
+local pending -- bouton d'une construction ratée, repris à la suivante (rien n'est refait en double)
 local function build(v)
-  if btn then return true end
+  if btn and ui then return true end
   if JU.Encounter() then JU.MarkDirty() return false end
-  btn = makeButton(v)
-  ui = create(v)
+  -- btn et ui ne sont posés ensemble que si les deux existent : une construction ratée (erreur du jeu) ne laisse rien de bancal et ne lève
+  -- rien ; elle recommence au prochain dessin hors rencontre
+  local b, u
+  local ok = pcall(function()
+    pending = pending or makeButton(v)
+    b = pending
+    u = create(v)
+  end)
+  if not ok or not b or not u then return false end
+  btn, ui, pending = b, u, nil
   return true
 end
 
@@ -88,6 +97,7 @@ function JN.Place(v, m)
     text = m.number .. " · " .. m.title
     stateText = m.state and ("— " .. m.state) or ""
   end
+  btn.label:SetWidth(0) -- (sans contrainte : le client rendrait sinon la largeur coupée, et le bouton ne regrandirait jamais)
   btn.label:SetText(m.bossKey and (K.hex(C.gold) .. m.number .. "|r · " .. m.title) or text)
   btn.state:SetText(stateText)
   KIT.color(btn.label, INKC)
@@ -256,3 +266,4 @@ end
 function JN.Capacity() return ui and #ui.rows or 0 end
 function JN.ScrollOffset() return ui and ui.scroll or nil end
 function JN.ButtonGeometry() return btnGeo end
+function JN.Reset() btn, ui, vw, pending = nil, nil, nil, nil end

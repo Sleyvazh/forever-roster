@@ -53,6 +53,17 @@ local function frame()
     if (k == "GetWidth" or k == "GetHeight") and SIM_LAYOUT then return function(self) simResolve(self) end end
     if k == "IsVisible" and SIM_LAYOUT then return function(self) return self.shown end end
     if k == "SetSize" then return function(self, w, h) rawset(self, "rec_size", { w, h }) end end
+    -- Largeur posée et retour à la ligne coupé (SetWidth, SetWordWrap), gardés ; GetStringWidth ne rend rien sauf si un test allume SIM_TEXTWIDTH :
+    -- alors, comme le vrai client, un texte de largeur posée et sans retour à la ligne rend le plus petit de sa largeur propre (simTextW, sinon
+    -- 7 px par octet) et de la largeur posée
+    if k == "SetWidth" then return function(self, w) rawset(self, "set_width", w) end end
+    if k == "SetWordWrap" then return function(self, on) rawset(self, "nowrap", on == false) end end
+    if k == "GetStringWidth" and SIM_TEXTWIDTH then return function(self)
+      local tw = rawget(self, "simTextW") or #(rawget(self, "text") or "") * 7
+      local sw = rawget(self, "set_width")
+      if sw and sw > 0 and rawget(self, "nowrap") then return math.min(tw, sw) end
+      return tw
+    end end
     if k == "SetColorTexture" then return function(self, ...) rawset(self, "rec_color", { ... }) end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
     if k == "SetAttribute" then return function(self, a, v)
@@ -7928,8 +7939,9 @@ local function journalNarrow()
   J.Kill("hyjal", hy.bosses[4].key, clock - 13 * 3600)
 
   -- Compte des cadres et des défilants créés (preuve : aucun cadre de plus à la seconde ouverture, à la seconde bascule)
-  local nFrames, scrolls, mouse = 0, {}, {}
+  local nFrames, scrolls, mouse, failOnce = 0, {}, {}, nil
   CreateFrame = function(kind, ...)
+    if failOnce and kind == "Frame" then failOnce = nil error("échec simulé de CreateFrame") end
     local f = keep.CreateFrame(kind, ...)
     nFrames = nFrames + 1
     rawset(f, "EnableMouse", function(self, on) mouse[self] = on end)
@@ -8382,6 +8394,42 @@ local function journalNarrow()
   rawget(pk, "scripts").OnKeyDown(pk, "ESCAPE")
   eq(JU.Model().plan.selected, nil, "second Échap : le choix est levé")
   click(JP.Button("move"))
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 13. Fix 2.1 : une construction qui échoue ne laisse rien de bancal ; fix 2.2 : le bouton coupé regrandit
+  ------------------------------------------------------------------------------------------------------------------
+  setWin(640)
+  JN.Reset() -- (hors jeu : repart d'un Journal sans bouton ni menu)
+  local e0 = errors()
+  failOnce = true
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  eq(errors(), e0, "construction ratée : aucune erreur n'arrive au joueur")
+  check(JN.Button() == nil and not failOnce, "construction ratée : ni bouton ni menu à moitié faits")
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  eq(errors(), e0, "second dessin : aucune erreur")
+  check(JN.Button() and shown(JN.Button()) and JN.Panel() and JN.Capacity() >= 13, "second dessin : tout est construit")
+  click(JN.Button())
+  check(JN.IsOpen(), "après la reprise, le menu s'ouvre")
+  click(JN.Button())
+  -- Le nom coupé, puis court, puis long dans une fenêtre plus large : le bouton prend sa pleine largeur à chaque fois
+  SIM_TEXTWIDTH = true
+  local function widths(win, nameW)
+    rawset(JN.Button().label, "simTextW", nameW)
+    rawset(JN.Button().state, "simTextW", 80)
+    setWin(win)
+    JU.Open("hyjal", hy.bosses[3].key, "loot")
+    return JN.ButtonGeometry()
+  end
+  local w1 = widths(640, 400)
+  eq(w1.w, 268, "nom long à 640 : bouton de 268 px") eq(w1.labelW, 268 - 120, "nom long à 640 : nom coupé à 148 px")
+  local w2 = widths(640, 120)
+  eq(w2.w, 240, "nom court ensuite : bouton de 240 px") eq(w2.labelW, 120, "nom court : largeur entière")
+  local w3 = widths(700, 400)
+  eq(w3.w, 524 - 124 - 8 - 8 - 56, "nom long dans une fenêtre de 700 : le bouton regrandit (328 px)")
+  eq(w3.labelW, 328 - 120, "nom long dans une fenêtre de 700 : nom coupé à 208 px")
+  SIM_TEXTWIDTH = nil
+  rawset(JN.Button().label, "simTextW", nil) rawset(JN.Button().state, "simTextW", nil)
+  setWin(640)
 
   ------------------------------------------------------------------------------------------------------------------
   -- Fin
