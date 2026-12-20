@@ -8484,6 +8484,70 @@ local function journalNarrow()
   setWin(640)
 
   ------------------------------------------------------------------------------------------------------------------
+  -- 15. Fix 4 : le chemin normal avec des cadres créés montrés (comme le client) : rien ne couvre la page avant un clic, le menu s'ouvre,
+  -- choisit, se ferme ; une construction reportée par une rencontre ne montre rien pendant le combat
+  ------------------------------------------------------------------------------------------------------------------
+  local function nothingCovers(what)
+    -- Seuls le bouton, le défilant et son corps (enfants du panneau caché) peuvent être montrés ; seuls le voile et le panneau (cachés)
+    -- prennent la souris
+    local sc, body = JN.Scroll(), scrolls[#scrolls] and scrolls[#scrolls].child
+    check(not shown(JN.Scrim()) and not shown(JN.Panel()), what .. " : ni voile ni panneau montrés")
+    check(not shown(JN.Rows().map) and #JN.Rows() == 0, what .. " : ni « Carte du raid » ni ligne de boss montrées")
+    local bad = 0
+    for _, f in ipairs(failAt.frames) do
+      if f:IsShown() and f ~= JN.Button() and f ~= sc and f ~= body then bad = bad + 1 end
+      if mouse[f] == true and f ~= JN.Scrim() and f ~= JN.Panel() then bad = bad + 1 end
+    end
+    eq(bad, 0, what .. " : aucun cadre du menu montré ni sensible à la souris hors du voile et du panneau cachés")
+  end
+  setWin(760)
+  reloadNarrow()
+  SIM_SHOWN_DEFAULT = true
+  failAt = { n = math.huge, frames = {} }
+  local e15 = errors()
+  setWin(640)
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  check(JN.Button() and shown(JN.Button()) and rawget(JN.Button(), "scripts").OnClick ~= nil, "montrés par défaut : le bouton du boss est montré et cliquable")
+  check(not JN.Unavailable() and JU.Narrow() and not shown(view.col), "montrés par défaut : mise en page étroite")
+  check(#failAt.frames >= 6, "montrés par défaut : la construction a créé ses cadres (" .. #failAt.frames .. ")")
+  nothingCovers("montrés par défaut, page dessinée")
+  click(JN.Button())
+  check(JN.IsOpen() and shown(JN.Scrim()) and shown(JN.Panel()), "montrés par défaut : un clic ouvre le menu (voile et panneau montrés)")
+  local rows15 = JN.Rows()
+  check(shown(rows15.map) and rows15.map.name:GetText() == "Carte du raid", "montrés par défaut : « Carte du raid » montrée")
+  eq(#rows15, 13, "montrés par défaut : 13 lignes de boss montrées")
+  for i, bs in ipairs(hy.bosses) do
+    local r = rows15[i]
+    check(r and shown(r) and r.name:GetText() == bs.name and r.num:GetText() == tostring(i), "montrés par défaut : ligne " .. i .. " = « " .. i .. " " .. bs.name .. " »")
+  end
+  click(JN.Rows()[6])
+  check(not JN.IsOpen() and not shown(JN.Scrim()) and not shown(JN.Panel()), "montrés par défaut : un choix ferme le menu (voile et panneau cachés)")
+  eq(JU.Model().bossKey, hy.bosses[6].key, "montrés par défaut : la page montre le boss 6")
+  eq(JN.Button().label:GetText(), "|cffe6bf576|r · Gharalis the Abyssal", "montrés par défaut : le bouton suit")
+  click(JN.Button())
+  check(JN.IsOpen() and shown(JN.Scrim()) and shown(JN.Panel()), "montrés par défaut : le menu se rouvre")
+  rawget(JN.Scrim(), "scripts").OnMouseDown(JN.Scrim())
+  check(not JN.IsOpen() and not shown(JN.Scrim()) and not shown(JN.Panel()), "montrés par défaut : un clic sur le voile ferme le menu")
+  eq(JU.Model().bossKey, hy.bosses[6].key, "montrés par défaut : clic sur le voile, le boss n'a pas changé")
+  eq(errors(), e15, "montrés par défaut : aucune erreur")
+  -- Construction reportée par une rencontre, cadres montrés par défaut
+  setWin(760)
+  reloadNarrow()
+  failAt = { n = math.huge, frames = {} }
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  setWin(640)
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  check(JN.Button() == nil and JN.Panel() == nil and #failAt.frames == 0, "montrés par défaut, rencontre : rien de la mise en page étroite n'est créé ni visible (" .. #failAt.frames .. " cadres)")
+  check(not JN.Unavailable(), "montrés par défaut, rencontre : reportée, pas ratée")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  check(JN.Button() and shown(JN.Button()) and not JN.IsOpen(), "montrés par défaut, fin de rencontre : bouton montré, menu fermé")
+  nothingCovers("montrés par défaut, fin de rencontre")
+  eq(errors(), e15, "montrés par défaut, rencontre : aucune erreur")
+  failAt = nil
+  SIM_SHOWN_DEFAULT = nil
+  setWin(640)
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   CreateFrame = keep.CreateFrame
