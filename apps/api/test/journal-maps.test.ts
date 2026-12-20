@@ -24,7 +24,7 @@ afterAll(async () => { await env.close(); rmSync(TILES, { recursive: true, force
 beforeEach(async () => { resetJournalChances(); await db().delete(journalPlaces); });
 
 /** Liste de feuilles posée le temps d'un test (JOURNAL_SHEETS reste vide dans le paquet). */
-const sheet = (name: string, files: number[]): MapSheet => ({ name, w: 512, h: 256, tiles: files.map((file, i) => ({ file, x: i * 256, y: 0, w: 256, h: 256 })) });
+const sheet = (name: string, files: number[]): MapSheet => ({ name, w: 512, h: 256, tiles: files.map((file, i) => ({ file, x: i * 256, y: 0, w: 256, h: 256, rot: 90 as const })) });
 const original = { ...JOURNAL_SHEETS };
 afterEach(() => { Object.assign(JOURNAL_SHEETS, original); });
 
@@ -185,6 +185,8 @@ describe("Cartes des raids : tuiles", () => {
     writeFileSync(path.join(TILES, "102.png.part"), png);
     const ony = (await a.c.get("/api/journal/maps")).json().raids.find((r: { key: string }) => r.key === "ony");
     expect(ony.sheets.map((s: { name: string; present: number; tiles: unknown[] }) => [s.name, s.present, s.tiles.length])).toEqual([["Haut", 2, 3], ["Bas", 1, 2]]);
+    // Les tuiles partent telles quelles, rotation comprise (la page les tourne d'après `rot`)
+    expect(ony.sheets[0].tiles[1]).toEqual({ file: 102, x: 256, y: 0, w: 256, h: 256, rot: 90 });
   });
 
   it("sans dossier de tuiles, tout est absent et rien ne casse", async () => {

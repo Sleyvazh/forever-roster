@@ -1,0 +1,92 @@
+{
+ "_source": "Relevé du 20/12/2026 : tuiles de terrain World/Minimaps/HyjalPast (512 × 512), positions copiées de hyjal-sheet.json du relevé (candidat non confirmé pour Hyjal Summit). Nombres seulement.",
+ "size": 512,
+ "name": "HyjalPast",
+ "tiles": [
+  {
+   "file": 207483,
+   "col": 34,
+   "row": 20
+  },
+  {
+   "file": 207484,
+   "col": 34,
+   "row": 21
+  },
+  {
+   "file": 207488,
+   "col": 35,
+   "row": 20
+  },
+  {
+   "file": 207489,
+   "col": 35,
+   "row": 21
+  },
+  {
+   "file": 207493,
+   "col": 36,
+   "row": 20
+  },
+  {
+   "file": 207512,
+   "col": 39,
+   "row": 24
+  }
+ ],
+ "expected": {
+  "name": "HyjalPast",
+  "w": 3072,
+  "h": 2560,
+  "tiles": [
+   {
+    "file": 207483,
+    "x": 0,
+    "y": 0,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   },
+   {
+    "file": 207484,
+    "x": 0,
+    "y": 512,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   },
+   {
+    "file": 207488,
+    "x": 512,
+    "y": 0,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   },
+   {
+    "file": 207489,
+    "x": 512,
+    "y": 512,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   },
+   {
+    "file": 207493,
+    "x": 1024,
+    "y": 0,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   },
+   {
+    "file": 207512,
+    "x": 2560,
+    "y": 2048,
+    "w": 512,
+    "h": 512,
+    "rot": 0
+   }
+  ]
+ }
+}

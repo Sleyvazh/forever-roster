@@ -1587,10 +1587,13 @@ const q = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"
 const list = (xs: string[]): string => `{ ${xs.map(q).join(", ")} }`;
 const nums = (xs: number[]): string => `{ ${xs.join(", ")} }`;
 
-/** Feuilles de carte d'un raid : `{ { name, w, h, tiles = { { file, x, y, w, h }, … } }, … }` (`{}` sans feuille). */
+/**
+ * Feuilles de carte d'un raid : `{ { name, w, h, tiles = { { file, x, y, w, h, rot }, … } }, … }` (`{}` sans feuille).
+ * `rot` : 0 ou 90 (degrés, sens horaire) ; voir `MapTile` pour les coordonnées de texture d'une tuile tournée.
+ */
 export function sheetsLua(sheets: MapSheet[]): string {
   if (sheets.length === 0) return "{}";
-  const tile = (t: MapTile) => `{ file = ${t.file}, x = ${t.x}, y = ${t.y}, w = ${t.w}, h = ${t.h} }`;
+  const tile = (t: MapTile) => `{ file = ${t.file}, x = ${t.x}, y = ${t.y}, w = ${t.w}, h = ${t.h}, rot = ${t.rot} }`;
   return `{ ${sheets.map(s => `{ name = ${q(s.name)}, w = ${s.w}, h = ${s.h}, tiles = { ${s.tiles.map(tile).join(", ")} } }`).join(", ")} }`;
 }
 
