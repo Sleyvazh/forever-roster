@@ -271,8 +271,19 @@ END;<nombre de lignes P, Q, K, C et E>
 - **Clé du boss** : clé du Journal (`ony:onyxia`, `bd:del lynar songwood` : espaces et `:`, jamais `;`).
 - **P et Q** : un plan de salle par boss d'un raid (`<n>` : numéro du plan dans le raid, à partir de 1) et ses positions
   (8 au plus, nom de 24 caractères, 10 persos, prénoms en jeu). Coordonnées entières de 0 à 1000. `<version>` : secondes Unix.
-- **K** : place du boss sur la carte du raid (feuille de tuiles, x, y) et cadre du zoom ; sans cadre, les quatre derniers
-  champs sont vides (`K;ony:onyxia;1;500;400;;;;`).
+- **K** : place du boss sur la carte du raid, posée par un administrateur du site (page « Cartes des raids ») : numéro de la
+  feuille (à partir de 1, dans l'ordre de `raid.sheets`), x et y, puis le cadre de la salle (x, y, largeur, hauteur) ; tout
+  en entiers de 0 à 1000, en millièmes de la FEUILLE (largeur et hauteur de la feuille), y vers le bas. Le point sert à la
+  carte du raid ; le cadre sert à l'image de la salle derrière le plan (l'image est la feuille recadrée). Sans cadre, les
+  quatre derniers champs sont vides (`K;ony:onyxia;1;500;400;;;;`) : le plan garde un fond uni. Un boss sans ligne K n'a
+  pas de point sur la carte.
+- **Feuilles de carte (`sheets`)** : elles ne passent pas par le bloc FRJ, elles sont dans l'addon (`JournalData.lua`, fichier
+  généré depuis `JOURNAL_SHEETS` de `packages/game-data/src/journal-maps.ts`) : par raid, `sheets = { { name, w, h, tiles } }`,
+  `w` et `h` en pixels de la feuille (nord en haut). Chaque tuile : `file` (numéro de fichier du jeu, lu par `SetTexture`),
+  `x`, `y`, `w`, `h` (rectangle qu'elle occupe sur la feuille, coin haut gauche, y vers le bas) et `rot` (0, ou 90 : l'image du
+  jeu est tournée d'un quart de tour dans le sens horaire pour tenir dans ce rectangle, `SetTexCoord` à huit arguments).
+  Aujourd'hui seul `ony` a une feuille (11 tuiles) ; un raid sans feuille : « Pas de carte pour ce raid » et un fond uni
+  sous le plan.
 - **C** : chances de butin, comptées sur `<kills>` kills de toutes les guildes du site (les mêmes pour chaque groupe) ; objets par numéro, triés.
 - **E** : retouche d'un bloc de la tactique (`tank`, `heal`, `melee`, `ranged`, `spells`) par la guilde, points séparés
   par `|` (le site retire `;` et `|` de chaque point : `sanitizeTacticBlock`). Seulement les boss des raids du Journal à

@@ -450,7 +450,7 @@ Si une icône reste introuvable, le site affiche le pictogramme de son emplaceme
 
 ### Tuiles des cartes du Journal (Journal de raid)
 
-Les cartes des trois raids du Journal (Barrow Deeps, Hyjal Summit, Onyxia's Lair) sont faites de tuiles du jeu, rangées en feuilles dans `JOURNAL_SHEETS` (`packages/game-data/src/journal-maps.ts`, liste vide tant que Flo n'a pas validé l'aperçu). Aujourd'hui seul **Onyxia's Lair** a sa feuille : 11 tuiles, fichiers 213045 à 213055 (relevé du 20/12/2026) ; Barrow Deeps et Hyjal Summit restent vides. Les images, elles, sont des fichiers de Blizzard : elles restent sur le serveur et ne vont **jamais dans Git**.
+Les cartes des trois raids du Journal (Barrow Deeps, Hyjal Summit, Onyxia's Lair) sont faites de tuiles du jeu, rangées en feuilles dans `JOURNAL_SHEETS` (`packages/game-data/src/journal-maps.ts`, une liste par raid, seulement pour ceux dont l'aperçu a été validé). Aujourd'hui seul **Onyxia's Lair** a sa feuille : 11 tuiles, fichiers 213045 à 213055 (relevé du 20/12/2026) ; Barrow Deeps et Hyjal Summit restent vides. Les images, elles, sont des fichiers de Blizzard : elles restent sur le serveur et ne vont **jamais dans Git**.
 
 ```bash
 bash scripts/fetch-journal-tiles.sh              # serveur, ~/forever-roster ; relançable à tout moment
