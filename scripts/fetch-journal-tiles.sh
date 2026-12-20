@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Télécharge les tuiles des cartes du Journal de raid manquantes dans icons/journal/ (fichiers de Blizzard, jamais dans Git).
 # Les numéros viennent de JOURNAL_SHEETS (packages/game-data, embarqué dans dist/journal-tiles.js : pas de seconde liste) ;
-# chaque tuile est téléchargée une fois depuis les fichiers du jeu (wago.tools, format BLP) puis convertie en PNG
-# (<numéro>.png). L'API les sert à la page « Cartes des raids » et au Journal du site (JOURNAL_TILES_DIR=/icons/journal).
+# chaque tuile est téléchargée une fois depuis les fichiers du jeu (https://wago.tools/api/casc/<numéro>?download&branch=wowf,
+# forme vérifiée) puis convertie en PNG (<numéro>.png, écrit en <numéro>.png.part puis renommé : un fichier coupé en route
+# ne compte jamais comme présent). Le PNG n'est PAS tourné : la page du site le tourne d'après `rot` de la feuille.
+# L'API les sert à la page « Cartes des raids » et au Journal du site (JOURNAL_TILES_DIR=/icons/journal).
 # Sans tuile dans JOURNAL_SHEETS, il n'y a rien à faire. Peut être relancé seul sans risque.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEST=icons/journal
 mkdir -p "$DEST"
+# Restes d'un passage interrompu (jamais servis : seuls les <numéro>.png le sont)
+find "$DEST" -maxdepth 1 -name '*.png.part' -type f -delete
 
 raw=$(mktemp); all=$(mktemp); todo=$(mktemp)
 trap 'rm -f "$raw" "$all" "$todo"' EXIT
