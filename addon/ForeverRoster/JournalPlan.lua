@@ -5,7 +5,8 @@
 -- aux mêmes places, grisés quand ils ne servent à rien. Un simple membre n'en voit aucun.
 -- Les données viennent de Plans.lua (P.For, P.Doc, P.Working, P.Move, P.Remove, P.Pending, P.Send, P.Discard, P.Announce) ;
 -- JournalUI.lua prête ses outils (JU.Kit) et appelle JU.Models.plan (le modèle, testable) puis JU.Panes.plan (le dessin).
--- Le fond du plan tient dans une seule fonction (drawBackground) : la feuille de la carte (JournalMap.lua) rognée à la salle du boss, sinon fond uni et boss au centre.
+-- Le fond du plan tient dans une seule fonction (drawBackground) : la feuille de la carte (JournalMap.lua) rognée au cadre de la salle du
+-- boss, sinon (pas de place, ou une place sans cadre) fond uni et boss au centre.
 -- Aucun bouton sécurisé ici (pas de marqueurs au sol).
 local _, ns = ...
 local L = ns.L
@@ -279,9 +280,10 @@ JU.Clears[#JU.Clears + 1] = function()
 end
 
 -- Le fond du plan : pose le fond dans ui.square (à la taille side) et le boss numéro number. Avec ns.JournalMap.Draw (JournalMap.lua),
--- le fond est la feuille et le cadre de la place du boss (J.Data().places[boss] = { sheet, x, y, frame }, en millièmes de la feuille) :
--- sans cadre, toute la feuille ; le fond uni se cache quand Draw rend vrai, et le boss se pose à sa vraie place (JM.Point). Sans place,
--- ou si Draw rend faux ou lève une erreur : le fond uni reste et le boss est au centre. Les positions du plan restent en millièmes du carré.
+-- le fond est la partie de la feuille dans le cadre de la salle du boss (J.Data().places[boss] = { sheet, x, y, frame }, en millièmes
+-- de la feuille) ; le fond uni se cache quand Draw rend vrai, et le boss se pose à sa vraie place (JM.Point), tenu à 11 px des bords.
+-- Sans place, place sans cadre, ou si Draw rend faux ou lève une erreur : le fond uni reste et le boss est au centre. Les positions
+-- du plan restent en millièmes du carré. Le site (PlanBackground, planCrop de apps/web/src/journalMap.ts) fait le même calcul.
 local function drawBackground(u, side, raidKey, bossKey, number, bossName)
   local map = false
   local JM = ns.JournalMap
@@ -289,7 +291,8 @@ local function drawBackground(u, side, raidKey, bossKey, number, bossName)
   if type(place) ~= "table" then place = nil end
   local crop = place and type(place.frame) == "table" and place.frame or nil
   if JM and JM.Draw then
-    local ok, res = pcall(JM.Draw, u.square, raidKey, place and place.sheet, crop, side, side)
+    -- Sans cadre, pas de feuille : Draw cache ce qu'un dessin précédent avait posé et rend faux
+    local ok, res = pcall(JM.Draw, u.square, raidKey, crop and place.sheet, crop, side, side)
     map = ok and res == true
   end
   if map then u.flat:Hide() else u.flat:Show() end

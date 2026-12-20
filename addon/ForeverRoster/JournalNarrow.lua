@@ -120,11 +120,14 @@ function JN.Place(v, m)
   local maxW = size(v.page, PAGE_W) - (JU.PICK_NARROW_W + GAP) - (JU.PROGRESS_NARROW_W + GAP)
   local w = math.min(maxW, labelW + fixed)
   labelW = w - fixed
-  if labelW > measure(btn.label, text) then labelW = measure(btn.label, text) end
+  local fits = labelW >= measure(btn.label, text)
+  if fits then labelW = measure(btn.label, text) end
   btn:ClearAllPoints()
   btn:SetPoint("TOPLEFT", v.pick, "TOPRIGHT", GAP, 0)
   btn:SetSize(w, K.tall(24))
-  btn.label:SetWidth(labelW)
+  -- Un nom qui tient : un pixel de marge au-dessus de sa largeur mesurée (une largeur égale à la mesure donne « Onyxi… » aux échelles
+  -- d'interface non entières) ; un nom trop long : coupé à la place qui reste
+  btn.label:SetWidth(fits and math.ceil(labelW) + 1 or labelW)
   btnGeo = { w = w, labelW = labelW, stateW = stateW }
   btn:Show()
   if ui.open then
@@ -235,8 +238,8 @@ local function place(v, m)
   local viewport = h - 2 - rowH
   u.panel:ClearAllPoints() u.panel:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -1) u.panel:SetSize(w, h)
   u.map:ClearAllPoints() u.map:SetPoint("TOPLEFT", u.panel, "TOPLEFT", 1, -1) u.map:SetPoint("TOPRIGHT", u.panel, "TOPRIGHT", -1, -1) u.map:Show()
-  u.sf:ClearAllPoints() u.sf:SetPoint("TOPLEFT", u.panel, "TOPLEFT", 1, -(1 + rowH)) u.sf:SetPoint("BOTTOMRIGHT", u.panel, "BOTTOMRIGHT", -1, 1)
-  u.body:SetSize(w - 2 - u.bar, content)
+  u.sf:ClearAllPoints() u.sf:SetPoint("TOPLEFT", u.panel, "TOPLEFT", 1, -(1 + rowH)) u.sf:SetPoint("BOTTOMRIGHT", u.panel, "BOTTOMRIGHT", -1 - u.bar, 1)
+  u.body:SetSize(w - 2 - u.bar, content) -- la barre du défilant se dessine à sa droite, dans le panneau (comme JournalUI et HealsUI)
   -- Le boss choisi en vue (défilement à la main : la place du défilant n'est connue du jeu qu'à l'image suivante)
   local at = 0
   for i, bs in ipairs(m.bosses) do

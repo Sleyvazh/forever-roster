@@ -9,8 +9,9 @@
 --
 -- L'image garde toujours ses proportions : une seule échelle pour les deux axes (la plus grande qui fait tenir la fenêtre dans le
 -- cadre), image centrée ; le reste du cadre est un fond uni (une texture que Draw pose derrière les tuiles). JM.Point suit la même
--- échelle et les mêmes décalages. Dans le plan, les positions des marqueurs restent, elles, en millièmes du CARRÉ (pas de l'image) :
--- l'éditeur du site montre la même image dans le même carré, les deux s'accordent.
+-- échelle et les mêmes décalages. Dans le plan, l'image n'est posée que pour un boss placé AVEC le cadre de sa salle (sans cadre :
+-- fond uni, boss au centre) ; les positions des marqueurs restent, elles, en millièmes du CARRÉ (pas de l'image). L'éditeur de plan
+-- du site pose le même recadrage dans son carré (planCrop, apps/web/src/journalMap.ts ; mêmes vecteurs de test des deux côtés).
 -- Une tuile tournée (rot = 90 : son image est tournée d'un quart de tour horaire pour tenir dans son rectangle x, y, w, h) prend la forme à
 -- huit arguments de SetTexCoord ; sa place et sa taille à l'écran sont celles du rectangle.
 -- Un recadrage se fait par SetTexCoord, jamais en rognant le cadre parent (SetClipsChildren) : chaque tuile est coupée à la fenêtre
@@ -115,13 +116,19 @@ end
 -- Pose les tuiles de la feuille qui tombent dans la fenêtre view (pixels de la feuille) dans le cadre W × H : une échelle pour les deux
 -- axes, image centrée. Retient l'échelle et les décalages pour JM.Point.
 local BACK = { 0.02, 0.027, 0.05 } -- fond uni derrière l'image (celui du plan)
+-- Empilement : les tuiles d'une feuille se recouvrent (Onyxia : 213047 passe sur 213045 et 213054) et sheet.tiles les donne dans
+-- l'ordre où les dessiner. Le client ne promet aucun ordre entre textures d'une même sous-couche : chaque tuile a donc la sienne,
+-- croissante avec son rang (fond uni à −8, tuile i à −8 + i), dans ce que le client permet (−8 à 7). Une feuille de plus de
+-- 15 tuiles : les dernières partagent la sous-couche 7 (aucune n'en a autant aujourd'hui ; Onyxia en a 11).
+local BACK_SUB, TOP_SUB = -8, 7
+local function tileSub(i) return math.min(TOP_SUB, BACK_SUB + i) end
 local function render(frame, sheet, view, W, H, sw, sh)
   local st = stateOf(frame)
   local sc = math.min(W / view.w, H / view.h)
   local ox, oy = (W - view.w * sc) / 2, (H - view.h * sc) / 2
   st.w, st.h, st.sc, st.ox, st.oy, st.sw, st.sh = W, H, sc, ox, oy, sw, sh
   if not st.back then
-    st.back = frame:CreateTexture(nil, "BACKGROUND", nil, 0)
+    st.back = frame:CreateTexture(nil, "BACKGROUND", nil, BACK_SUB)
     st.back:SetAllPoints()
     st.back:SetColorTexture(BACK[1], BACK[2], BACK[3], 1)
   end
@@ -137,7 +144,7 @@ local function render(frame, sheet, view, W, H, sw, sh)
     end
     if x0 and x1 > x0 and y1 > y0 then
       if not e then
-        e = { tex = frame:CreateTexture(nil, "BACKGROUND", nil, 1) }
+        e = { tex = frame:CreateTexture(nil, "BACKGROUND", nil, tileSub(i)) }
         st.tiles[i] = e
       end
       -- Le client rend un booléen (faux : la tuile ne se charge pas) ou rien selon la version : seul « faux » est un échec

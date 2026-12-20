@@ -74,6 +74,10 @@ local function frame()
       at[a] = v
     end end
     if k == "GetAttribute" then return function(self, a) local at = rawget(self, "attrs") return at and at[a] end end
+    -- Couche et sous-couche d'une texture créée (CreateTexture(nom, couche, modèle, sous-couche)) ou changée (SetDrawLayer), gardées
+    -- (rec_layer) : les tests de l'empilement des tuiles les lisent
+    if k == "CreateTexture" then return function(_, _, layer, _, sub) local t = frame() rawset(t, "rec_layer", { layer, sub or 0 }) return t end end
+    if k == "SetDrawLayer" then return function(self, layer, sub) rawset(self, "rec_layer", { layer, sub or 0 }) end end
     if k:match("^Create") then return function() return frame() end end
     return function() end
   end })
@@ -6839,6 +6843,67 @@ local function journalMap()
         and co[7] == 1 and co[8] == 0 then n = n + 1 end
     end
     eq(n, 11, "Onyxia : 11 textures à la place et à la taille de leur tuile, SetTexCoord(0,1, 1,1, 0,0, 1,0)")
+    -- Empilement (M1) : chaque tuile a sa sous-couche, croissante avec son rang dans sheet.tiles (les tuiles d'Onyxia se
+    -- recouvrent : la suivante passe dessus), toutes dans ce que le client permet (−8 à 7), au-dessus du fond uni
+    local back = rawget(JM.Back(f0), "rec_layer") or {}
+    local prev, ok = back[2], back[1] == "BACKGROUND" and back[2] ~= nil and back[2] >= -8
+    for i, e in ipairs(JM.Tiles(f0)) do
+      local l = rawget(e.tex, "rec_layer") or {}
+      if not (l[1] == "BACKGROUND" and type(l[2]) == "number" and l[2] >= -8 and l[2] <= 7 and prev and l[2] > prev) then
+        ok = false
+        failed[#failed + 1] = "Onyxia : tuile " .. i .. " : sous-couche " .. tostring(l[2]) .. " (précédente " .. tostring(prev) .. ")"
+      end
+      prev = l[2]
+    end
+    check(ok, "Onyxia : fond uni puis tuiles dans l'ordre de sheet.tiles, une sous-couche croissante chacune (−8 à 7)")
+  end
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 0b. Vecteurs partagés avec le site : mêmes entrées, mêmes nombres que apps/web/src/journalMap.test.ts (planCrop). La vraie
+  -- feuille d'Onyxia (771 × 636), un carré de 250 px (celui du plan), trois cadres : large, haut, collé aux bords de la feuille.
+  -- Attendu : le rectangle de l'image (la fenêtre du cadre) et celui de toute la feuille dans le carré, en pixels du carré, et la
+  -- place du boss (tenu à 11 px des bords, la moitié de son point). JM.Point donne les coins ; le boss vient de JP.DrawBackground.
+  -- Toute la géométrie est en flottants des deux côtés (rien n'est arrondi) : égalité à 0,001 px près.
+  ------------------------------------------------------------------------------------------------------------------
+  do
+    local SHARED = {
+      { name = "large", frame = { x = 100, y = 300, w = 600, h = 200 }, boss = { 250, 350 },
+        image = { 0, 90.6291, 250, 68.7419 }, sheet = { -41.6667, -12.4838, 416.6667, 343.7095 }, at = { 62.5, 107.8146 } },
+      { name = "haut", frame = { x = 500, y = 100, w = 349, h = 572 }, boss = { 650, 380 },
+        image = { 32.5437, 0, 184.9127, 250 }, sheet = { -232.3742, -43.7063, 529.8357, 437.0629 }, at = { 112.019, 122.3776 } },
+      { name = "bord", frame = { x = 700, y = 700, w = 300, h = 300 }, boss = { 1000, 1000 },
+        image = { 0, 21.8872, 250, 206.2257 }, sheet = { -583.3333, -459.3061, 833.3333, 687.4189 }, at = { 239, 228.1128 } },
+    }
+    local function close(a, b, what) check(type(a) == "number" and math.abs(a - b) < 0.001, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+    local mine = ony.sheets
+    ony.sheets = keep.sheets.ony
+    local u = { square = CreateFrame("Frame") }
+    u.flat = u.square:CreateTexture(nil, "BACKGROUND")
+    u.boss = CreateFrame("Frame", nil, u.square)
+    u.boss.num, u.boss.label = u.boss:CreateFontString(), u.square:CreateFontString()
+    for _, v in ipairs(SHARED) do
+      local what = "vecteur partagé « " .. v.name .. " »"
+      local sq = CreateFrame("Frame")
+      check(JM.Draw(sq, "ony", 1, v.frame, 250, 250) == true, what .. " : se dessine")
+      local x0, y0 = JM.Point(sq, v.frame, v.frame.x, v.frame.y)
+      local x1, y1 = JM.Point(sq, v.frame, v.frame.x + v.frame.w, v.frame.y + v.frame.h)
+      close(x0, v.image[1], what .. " : image, x") close(y0, v.image[2], what .. " : image, y")
+      close(x1 - x0, v.image[3], what .. " : image, largeur") close(y1 - y0, v.image[4], what .. " : image, hauteur")
+      local s0, t0 = JM.Point(sq, v.frame, 0, 0)
+      local s1, t1 = JM.Point(sq, v.frame, 1000, 1000)
+      close(s0, v.sheet[1], what .. " : feuille, x") close(t0, v.sheet[2], what .. " : feuille, y")
+      close(s1 - s0, v.sheet[3], what .. " : feuille, largeur") close(t1 - t0, v.sheet[4], what .. " : feuille, hauteur")
+      for i, e in ipairs(JM.Tiles(sq)) do
+        if e.tex:IsShown() then
+          check(e.x >= x0 - 0.001 and e.y >= y0 - 0.001 and e.x + e.w <= x1 + 0.001 and e.y + e.h <= y1 + 0.001, what .. " : tuile " .. i .. " dans l'image")
+        end
+      end
+      places["ony:onyxia"] = { sheet = 1, x = v.boss[1], y = v.boss[2], frame = v.frame }
+      check(JP.DrawBackground(u, 250, "ony", "ony:onyxia", 1, "Onyxia") == true, what .. " : fond du plan dessiné")
+      close(JP.Geometry().boss.x, v.at[1], what .. " : boss, x") close(JP.Geometry().boss.y, v.at[2], what .. " : boss, y")
+    end
+    places["ony:onyxia"] = nil
+    ony.sheets = mine
   end
 
   ------------------------------------------------------------------------------------------------------------------
@@ -7334,8 +7399,9 @@ local function journalMap()
   check(not shown(JP.Flat()), "place avec cadre : le fond uni se cache")
   near(JP.Geometry().boss.x, side / 2, "place avec cadre : le boss à sa place dans le cadre (x)") near(JP.Geometry().boss.y, side / 4, "place avec cadre : le boss à sa place dans le cadre (y)")
   -- Fond du plan avec une tuile tournée : SetTexCoord à huit arguments
+  local WHOLE = { x = 0, y = 0, w = 1000, h = 1000 } -- cadre de toute la feuille
   ony.sheets = { mixed(90) }
-  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500 }
+  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500, frame = WHOLE }
   plan()
   eqList(coords(JM.Tiles(JP.Square())[2]), { 0, 1, 1, 1, 0, 0, 1, 0 }, "plan : tuile tournée, huit arguments")
   ony.sheets = { sheet("Cavern") }
@@ -7344,13 +7410,13 @@ local function journalMap()
   check(rc and math.abs(rc[1] - 0.44) < 0.001 and rc[3] == 1, "plan : anneau bleu")
   -- Feuille large dans le plan carré : image centrée en bande, le boss reste sur l'image ; les marqueurs restent en millièmes du carré
   ony.sheets = { wide() }
-  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500 }
+  places["ony:onyxia"] = { sheet = 1, x = 500, y = 500, frame = WHOLE }
   plan()
   side = JP.Geometry().square.w
   t = JM.Tiles(JP.Square())
   want(rec(t[1]), "plan, feuille large, tuile 1", 0, side / 4, side / 2, side / 2, 0, 1, 0, 1)
   near(JP.Geometry().boss.x, side / 2, "plan, feuille large : boss au centre de l'image (x)") near(JP.Geometry().boss.y, side / 2, "plan, feuille large : boss au centre de l'image (y)")
-  places["ony:onyxia"] = { sheet = 1, x = 0, y = 0 }
+  places["ony:onyxia"] = { sheet = 1, x = 0, y = 0, frame = WHOLE }
   plan()
   near(JP.Geometry().boss.x, 11, "plan, feuille large : boss en haut à gauche de l'image, tenu à 11 px du bord (x)")
   near(JP.Geometry().boss.y, side / 4 + 0, "plan, feuille large : boss en haut à gauche de l'image (y, sous la bande)")
@@ -7358,8 +7424,16 @@ local function journalMap()
   places["ony:onyxia"] = { sheet = 1, x = 250, y = 125 }
   plan()
   t = JM.Tiles(JP.Square())
-  check(shown(t[1].tex) and shown(t[2].tex) and t[1].w == side / 2, "place sans cadre : toute la feuille")
-  near(JP.Geometry().boss.x, side / 4, "place sans cadre : le boss à sa place sur la feuille (x)") near(JP.Geometry().boss.y, side / 8, "place sans cadre : le boss à sa place sur la feuille (y)")
+  -- Place sans cadre : fond uni et boss au centre, comme sans place (le site montre le même carré uni)
+  local anyTile = false
+  for _, e in ipairs(t) do if shown(e.tex) then anyTile = true end end
+  check(not anyTile and shown(JP.Flat()), "place sans cadre : aucune tuile, le plan garde son fond uni")
+  near(JP.Geometry().boss.x, side / 2, "place sans cadre : le boss au centre (x)") near(JP.Geometry().boss.y, side / 2, "place sans cadre : le boss au centre (y)")
+  places["ony:onyxia"] = { sheet = 1, x = 250, y = 125, frame = WHOLE }
+  plan()
+  t = JM.Tiles(JP.Square())
+  check(shown(t[1].tex) and shown(t[2].tex) and t[1].w == side / 2, "cadre de toute la feuille : toute la feuille")
+  near(JP.Geometry().boss.x, side / 4, "cadre de toute la feuille : le boss à sa place (x)") near(JP.Geometry().boss.y, side / 8, "cadre de toute la feuille : le boss à sa place (y)")
   TEXTURE_FAIL = { [111] = true }
   plan()
   check(shown(JP.Flat()), "tuile illisible : le plan garde son fond uni")
@@ -7713,6 +7787,24 @@ local function journalReview()
   local rt = P.Retouch(1)
   check(rt and rt.at == old and rt.by == nil, "F8 : réponse de rattrapage reçue de Lysia : pas d'expéditeur gardé (obtenu " .. tostring(rt and rt.by) .. ")")
   eq(plan() and JU.Model().subtitle, "plan retouché à " .. date("%H:%M", old), "F8 : sous le titre, l'heure seule")
+  -- M3 : dans la fenêtre de ma demande, une retouche dont la version (heure du serveur) est postérieure à ma demande ne peut pas être
+  -- un relais (on ne relaie que ce qu'on avait avant ma demande) : son expéditeur est gardé. Version égale à l'heure de ma demande : relais.
+  clock = clock + 5
+  local docAfter = ns.RaidDocs.copy(P.Doc(1))
+  docAfter.positions[1].names = { "Gorrak", "Vex", "Lysia" }
+  for _, msg in ipairs(P.Pack(R8, clock, { [1] = docAfter })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  rt = P.Retouch(1)
+  check(rt and rt.at == clock and rt.by == "Lysia", "M3 : pendant ma demande, retouche plus récente que ma demande : « plan envoyé par Lysia » (obtenu " .. tostring(rt and rt.by) .. ")")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site()
+  clock = clock + 100
+  check(P.AskEdits(), "M3 : nouvelle demande de rattrapage")
+  local docSame = ns.RaidDocs.copy(P.Doc(1))
+  docSame.positions[1].names = { "Gorrak", "Lysia" }
+  for _, msg in ipairs(P.Pack(R8, clock, { [1] = docSame })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
+  rt = P.Retouch(1)
+  check(rt and rt.at == clock and rt.by == nil, "M3 : version de la seconde même de ma demande : relais possible, pas d'expéditeur (obtenu " .. tostring(rt and rt.by) .. ")")
   -- Une retouche reçue hors de toute demande (même ancienne : file d'un combat de boss) garde son expéditeur
   clock = clock + 100
   local docNew = ns.RaidDocs.copy(P.Doc(1))
@@ -7811,6 +7903,12 @@ local function journalReview()
   freshBD(0)
   kill("Chillhowl")
   eq(page(), "bd:elder tangleclaw", "F10 : simple membre : la page suit le kill")
+  -- M4 : un assistant rétrogradé qui garde une copie de travail ne peut plus rien envoyer : la page suit le kill
+  freshBD(1)
+  check(P.Move(nA, "Vex", 1), "M4 : l'assistant déplace Vex sur Chillhowl")
+  roster[1][2] = 0
+  kill("Chillhowl")
+  eq(page(), "bd:elder tangleclaw", "M4 : assistant rétrogradé avec une copie de travail : la page suit le kill")
   -- Chef sans retouche ni mode : la page suit
   freshBD(2)
   kill("Chillhowl")
@@ -8063,6 +8161,15 @@ local function journalNarrow()
   check(g.panel.y + g.panel.h <= 480 - 36 - 22 - 40, "menu : tient dans la page à 640 × 480")
   check(g.sticky and g.sticky.y < g.scroll.y, "menu : « Carte du raid » est au-dessus du défilant, hors de lui")
   check(#scrolls >= 1 and scrolls[#scrolls].child ~= nil and scrolls[#scrolls].frame == JN.Scroll(), "menu : le défilant du Kit (K.scrollFrame) porte la liste")
+  -- M2 : la barre du défilant (dessinée à DROITE du défilant par les deux modèles du Kit) reste dans le panneau : le défilant
+  -- s'arrête à 1 + barre du bord droit, et son contenu a exactement la largeur qui reste
+  do
+    local br = (rawget(JN.Scroll(), "anchors") or {}).BOTTOMRIGHT or {}
+    local pw, bw = (rawget(JN.Panel(), "rec_size") or {})[1], (rawget(scrolls[#scrolls].child, "rec_size") or {})[1]
+    local bar = pw and bw and pw - 2 - bw
+    check(bar and bar > 0 and br[2] == JN.Panel() and br[4] == -1 - bar, "menu : la barre du défilant dans le panneau (ancre droite à −1 − barre ; obtenu "
+      .. tostring(br[4]) .. ", barre " .. tostring(bar) .. ")")
+  end
   check(shown(JN.Scrim()) and rawget(JN.Scrim(), "scripts").OnMouseDown ~= nil, "menu : page voilée, un clic dessus est écouté")
   -- Clavier : capté seulement pendant que le menu est ouvert, jamais en combat
   local keys, kb, prop = JN.Keys(), nil, {}
@@ -8435,8 +8542,14 @@ local function journalNarrow()
   end
   local w1 = widths(640, 400)
   eq(w1.w, 268, "nom long à 640 : bouton de 268 px") eq(w1.labelW, 268 - 120, "nom long à 640 : nom coupé à 148 px")
+  eq(rawget(JN.Button().label, "set_width"), 148, "nom long : le texte est coupé à la largeur laissée")
   local w2 = widths(640, 120)
   eq(w2.w, 240, "nom court ensuite : bouton de 240 px") eq(w2.labelW, 120, "nom court : largeur entière")
+  -- M7 : un nom qui tient reçoit sa largeur arrondie au pixel au-dessus, plus un (aux échelles non entières, une largeur égale à la
+  -- largeur mesurée donne « Onyxi… »)
+  eq(rawget(JN.Button().label, "set_width"), 121, "nom court : largeur posée 121 (120 mesurés + 1)")
+  widths(640, 120.4)
+  eq(rawget(JN.Button().label, "set_width"), 122, "nom de 120,4 px : largeur posée 122")
   local w3 = widths(700, 400)
   eq(w3.w, 524 - 124 - 8 - 8 - 56, "nom long dans une fenêtre de 700 : le bouton regrandit (328 px)")
   eq(w3.labelW, 328 - 120, "nom long dans une fenêtre de 700 : nom coupé à 208 px")

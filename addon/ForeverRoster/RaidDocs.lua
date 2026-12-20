@@ -95,7 +95,7 @@ function RD.New(spec)
 
   local session
   function D.ResetSession()
-    session = { targetK = nil, encounterK = nil, leaderK = nil, work = nil, askedAt = nil, heard = 0, relayUntil = 0, inEncounter = false }
+    session = { targetK = nil, encounterK = nil, leaderK = nil, work = nil, askedAt = nil, askedServer = nil, heard = 0, relayUntil = 0, inEncounter = false }
   end
   D.ResetSession()
   function D.Session() return session end
@@ -258,8 +258,12 @@ function RD.New(spec)
     -- est gardé, quel que soit l'âge de la version (une retouche d'origine envoyée pendant un combat de boss part à sa fin). Limite :
     -- une réponse retenue des minutes par le combat du relayeur serait créditée à lui (un mauvais prénom, une fois, sur un plan
     -- envoyé des heures avant ; aucune donnée n'est fausse).
+    -- Dans la fenêtre, une version postérieure à ma demande garde son expéditeur : version et heure de ma demande sont toutes deux
+    -- l'heure du serveur (now()), et un relais ne renvoie que ce que son auteur avait avant ma demande ; une version plus récente
+    -- me vient de celui qui l'a faite. Même seconde que ma demande : relais possible, pas d'expéditeur.
     local relayed = time() < session.relayUntil
     if relayed then session.relayUntil = time() + RELAY end
+    if relayed and session.askedServer and version > session.askedServer then relayed = false end
     local by = (not relayed) and sender or nil
     if next(newer) then remember(id, at, newer, version, by) changed() end
   end
@@ -327,6 +331,7 @@ function RD.New(spec)
     if not id or not (IsInRaid and IsInRaid()) then return false end
     if session.askedAt and time() - session.askedAt < ASK_GAP then return false end
     session.askedAt = time()
+    session.askedServer = now() -- même horloge que les versions des retouches (M3 : voir apply)
     session.relayUntil = time() + RELAY
     RA().Send(codes.ask .. ";" .. id:sub(1, 8) .. ";" .. newest(id), "RAID")
     return true

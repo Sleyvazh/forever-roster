@@ -43,9 +43,11 @@ local drawing = false -- dessin en cours (le crochet OnSizeChanged du défilant 
 -- cible ne changent alors plus la page, jusqu'au prochain début de rencontre ou kill
 local manual = false
 -- Le chef retouche le plan montré (mode « Déplacer un joueur » ou changements pas envoyés) : la page ne change pas sous lui, comme
--- après un choix à la main
+-- après un choix à la main. Seulement pour qui peut encore modifier (un assistant rétrogradé garde sa copie de travail sans pouvoir
+-- l'envoyer ni l'annuler : sa page suit de nouveau la soirée)
 local function editing()
   local JP, P = ns.JournalPlan, ns.Plans
+  if not (P and P.CanEdit and P.CanEdit()) then return false end
   if JP and JP.Moving and sel.tab == "plan" and JP.Moving(sel.boss) then return true end
   if not (P and P.For and P.Pending and sel.boss) then return false end
   local n = P.For(sel.boss)
