@@ -6015,14 +6015,95 @@ local function journalScreen()
   JU.Open("ony", nil, "map")
   ForeverRosterDB.lang = nil
 
-  -- Ouverture automatique : en entrant dans le raid, hors combat, une fois par raid et par session de jeu (relecture finale, F6)
+  -- Ouverture automatique (1.12.0) : coupée par défaut (valeur absente ou false : personne n'a de migration à faire) ; en entrant dans
+  -- un des trois raids, une ligne dans le chat (/fr journal), une fois par raid et par session de jeu, même en combat. Cochée dans
+  -- les Options (true) : la fenêtre s'ouvre, hors combat, une fois par raid et par session de jeu (relecture finale, F6), sans ligne.
   local function closeAll() if U.IsOpen() then U.Toggle() end end
+  local LINE_FR = "Journal de raid : tactique, plan et butin de ce raid avec /fr journal."
+  local LINE_EN = "Raid Journal: tactics, plan and loot of this raid with /fr journal."
+  local function said(txt) local n = 0 for _, l in ipairs(printed) do if l:find(txt, 1, true) then n = n + 1 end end return n end
+  local function inBD() GetInstanceInfo = function() return "Barrow Deeps", "raid", 1, "", 20, 0, false, 9001 end end
+  local function login() outside() fire("PLAYER_ENTERING_WORLD", true) end -- connexion : session neuve
   ns.charDB().journalRun = nil
+
+  -- Par défaut (valeur absente) : rien ne s'ouvre, une ligne dans le chat par raid et par session
+  ForeverRosterDB.journalAutoOpen = nil
+  login()
+  U.Show("accueil")
+  closeAll()
+  inOnyxia()
+  local n0 = said(LINE_FR)
+  fire("PLAYER_ENTERING_WORLD")
+  check(not U.IsOpen(), "par défaut : entrer dans Onyxia n'ouvre rien")
+  eq(said(LINE_FR) - n0, 1, "par défaut : une ligne dans le chat en entrant dans Onyxia")
+  eq(printed[#printed], "|cffe3b54bForever Roster|r : " .. LINE_FR, "par défaut : la ligne, avec le préfixe et la couleur de l'addon")
+  check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "par défaut : le Journal choisit tout de même le raid d'ici et le prochain boss")
+  outside() fire("PLAYER_ENTERING_WORLD") inOnyxia() fire("PLAYER_ENTERING_WORLD") -- cimetière, puis retour dans le raid
+  eq(said(LINE_FR) - n0, 1, "par défaut : retour du cimetière, pas de seconde ligne")
+  fire("PLAYER_ENTERING_WORLD", false, true) -- /reload dans le raid
+  eq(said(LINE_FR) - n0, 1, "par défaut : /reload dans le raid, pas de ligne")
+  login() inOnyxia() fire("PLAYER_ENTERING_WORLD") -- nouvelle connexion
+  eq(said(LINE_FR) - n0, 2, "par défaut : après une nouvelle connexion, une ligne de nouveau")
+  inBD() fire("PLAYER_ENTERING_WORLD") -- un autre des trois raids
+  eq(said(LINE_FR) - n0, 3, "par défaut : un autre des trois raids : une ligne pour ce raid")
+  check(not U.IsOpen(), "par défaut : rien ne s'est ouvert, dans aucun des deux raids")
+  outside() fire("PLAYER_ENTERING_WORLD")
+  fire("PLAYER_REGEN_ENABLED")
+  eq(said(LINE_FR) - n0, 3, "par défaut : dehors, pas de ligne")
+  -- Connexion directement dans le raid
+  login() -- (login sort d'abord : la session repart de zéro)
+  inOnyxia() fire("PLAYER_ENTERING_WORLD", true)
+  eq(said(LINE_FR) - n0, 4, "par défaut : connexion dans le raid : une ligne")
+  -- En combat : la ligne est dite aussitôt, et rien ne s'ouvre à la fin du combat
+  login() inOnyxia()
+  InCombatLockdown = function() return true end
+  fire("PLAYER_ENTERING_WORLD")
+  eq(said(LINE_FR) - n0, 5, "par défaut, en combat : la ligne est dite aussitôt")
+  check(not U.IsOpen(), "par défaut, en combat : rien ne s'ouvre")
+  InCombatLockdown = keep.combat
+  fire("PLAYER_REGEN_ENABLED")
+  check(not U.IsOpen(), "par défaut : à la fin du combat, rien ne s'ouvre")
+  eq(said(LINE_FR) - n0, 5, "par défaut : à la fin du combat, pas de seconde ligne")
+
+  -- Valeur false (un joueur qui avait coupé l'ancienne case) : comme par défaut ; le Journal choisit quand même le raid et le boss,
+  -- un raid pris à la main reste pris jusqu'à la prochaine entrée
+  ForeverRosterDB.journalAutoOpen = false
+  login() inOnyxia()
+  local n1 = said(LINE_FR)
+  JU.Open("bd", nil, "loot")
+  closeAll()
+  fire("PLAYER_ENTERING_WORLD")
+  check(not U.IsOpen(), "valeur false : rien ne s'ouvre")
+  eq(said(LINE_FR) - n1, 1, "valeur false : une ligne dans le chat")
+  check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "valeur false : le raid d'ici et le prochain boss sont tout de même choisis")
+  JU.Open("bd", nil, "loot")
+  closeAll()
+  fire("PLAYER_ENTERING_WORLD")
+  eq(JU.Model().key, "bd", "raid pris à la main : il reste pris jusqu'à la prochaine entrée")
+  eq(said(LINE_FR) - n1, 1, "valeur false : pas de seconde ligne dans le même raid")
+  outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
+  fire("PLAYER_ENTERING_WORLD")
+  eq(JU.Model().key, "ony", "nouvelle entrée : le raid d'ici est de nouveau choisi")
+  eq(said(LINE_FR) - n1, 1, "valeur false : nouvelle entrée, même session : pas de seconde ligne")
+
+  -- Client en anglais : la ligne anglaise
+  ForeverRosterDB.journalAutoOpen = nil
+  ForeverRosterDB.lang = "en"
+  login() inOnyxia()
+  local nEn = said(LINE_EN)
+  fire("PLAYER_ENTERING_WORLD")
+  eq(said(LINE_EN) - nEn, 1, "anglais : la ligne anglaise, une fois")
+  eq(printed[#printed], "|cffe3b54bForever Roster|r: " .. LINE_EN, "anglais : la ligne, avec le préfixe et la couleur de l'addon")
+  ForeverRosterDB.lang = nil
+
+  -- Case cochée (true) : la fenêtre s'ouvre en entrant, hors combat, une fois par raid et par session ; aucune ligne dans le chat
+  ForeverRosterDB.journalAutoOpen = true
   outside()
   fire("PLAYER_ENTERING_WORLD", true) -- connexion : session neuve (F6 : l'ouverture automatique est gardée pour la session)
   U.Show("accueil")
   closeAll()
   inOnyxia()
+  local n2 = said(LINE_FR)
   InCombatLockdown = function() return true end
   fire("PLAYER_ENTERING_WORLD")
   check(not U.IsOpen(), "en combat : rien ne s'ouvre")
@@ -6035,21 +6116,8 @@ local function journalScreen()
   fire("PLAYER_REGEN_ENABLED")
   check(not U.IsOpen(), "ouverte une fois par entrée : la fin d'un autre combat ne la rouvre pas")
   outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
-  -- Option décochée : le Journal choisit quand même le raid et le boss, sans s'ouvrir ; un raid pris à la main reste pris
-  ForeverRosterDB.journalAutoOpen = false
   JU.Open("bd", nil, "loot")
   closeAll()
-  fire("PLAYER_ENTERING_WORLD")
-  check(not U.IsOpen(), "option décochée : rien ne s'ouvre")
-  check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "option décochée : le raid d'ici et le prochain boss sont tout de même choisis")
-  JU.Open("bd", nil, "loot")
-  closeAll()
-  fire("PLAYER_ENTERING_WORLD")
-  eq(JU.Model().key, "bd", "raid pris à la main : il reste pris jusqu'à la prochaine entrée")
-  outside() fire("PLAYER_ENTERING_WORLD") inOnyxia()
-  fire("PLAYER_ENTERING_WORLD")
-  eq(JU.Model().key, "ony", "nouvelle entrée : le raid d'ici est de nouveau choisi")
-  ForeverRosterDB.journalAutoOpen = nil
   outside() fire("PLAYER_ENTERING_WORLD", true) inOnyxia() -- reconnexion (F6)
   fire("PLAYER_ENTERING_WORLD")
   check(U.IsOpen() and ForeverRosterDB.tab == "journal" and U.pages.journal:IsShown(), "entrée dans Onyxia : la fenêtre s'ouvre sur le Journal")
@@ -6064,6 +6132,7 @@ local function journalScreen()
   U.Show("accueil") closeAll()
   fire("PLAYER_ENTERING_WORLD", false, true)
   check(not U.IsOpen(), "/reload dans le raid : rien ne s'ouvre")
+  eq(said(LINE_FR) - n2, 0, "case cochée : aucune ligne dans le chat")
 
   -- Rencontre : aucun redessin pendant le combat, un seul à la fin
   U.Show("journal")
@@ -6077,16 +6146,45 @@ local function journalScreen()
   fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
   eq(JU.Draws(), d0 + 1, "à la fin de la rencontre : un seul redessin")
 
-  -- Option « Ouvrir le Journal en entrant dans un raid » : coupée d'un clic, remise d'un autre
+  -- Option « Ouvrir le Journal en entrant dans un raid » : coupée par défaut, cochée d'un clic (true), recoupée d'un autre
+  ForeverRosterDB.journalAutoOpen = nil
   local added
   JU.FillOptions({ Header = function() end, Add = function(text, buttons) added = { text = text, buttons = buttons } end })
-  check(added and added.text:find("Ouvrir le Journal en entrant dans un raid", 1, true) and added.buttons[1][1] == "Activé", "Options : case cochée par défaut")
+  check(added and added.text:find("Ouvrir le Journal en entrant dans un raid", 1, true) and added.buttons[1][1] == "Coupé", "Options : case décochée par défaut")
   added.buttons[1][3]()
-  eq(ForeverRosterDB.journalAutoOpen, false, "Options : un clic coupe l'ouverture automatique")
+  eq(ForeverRosterDB.journalAutoOpen, true, "Options : un clic active l'ouverture automatique")
   JU.FillOptions({ Header = function() end, Add = function(text, buttons) added = { text = text, buttons = buttons } end })
-  check(added.buttons[1][1] == "Coupé", "Options : case décochée")
+  check(added.buttons[1][1] == "Activé", "Options : case cochée")
   added.buttons[1][3]()
-  eq(ForeverRosterDB.journalAutoOpen, nil, "Options : un second clic la remet")
+  eq(ForeverRosterDB.journalAutoOpen, nil, "Options : un second clic la coupe de nouveau")
+  ForeverRosterDB.journalAutoOpen = false
+  JU.FillOptions({ Header = function() end, Add = function(text, buttons) added = { text = text, buttons = buttons } end })
+  check(added.buttons[1][1] == "Coupé", "Options : l'ancienne valeur false (case décochée) reste coupée")
+  ForeverRosterDB.journalAutoOpen = nil
+
+  -- /fr journal : la fenêtre sur le Journal, au raid d'ici et à son prochain boss ; hors raid, le Journal comme laissé ; même en combat
+  inOnyxia()
+  JU.Open("bd", nil, "loot")
+  closeAll()
+  SlashCmdList.FOREVERROSTER("journal")
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "/fr journal dans Onyxia : la fenêtre s'ouvre sur le Journal")
+  check(JU.Model().key == "ony" and JU.Model().bossKey == "ony:onyxia", "/fr journal dans Onyxia : le raid d'ici et son prochain boss")
+  closeAll()
+  InCombatLockdown = function() return true end
+  JU.Open("bd", nil, "loot")
+  closeAll()
+  SlashCmdList.FOREVERROSTER("journal")
+  InCombatLockdown = keep.combat
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal" and JU.Model().key == "ony", "/fr journal en combat : s'ouvre aussi, comme les autres sous-commandes")
+  closeAll()
+  outside()
+  JU.Open("bd", nil, "loot")
+  U.Show("accueil")
+  closeAll()
+  SlashCmdList.FOREVERROSTER("journal")
+  check(U.IsOpen() and ForeverRosterDB.tab == "journal", "/fr journal hors raid : l'onglet Journal s'ouvre")
+  eq(JU.Model().key, "bd", "/fr journal hors raid : le Journal comme il était resté")
+  closeAll()
 
   -- Journal ouvert ou cliqué par le joueur pendant une rencontre : dessiné ; ce que les données déclenchent attend la fin
   U.Show("accueil")
@@ -7844,7 +7942,7 @@ local function journalReview()
   ------------------------------------------------------------------------------------------------------------------
   local function closeAll() if U.IsOpen() then U.Toggle() end end
   local function inOny() GetInstanceInfo = function() return "Onyxia's Lair", "raid", 1, "", 40, 0, false, 249 end end
-  ForeverRosterDB.journalAutoOpen = nil
+  ForeverRosterDB.journalAutoOpen = true
   closeAll()
   inBD() fire("PLAYER_ENTERING_WORLD", true) -- connexion dans le raid : session neuve
   check(U.IsOpen() and ForeverRosterDB.tab == "journal", "F6 : connexion dans Barrow Deeps : le Journal s'ouvre")

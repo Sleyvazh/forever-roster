@@ -185,8 +185,8 @@ Format d'une tactique (choix de Claude) : 1 à 4 phases (libellé court) ; par r
 ### 6. Comportement du Journal
 
 - Hors raid : dernier raid consulté. En entrant dans un des trois raids : le Journal choisit ce raid et le prochain
-  boss ; boss ciblé ou rencontre en cours : sa page. La fenêtre s'ouvre toute seule à l'entrée dans le raid (option
-  « Ouvrir le Journal en entrant dans un raid », activée par défaut), jamais en combat.
+  boss ; boss ciblé ou rencontre en cours : sa page. À l'entrée dans le raid, une ligne dans le chat rappelle `/fr journal` ; la fenêtre
+  s'ouvre toute seule si l'option « Ouvrir le Journal en entrant dans un raid » est cochée (coupée par défaut), jamais en combat.
 - Boss de Barrow Deeps et Hyjal Summit sans identifiant de rencontre connu : même repérage que les fiches de boss (le
   nom, puis les PNJ appris). Le suivi du run, le butin par boss et les chances reposent sur le nom que donne le jeu à
   la fin de la rencontre : **avant le code**, relever les noms réellement vus (boss notés dans les bilans de raid du

@@ -281,8 +281,8 @@ it("garde les boss vaincus d'un bilan envoyé", async () => { /* POST /raid-logs
   à partir de 10 kills, sinon « Moins de 10 kills connus du site : la liste seule, sans chiffres. »
 - Volets Tactique, Plan et Carte : un texte d'attente (« Pas encore de tactique pour ce boss », « Pas de plan pour ce
   boss », « Pas de carte pour ce raid »), remplacés aux tâches 8, 14 et 18.
-- Ouverture automatique : `ForeverRosterDB.journalAutoOpen` (défaut vrai) ; à l'entrée dans un des trois raids, hors
-  combat ; une fois par entrée.
+- Ouverture automatique : `ForeverRosterDB.journalAutoOpen` (défaut : coupée) ; à l'entrée dans un des trois raids, une ligne
+  dans le chat rappelle `/fr journal` ; si elle est vraie, la fenêtre s'ouvre, hors combat ; une fois par entrée.
 - Rien n'est créé avant la première ouverture de l'onglet ; aucun redessin pendant une rencontre (reporté à sa fin).
 - À 640 × 480 : la liste des boss devient un menu déroulant au-dessus de la page (maquette à faire valider avant).
 

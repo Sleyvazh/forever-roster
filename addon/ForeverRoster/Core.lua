@@ -150,6 +150,7 @@ local HELP = {
   N("/fr accueil | raids | sorties | synchro | patrons | options | enraid | compo : ouvrir directement une page"),
   N("/fr butin : fenêtre du maître du butin (jets SR, MS / OS, libre, conseil) ; /fr butin <lien> pour un objet déjà dans tes sacs"),
   N("/fr boss : fiche du boss ciblé (sinon la première du raid) ; /fr conso : appel aux consommables"),
+  N("/fr journal : le Journal de raid (tactique, plan et butin), au raid où tu es et à son prochain boss"),
   N("/fr test : raid d'essai (9 joueurs fictifs) pour tout essayer seul : butin, conseil, fiches de boss, consommables"),
   N("/dr [nom] : défier au death roll ta cible ou ce joueur (onglet Taverne) ; /dr essai : duel d'essai contre un mannequin"),
   N("Synchro rapide : ta touche (Échap > Options > Raccourcis > AddOns > Forever Roster) ou clic droit sur le bouton de la minicarte"),
@@ -215,6 +216,8 @@ local function run(msg)
   elseif cmd == "butin" or cmd == "loot" then -- nolocale
     if rest ~= "" and not ns.Raid.AddItem(rest) then ns.print(L["tape /fr butin puis Maj+clic sur l'objet pour mettre son lien."]) return end
     ns.Raid.ShowLoot()
+  elseif cmd == "journal" then
+    ns.JournalUI.Command()
   elseif cmd == "boss" then
     ns.Raid.ShowSheetCommand()
   elseif cmd == "conso" or cmd == "consommables" or cmd == "consumables" or cmd == "cons" then

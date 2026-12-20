@@ -758,10 +758,12 @@ ns.on("ENCOUNTER_END", function(id, name, _, _, success)
   end)
 end)
 
--- Entrée dans un des trois raids : le Journal choisit ce raid et le prochain boss (à chaque entrée), puis s'ouvre si la case
--- des Options le permet, hors combat, une seule fois par raid et par session de jeu : ni au retour du cimetière, ni au /reload
--- (une connexion repart de zéro). Bloquée par un combat, l'ouverture est retentée à sa fin (PLAYER_REGEN_ENABLED) tant qu'on
--- est dans le raid. Un raid choisi à la main ensuite reste choisi jusqu'à la prochaine entrée.
+-- Entrée dans un des trois raids : le Journal choisit ce raid et le prochain boss (à chaque entrée), puis, une seule fois par raid
+-- et par session de jeu (ni au retour du cimetière, ni au /reload ; une connexion repart de zéro) :
+--  - par défaut (journalAutoOpen absent ou false), une ligne dans le chat rappelle /fr journal, même en combat ;
+--  - si la case des Options est cochée (journalAutoOpen == true), la fenêtre s'ouvre, hors combat : bloquée par un combat,
+--    l'ouverture est retentée à sa fin (PLAYER_REGEN_ENABLED) tant qu'on est dans le raid.
+-- Un raid choisi à la main ensuite reste choisi jusqu'à la prochaine entrée.
 local function entering(isInitialLogin, isReloadingUi)
   if isInitialLogin == true then openedFor = {} end
   local raidKey = J.Here()
@@ -773,10 +775,25 @@ local function entering(isInitialLogin, isReloadingUi)
     if view and ns.UI.RefreshJournal then ns.UI.RefreshJournal() end
   end
   if openedFor[raidKey] then return end
-  if ForeverRosterDB.journalAutoOpen == false then openedFor[raidKey] = true return end
+  if ForeverRosterDB.journalAutoOpen ~= true then
+    openedFor[raidKey] = true
+    ns.print(L["Journal de raid : tactique, plan et butin de ce raid avec /fr journal."])
+    return
+  end
   if InCombatLockdown and InCombatLockdown() then return end
   openedFor[raidKey] = true
   JU.Open(sel.raid, sel.boss)
+end
+
+-- /fr journal : la fenêtre sur le Journal, au raid d'ici et à son prochain boss si on est dans un des trois raids,
+-- sinon comme il était resté (comme les autres sous-commandes, sans attendre la fin d'un combat)
+function JU.Command()
+  if J.Here() then
+    JU.Select()
+    JU.Open(sel.raid, sel.boss)
+  else
+    ns.UI.Show("journal")
+  end
 end
 ns.on("PLAYER_ENTERING_WORLD", function(isInitialLogin, isReloadingUi)
   ns.safe(LABEL, function()
@@ -814,8 +831,8 @@ ns.on("PLAYER_TARGET_CHANGED", function()
 end)
 
 function JU.FillOptions(rows)
-  local on = ForeverRosterDB.journalAutoOpen ~= false
+  local on = ForeverRosterDB.journalAutoOpen == true
   rows.Header(L["Journal"])
   rows.Add(L["Ouvrir le Journal en entrant dans un raid"] .. "\n" .. INK .. L["(les trois raids du Journal ; jamais en combat)"] .. "|r",
-    { ns.UI.switch(on, function() if on then ForeverRosterDB.journalAutoOpen = false else ForeverRosterDB.journalAutoOpen = nil end ns.UI.Refresh() end) })
+    { ns.UI.switch(on, function() if on then ForeverRosterDB.journalAutoOpen = nil else ForeverRosterDB.journalAutoOpen = true end ns.UI.Refresh() end) })
 end
