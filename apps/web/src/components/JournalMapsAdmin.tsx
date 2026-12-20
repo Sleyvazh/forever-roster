@@ -11,7 +11,7 @@ import { t, tn, tx } from "../i18n";
  * boss changé) ; « Retirer » demande confirmation puis part tout de suite. Classes CSS « jm- ».
  */
 
-interface Tile { file: number; x: number; y: number; w: number; h: number }
+interface Tile { file: number; x: number; y: number; w: number; h: number; rot?: 0 | 90 }
 interface Sheet { name: string; w: number; h: number; tiles: Tile[]; present: number }
 interface Place { boss: string; sheet: number; x: number; y: number; frame: Frame | null }
 interface MapRaid { key: string; name: string; sheets: Sheet[]; bosses: { key: string; name: string; place: Place | null }[] }
@@ -360,10 +360,18 @@ export function JournalMapsAdmin() {
   );
 }
 
-/** Une tuile à sa place sur la feuille (pourcentages du rectangle qu'elle occupe) ; image absente : fond neutre. */
+/**
+ * Une tuile à sa place sur la feuille, en pourcentages de la feuille (donc exacts à tout zoom). `x, y, w, h` : le rectangle
+ * qu'occupe l'image une fois tournée ; `rot: 90` : l'image (h de large, w de haut) est tournée d'un quart de tour dans le
+ * sens horaire autour de son coin haut-gauche, posé au coin haut-DROIT du rectangle (left = x + w). Image absente : un fond
+ * neutre qui occupe le rectangle (jamais la boîte tournée).
+ */
 function TileLayer({ tile, sheet, missing, onMissing }: { tile: Tile; sheet: Sheet; missing: boolean; onMissing: () => void }) {
-  const box = { left: `${(tile.x / sheet.w) * 100}%`, top: `${(tile.y / sheet.h) * 100}%`, width: `${(tile.w / sheet.w) * 100}%`, height: `${(tile.h / sheet.h) * 100}%` };
-  return missing
-    ? <span className="jm-tile missing" style={box} aria-hidden />
-    : <img className="jm-tile" style={box} src={`/api/journal/tiles/${tile.file}.png`} alt="" draggable={false} loading="lazy" onError={onMissing} />;
+  const px = (v: number) => `${(v / sheet.w) * 100}%`, py = (v: number) => `${(v / sheet.h) * 100}%`;
+  if (missing) return <span className="jm-tile missing" style={{ left: px(tile.x), top: py(tile.y), width: px(tile.w), height: py(tile.h) }} aria-hidden />;
+  const turned = tile.rot === 90;
+  const style = turned
+    ? { left: px(tile.x + tile.w), top: py(tile.y), width: px(tile.h), height: py(tile.w), transformOrigin: "0 0", transform: "rotate(90deg)" }
+    : { left: px(tile.x), top: py(tile.y), width: px(tile.w), height: py(tile.h) };
+  return <img className="jm-tile" style={style} src={`/api/journal/tiles/${tile.file}.png`} alt="" draggable={false} loading="lazy" onError={onMissing} />;
 }

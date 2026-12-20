@@ -32,8 +32,8 @@ const test = base.extend<{ page: Page }>({
 const DB = process.env.DATABASE_URL_E2E ?? "postgres://forever:forever@localhost:5432/forever_e2e";
 const ONY = "ony:onyxia";
 
-/** PNG uni (couleur RGB) de 8 × 8, fait à la main : en-tête, un bloc de données, fin. */
-function png(r: number, g: number, b: number): Buffer {
+/** PNG de w × h pixels dont chaque pixel vient de `color(x, y)` : fait à la main (en-tête, un bloc de données, fin). */
+function pngOf(w: number, h: number, color: (x: number, y: number) => [number, number, number]): Buffer {
   const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = (buf: Buffer) => { let c = 0xffffffff; for (const x of buf) c = crcTable[(c ^ x) & 255]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   const chunk = (type: string, data: Buffer) => {
@@ -42,25 +42,28 @@ function png(r: number, g: number, b: number): Buffer {
     const tail = Buffer.alloc(4); tail.writeUInt32BE(crc(body));
     return Buffer.concat([head, body, tail]);
   };
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(8, 0); ihdr.writeUInt32BE(8, 4); ihdr[8] = 8; ihdr[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: 8 }, () => [r, g, b]).flat())]);
-  const raw = Buffer.concat(Array.from({ length: 8 }, () => row));
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const rows: number[] = [];
+  for (let y = 0; y < h; y++) { rows.push(0); for (let x = 0; x < w; x++) rows.push(...color(x, y)); }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.from(rows))), chunk("IEND", Buffer.alloc(0))]);
 }
+/** PNG uni de 8 × 8. */
+const png = (r: number, g: number, b: number) => pngOf(8, 8, () => [r, g, b]);
 
 /** Feuille d'essai d'Onyxia : 512 × 256, deux tuiles côte à côte (fichiers 9001 et 9002). */
-const SHEET = { name: "Onyxia's Lair", w: 512, h: 256, tiles: [{ file: 9001, x: 0, y: 0, w: 256, h: 256 }, { file: 9002, x: 256, y: 0, w: 256, h: 256 }] };
+const SHEET = { name: "Onyxia's Lair", w: 512, h: 256, tiles: [{ file: 9001, x: 0, y: 0, w: 256, h: 256, rot: 0 }, { file: 9002, x: 256, y: 0, w: 256, h: 256, rot: 0 }] };
 
 /** Ajoute la feuille d'essai à la réponse réelle ; `tiles` : combien de tuiles sont sur le « serveur » (0, 1 ou 2). */
-async function withSheet(page: Page, tiles: 1 | 2) {
+async function withSheet(page: Page, tiles: 1 | 2, sheet: object = SHEET, quad = false) {
   await page.route("**/api/journal/maps", async route => {
     const res = await route.fetch();
     const json = await res.json() as { raids: { key: string; sheets: unknown[] }[] };
-    json.raids.find(r => r.key === "ony")!.sheets = [{ ...SHEET, present: tiles }];
+    json.raids.find(r => r.key === "ony")!.sheets = [{ ...sheet, present: tiles }];
     await route.fulfill({ response: res, json });
   });
   await page.route("**/api/journal/tiles/*.png", route => {
     const file = route.request().url().match(/(\d+)\.png/)![1];
+    if (quad) return route.fulfill({ contentType: "image/png", body: QUAD });
     if (file === "9001") return route.fulfill({ contentType: "image/png", body: png(120, 70, 30) });
     if (file === "9002" && tiles === 2) return route.fulfill({ contentType: "image/png", body: png(60, 40, 90) });
     return route.fulfill({ status: 404, body: "" });
@@ -261,7 +264,7 @@ test("raid sans feuille : message pour le serveur, aucun boss à poser ; un joue
 async function fakeServer(page: Page) {
   const places = new Map<string, Place & { boss: string }>();
   const puts: { boss: string; body: Place | null }[] = [];
-  const sheet = (name: string, tiles: number[]) => ({ name, w: 512, h: 256, present: tiles.length, tiles: tiles.map((file, i) => ({ file, x: i * 256, y: 0, w: 256, h: 256 })) });
+  const sheet = (name: string, tiles: number[]) => ({ name, w: 512, h: 256, present: tiles.length, tiles: tiles.map((file, i) => ({ file, x: i * 256, y: 0, w: 256, h: 256, rot: 0 })) });
   const gate: { wait: Promise<void> | null } = { wait: null };
   await page.route("**/api/journal/maps", async route => {
     const res = await route.fetch();
@@ -465,5 +468,57 @@ test("zoomé, en mode « Tracer le cadre » avec un boss posé, « Déplacer la 
   await page.getByRole("button", { name: "Réinitialiser le zoom" }).click();
   await page.mouse.wheel(0, -600);
   await expect(page.getByRole("button", { name: "Déplacer la vue" })).toHaveAttribute("aria-pressed", "false");
+  await db.end();
+});
+
+/** Image d'essai de 64 × 32 : quatre quadrants de couleurs différentes (haut-gauche rouge, haut-droit vert, bas-gauche bleu, bas-droit jaune). */
+const RED = [255, 0, 0], GREEN = [0, 200, 0], BLUE = [0, 0, 255], YELLOW = [255, 255, 0];
+const QUAD = pngOf(64, 32, (x, y) => (y < 16 ? (x < 32 ? RED : GREEN) : x < 32 ? BLUE : YELLOW) as [number, number, number]);
+
+test("tuiles tournées : une tuile rot 90 est dessinée tournée d'un quart de tour dans son rectangle (couleurs relevées sur la capture)", async ({ page, context }) => {
+  const db = await admin(context);
+  // Feuille de 96 × 64 : à gauche la tuile tournée (image 64 × 32 → rectangle 32 de large sur 64 de haut), à droite la même image sans rotation (64 × 32)
+  const sheet = { name: "Essai", w: 96, h: 64, tiles: [{ file: 9101, x: 0, y: 0, w: 32, h: 64, rot: 90 }, { file: 9102, x: 32, y: 0, w: 64, h: 32, rot: 0 }] };
+  await withSheet(page, 2, sheet, true);
+  await page.setViewportSize({ width: 1360, height: 1100 });
+  await page.goto("/admin/signalements");
+  await page.getByRole("button", { name: "Onyxia's Lair" }).click();
+  const inner = page.locator(".jm-inner");
+  await expect(inner).toBeVisible();
+  await expect(page.locator(".jm-tile")).toHaveCount(2);
+  await expect.poll(() => page.locator(".jm-tile").evaluateAll(els => els.every(e => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  const shot = await inner.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/s2-cartes-tourne.png` : undefined });
+  const box = (await inner.boundingBox())!;
+  // Relire des pixels de la capture : dans une page vierge (sans CSP) via un canvas
+  const reader = await context.newPage();
+  await reader.goto("about:blank");
+  const sample = async (points: [number, number][]) => reader.evaluate(async ({ b64, pts }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    // la capture est en pixels de l'appareil : les points sont donnés en fraction de l'image
+    return pts.map(([fx, fy]) => Array.from(g.getImageData(Math.round(fx * (img.width - 1)), Math.round(fy * (img.height - 1)), 1, 1).data.slice(0, 3)));
+  }, { b64: shot.toString("base64"), pts: points });
+  // Point de la feuille (pixels, 96 × 64) → fraction de la capture
+  const at = (x: number, y: number): [number, number] => [x / 96, y / 64];
+  const near = (c: number[], want: number[]) => expect(c.every((v, i) => Math.abs(v - want[i]!) <= 12), `couleur ${c} attendue ${want}`).toBe(true);
+  const [ul, ur, lr, ll, cUl, cUr, cLl, cLr, edgeIn, belowControl] = await sample([
+    at(8, 16), at(24, 16), at(24, 48), at(8, 48),            // tuile tournée : centres des quatre quadrants du rectangle 32 × 64
+    at(48, 8), at(80, 8), at(48, 24), at(80, 24),            // contrôle rot 0 : centres des quatre quadrants du rectangle 64 × 32
+    at(31, 62),                                              // dernier pixel du rectangle tourné, tout en bas : encore de l'image
+    at(60, 48),                                              // sous le contrôle (32 de haut) : fond de la carte, pas d'image
+  ]);
+  // Règle des coins : haut-gauche ← bas-gauche de l'image (bleu), haut-droit ← haut-gauche (rouge), bas-droit ← haut-droit (vert), bas-gauche ← bas-droit (jaune)
+  near(ul, BLUE); near(ur, RED); near(lr, GREEN); near(ll, YELLOW);
+  near(cUl, RED); near(cUr, GREEN); near(cLl, BLUE); near(cLr, YELLOW);
+  expect(edgeIn.some(v => v > 100), "le rectangle tourné couvre bien toute la hauteur de la feuille").toBe(true);
+  near(belowControl, [5, 7, 13]);
+  // Position et taille à l'écran : le rectangle tourné occupe le tiers gauche (32 sur 96) de toute la hauteur
+  expect(box.width / box.height).toBeCloseTo(96 / 64, 1);
+  await reader.close();
   await db.end();
 });
