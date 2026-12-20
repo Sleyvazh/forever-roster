@@ -7520,19 +7520,20 @@ local function journalReview()
   roster[1][2] = 0
   clock = clock + 100
   local old = clock - 900 -- retouche envoyée il y a 15 min (par quelqu'un d'autre), renvoyée maintenant par Lysia
+  check(P.AskEdits(), "F8 : ma demande de rattrapage (PQ) est partie : la réponse de Lysia arrive pendant elle") -- 1.12.x : on reconnaît le relais à la demande, pas à l'âge
   local docOld = ns.RaidDocs.copy(P.Doc(1))
   docOld.positions[1].names = { "Gorrak", "Vex" }
   for _, msg in ipairs(P.Pack(R8, old, { [1] = docOld })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
   local rt = P.Retouch(1)
-  check(rt and rt.at == old and rt.by == nil, "F8 : retouche de plus d'une minute reçue de Lysia : pas d'expéditeur gardé (obtenu " .. tostring(rt and rt.by) .. ")")
+  check(rt and rt.at == old and rt.by == nil, "F8 : réponse de rattrapage reçue de Lysia : pas d'expéditeur gardé (obtenu " .. tostring(rt and rt.by) .. ")")
   eq(plan() and JU.Model().subtitle, "plan retouché à " .. date("%H:%M", old), "F8 : sous le titre, l'heure seule")
-  -- Une retouche fraîche (moins d'une minute) garde son expéditeur
+  -- Une retouche reçue hors de toute demande (même ancienne : file d'un combat de boss) garde son expéditeur
   clock = clock + 100
   local docNew = ns.RaidDocs.copy(P.Doc(1))
   docNew.positions[1].names = { "Gorrak" }
   for _, msg in ipairs(P.Pack(R8, clock - 30, { [1] = docNew })) do fire("CHAT_MSG_ADDON", "FRoster", msg, "RAID", "Lysia-Forever EU") end
   rt = P.Retouch(1)
-  check(rt and rt.at == clock - 30 and rt.by == "Lysia", "F8 : retouche de moins d'une minute : « plan envoyé par Lysia »")
+  check(rt and rt.at == clock - 30 and rt.by == "Lysia", "F8 : retouche reçue hors d'une demande : « plan envoyé par Lysia »")
   ForeverRosterDB.planEdits = nil
   P.ResetSession()
   site()
@@ -7558,6 +7559,106 @@ local function journalReview()
   issecretvalue = keepSecret
 
   ------------------------------------------------------------------------------------------------------------------
+  -- F10. Chef en train de retoucher un plan (mode « Déplacer un joueur » ou changements pas envoyés) : un kill ou une cible ne
+  -- changent pas la page sous lui ; le compteur du pied ne compte que le plan montré ; Annuler et Envoyer n'agissent que sur lui
+  ------------------------------------------------------------------------------------------------------------------
+  -- Le jeu refuse les envois (verrou) : rien ne part, le débit du jeu (compté en temps réel) n'est pas entamé pour les tests suivants
+  local LOCK10 = (Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddOnMessageLockdown) or 11
+  C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function() return LOCK10 end }
+  local function siteBD()
+    local lines = {}
+    for n2, key in ipairs({ "bd:chillhowl", "bd:elder tangleclaw" }) do
+      lines[#lines + 1] = "P;" .. RID .. ";" .. (n2 + 1) .. ";" .. key .. ";" .. (clock - 3600)
+      lines[#lines + 1] = "Q;" .. RID .. ";" .. (n2 + 1) .. ";1;t;500;120;Tank;Gorrak"
+      lines[#lines + 1] = "Q;" .. RID .. ";" .. (n2 + 1) .. ";2;m;250;400;Mêlée;Vex"
+    end
+    site(lines)
+  end
+  local function freshBD(rank)
+    ForeverRosterDB.planEdits = nil
+    P.ResetSession()
+    ns.charDB().journalRun = nil
+    ForeverRosterDB.journalAutoOpen = false
+    UnitAffectingCombat = function() return false end
+    target, dead = nil, false
+    roster[1][2] = rank
+    siteBD()
+    outside() fire("PLAYER_ENTERING_WORLD")
+    inBD() fire("PLAYER_ENTERING_WORLD")
+    JU.Open("bd", "bd:chillhowl", "plan")
+  end
+  local nA, nB = 2, 3 -- plans de Chillhowl et d'Elder Tangleclaw
+  local function kill(name) fire("ENCOUNTER_START", 0, name, 14, 20) fire("ENCOUNTER_END", 0, name, 14, 20, 1) end
+  -- Un changement pas envoyé sur le plan montré : la page reste après le kill
+  freshBD(2)
+  eq(page(), "bd:chillhowl", "F10 : page de départ : Chillhowl")
+  check(P.Move(nA, "Vex", 1), "F10 : Vex déplacé sur le plan de Chillhowl")
+  kill("Chillhowl")
+  eq(page(), "bd:chillhowl", "F10 : un changement pas envoyé : le kill ne change pas la page")
+  eq(P.Pending(nA), 1, "F10 : le changement est toujours là")
+  -- Mode « Déplacer un joueur » seul
+  freshBD(2)
+  click(JP.Button("move"))
+  check(JU.Model().plan.moving, "F10 : mode Déplacer actif")
+  kill("Chillhowl")
+  eq(page(), "bd:chillhowl", "F10 : mode Déplacer actif : le kill ne change pas la page")
+  check(JU.Model().plan.moving, "F10 : le mode Déplacer n'a pas été coupé")
+  -- Un simple membre : la page suit
+  freshBD(0)
+  kill("Chillhowl")
+  eq(page(), "bd:elder tangleclaw", "F10 : simple membre : la page suit le kill")
+  -- Chef sans retouche ni mode : la page suit
+  freshBD(2)
+  kill("Chillhowl")
+  eq(page(), "bd:elder tangleclaw", "F10 : chef sans retouche : la page suit le kill")
+  -- Cible hors combat
+  freshBD(2)
+  check(P.Move(nA, "Vex", 1), "F10 : changement pas envoyé")
+  aim("Elder Tangleclaw")
+  eq(page(), "bd:chillhowl", "F10 : un changement pas envoyé : cibler un autre boss ne change pas la page")
+  freshBD(2)
+  click(JP.Button("move"))
+  aim("Elder Tangleclaw")
+  eq(page(), "bd:chillhowl", "F10 : mode Déplacer actif : cibler un autre boss ne change pas la page")
+  freshBD(0)
+  aim("Elder Tangleclaw")
+  eq(page(), "bd:elder tangleclaw", "F10 : simple membre : la page suit la cible")
+  freshBD(2)
+  aim("Elder Tangleclaw")
+  eq(page(), "bd:elder tangleclaw", "F10 : chef sans retouche : la page suit la cible")
+  -- Le début d'une rencontre choisit toujours son boss
+  freshBD(2)
+  check(P.Move(nA, "Vex", 1), "F10 : changement pas envoyé")
+  fire("ENCOUNTER_START", 0, "Elder Tangleclaw", 14, 20)
+  eq(page(), "bd:elder tangleclaw", "F10 : le début d'une rencontre choisit son boss malgré la retouche")
+  fire("ENCOUNTER_END", 0, "Elder Tangleclaw", 14, 20, 0)
+  -- Compteur et boutons : le plan montré seulement
+  freshBD(2)
+  check(P.Move(nA, "Vex", 1), "F10 : Vex déplacé sur Chillhowl")
+  JU.Open("bd", "bd:elder tangleclaw", "plan")
+  eq(JU.Model().plan.pending, 0, "F10 : sur Elder Tangleclaw : 0 changement (celui de Chillhowl n'est pas compté)")
+  eq(JP.Counter():GetText(), "Aucun changement", "F10 : compteur d'Elder Tangleclaw : « Aucun changement »")
+  check(not JP.Button("send").frEnabled and not JP.Button("cancel").frEnabled, "F10 : Envoyer et Annuler grisés sur un plan sans changement")
+  check(P.Move(nB, "Vex", 1), "F10 : Vex déplacé aussi sur Elder Tangleclaw")
+  JU.Open("bd", "bd:elder tangleclaw", "plan")
+  eq(JP.Counter():GetText(), "1 changement", "F10 : compteur d'Elder Tangleclaw : 1 changement (pas 2)")
+  click(JP.Button("cancel"))
+  eq(P.Pending(nB), 0, "F10 : Annuler sur Elder Tangleclaw défait ses changements")
+  eq(P.Pending(nA), 1, "F10 : ... mais pas ceux de Chillhowl")
+  check(P.Move(nB, "Vex", 1), "F10 : Vex de nouveau déplacé sur Elder Tangleclaw")
+  JU.Open("bd", "bd:elder tangleclaw", "plan")
+  click(JP.Button("send"))
+  eq(P.Pending(nB), 0, "F10 : Envoyer sur Elder Tangleclaw : plan envoyé")
+  eq(P.Pending(nA), 1, "F10 : ... le changement de Chillhowl reste en attente, pas envoyé")
+  JU.Open("bd", "bd:chillhowl", "plan")
+  eq(JP.Counter():GetText(), "1 changement", "F10 : de retour sur Chillhowl : son changement est là")
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  ns.charDB().journalRun = nil
+  outside() fire("PLAYER_ENTERING_WORLD")
+  site()
+
+  ------------------------------------------------------------------------------------------------------------------
   -- Fin
   ------------------------------------------------------------------------------------------------------------------
   SIM_LAYOUT = nil
@@ -7565,6 +7666,7 @@ local function journalReview()
     "UnitIsGroupLeader", "UnitIsGroupAssistant", "SendChatMessage", "GetInstanceInfo", "UnitName", "UnitExists", "UnitIsDead", "UnitAffectingCombat" }) do _G[k] = keep[k] end
   RA.Current, RA.test = keep.Current, keep.test
   ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast, ForeverRosterDB.planEdits = keep.journal, keep.lang, keep.last, nil
+  for i = #RA.queue, 1, -1 do RA.queue[i] = nil end -- les envois de F10 attendent le débit du jeu (horloge réelle) : on ne les laisse pas aux tests suivants
   ForeverRosterDB.journalAutoOpen, ForeverRosterDB.tab = keep.auto, keep.tab
   ns.charDB().journalRun = keep.run
   P.ResetSession()
@@ -9648,6 +9750,71 @@ local function plansSim()
   for i = 1, 10 do assert(P.Move(n, "B" .. i, 4), "B" .. i .. " tient dans la position") end
   assert(not P.Move(n, "B11", 4), "10 joueurs au plus par position")
   P.Discard()
+
+  -- 11. Position pleine ou marqueur inconnu : aucune copie de travail ne reste (sinon Annuler et Envoyer grisés et les retouches
+  -- reçues ensuite cachées)
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  roster[1][2] = 2
+  site(clock - 3600, "A1,A2,A3,A4,A5,A6,A7,A8,A9,A10")
+  assert(names(n, 3) == "A1,A2,A3,A4,A5,A6,A7,A8,A9,A10", "position 3 pleine")
+  assert(P.Move(n, "Vex", 3) == false, "position pleine : refusé")
+  assert(P.Working(n) == nil and P.Pending() == 0, "position pleine : pas de copie de travail oubliée (obtenu " .. tostring(P.Working(n)) .. ")")
+  assert(P.Move(n, "Vex", 9) == false, "marqueur inconnu : refusé")
+  assert(P.Working(n) == nil, "marqueur inconnu : pas de copie de travail oubliée")
+  assert(P.Remove(n, "Inconnu") == false and P.Working(n) == nil, "retrait d'un absent : pas de copie de travail oubliée")
+  clock = clock + 100
+  local late = ns.RaidDocs.copy(P.Doc(n))
+  late.positions[1].names = { "Gorrak", "Zed" }
+  for _, m in ipairs(P.Pack(R8, clock, { [n] = late })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  assert(names(n, 1) == "Gorrak,Zed", "retouche reçue après un clic sur une position pleine : visible (obtenu " .. tostring(names(n, 1)) .. ")")
+  assert(P.Move(n, "Vex", 9) == false and P.Working(n) == nil, "marqueur inconnu puis retouche : toujours rien de caché")
+  late.positions[1].names = { "Gorrak", "Zed", "Yara" }
+  clock = clock + 100
+  for _, m in ipairs(P.Pack(R8, clock, { [n] = late })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", "Lysia") end
+  assert(names(n, 1) == "Gorrak,Zed,Yara", "deuxième retouche reçue : visible aussi")
+
+  -- 12. Expéditeur d'une retouche : gardé quel que soit son âge, sauf une réponse de rattrapage (reçue pendant qu'une demande est en cours)
+  local function receiveFrom(who, version, names1)
+    local d = ns.RaidDocs.copy(P.Doc(n))
+    d.positions[1].names = names1
+    for _, m in ipairs(P.Pack(R8, version, { [n] = d })) do fire("CHAT_MSG_ADDON", "FRoster", m, "RAID", who) end
+  end
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  site(clock - 3600)
+  -- (a) envoyée par un assistant pendant un combat de boss, partie à la fin, reçue 5 minutes plus tard : l'expéditeur reste
+  local sentAt = clock
+  advance(300)
+  receiveFrom("Lysia-Forever EU", sentAt, { "Gorrak", "Tard" })
+  assert(P.Retouch(n) and P.Retouch(n).at == sentAt and P.Retouch(n).by == "Lysia",
+    "retouche envoyée pendant un combat, reçue 5 minutes après : « plan envoyé par Lysia » (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
+  -- (b) réponse de rattrapage à MA demande : le relayeur n'est pas crédité
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  assert(P.AskEdits(), "ma demande de rattrapage")
+  advance(2)
+  receiveFrom("Lysia-Forever EU", clock - 900, { "Gorrak", "Ancien" })
+  assert(P.Retouch(n) and P.Retouch(n).by == nil, "réponse à ma demande : pas d'expéditeur (obtenu " .. tostring(P.Retouch(n) and P.Retouch(n).by) .. ")")
+  -- (c) réponse à la demande d'un AUTRE (entendue au raid) : pas crédité non plus
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  fire("CHAT_MSG_ADDON", "FRoster", "PQ;" .. R8 .. ";0", "RAID", "Newbie")
+  advance(2)
+  receiveFrom("Lysia-Forever EU", clock - 900, { "Gorrak", "Ancien" })
+  assert(P.Retouch(n) and P.Retouch(n).by == nil, "réponse à la demande d'un autre : pas d'expéditeur")
+  -- (d) la demande est passée : une retouche, même ancienne (file de combat), garde son expéditeur
+  advance(120)
+  receiveFrom("Lysia-Forever EU", clock - 300, { "Gorrak", "Plustard" })
+  assert(P.Retouch(n) and P.Retouch(n).by == "Lysia", "hors d'une demande : l'expéditeur est gardé")
+  -- (e) mon propre envoi garde mon nom, même pendant une demande
+  ForeverRosterDB.planEdits = nil
+  P.ResetSession()
+  advance(100)
+  assert(P.AskEdits() and P.Move(n, "Vex", 3) and P.Send(), "mon envoi pendant ma demande")
+  assert(P.Retouch(n) and P.Retouch(n).by == "Tournicoti", "mon propre envoi garde mon nom")
 
   -- Remise en place
   for name, v in pairs(keep) do

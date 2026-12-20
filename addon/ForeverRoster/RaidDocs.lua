@@ -16,7 +16,7 @@ ns.RaidDocs = RD
 local KEEP = 12 * 3600       -- retouches gardées jusqu'à 12 h après l'heure du raid (comme la compo)
 local MAX_PARTS = 40         -- morceaux d'une retouche
 local ASK_GAP = 60           -- une demande de retouches au plus par minute
-local FRESH = 60             -- une retouche reçue garde son expéditeur si elle a moins d'une minute
+local RELAY = 20             -- une demande de rattrapage (la mienne ou une entendue) : les retouches reçues pendant ces secondes sont des réponses
 
 local function RA() return ns.Raid end
 local function first(n) return ns.Group.First(n) end
@@ -95,7 +95,7 @@ function RD.New(spec)
 
   local session
   function D.ResetSession()
-    session = { targetK = nil, encounterK = nil, leaderK = nil, work = nil, askedAt = nil, heard = 0, inEncounter = false }
+    session = { targetK = nil, encounterK = nil, leaderK = nil, work = nil, askedAt = nil, heard = 0, relayUntil = 0, inEncounter = false }
   end
   D.ResetSession()
   function D.Session() return session end
@@ -159,7 +159,15 @@ function RD.New(spec)
   end
   function D.Working(n) local w = session.work return w and w.docs[n] or nil end
   function D.WorkDocs() local w = session.work return w and w.docs or {} end
-  function D.Discard() session.work = nil changed() end
+  -- Abandonne les changements pas envoyés : ceux du document only s'il est donné (nombre), sinon tous
+  function D.Discard(only)
+    local w = session.work
+    if w and type(only) == "number" then
+      w.docs[only], w.original[only] = nil, nil
+      if not next(w.docs) then session.work = nil end
+    else session.work = nil end
+    changed()
+  end
 
   -- Messages d'une retouche (tests compris) ; nil si elle ne tient pas en MAX_PARTS morceaux
   function D.Pack(r8, version, docs)
@@ -185,18 +193,28 @@ function RD.New(spec)
   end
   -- Envoie la retouche en cours au raid : seulement les documents vraiment changés (differs(original, doc)) ; elle
   -- s'applique aussitôt chez moi
-  function D.Send(differs)
+  -- only (nombre) : seulement ce document ; les autres restent en attente
+  function D.Send(differs, only)
     local w = session.work
     local id, _, at = D.Docs()
     if not (w and id and w.raid == id) or not D.CanEdit() then return false end
+    if type(only) ~= "number" then only = nil end
     local send = {}
-    for n, p in pairs(w.docs) do if differs(w.original[n], p) then send[n] = p end end
-    if not next(send) then session.work = nil changed() return false end
+    for n, p in pairs(w.docs) do if (only == nil or n == only) and differs(w.original[n], p) then send[n] = p end end
+    -- Ce qui part (ou rien à envoyer) quitte la copie de travail ; avec only, les autres documents y restent
+    local function done()
+      if only == nil then session.work = nil
+      else
+        w.docs[only], w.original[only] = nil, nil
+        if not next(w.docs) then session.work = nil end
+      end
+    end
+    if not next(send) then done() changed() return false end
     local version = now()
     local msgs = D.Pack(id:sub(1, 8), version, send)
     if not msgs then ns.print(spec.tooLong()) return false end
     remember(id, at, send, version, me())
-    session.work = nil
+    done()
     session.heard = time()
     for _, m in ipairs(msgs) do RA().Send(m, "RAID") end
     changed()
@@ -232,9 +250,12 @@ function RD.New(spec)
       local cur = byKey[spec.keyOf(p)]
       if version > ((cur and docs[cur] and docs[cur].version) or 0) then newer[n] = p end
     end
-    -- L'expéditeur n'est gardé que pour une retouche toute fraîche (moins d'une minute) : une réponse de rattrapage (<ask>)
-    -- renvoie des retouches plus anciennes, faites par d'autres ; on garde alors l'heure seule
-    local by = (now() - version < FRESH) and sender or nil
+    -- Une réponse de rattrapage (<ask>) renvoie des retouches faites par d'autres : celui qui les relaie n'en est pas l'auteur. Le
+    -- message ne dit pas qu'il est un relais (le format est celui de la 1.11.0, qui ne le lirait plus avec un champ de plus) : on le
+    -- sait parce qu'il arrive pendant une demande de rattrapage, la mienne ou celle d'un autre entendue au raid. Hors de ces
+    -- secondes l'expéditeur est gardé, quel que soit l'âge de la version (une retouche envoyée pendant un combat de boss part
+    -- à la fin du combat).
+    local by = (time() >= session.relayUntil) and sender or nil
     if next(newer) then remember(id, at, newer, version, by) changed() end
   end
   local function onEdit(sender, f, _, msg)
@@ -270,6 +291,7 @@ function RD.New(spec)
     if same(sender, me()) then return end
     local id = D.Docs()
     if not id or f[2] ~= id:sub(1, 8) then return end
+    session.relayUntil = time() + RELAY -- les retouches qui vont arriver sont des réponses de rattrapage
     local mine, theirs = newest(id), tonumber(f[3]) or 0
     if mine <= theirs or not D.CanEdit() then return end
     local asked = time()
@@ -301,6 +323,7 @@ function RD.New(spec)
     if not id or not (IsInRaid and IsInRaid()) then return false end
     if session.askedAt and time() - session.askedAt < ASK_GAP then return false end
     session.askedAt = time()
+    session.relayUntil = time() + RELAY
     RA().Send(codes.ask .. ";" .. id:sub(1, 8) .. ";" .. newest(id), "RAID")
     return true
   end

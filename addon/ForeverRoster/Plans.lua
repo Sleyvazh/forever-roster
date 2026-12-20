@@ -118,7 +118,7 @@ local D = RD.New({
   tooLong = function() return L["retouche trop longue : envoie-la en deux fois (moins de plans à la fois)."] end,
 })
 P.OnChange, P.ResetSession, P.CanEdit, P.InEncounter = D.OnChange, D.ResetSession, D.CanEdit, D.InEncounter
-P.Discard, P.Working, P.AskEdits, P.Pack = D.Discard, D.Working, D.AskEdits, D.Pack
+P.Working, P.AskEdits, P.Pack = D.Working, D.AskEdits, D.Pack
 
 -- Plans du raid en cours, retouches comprises : raidId, { [n] = plan }, heure du raid, { [clé] = n }
 P.Docs = D.Docs
@@ -207,12 +207,18 @@ end
 function P.Move(n, name, marker)
   name = short(name)
   if name == "" then return false end
+  if not D.CanEdit() then return false end
+  -- Tout est vérifié sur le plan montré (copie de travail ou reçu) AVANT de créer la copie de travail : un refus n'en laisse pas
+  -- une vide, qui grisait Annuler et Envoyer et cachait les retouches reçues ensuite
+  local shown = D.Working(n) or P.Doc(n)
+  local at = shown and positionOf(shown, tonumber(marker))
+  if not at then return false end
+  local already = false
+  for _, x in ipairs(at.names) do if same(x, name) then already = true end end
+  if not already and #at.names >= MAX_NAMES then return false end
   local plan = edit(n)
   local to = plan and positionOf(plan, tonumber(marker))
   if not to then return false end
-  local already = false
-  for _, x in ipairs(to.names) do if same(x, name) then already = true end end
-  if not already and #to.names >= MAX_NAMES then return false end
   for _, pos in ipairs(plan.positions) do if pos ~= to then dropFrom(pos, name) end end
   if not already then to.names[#to.names + 1] = name end
   prune(n)
@@ -229,16 +235,21 @@ function P.Remove(n, name)
   if removed then D.Changed() end
   return removed
 end
--- Nombre de joueurs dont la position a changé, dans les plans retouchés pas encore envoyés
-function P.Pending()
+-- Abandonne les changements pas envoyés (avec n, ceux du plan n seulement)
+function P.Discard(n) return D.Discard(n) end
+-- Nombre de joueurs dont la position a changé, dans les plans retouchés pas encore envoyés ; avec n, dans le plan n seulement
+function P.Pending(n)
   local w = D.Session().work
   if not w then return 0 end
   local count = 0
-  for n, p in pairs(w.docs) do count = count + differences(w.original[n], p) end
+  for k, p in pairs(w.docs) do
+    if n == nil or k == n then count = count + differences(w.original[k], p) end
+  end
   return count
 end
--- Envoie au raid les plans vraiment changés ; ils s'appliquent aussitôt chez moi (mis en file pendant un combat de boss)
-function P.Send() return D.Send(function(a, b) return differences(a, b) > 0 end) end
+-- Envoie au raid les plans vraiment changés (avec n, le plan n seulement) ; ils s'appliquent aussitôt chez moi (mis en file pendant
+-- un combat de boss)
+function P.Send(n) return D.Send(function(a, b) return differences(a, b) > 0 end, n) end
 
 --------------------------------------------------------------------------------------------------------------------
 -- Annonce au chat et chuchotements (pour ceux qui n'ont pas l'addon)

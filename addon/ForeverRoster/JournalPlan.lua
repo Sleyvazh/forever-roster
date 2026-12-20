@@ -93,7 +93,7 @@ JU.Models.plan = function(m, _, boss)
     if not found then selected = nil end
   end
   pm.moving, pm.selected, pm.notice = moving, selected, notice
-  pm.pending = P.Pending()
+  pm.pending = P.Pending(n) -- ce plan seulement : le compteur et les boutons du pied vont ensemble
   pm.inEncounter = P.InEncounter() and true or false
   pm.changesText = changesText(pm.pending)
   pm.canMove = pm.canEdit and #pm.positions > 0
@@ -367,8 +367,8 @@ local function drawFooter(v, u, pm)
   local announce = footButton(v, u, "announce", L["Annoncer"], FOOT[3][2], pm.canAnnounce, false, function() P.Announce(pm.n) changed() end)
   u.counter:SetText(pm.changesText) color(u.counter, pm.pending > 0 and { 0.31, 0.83, 0.37 } or INKC)
   u.counter:SetWidth(FOOT[4][2]) u.counter:Show()
-  local cancel = footButton(v, u, "cancel", L["Annuler"], FOOT[5][2], pm.canSend, false, function() selected, notice = nil, nil P.Discard() changed() end)
-  local send = footButton(v, u, "send", L["Envoyer au raid"], FOOT[6][2], pm.canSend, true, function() P.Send() changed() end)
+  local cancel = footButton(v, u, "cancel", L["Annuler"], FOOT[5][2], pm.canSend, false, function() selected, notice = nil, nil P.Discard(pm.n) changed() end)
+  local send = footButton(v, u, "send", L["Envoyer au raid"], FOOT[6][2], pm.canSend, true, function() P.Send(pm.n) changed() end)
   local by = { role = u.role, move = move, announce = announce, counter = u.counter, cancel = cancel, send = send }
   for key, r in pairs(lay.items) do
     by[key]:ClearAllPoints() by[key]:SetPoint("TOPLEFT", v.foot, "TOPLEFT", r.x, -r.y)
@@ -534,6 +534,8 @@ end)
 P.OnChange(function() if visible and JU.IsBuilt() and ns.UI.RefreshJournal then ns.UI.RefreshJournal() end end)
 
 -- Pour les tests : ce que le dernier dessin a posé
+-- Le mode « Déplacer un joueur » est actif (JournalUI : la page ne change pas sous le chef qui retouche)
+function JP.Moving(bossKey) return moving and forBoss == bossKey end
 function JP.Banner() return ui and ui.banner or nil end
 function JP.Row(marker) for _, r in ipairs(ui and ui.rows or {}) do if r:IsShown() and r.marker == marker then return r end end end
 function JP.Marker(marker) for _, mk in ipairs(ui and ui.markers or {}) do if mk:IsShown() and mk.marker == marker then return mk end end end

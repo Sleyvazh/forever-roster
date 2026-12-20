@@ -28,6 +28,15 @@ local drawing = false -- dessin en cours (le crochet OnSizeChanged du défilant 
 -- Boss choisi à la main (clic dans la liste, sur la carte, autre raid) depuis la dernière sélection automatique : un kill ou la
 -- cible ne changent alors plus la page, jusqu'au prochain début de rencontre ou kill
 local manual = false
+-- Le chef retouche le plan montré (mode « Déplacer un joueur » ou changements pas envoyés) : la page ne change pas sous lui, comme
+-- après un choix à la main
+local function editing()
+  local JP, P = ns.JournalPlan, ns.Plans
+  if JP and JP.Moving and sel.tab == "plan" and JP.Moving(sel.boss) then return true end
+  if not (P and P.For and P.Pending and sel.boss) then return false end
+  local n = P.For(sel.boss)
+  return n ~= nil and P.Pending(n) > 0
+end
 -- Rencontre en cours : notre drapeau, ou celui des plans (Plans.lua reçoit ENCOUNTER_START avant nous et prévient le volet Plan)
 local function encounter() return inEnc or (ns.Plans ~= nil and ns.Plans.InEncounter ~= nil and ns.Plans.InEncounter() == true) end
 local drawn = { sections = {}, pills = {}, chances = {} } -- ce que le dernier dessin a posé (pour les tests)
@@ -640,7 +649,7 @@ ns.on("ENCOUNTER_END", function(id, name, _, _, success)
     local raidKey = not ns.secret(success) and (success == 1 or success == true) and J.Here() or nil
     local killed = raidKey and J.Match(raidKey, id, name) or nil
     if killed then
-      if not manual then follow(raidKey, nextAfter(raidKey, killed) or killed) end
+      if not manual and not editing() then follow(raidKey, nextAfter(raidKey, killed) or killed) end
       manual = false
     end
     if dirty then
@@ -690,7 +699,7 @@ ns.on("PLAYER_REGEN_ENABLED", function() ns.safe(LABEL, entering) end)
 -- début de rencontre ou kill). Valeurs illisibles : rien.
 ns.on("PLAYER_TARGET_CHANGED", function()
   ns.safe(LABEL, function()
-    if manual or encounter() then return end
+    if manual or encounter() or editing() then return end
     if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
     if UnitIsDead then
       local ok, isDead = pcall(UnitIsDead, "target")
