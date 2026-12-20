@@ -68,14 +68,17 @@ function JM.RingColor(frame, c) K.solid(frame.ring, c) end
 --------------------------------------------------------------------------------------------------------------------
 -- Tuiles
 --------------------------------------------------------------------------------------------------------------------
-local states = setmetatable({}, { __mode = "k" }) -- par cadre : ses textures (réutilisées), sa taille au dernier dessin
+-- par cadre : ses textures (réutilisées), sa taille au dernier dessin. st.tiles[i] n'existe que pour une tuile qui a touché une
+-- fenêtre : la table a des trous, on la parcourt toujours avec pairs (jamais ipairs ni #, qui s'arrêtent au premier trou)
+local states = setmetatable({}, { __mode = "k" })
 local function stateOf(frame)
   local st = states[frame]
   if not st then st = { tiles = {} } states[frame] = st end
   return st
 end
 
--- Les tuiles d'un cadre, pour les tests : { tex, file, x, y, w, h (pixels du cadre), l, r, t, b (texcoords) }
+-- Les tuiles d'un cadre, pour les tests : { tex, file, x, y, w, h (pixels du cadre), l, r, t, b (texcoords) }, par rang de tuile
+-- (table à trous : à parcourir par rang ou avec pairs)
 function JM.Tiles(frame)
   local st = states[frame]
   return st and st.tiles or {}
@@ -84,7 +87,7 @@ end
 local function hideTiles(frame)
   local st = states[frame]
   if not st then return end
-  for _, e in ipairs(st.tiles) do e.tex:Hide() end
+  for _, e in pairs(st.tiles) do e.tex:Hide() end
   if st.back then st.back:Hide() end
 end
 function JM.Back(frame) local st = states[frame] return st and st.back or nil end
@@ -171,7 +174,7 @@ local function render(frame, sheet, view, W, H, sw, sh)
       e.tex:Hide()
     end
   end
-  for i = #sheet.tiles + 1, #st.tiles do st.tiles[i].tex:Hide() end
+  for i, e in pairs(st.tiles) do if i > #sheet.tiles then e.tex:Hide() end end
   if used == 0 then hideTiles(frame) return false end
   st.back:Show()
   return true

@@ -1,5 +1,6 @@
+import { JOURNAL_SHEETS } from "@forever/game-data";
 import { describe, expect, it } from "vitest";
-import { BOSS_MARGIN, PLAN_SIDE, planCrop } from "./journalMap";
+import { BOSS_MARGIN, PLAN_SIDE, planCrop, tilesInFrame } from "./journalMap";
 
 /**
  * Le fond d'un plan sur le site est le même recadrage que dans l'addon. Vecteurs partagés : mêmes entrées et mêmes nombres que
@@ -37,5 +38,21 @@ describe("planCrop : le recadrage du fond d'un plan, comme l'addon", () => {
     const c = planCrop(ONYXIA, SHARED[2]!.frame, SHARED[2]!.boss, 500);
     close(c.image.h, 2 * 206.2257);
     close(c.boss.x, 500 - BOSS_MARGIN);
+  });
+});
+
+describe("tilesInFrame : les tuiles qui touchent la fenêtre d'un cadre, comme l'addon", () => {
+  const ony = JOURNAL_SHEETS.ony![0]!;
+  it("cadre « large » sur la vraie feuille d'Onyxia : des tuiles, toutes dans la fenêtre", () => {
+    const got = tilesInFrame(ony, SHARED[0]!.frame);
+    expect(got.length).toBeGreaterThan(0);
+    expect(got.every(t => ony.tiles.includes(t))).toBe(true);
+  });
+  it("cadre sur une partie vide de la feuille (bas gauche d'Onyxia) : aucune tuile, donc fond uni et boss au centre", () => {
+    expect(tilesInFrame(ony, { x: 0, y: 420, w: 150, h: 580 })).toEqual([]); // 0–116 × 267–636 px : sous 213048 et 213049, à gauche de 213047
+  });
+  it("un cadre qui ne fait que toucher le bord d'une tuile ne la prend pas (intersection d'aire nulle)", () => {
+    const sheet = { w: 512, h: 256, tiles: [{ file: 1, x: 0, y: 0, w: 256, h: 256 }, { file: 2, x: 256, y: 0, w: 256, h: 256 }] };
+    expect(tilesInFrame(sheet, { x: 500, y: 0, w: 500, h: 1000 }).map(t => t.file)).toEqual([2]);
   });
 });

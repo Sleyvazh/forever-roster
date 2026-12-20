@@ -74,3 +74,12 @@ export function planCrop(sheet: { w: number; h: number }, frame: Frame, boss: { 
     boss: { x: keep(ox + (boss.x / SIDE * sheet.w - vx) * sc), y: keep(oy + (boss.y / SIDE * sheet.h - vy) * sc) },
   };
 }
+
+/**
+ * Les tuiles de la feuille qui touchent la fenêtre du cadre (intersection d'aire non nulle), dans l'ordre de la feuille : seules
+ * celles-ci sont posées, comme dans l'addon (render). Aucune : l'addon garde le fond uni et le boss au centre, le site aussi.
+ */
+export function tilesInFrame<T extends { x: number; y: number; w: number; h: number }>(sheet: { w: number; h: number; tiles: T[] }, frame: Frame): T[] {
+  const vx = frame.x / SIDE * sheet.w, vy = frame.y / SIDE * sheet.h, vw = frame.w / SIDE * sheet.w, vh = frame.h / SIDE * sheet.h;
+  return sheet.tiles.filter(t => Math.min(t.x + t.w, vx + vw) > Math.max(t.x, vx) && Math.min(t.y + t.h, vy + vh) > Math.max(t.y, vy));
+}

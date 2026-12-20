@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { get } from "../api";
 import { N, t } from "../i18n";
-import { PLAN_SIDE, planCrop, SIDE } from "../journalMap";
+import { PLAN_SIDE, planCrop, tilesInFrame } from "../journalMap";
 import { TileLayer, type MapsData } from "./TileLayer";
 
 /**
@@ -40,7 +40,7 @@ export function MarkerIcon({ marker, size = 22 }: { marker: number; size?: numbe
  * Fond du plan, carré. Le boss `bossKey` placé avec le cadre de sa salle, et toutes les tuiles de sa feuille sur le serveur : le
  * même recadrage que l'addon (planCrop, JournalMap.lua) — fenêtre du cadre centrée dans le carré, bandes unies autour, tuiles
  * tournées comme sur « Cartes des raids », boss à sa place. Sinon (pas de place, pas de cadre, tuiles absentes, une tuile qui
- * ne se charge pas, cartes illisibles) : fond uni, boss au centre, comme l'addon. Les nombres de planCrop sont en pixels d'un
+ * ne se charge pas, cadre sur une partie de la feuille sans tuile, cartes illisibles) : fond uni, boss au centre, comme l'addon. Les nombres de planCrop sont en pixels d'un
  * carré de PLAN_SIDE (celui de l'addon) et posés ici en pourcentages du carré affiché. `children` : les marqueurs posés
  * (coordonnées en pourcentage du cadre, 0 à 1000 côté données), toujours en millièmes du CARRÉ.
  */
@@ -51,7 +51,9 @@ export function PlanBackground({ bossKey, bossName, children }: { bossKey: strin
   const place = raid?.bosses.find(b => b.key === bossKey)?.place ?? null;
   const sheet = place?.frame ? raid?.sheets[place.sheet - 1] : undefined;
   const key = place && JSON.stringify(place);
-  if (!place?.frame || !sheet || sheet.tiles.length === 0 || sheet.present < sheet.tiles.length || failed === key) {
+  // Seules les tuiles qui touchent la fenêtre du cadre (comme l'addon : une tuile hors fenêtre n'est pas chargée) ; aucune : fond uni
+  const tiles = place?.frame && sheet ? tilesInFrame(sheet, place.frame) : [];
+  if (!place?.frame || !sheet || tiles.length === 0 || sheet.present < sheet.tiles.length || failed === key) {
     return (
       <div className="bp-bg">
         <span className="bp-boss" title={bossName} aria-hidden>1</span>
@@ -59,11 +61,7 @@ export function PlanBackground({ bossKey, bossName, children }: { bossKey: strin
       </div>
     );
   }
-  const f = place.frame;
-  const c = planCrop(sheet, f, place);
-  // Seules les tuiles qui touchent la fenêtre du cadre (comme l'addon : une tuile hors fenêtre n'est pas chargée)
-  const vx = f.x / SIDE * sheet.w, vy = f.y / SIDE * sheet.h, vw = f.w / SIDE * sheet.w, vh = f.h / SIDE * sheet.h;
-  const tiles = sheet.tiles.filter(tl => Math.min(tl.x + tl.w, vx + vw) > Math.max(tl.x, vx) && Math.min(tl.y + tl.h, vy + vh) > Math.max(tl.y, vy));
+  const c = planCrop(sheet, place.frame, place);
   const pct = (n: number, of = PLAN_SIDE) => `${(n / of) * 100}%`;
   return (
     <div className="bp-bg map">

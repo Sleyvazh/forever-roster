@@ -6893,16 +6893,116 @@ local function journalMap()
       local s1, t1 = JM.Point(sq, v.frame, 1000, 1000)
       close(s0, v.sheet[1], what .. " : feuille, x") close(t0, v.sheet[2], what .. " : feuille, y")
       close(s1 - s0, v.sheet[3], what .. " : feuille, largeur") close(t1 - t0, v.sheet[4], what .. " : feuille, hauteur")
-      for i, e in ipairs(JM.Tiles(sq)) do
-        if e.tex:IsShown() then
-          check(e.x >= x0 - 0.001 and e.y >= y0 - 0.001 and e.x + e.w <= x1 + 0.001 and e.y + e.h <= y1 + 0.001, what .. " : tuile " .. i .. " dans l'image")
+      -- Chaque tuile par son rang (la table des textures a des trous : seules les tuiles qui touchent une fenêtre en ont une), d'après
+      -- ce qui part vraiment vers la texture (derniers SetPoint et SetSize) : toutes dans l'image ; « large » et « haut » la couvrent
+      -- d'un bord à l'autre (« bord » : l'image a des zones sans tuile)
+      local tiles, ux0, uy0, ux1, uy1, nShown = JM.Tiles(sq), math.huge, math.huge, -math.huge, -math.huge, 0
+      for i = 1, #keep.sheets.ony[1].tiles do
+        local e = tiles[i]
+        if e and e.tex:IsShown() then
+          local pt, sz = rawget(e.tex, "rec_point") or {}, rawget(e.tex, "rec_size") or {}
+          local tx, ty, tw, th = pt[4], pt[5] and -pt[5], sz[1], sz[2]
+          if tx and ty and tw and th then
+            nShown = nShown + 1
+            check(tx >= x0 - 0.001 and ty >= y0 - 0.001 and tx + tw <= x1 + 0.001 and ty + th <= y1 + 0.001, what .. " : tuile " .. i .. " dans l'image")
+            ux0, uy0, ux1, uy1 = math.min(ux0, tx), math.min(uy0, ty), math.max(ux1, tx + tw), math.max(uy1, ty + th)
+          else
+            check(false, what .. " : tuile " .. i .. " montrée sans place ni taille")
+          end
         end
+      end
+      check(nShown > 0, what .. " : au moins une tuile montrée")
+      if v.name ~= "bord" then
+        close(ux0, x0, what .. " : tuiles, bord gauche = image") close(uy0, y0, what .. " : tuiles, bord haut = image")
+        close(ux1, x1, what .. " : tuiles, bord droit = image") close(uy1, y1, what .. " : tuiles, bord bas = image")
       end
       places["ony:onyxia"] = { sheet = 1, x = v.boss[1], y = v.boss[2], frame = v.frame }
       check(JP.DrawBackground(u, 250, "ony", "ony:onyxia", 1, "Onyxia") == true, what .. " : fond du plan dessiné")
       close(JP.Geometry().boss.x, v.at[1], what .. " : boss, x") close(JP.Geometry().boss.y, v.at[2], what .. " : boss, y")
     end
     places["ony:onyxia"] = nil
+    ony.sheets = mine
+  end
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 0c. Un dessin raté après un dessin cadré ne laisse AUCUNE tuile montrée (N1). La table des textures d'un cadre a des trous
+  -- (seules les tuiles qui ont touché une fenêtre en ont une) : le cadre { 0, 0, 300, 400 } d'Onyxia ne montre que les tuiles 8 à
+  -- 11. On passe en revue chaque texture que le carré a jamais créée, pas la table des tuiles.
+  ------------------------------------------------------------------------------------------------------------------
+  do
+    local mine = ony.sheets
+    ony.sheets = keep.sheets.ony
+    local HOLE, OTHER = { x = 0, y = 0, w = 300, h = 400 }, { x = 100, y = 300, w = 600, h = 200 }
+    -- Un carré qui garde toutes ses textures
+    local function square()
+      local sq = CreateFrame("Frame")
+      local made, orig = {}, sq.CreateTexture
+      rawset(sq, "CreateTexture", function(self, ...) local t = orig(self, ...) made[#made + 1] = t return t end)
+      return sq, made
+    end
+    local function tilesShown(sq, made)
+      local n, back = 0, JM.Back(sq)
+      for _, t in ipairs(made) do if t ~= back and t:IsShown() then n = n + 1 end end
+      return n
+    end
+    -- La table a bien des trous : premières tuiles absentes, dernières montrées
+    local sq, made = square()
+    check(JM.Draw(sq, "ony", 1, HOLE, 250, 250) == true, "0c cadre 0/0/300×400 : se dessine")
+    local tt = JM.Tiles(sq)
+    check(tt[1] == nil and tt[11] ~= nil and tt[11].tex:IsShown(), "0c cadre 0/0/300×400 : pas de texture pour la tuile 1, la tuile 11 montrée (table à trous)")
+    -- (a) puis un dessin sans feuille ni cadre sur le même carré
+    check(JM.Draw(sq, "ony", nil, nil, 250, 250) == false, "0c (a) dessin sans feuille : faux")
+    eq(tilesShown(sq, made), 0, "0c (a) après un dessin cadré, un dessin sans feuille : aucune tuile montrée")
+    -- (c) un dessin cadré, puis un autre cadre aux tuiles différentes : rien de l'ancien ne reste hors de la nouvelle fenêtre
+    sq, made = square()
+    JM.Draw(sq, "ony", 1, HOLE, 250, 250)
+    check(JM.Draw(sq, "ony", 1, OTHER, 250, 250) == true, "0c (c) second cadre : se dessine")
+    local stray = 0
+    for i = 1, #keep.sheets.ony[1].tiles do
+      local e = JM.Tiles(sq)[i]
+      if e and e.tex:IsShown() then
+        local t = keep.sheets.ony[1].tiles[i]
+        local vx, vy, vw, vh = 100 / 1000 * 771, 300 / 1000 * 636, 600 / 1000 * 771, 200 / 1000 * 636
+        if not (math.min(t.x + t.w, vx + vw) > math.max(t.x, vx) and math.min(t.y + t.h, vy + vh) > math.max(t.y, vy)) then stray = stray + 1 end
+      end
+    end
+    eq(stray, 0, "0c (c) second cadre : aucune tuile hors de sa fenêtre montrée")
+    -- (d) un dessin cadré puis une tuile illisible : tout se cache
+    sq, made = square()
+    JM.Draw(sq, "ony", 1, HOLE, 250, 250)
+    TEXTURE_FAIL = { [keep.sheets.ony[1].tiles[11].file] = true }
+    check(JM.Draw(sq, "ony", 1, HOLE, 250, 250) == false, "0c (d) tuile illisible : faux")
+    TEXTURE_FAIL = nil
+    eq(tilesShown(sq, made), 0, "0c (d) après un dessin cadré, une tuile illisible : aucune tuile montrée")
+    -- (b) par le fond du plan : Onyxia cadrée, puis placée sans cadre, puis un boss d'un raid sans feuille (Hyjal)
+    sq, made = square()
+    local u = { square = sq }
+    u.flat = sq:CreateTexture(nil, "BACKGROUND")
+    u.flat:Show()
+    u.boss = CreateFrame("Frame", nil, sq)
+    u.boss.num, u.boss.label = u.boss:CreateFontString(), sq:CreateFontString()
+    local function plainOnly(what)
+      local n = 0
+      for _, t in ipairs(made) do if t ~= u.flat and t:IsShown() then n = n + 1 end end
+      eq(n, 0, what .. " : aucune texture de tuile ni fond d'image montrés")
+      check(u.flat:IsShown(), what .. " : le fond uni est visible")
+    end
+    places["ony:onyxia"] = { sheet = 1, x = 100, y = 100, frame = HOLE }
+    check(JP.DrawBackground(u, 250, "ony", "ony:onyxia", 1, "Onyxia") == true, "0c (b) Onyxia cadrée : image")
+    places["ony:onyxia"] = { sheet = 1, x = 100, y = 100 }
+    check(JP.DrawBackground(u, 250, "ony", "ony:onyxia", 1, "Onyxia") == false, "0c (b) Onyxia sans cadre : fond uni")
+    plainOnly("0c (b) après Onyxia cadrée, Onyxia sans cadre")
+    places["ony:onyxia"] = { sheet = 1, x = 100, y = 100, frame = HOLE }
+    JP.DrawBackground(u, 250, "ony", "ony:onyxia", 1, "Onyxia")
+    local hy = J.Raid("hyjal")
+    local hkey = hy.bosses[1].key
+    places[hkey] = { sheet = 1, x = 500, y = 500, frame = { x = 0, y = 0, w = 500, h = 500 } }
+    local hsheets = hy.sheets
+    hy.sheets = {}
+    check(JP.DrawBackground(u, 250, "hyjal", hkey, 1, "Hyjal") == false, "0c (b) boss d'un raid sans feuille : fond uni")
+    plainOnly("0c (b) après Onyxia cadrée, un boss de Hyjal (raid sans feuille)")
+    hy.sheets = hsheets
+    places[hkey], places["ony:onyxia"] = nil, nil
     ony.sheets = mine
   end
 

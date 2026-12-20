@@ -710,8 +710,7 @@ test("éditeur de plan : Onyxia cadrée montre sa salle derrière le plan, le bo
     await expect(page.getByText("Positions · 1")).toBeVisible();
   });
 
-  await test.step("sans cadre : le carré uni, le boss au centre", async () => {
-    await db.query("UPDATE journal_places SET frame = NULL WHERE boss = $1", [ONY]);
+  const plain = async () => {
     await openPlan();
     await expect(page.locator(".bp-board")).toBeVisible();
     await expect(page.locator(".bp-bg .jm-tile")).toHaveCount(0);
@@ -720,6 +719,14 @@ test("éditeur de plan : Onyxia cadrée montre sa salle derrière le plan, le bo
     const c = await centre(boss);
     expect(Math.abs(c.x - (sq.x + sq.width / 2))).toBeLessThanOrEqual(1);
     expect(Math.abs(c.y - (sq.y + sq.height / 2))).toBeLessThanOrEqual(1);
+  };
+  await test.step("cadre sur une partie de la feuille sans tuile (bas gauche) : le carré uni, le boss au centre, comme l'addon", async () => {
+    await db.query("UPDATE journal_places SET frame = $2 WHERE boss = $1", [ONY, JSON.stringify({ x: 0, y: 420, w: 150, h: 580 })]);
+    await plain();
+  });
+  await test.step("sans cadre : le carré uni, le boss au centre", async () => {
+    await db.query("UPDATE journal_places SET frame = NULL WHERE boss = $1", [ONY]);
+    await plain();
   });
   await db.end();
 });
