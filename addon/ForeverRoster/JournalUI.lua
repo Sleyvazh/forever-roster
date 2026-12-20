@@ -420,7 +420,13 @@ local function build(p)
   v.body:SetSize(400, 10)
   sf:SetScrollChild(v.body)
   -- Taille du défilant changée (fenêtre agrandie, pied montré ou caché) : redessin, jamais depuis un dessin en cours
-  if sf.HookScript then sf:HookScript("OnSizeChanged", function() if not drawing and p:IsVisible() and not encounter() then JU.Refresh(p) end end) end
+  if sf.HookScript then
+    sf:HookScript("OnSizeChanged", function()
+      if drawing or not p:IsVisible() then return end
+      if encounter() then dirty = true return end -- la mise en page rattrape à la fin du combat (ENCOUNTER_END)
+      JU.Refresh(p)
+    end)
+  end
 
   -- Outils des volets : texte posé, titre de section, ligne
   function v.text(s, x, y, w, c)
@@ -658,7 +664,14 @@ local function draw(v, m)
   v.body:SetWidth(v.width)
   local pane = JU.Panes[m.tab]
   local h = pane and pane(v, m) or 0
-  v.body:SetHeight(math.max(10, h + 10))
+  -- Marge de 10 px sous le contenu ; en mise en page étroite elle ne fait jamais défiler un contenu qui tient dans le défilant
+  local bodyH = h + 10
+  if v.narrow then
+    local sfH = v.sf.GetHeight and v.sf:GetHeight()
+    if type(sfH) == "number" and sfH > 60 and h <= sfH then bodyH = math.min(bodyH, sfH) end
+  end
+  v.bodyH = math.max(10, bodyH)
+  v.body:SetHeight(v.bodyH)
   v.reserve(v.footH or 0) -- une fois, après le dessin (sans effet si la hauteur du pied n'a pas changé)
 end
 
@@ -679,6 +692,7 @@ end
 function JU.IsBuilt() return view ~= nil end
 JU.PickBoss = pickBoss -- clic du joueur sur un boss (nil : la carte) : le menu déroulant de JournalNarrow.lua
 JU.Encounter = encounter
+function JU.MarkDirty() dirty = true end -- un dessin manqué (cadre à créer en rencontre) : à refaire à la fin du combat
 function JU.Drawn() return drawn end
 function JU.BossRow(i) return view and view.rows[i] end -- ligne de la colonne des boss (1 : la carte), pour les tests
 function JU.Draws() return draws end

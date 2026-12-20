@@ -22,6 +22,7 @@ local PANEL_W, PANEL_MAX_H = 318, 306 -- le menu de la maquette : 318 px de larg
 local TOP_Y, GAP = 4, 8 -- la ligne du haut est à 4 px du haut de la page ; écart entre ses éléments
 local PAGE_W, PAGE_H = 464, 422 -- page à 640 × 480, repli quand le jeu ne donne pas la taille
 
+local create -- (défini plus bas : le menu)
 local btn, ui, vw -- le bouton de la ligne du haut ; le menu (créé à la première ouverture) ; le dessin du Journal (JournalUI)
 
 local function locked() return InCombatLockdown ~= nil and InCombatLockdown() == true end
@@ -46,40 +47,67 @@ end
 -- Le bouton de la ligne du haut
 --------------------------------------------------------------------------------------------------------------------
 local function edgeColor(on) K.recolor(btn.edges, on and C.gold or C.line2) end
+local BTN_PAD_L, BTN_GAP_STATE, BTN_GAP_ARROW, ARROW_W, BTN_PAD_R = 10, 4, 2, 16, 8
+local btnGeo = {}
 local function makeButton(v)
   local b = CreateFrame("Button", nil, v.page)
   b:SetHeight(K.tall(24))
   b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints() K.solid(b.bg, C.panel2)
   b.edges = K.edges(b, C.line2)
-  b.arrow = KIT.fs(b) b.arrow:SetPoint("RIGHT", -8, 0) b.arrow:SetText(JU.ARROW)
-  b.state = KIT.fs(b) b.state:SetJustifyH("RIGHT") b.state:SetPoint("RIGHT", b.arrow, "LEFT", -2, 0)
-  b.label = KIT.fs(b) b.label:SetPoint("LEFT", 10, 0) b.label:SetPoint("RIGHT", b.state, "LEFT", -6, 0)
+  b.label = KIT.fs(b) b.label:SetPoint("LEFT", BTN_PAD_L, 0)
   if b.label.SetWordWrap then b.label:SetWordWrap(false) end -- trop long : coupé par « … »
-  if b.state.SetWordWrap then b.state:SetWordWrap(false) end
+  b.state = KIT.fs(b) b.state:SetPoint("LEFT", b.label, "RIGHT", BTN_GAP_STATE, 0) -- l'état suit le nom : « 3 · Khalith — vaincu ce soir ▾ »
+  b.arrow = KIT.fs(b) b.arrow:SetPoint("LEFT", b.state, "RIGHT", BTN_GAP_ARROW, 0) b.arrow:SetText(JU.ARROW)
   b:SetScript("OnEnter", function(self) if not (ui and ui.open) then K.recolor(self.edges, C.frame) end end)
   b:SetScript("OnLeave", function(self) if not (ui and ui.open) then K.recolor(self.edges, C.line2) end end)
   b:SetScript("OnClick", function() JN.Toggle() end)
   return b
 end
+local function measure(f, text)
+  local w = f.GetStringWidth and f:GetStringWidth()
+  if type(w) == "number" and w > 0 then return w end
+  return text == "" and 0 or #text * 7
+end
+
+-- Tout ce que la mise en page étroite peut demander se crée ici, une fois, hors rencontre : le bouton, le menu et ses lignes (autant que
+-- le plus grand raid du Journal). Pendant une rencontre rien ne se crée : le dessin manquant est refait à la fin du combat.
+local function build(v)
+  if btn then return true end
+  if JU.Encounter() then JU.MarkDirty() return false end
+  btn = makeButton(v)
+  ui = create(v)
+  return true
+end
 
 -- Pose le bouton (mise en page étroite) : le boss de la page, son état ; « Carte du raid » sur la carte
 function JN.Place(v, m)
   vw = v
-  if not btn then btn = makeButton(v) end
+  if not build(v) then return end
+  local text, stateText = L["Carte du raid"], ""
+  if m.bossKey then
+    text = m.number .. " · " .. m.title
+    stateText = m.state and ("— " .. m.state) or ""
+  end
+  btn.label:SetText(m.bossKey and (K.hex(C.gold) .. m.number .. "|r · " .. m.title) or text)
+  btn.state:SetText(stateText)
+  KIT.color(btn.label, INKC)
+  KIT.color(btn.state, m.stateColor or INKC)
+  -- Largeur : celle du texte, au plus ce que laisse la progression à droite ; trop long, le nom est la partie coupée
+  local labelW, stateW = measure(btn.label, text), measure(btn.state, stateText)
+  local fixed = BTN_PAD_L + BTN_GAP_STATE + stateW + BTN_GAP_ARROW + ARROW_W + BTN_PAD_R
+  local maxW = size(v.page, PAGE_W) - (JU.PICK_NARROW_W + GAP) - (JU.PROGRESS_NARROW_W + GAP)
+  local w = math.min(maxW, labelW + fixed)
+  labelW = w - fixed
+  if labelW > measure(btn.label, text) then labelW = measure(btn.label, text) end
   btn:ClearAllPoints()
   btn:SetPoint("TOPLEFT", v.pick, "TOPRIGHT", GAP, 0)
-  btn:SetPoint("TOPRIGHT", v.page, "TOPRIGHT", -(JU.PROGRESS_NARROW_W + GAP), -TOP_Y)
-  if m.bossKey then
-    btn.label:SetText(K.hex(C.gold) .. m.number .. "|r · " .. m.title)
-    btn.state:SetText(m.state and ("— " .. m.state) or "")
-    KIT.color(btn.state, m.stateColor or INKC)
-  else
-    btn.label:SetText(L["Carte du raid"])
-    btn.state:SetText("")
-  end
-  KIT.color(btn.label, INKC)
+  btn:SetSize(w, K.tall(24))
+  btn.label:SetWidth(labelW)
+  btnGeo = { w = w, labelW = labelW, stateW = stateW }
   btn:Show()
-  if ui and ui.open then JN.Fill(m) end -- données changées pendant que le menu est ouvert : mêmes lignes, sans rien créer
+  if ui.open then
+    if ui.raid ~= m.key then JN.Close() else JN.Fill(m) end -- un autre raid : le menu se ferme ; mêmes boss : lignes à jour
+  end
 end
 function JN.Hide(v)
   JN.Close()
@@ -89,7 +117,7 @@ end
 --------------------------------------------------------------------------------------------------------------------
 -- Le menu
 --------------------------------------------------------------------------------------------------------------------
-local function create(v)
+create = function(v)
   local u = { rows = {} }
   u.scrim = CreateFrame("Frame", nil, v.page)
   u.scrim:SetAllPoints(v.page)
@@ -117,12 +145,31 @@ local function create(v)
   u.body = CreateFrame("Frame", nil, u.sf)
   u.body:SetSize(PANEL_W - 2 - u.bar, 10)
   u.sf:SetScrollChild(u.body)
+  -- Molette sur la liste comme sur le panneau (la ligne fixe aussi) : deux lignes par cran
+  local function wheel(_, delta)
+    if not (ui and ui.open and ui.geo) then return end
+    local top = math.max(0, ui.geo.content - ui.geo.viewport)
+    local at = ui.sf.GetVerticalScroll and ui.sf:GetVerticalScroll()
+    local cur = type(at) == "number" and at or ui.scroll or 0
+    JN.Scroll_(math.max(0, math.min(top, cur - delta * 2 * ui.geo.rowH)))
+  end
+  u.sf:EnableMouseWheel(true) u.sf:SetScript("OnMouseWheel", wheel)
+  u.panel:EnableMouseWheel(true) u.panel:SetScript("OnMouseWheel", wheel)
+  -- Autant de lignes que le plus grand raid du Journal : ouvrir le menu ne crée jamais rien
+  local most = 0
+  for _, raid in ipairs(ns.Journal.Raids()) do most = math.max(most, #(raid.bosses or {})) end
+  for i = 1, most do u.rows[i] = JU.NewBossRow(u.body) end
   u.scrim:Hide()
   return u
 end
 
 -- Remplit les lignes d'après le modèle m (crée les lignes qui manquent : seulement à l'ouverture, jamais pendant que le menu est ouvert
 -- sur un autre raid, ce qui ne peut pas arriver)
+function JN.Scroll_(at)
+  if not ui then return end
+  ui.scroll = at
+  if ui.sf.SetVerticalScroll then pcall(ui.sf.SetVerticalScroll, ui.sf, at) end
+end
 function JN.Fill(m)
   local u = ui
   if not (u and m and #u.rows >= #m.bosses) then return end
@@ -161,21 +208,18 @@ local function place(v, m)
   for i, bs in ipairs(m.bosses) do
     if bs.key == m.bossKey then at = math.max(0, math.min(content - viewport, i * rowH - viewport)) end
   end
-  if u.sf.SetVerticalScroll then pcall(u.sf.SetVerticalScroll, u.sf, at) end
+  JN.Scroll_(at)
   u.geo = { panel = { x = left, y = top, w = w, h = h }, sticky = { x = 1, y = 1, w = w - 2, h = rowH },
     scroll = { x = 1, y = 1 + rowH, w = w - 2, h = viewport }, viewport = viewport, content = content, rowH = rowH }
 end
 
 function JN.Open()
-  if not (btn and btn:IsShown() and vw) or (ui and ui.open) then return end
-  -- Rencontre en cours : le menu n'est pas créé (aucune fenêtre ni cadre pendant un combat de boss) ; déjà créé, il s'ouvre : un clic du joueur
-  if not ui and JU.Encounter() then return end
+  if not (btn and ui and btn:IsShown() and vw) or ui.open then return end
   local m = JU.Model()
-  if not m then return end
-  if not ui then ui = create(vw) end
-  while #ui.rows < #m.bosses do ui.rows[#ui.rows + 1] = JU.NewBossRow(ui.body) end
+  if not m or #ui.rows < #m.bosses then return end -- (jamais : les lignes de tous les raids sont faites ; rien ne se crée ici)
   JN.Fill(m)
   place(vw, m)
+  ui.raid = m.key
   ui.open = true
   ui.scrim:Show() ui.panel:Show()
   edgeColor(true)
@@ -209,3 +253,6 @@ function JN.Rows()
   for _, r in ipairs(ui and ui.rows or {}) do if r:IsShown() then out[#out + 1] = r end end
   return out
 end
+function JN.Capacity() return ui and #ui.rows or 0 end
+function JN.ScrollOffset() return ui and ui.scroll or nil end
+function JN.ButtonGeometry() return btnGeo end

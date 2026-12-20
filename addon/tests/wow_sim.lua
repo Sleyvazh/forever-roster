@@ -6102,6 +6102,62 @@ local function journalScreen()
 end
 journalScreen()
 
+-- 8 quindecies ter bis. Journal de raid, l'état livré d'Onyxia (20/12/2026) : la vraie feuille relevée (JournalData.lua : 11 tuiles) et aucun
+-- boss posé sur la carte (pas de « places »). Le plan montre son fond uni (aucune tuile sous le carré) ; la carte du raid montre ses 11 tuiles
+-- et aucun point ; la feuille montrée est la première.
+local function journalShipped()
+  local J, U, JU, RA, P = ns.Journal, ns.UI, ns.JournalUI, ns.Raid, ns.Plans
+  local JM, JP = ns.JournalMap, ns.JournalPlan
+  local keep = { journal = ForeverRosterDB.journal, lang = ForeverRosterDB.lang, last = ForeverRosterDB.journalLast, Current = RA.Current, test = RA.test,
+    IsInRaid = IsInRaid, UnitIsGroupLeader = UnitIsGroupLeader, run = ns.charDB().journalRun, time = time, GetServerTime = GetServerTime, tab = ForeverRosterDB.tab }
+  local failed, before = {}, errors()
+  local function check(ok, what) if not ok then failed[#failed + 1] = what end end
+  local function eq(a, b, what) check(a == b, what .. " (obtenu " .. tostring(a) .. ", attendu " .. tostring(b) .. ")") end
+  local function shown(f) return f ~= nil and f:IsShown() end
+  local clock = 1799000000
+  time, GetServerTime = function() return clock end, function() return clock end
+  IsInRaid = function() return true end
+  UnitIsGroupLeader = function() return false end
+  local RID, GID = "5c2e43ea-54e8-4b49-888f-5e19b5754f66", "6b1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d"
+  RA.test = nil
+  RA.Current = function() return { entry = { raid = { id = RID, time = clock + 600, name = "Onyxia's Lair" } }, bosses = {} } end
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.planEdits = nil, nil, nil
+  ns.charDB().journalRun = nil
+  P.ResetSession()
+  local lines = { "FRJ;1;" .. GID .. ";1798600500;Les Veilleurs", "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
+    "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak", "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta" }
+  local count = #lines - 1
+  lines[#lines + 1] = "M;Tournicoti"
+  lines[#lines + 1] = "END;" .. count
+  assert(J.Load(table.concat(lines, "\n"), "collage") == 1, "bloc FRJ chargé")
+  local real = J.Raid("ony").sheets
+  check(real and real[1] and #real[1].tiles == 11, "Onyxia : la vraie feuille (11 tuiles) est là, non remplacée")
+  check(type(J.Data().places) == "table" and J.Data().places["ony:onyxia"] == nil, "Onyxia : aucun boss posé sur la carte")
+  -- Plan : fond uni, aucune tuile sous le carré
+  JU.Open("ony", "ony:onyxia", "plan")
+  local tilesShown = 0
+  for _, e in ipairs(JM.Tiles(JP.Square())) do if e.tex:IsShown() then tilesShown = tilesShown + 1 end end
+  check(shown(JP.Flat()), "plan d'Onyxia : le fond uni est montré")
+  eq(tilesShown, 0, "plan d'Onyxia : aucune tuile sous le carré")
+  -- Carte du raid : 11 tuiles, aucun point, première feuille
+  JU.Open("ony", nil, "map")
+  local n = 0
+  for _, e in ipairs(JM.Tiles(JM.Viewport())) do if e.tex:IsShown() then n = n + 1 end end
+  eq(n, 11, "carte d'Onyxia : 11 tuiles montrées")
+  check(JM.Dot(1) == nil, "carte d'Onyxia : aucun point (le boss n'est pas posé)")
+  eq(JM.State().sheet, 1, "carte d'Onyxia : la feuille montrée est la première")
+  for _, k in ipairs({ "IsInRaid", "UnitIsGroupLeader", "time", "GetServerTime" }) do _G[k] = keep[k] end
+  RA.Current, RA.test = keep.Current, keep.test
+  ForeverRosterDB.journal, ForeverRosterDB.lang, ForeverRosterDB.journalLast, ForeverRosterDB.planEdits = keep.journal, keep.lang, keep.last, nil
+  ForeverRosterDB.tab = keep.tab
+  ns.charDB().journalRun = keep.run
+  P.ResetSession()
+  if U.IsOpen() then U.Toggle() end
+  check(errors() == before, "aucune erreur Lua (Journal, état livré d'Onyxia)")
+  assert(#failed == 0, "section 8 quindecies ter bis (Journal, état livré d'Onyxia) :\n  " .. table.concat(failed, "\n  "))
+end
+journalShipped()
+
 -- 8 quindecies quater. Journal de raid, volet Tactique (Journal.lua, JournalTactic.lua, 1.12.0) : la tactique du boss par phase et par
 -- rôle (mon rôle ouvert, les autres repliés), les retouches de la guilde, les consignes de la guilde en tête, le résumé
 -- de cinq lignes annoncé au raid par le chef (raid d'essai : « [essai] », rien au chat).
@@ -7815,6 +7871,7 @@ journalReview()
 -- 8 quindecies octies. Journal de raid, 640 × 480 (S3, 20/12/2026) : sous 720 px de fenêtre, la liste des boss devient un menu déroulant
 -- sur une ligne au-dessus de la page (raid, boss en cours, progression) ; la page prend toute la largeur ; le volet Butin perd son
 -- titre et serre ses lignes (21 px), le pied du volet Plan perd « chef » (police 12, marges 7, carré de 240). Au-delà : rien ne change.
+local realViewport
 local function journalNarrow()
   local J, U, JU, RA, P = ns.Journal, ns.UI, ns.JournalUI, ns.Raid, ns.Plans
   local JP, JN = ns.JournalPlan, ns.JournalNarrow
@@ -7843,12 +7900,13 @@ local function journalNarrow()
   SendChatMessage = function() end
   for i = #RA.queue, 1, -1 do RA.queue[i] = nil end
   local RID, GID, at = "5c2e43ea-54e8-4b49-888f-5e19b5754f66", "6b1e2d3c-b4a5-4697-8a7b-6c5d4e3f2a1d", 1798600000
-  local function site()
+  local function site(five)
     at = at + 1
     local lines = { "FRJ;1;" .. GID .. ";" .. at .. ";Les Veilleurs",
       "P;" .. RID .. ";1;ony:onyxia;" .. (clock - 3600),
       "Q;" .. RID .. ";1;1;t;500;120;Tank;Gorrak", "Q;" .. RID .. ";1;2;m;250;400;Mêlée gauche;Tournicoti,Greta",
       "Q;" .. RID .. ";1;3;h;480;300;Soins;Lysia,Thalion", "Q;" .. RID .. ";1;4;r;700;400;Distance;Vex,Pikou" }
+    if five then lines[#lines + 1] = "Q;" .. RID .. ";1;5;r;300;200;Renforts;Orson" end
     local count = #lines - 1
     lines[#lines + 1] = "M;Tournicoti"
     lines[#lines + 1] = "END;" .. count
@@ -7870,10 +7928,11 @@ local function journalNarrow()
   J.Kill("hyjal", hy.bosses[4].key, clock - 13 * 3600)
 
   -- Compte des cadres et des défilants créés (preuve : aucun cadre de plus à la seconde ouverture, à la seconde bascule)
-  local nFrames, scrolls = 0, {}
+  local nFrames, scrolls, mouse = 0, {}, {}
   CreateFrame = function(kind, ...)
     local f = keep.CreateFrame(kind, ...)
     nFrames = nFrames + 1
+    rawset(f, "EnableMouse", function(self, on) mouse[self] = on end)
     if kind == "ScrollFrame" then
       local rec = { frame = f }
       scrolls[#scrolls + 1] = rec
@@ -7885,12 +7944,17 @@ local function journalNarrow()
   JU.Open("hyjal", hy.bosses[3].key, "loot")
   local _, view = debug.getupvalue(JU.IsBuilt, 1)
   check(view and view.page and view.sf, "vue du Journal retrouvée")
-  local function sfw(page) return page - 16 end
+  -- Hauteur du défilant d'après les ancrages réels de la page, du volet et du défilant (fenêtre de hauteur winH) : rien d'inventé
+  function realViewport(winH)
+    local pa, pn, sa = rawget(U.pages.journal, "anchors"), rawget(view.pane, "anchors"), rawget(view.sf, "anchors")
+    local pageH = winH + pa.TOPLEFT[3] - pa.BOTTOMRIGHT[3]
+    return pageH + pn.TOPLEFT[3] + sa.TOPLEFT[3] - sa.BOTTOMRIGHT[3]
+  end
   -- Fenêtre de 640 (page de 464), 719, 720 et 760 : la page vaut la fenêtre moins 176 (barre latérale 150, marges 14 et 12)
   local function setWin(win)
     rawset(view.page, "GetWidth", function() return win - 176 end)
     rawset(view.sf, "GetWidth", function() return JU.Narrow() and win - 176 - 16 or win - 176 - JU.LIST_W - 16 end)
-    rawset(view.sf, "GetHeight", function() return win == 640 and 280 or 340 end)
+    rawset(view.sf, "GetHeight", function() return realViewport(win == 640 and 480 or 560) end)
     U.Refresh()
   end
   local pg = rawget(U.pages.journal, "anchors") or {}
@@ -7903,18 +7967,29 @@ local function journalNarrow()
   eq(JU.Narrow(), false, "largeur inconnue : mise en page normale")
 
   ------------------------------------------------------------------------------------------------------------------
-  -- 1. Rencontre : la première ouverture du menu ne crée aucun cadre
+  -- 1. Rencontre : rien n'est créé dans la mise en page étroite (le bouton, le menu et ses lignes se créent au premier dessin étroit, hors rencontre)
   ------------------------------------------------------------------------------------------------------------------
   setWin(760)
   check(not JN.Button() or not shown(JN.Button()), "760 : pas de bouton du boss")
-  setWin(640)
-  check(shown(JN.Button()), "640 : bouton du boss sur la ligne du haut")
-  check(JN.Panel() == nil, "le menu n'est pas créé avant sa première ouverture")
   fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
   local f0 = nFrames
+  setWin(640) -- (dessin reporté : on est en rencontre)
+  JU.Open("hyjal", hy.bosses[3].key, "loot") -- le clic du joueur force un dessin
+  eq(nFrames, f0, "rencontre : premier dessin étroit : aucun cadre créé")
+  check(JN.Button() == nil and JN.Panel() == nil, "rencontre : ni bouton ni menu créés")
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  check(JN.Button() and shown(JN.Button()) and JN.Panel(), "fin de rencontre : le dessin reporté crée le bouton et le menu")
+  check(JN.Capacity() >= 13, "le menu a déjà toutes les lignes du plus grand raid (" .. tostring(JN.Capacity()) .. ")")
+  -- Menu construit sur Barrow Deeps, raid changé pour Hyjal Summit, rencontre, menu ouvert : aucun cadre créé, 13 lignes
+  JU.Open("bd", nil, "loot")
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  local f1 = nFrames
   click(JN.Button())
-  eq(nFrames, f0, "rencontre : première ouverture du menu : aucun cadre créé")
-  check(not JN.IsOpen() and JN.Panel() == nil, "rencontre : première ouverture refusée sans bruit")
+  check(JN.IsOpen(), "rencontre : le menu déjà construit s'ouvre")
+  eq(#JN.Rows(), 13, "rencontre : les 13 boss de Hyjal Summit sont là")
+  eq(nFrames, f1, "rencontre : ouvrir le menu sur un raid plus grand : aucun cadre créé")
+  click(JN.Button())
   fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
   U.Refresh()
   JU.Open("hyjal", hy.bosses[3].key, "loot")
@@ -8163,6 +8238,150 @@ local function journalNarrow()
   JU.Open("hyjal", nil, "map")
   eq(JN.Button().label:GetText(), "Raid map", "anglais : carte du raid")
   ForeverRosterDB.lang = nil
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 9. Fix 1 : raid changé menu ouvert ; redimensionnement en rencontre ; clic dans le menu ; molette ; largeur du bouton
+  ------------------------------------------------------------------------------------------------------------------
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  click(JN.Button())
+  check(JN.IsOpen(), "menu ouvert sur Hyjal Summit")
+  JU.Open("bd", nil, "loot") -- un autre raid (sélection automatique en entrant dans un raid, par exemple)
+  check(not JN.IsOpen() and not shown(JN.Panel()), "fix 6 : le raid change menu ouvert : le menu se ferme")
+  click(JN.Button())
+  eq(#JN.Rows(), #J.Raid("bd").bosses, "fix 6 : rouvert, le menu montre les boss du nouveau raid")
+  eq(JN.Rows()[1].name:GetText(), J.Raid("bd").bosses[1].name, "fix 6 : première ligne : premier boss de Barrow Deeps")
+  click(JN.Button())
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  -- Un clic sur le panneau n'est pas un clic sur la page voilée
+  click(JN.Button())
+  check(mouse[JN.Panel()] == true and mouse[JN.Scrim()] == true, "le panneau et la page voilée captent la souris")
+  check(rawget(JN.Panel(), "scripts").OnMouseDown == nil, "un clic sur le panneau lui-même ne ferme rien (le voile n'en reçoit pas)")
+  check(JN.IsOpen(), "le menu est resté ouvert")
+  -- Molette : la liste de 13 boss défile, la dernière ligne devient atteignable
+  local sf = JN.Scroll()
+  local wheel = rawget(sf, "scripts").OnMouseWheel
+  check(wheel ~= nil, "la liste du menu écoute la molette")
+  local g9 = JN.Geometry()
+  local last = g9.content - g9.viewport
+  for _ = 1, 20 do if wheel then wheel(sf, -1) end end
+  eq(JN.ScrollOffset(), last, "molette vers le bas : la dernière ligne est atteignable (défilement " .. tostring(last) .. ")")
+  for _ = 1, 20 do if wheel then wheel(sf, 1) end end
+  eq(JN.ScrollOffset(), 0, "molette vers le haut : retour en haut")
+  click(JN.Button())
+  -- Largeur du bouton : « n · nom — état ▾ » d'une seule coulée, aussi large que son texte, au plus ce qui laisse la place à la progression
+  local function textW(label, state)
+    rawset(JN.Button().label, "GetStringWidth", function() return label end)
+    rawset(JN.Button().state, "GetStringWidth", function() return state end)
+    JU.Open("hyjal", hy.bosses[3].key, "loot")
+    U.Refresh()
+    return JN.ButtonGeometry()
+  end
+  local bg = textW(120, 80)
+  eq(bg.w, 10 + 120 + 4 + 80 + 2 + 16 + 8, "bouton : aussi large que son texte (10 + nom 120 + 4 + état 80 + 2 + flèche 16 + 8)")
+  eq(bg.labelW, 120, "bouton : le nom garde sa largeur")
+  bg = textW(400, 80)
+  eq(bg.w, 464 - 124 - 8 - 8 - 56, "bouton : au plus la place laissée à la progression (268)")
+  eq(bg.labelW, 268 - 10 - 4 - 80 - 2 - 16 - 8, "bouton : trop long, le nom est coupé, l'état reste")
+  rawset(JN.Button().label, "GetStringWidth", nil) rawset(JN.Button().state, "GetStringWidth", nil)
+
+  -- Redimensionnement pendant une rencontre : la mise en page rattrape à la fin du combat (par le crochet du défilant aussi)
+  setWin(760)
+  JU.Open("hyjal", hy.bosses[3].key, "loot")
+  SIM_LAYOUT = true
+  fire("ENCOUNTER_START", 1084, "Onyxia", 9, 40)
+  rawset(view.page, "GetWidth", function() return 640 - 176 end)
+  rawset(view.sf, "GetWidth", function() return 640 - 176 - 16 end)
+  rawget(view.sf, "hooks").OnSizeChanged[1](view.sf) -- le défilant change de taille pendant la rencontre
+  local dEnc = JU.Draws()
+  fire("ENCOUNTER_END", 1084, "Onyxia", 9, 40, 0)
+  SIM_LAYOUT = nil
+  eq(JU.Draws(), dEnc + 1, "redimensionné en rencontre : un redessin à la fin du combat")
+  check(not shown(view.col) and shown(JN.Button()), "redimensionné en rencontre : mise en page étroite à la fin du combat")
+  setWin(640)
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 10. Fix 3 : volet Plan du chef à 640 × 480 : tout tient dans la hauteur réelle du défilant, avec ou sans mode Déplacer
+  ------------------------------------------------------------------------------------------------------------------
+  P.ResetSession()
+  site(true)
+  roster[1][2] = 2
+  local function calm() -- polices du jeu : une ligne de texte par nom et par liste de joueurs (le simulateur en compte 100 px)
+    for k = 1, 5 do
+      local r = JP.Row(k)
+      if r then
+        rawset(r.name, "GetStringHeight", function() return 16 end)
+        rawset(r.plain, "GetStringHeight", function() return 14 end)
+      end
+    end
+  end
+  JU.Open("ony", "ony:onyxia", "plan") calm() U.Refresh()
+  eq(#JU.Model().plan.positions, 5, "plan de 5 positions")
+  local vh = realViewport(480)
+  eq(vh, 280, "défilant à 640 × 480 : 280 px (422 − 40 − 64 − 38, d'après les ancrages)")
+  local gA = JP.Geometry()
+  check(gA.bodyHeight <= vh, "chef, 5 positions, hors mode Déplacer : contenu " .. tostring(gA.bodyHeight) .. " ≤ défilant " .. vh)
+  check(type(view.bodyH) == "number" and view.bodyH <= vh, "chef : le corps du défilant ne dépasse pas la hauteur (pas de défilement de 10 px)")
+  local keepA = { square = gA.square, items = gA.footer.items, banner = gA.banner }
+  click(JP.Button("move"))
+  calm() U.Refresh()
+  local gB = JP.Geometry()
+  check(gB.bodyHeight <= vh, "chef, mode Déplacer : contenu " .. tostring(gB.bodyHeight) .. " ≤ défilant " .. vh)
+  local function same(a, b) return a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h end
+  check(same(keepA.square, gB.square), "mode Déplacer : le carré ne bouge pas")
+  local okFoot = true
+  for k, r in pairs(keepA.items) do if not gB.footer.items[k] or not same(r, gB.footer.items[k]) then okFoot = false end end
+  check(okFoot, "mode Déplacer : le pied ne bouge pas")
+  check(same(keepA.banner, gB.banner) and gB.hint.h == 0, "mode Déplacer : pas de ligne de consigne à part, la même ligne que le bandeau")
+  eq(JP.Banner().text:GetText(), "Clique sur un joueur, puis sur la position où le mettre.", "mode Déplacer : la consigne remplace « Ta place » dans le bandeau")
+  click(JP.Button("move"))
+  eq(JP.Banner().text:GetText(), "Ta place : Mêlée gauche.", "fin du mode Déplacer : « Ta place » revient")
+  -- Chef sans place à lui : la ligne est quand même réservée, rien ne bouge au début du mode
+  local realName = UnitName
+  UnitName = function() return "Zed" end
+  U.Refresh()
+  local gC = JP.Geometry()
+  check(same(gC.square, keepA.square), "chef sans place : le carré est au même endroit")
+  UnitName = realName
+  U.Refresh()
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 11. Fix 4 : mise en page simulée de part et d'autre du seuil : 760 → 640 → 760, bornée et stable à chaque pas
+  ------------------------------------------------------------------------------------------------------------------
+  SIM_LAYOUT = true
+  for _, case in ipairs({ { "ony", "ony:onyxia", "plan" }, { "hyjal", hy.bosses[3].key, "loot" }, { "ony", "ony:onyxia", "tactic" }, { "hyjal", nil, "map" } }) do
+    JU.Open(case[1], case[2], case[3])
+    for _, win in ipairs({ 760, 640, 760, 640 }) do
+      for _ = 1, 3 do simNextFrame(view.sf) end
+      local dd = JU.Draws()
+      setWin(win)
+      for _ = 1, 20 do simNextFrame(view.sf) end
+      local used = JU.Draws() - dd
+      check(used <= 4, "mise en page simulée, volet " .. case[3] .. " : passage à " .. win .. " : au plus 4 dessins (obtenu " .. used .. ")")
+      check(not simNextFrame(view.sf), "mise en page simulée, volet " .. case[3] .. " à " .. win .. " : la taille du défilant ne change plus")
+    end
+  end
+  SIM_LAYOUT = nil
+  setWin(640)
+
+  ------------------------------------------------------------------------------------------------------------------
+  -- 12. Fix 5 : le clavier du volet Plan (joueur choisi) et celui du menu : Échap ferme le menu d'abord, puis lève le choix
+  ------------------------------------------------------------------------------------------------------------------
+  P.ResetSession()
+  site(true)
+  JU.Open("ony", "ony:onyxia", "plan")
+  click(JP.Button("move"))
+  click(JP.Player("Vex"))
+  eq(JU.Model().plan.selected, "Vex", "joueur choisi")
+  local pk = JP.Keys()
+  rawset(pk, "SetPropagateKeyboardInput", function() end)
+  click(JN.Button())
+  check(JN.IsOpen(), "menu ouvert avec un joueur choisi")
+  rawget(JN.Keys(), "scripts").OnKeyDown(JN.Keys(), "ESCAPE")
+  check(not JN.IsOpen(), "Échap : le menu se ferme")
+  eq(JU.Model().plan.selected, "Vex", "Échap : le joueur choisi reste choisi")
+  rawget(pk, "scripts").OnKeyDown(pk, "ESCAPE")
+  eq(JU.Model().plan.selected, nil, "second Échap : le choix est levé")
+  click(JP.Button("move"))
 
   ------------------------------------------------------------------------------------------------------------------
   -- Fin

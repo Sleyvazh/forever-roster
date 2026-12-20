@@ -477,7 +477,8 @@ JU.Panes.plan = function(v, m)
   u.raidKey, u.bossKey, u.n = m.key, m.bossKey, pm.n
   visible = true
   geo = { rows = {} }
-  local y = 6
+  local narrow = v.narrow == true
+  local y = narrow and 2 or 6
   if pm.empty then
     y = y + put(u.empty, v.body, pm.emptyText, 0, y + 2, v.width, INKC) + 12
     geo.bodyHeight = y
@@ -485,27 +486,56 @@ JU.Panes.plan = function(v, m)
   end
   local W = v.width
   geo.W, geo.footW = W, v.footW
-  -- Bandeau : ta place
-  if pm.mine then
+  local bannerH, bannerGap = narrow and 30 or 32, narrow and 6 or GAP
+  local function bannerAt()
     u.banner:ClearAllPoints() u.banner:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.banner:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -y)
-    u.banner:SetHeight(32)
-    u.banner.icon:SetTexture(ICON .. pm.mine.marker)
-    u.banner.text:SetText(pm.placeText) color(u.banner.text, GOLDC)
-    u.banner:Show()
-    geo.banner = { x = 0, y = y, w = W, h = 32 }
-    y = y + 32 + GAP
-  else
-    geo.banner = { x = 0, y = y, w = 0, h = 0 }
+    u.banner:SetHeight(bannerH)
+    geo.banner = { x = 0, y = y, w = W, h = bannerH }
   end
-  -- Consigne du mode « Déplacer » (la place est toujours réservée pour le chef : rien ne saute)
-  if pm.canEdit then
-    u.hint:ClearAllPoints() u.hint:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.hint:SetSize(W, HINT_H)
-    if u.hint.SetJustifyV then u.hint:SetJustifyV("TOP") end
-    u.hint:SetText(pm.hint or "") color(u.hint, (notice and pm.hint == notice) and WARNC or INKC) u.hint:Show()
-    geo.hint = { x = 0, y = y, w = W, h = HINT_H }
-    y = y + HINT_H
-  else
+  if narrow and pm.canEdit then
+    -- Étroit, chef et assistants : une seule ligne en tête, toujours réservée (même sans place à soi). Elle dit « Ta place : … » ; en mode
+    -- « Déplacer » la consigne la remplace. Pas de ligne de consigne à part : rien ne bouge au début ni à la fin du mode.
+    local hint = pm.hint ~= nil and pm.hint ~= "" and pm.hint or nil
+    if hint or pm.mine then
+      bannerAt()
+      u.banner.text:ClearAllPoints()
+      if hint then
+        u.banner.icon:Hide()
+        u.banner.text:SetPoint("LEFT", 8, 0) u.banner.text:SetPoint("RIGHT", -8, 0)
+        u.banner.text:SetText(hint) color(u.banner.text, (notice and pm.hint == notice) and WARNC or INKC)
+      else
+        u.banner.icon:SetTexture(ICON .. pm.mine.marker) u.banner.icon:Show()
+        u.banner.text:SetPoint("LEFT", 32, 0) u.banner.text:SetPoint("RIGHT", -8, 0)
+        u.banner.text:SetText(pm.placeText) color(u.banner.text, GOLDC)
+      end
+      u.banner:Show()
+    else
+      geo.banner = { x = 0, y = y, w = 0, h = 0 }
+    end
+    y = y + bannerH + bannerGap
     geo.hint = { x = 0, y = y, w = 0, h = 0 }
+  else
+    -- Bandeau : ta place
+    if pm.mine then
+      bannerAt()
+      u.banner.icon:SetTexture(ICON .. pm.mine.marker) u.banner.icon:Show()
+      u.banner.text:ClearAllPoints() u.banner.text:SetPoint("LEFT", 32, 0) u.banner.text:SetPoint("RIGHT", -8, 0)
+      u.banner.text:SetText(pm.placeText) color(u.banner.text, GOLDC)
+      u.banner:Show()
+      y = y + bannerH + bannerGap
+    else
+      geo.banner = { x = 0, y = y, w = 0, h = 0 }
+    end
+    -- Consigne du mode « Déplacer » (la place est toujours réservée pour le chef : rien ne saute)
+    if pm.canEdit then
+      u.hint:ClearAllPoints() u.hint:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.hint:SetSize(W, HINT_H)
+      if u.hint.SetJustifyV then u.hint:SetJustifyV("TOP") end
+      u.hint:SetText(pm.hint or "") color(u.hint, (notice and pm.hint == notice) and WARNC or INKC) u.hint:Show()
+      geo.hint = { x = 0, y = y, w = W, h = HINT_H }
+      y = y + HINT_H
+    else
+      geo.hint = { x = 0, y = y, w = 0, h = 0 }
+    end
   end
   -- Plan à gauche, liste à droite ; la liste passe sous le plan quand les deux planchers ne tiennent pas côte à côte
   local maxSide = v.narrow and MAX_SIDE_NARROW or MAX_SIDE
