@@ -22,6 +22,7 @@ local ICON = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_"
 local MARK, RING = 24, 32 -- marqueur sur le plan, anneau doré de ma place
 local ROW_PAD, LINE_H, GAP = 6, 18, 8
 local MAX_SIDE, MIN_SIDE = 250, 150 -- le carré de la maquette fait 250 px
+local MAX_SIDE_NARROW = 240 -- 240 px en mise en page étroite (fenêtre sous 720 px : JU.Narrow)
 -- Largeur minimale de la liste (la maquette : 150 px) : le nom d'une position (24 caractères au plus) passe à la ligne au lieu
 -- d'être coupé. Plan et liste côte à côte seulement si les deux planchers tiennent ; sinon la liste passe sous le plan.
 local LIST_FLOOR = 150
@@ -30,9 +31,16 @@ local NAME_PAD, TAG_W = 28, 34 -- à gauche du nom : le marqueur ; à sa droite 
 local HINT_H = 34 -- consigne du mode Déplacer : deux lignes réservées au chef, toujours
 -- Pied (chef et assistants) : largeur de chaque élément, écart ; une ligne si tout tient, sinon groupe de gauche puis groupe de
 -- droite. Le nombre de lignes ne dépend que de la largeur du volet, jamais de l'état.
-local FOOT = { { "role", 46, 18, 2 }, { "move", 130, 24, 0 }, { "announce", 80, 24, 0 }, { "counter", 88, 16, 4 }, { "cancel", 64, 24, 0 },
-  { "send", 120, 24, 0 } }
-local FOOT_GAP, FOOT_ROW, FOOT_PAD = 6, 28, 6
+-- (clé, largeur, hauteur, décalage en y, groupe : g à gauche, d à droite)
+local FOOT = { { "role", 46, 18, 2, "g" }, { "move", 130, 24, 0, "g" }, { "announce", 80, 24, 0, "g" }, { "counter", 88, 16, 4, "d" },
+  { "cancel", 64, 24, 0, "d" }, { "send", 120, 24, 0, "d" } }
+-- Mise en page étroite (maquette 7) : sans « chef », boutons en police 12 et marges de 7 px (donc plus courts), écart de 5 px, « n changements » à
+-- gauche avec « Déplacer » et « Annoncer ». Largeurs 116 + 70 + 84 + 56 + 106 = 432, plus 4 écarts de 5 = 452 px : tient dans les 464 px de la page
+-- à 640 × 480 (le pied fait la largeur de la page), donc sur une ligne ; en dessous de 452 px (jamais : la fenêtre ne descend pas sous 640) il passerait sur deux.
+local FOOT_NARROW = { { "move", 116, 24, 0, "g" }, { "announce", 70, 24, 0, "g" }, { "counter", 84, 16, 4, "g" }, { "cancel", 56, 24, 0, "d" },
+  { "send", 106, 24, 0, "d" } }
+local FOOT_FONT_NARROW = 12
+local FOOT_GAP, FOOT_ROW, FOOT_PAD, FOOT_GAP_NARROW = 6, 28, 6, 5
 local LABEL = ns.N("Journal")
 
 -- Texte qui ne vient pas de L : noms de positions et de joueurs (écrits sur le site). L'audit des textes du simulateur doit le savoir.
@@ -305,11 +313,29 @@ JP.DrawBackground = drawBackground
 
 -- Un bouton du pied : toujours à sa place, grisé quand il ne sert à rien (un clic sur un bouton grisé ne fait rien : le jeu ne
 -- le livrerait pas, le simulateur si)
+-- Police du texte d'un bouton : 12 en mise en page étroite, celle du jeu sinon (rien ne bouge tant que la mise en page ne change pas)
+local fontOf = setmetatable({}, { __mode = "k" }) -- par bouton : { narrow = mise en page de la police posée, base = { chemin, taille, drapeaux } }
+local function labelFont(b, narrow)
+  local l = b.label
+  local st = fontOf[b]
+  if not st then st = { narrow = false } fontOf[b] = st end
+  if st.narrow == narrow then return end
+  if not (l and l.GetFont and l.SetFont) then return end
+  if not st.base then
+    local path, size, flags = l:GetFont()
+    if not path then return end
+    st.base = { path, size, flags }
+  end
+  local f = st.base
+  pcall(l.SetFont, l, f[1], narrow and FOOT_FONT_NARROW or f[2], f[3])
+  st.narrow = narrow
+end
 local function footButton(v, u, key, label, w, on, primary, fn)
   local b = u.buttons[key]
   if not b then b = K.statusButton(v.foot) u.buttons[key] = b end
   b.frEnabled = on
   K.styleStatus(b, label, on and GOLDC or DIMC, on and primary or false)
+  labelFont(b, v.narrow == true)
   if b.SetEnabled then b:SetEnabled(on) end
   b:SetSize(w, K.tall(22))
   b:SetScript("OnClick", function() if b.frEnabled then fn() end end)
@@ -318,10 +344,12 @@ local function footButton(v, u, key, label, w, on, primary, fn)
 end
 
 -- Place des éléments du pied dans une largeur W : { items = { [clé] = { x, y, w, h } }, rows, h }. Ne dépend que de W.
-local function footLayout(W)
+local function footLayout(W, narrow)
+  local spec = narrow and FOOT_NARROW or FOOT
+  local FOOT_GAP = narrow and FOOT_GAP_NARROW or FOOT_GAP
   local left, right, total = {}, {}, 0
-  for i, it in ipairs(FOOT) do
-    local list = i <= 3 and left or right
+  for i, it in ipairs(spec) do
+    local list = it[5] == "g" and left or right
     list[#list + 1] = it
     total = total + it[2] + (i > 1 and FOOT_GAP or 0)
   end
@@ -360,15 +388,21 @@ local function footLayout(W)
 end
 
 local function drawFooter(v, u, pm)
-  local lay = footLayout(v.footW)
-  u.role:Set(L["chef"], GOLDC)
-  u.role:SetWidth(FOOT[1][2])
-  local move = footButton(v, u, "move", L["Déplacer un joueur"], FOOT[2][2], pm.canMove, pm.moving, toggleMoving)
-  local announce = footButton(v, u, "announce", L["Annoncer"], FOOT[3][2], pm.canAnnounce, false, function() P.Announce(pm.n) changed() end)
+  local narrow = v.narrow == true
+  local lay = footLayout(v.footW, narrow)
+  local W = {}
+  for _, it in ipairs(narrow and FOOT_NARROW or FOOT) do W[it[1]] = it[2] end
+  -- Pas d'étiquette « chef » en mise en page étroite (elle reste cachée : JU.Clears l'a cachée avant ce dessin)
+  if not narrow then
+    u.role:Set(L["chef"], GOLDC)
+    u.role:SetWidth(W.role)
+  end
+  local move = footButton(v, u, "move", L["Déplacer un joueur"], W.move, pm.canMove, pm.moving, toggleMoving)
+  local announce = footButton(v, u, "announce", L["Annoncer"], W.announce, pm.canAnnounce, false, function() P.Announce(pm.n) changed() end)
   u.counter:SetText(pm.changesText) color(u.counter, pm.pending > 0 and { 0.31, 0.83, 0.37 } or INKC)
-  u.counter:SetWidth(FOOT[4][2]) u.counter:Show()
-  local cancel = footButton(v, u, "cancel", L["Annuler"], FOOT[5][2], pm.canSend, false, function() selected, notice = nil, nil P.Discard(pm.n) changed() end)
-  local send = footButton(v, u, "send", L["Envoyer au raid"], FOOT[6][2], pm.canSend, true, function() P.Send(pm.n) changed() end)
+  u.counter:SetWidth(W.counter) u.counter:Show()
+  local cancel = footButton(v, u, "cancel", L["Annuler"], W.cancel, pm.canSend, false, function() selected, notice = nil, nil P.Discard(pm.n) changed() end)
+  local send = footButton(v, u, "send", L["Envoyer au raid"], W.send, pm.canSend, true, function() P.Send(pm.n) changed() end)
   local by = { role = u.role, move = move, announce = announce, counter = u.counter, cancel = cancel, send = send }
   for key, r in pairs(lay.items) do
     by[key]:ClearAllPoints() by[key]:SetPoint("TOPLEFT", v.foot, "TOPLEFT", r.x, -r.y)
@@ -474,8 +508,9 @@ JU.Panes.plan = function(v, m)
     geo.hint = { x = 0, y = y, w = 0, h = 0 }
   end
   -- Plan à gauche, liste à droite ; la liste passe sous le plan quand les deux planchers ne tiennent pas côte à côte
+  local maxSide = v.narrow and MAX_SIDE_NARROW or MAX_SIDE
   local stacked = W - GAP - LIST_FLOOR < MIN_SIDE
-  local side = stacked and math.min(W, MAX_SIDE) or math.min(MAX_SIDE, W - GAP - LIST_FLOOR)
+  local side = stacked and math.min(W, maxSide) or math.min(maxSide, W - GAP - LIST_FLOOR)
   u.square:ClearAllPoints() u.square:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) u.square:SetSize(side, side)
   u.square:Show()
   geo.square, geo.stacked = { x = 0, y = y, w = side, h = side }, stacked
@@ -546,6 +581,7 @@ function JP.Player(name)
 end
 function JP.Button(key) return ui and ui.buttons[key] or nil end
 function JP.Ring() return ui and ui.ring or nil end
+function JP.Role() return ui and ui.role or nil end
 function JP.Keys() return ui and ui.keys or nil end
 function JP.Hint() return ui and ui.hint or nil end
 function JP.Counter() return ui and ui.counter or nil end

@@ -1256,6 +1256,8 @@ T["maître du butin"] = "master loot"
 T["Ouvrir le Journal en entrant dans un raid"] = "Open the Journal when entering a raid"
 T["(les trois raids du Journal ; jamais en combat)"] = "(the three Journal raids; never in combat)"
 T["1 boss"] = "1 boss"
+T["vaincu ce soir"] = "killed tonight"
+T["vaincu"] = "killed"
 T["0 boss tué sur 1"] = "0 of 1 boss killed"
 T["1 boss tué sur 1"] = "1 of 1 boss killed"
 -- Journal de raid (1.12.0) : le volet Tactique

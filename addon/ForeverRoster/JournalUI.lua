@@ -16,10 +16,23 @@ local GREENC, WARNC, BLUEC, DEADC = { 0.31, 0.83, 0.37 }, { 0.94, 0.71, 0.24 }, 
 local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
 local LIST_W, ROW_H = 166, 27 -- colonne des boss (largeur de la maquette), hauteur d'une ligne
 JU.LIST_W = LIST_W + 10 -- place prise à gauche du volet (colonne et marge) : pour les tests de largeur
+-- Deux mises en page, choisies par la largeur seule : la fenêtre (de 640 à 1200) plus étroite que NARROW_WINDOW_W passe en « étroit » (JU.Narrow) :
+-- la liste des boss devient un menu déroulant au-dessus de la page (JournalNarrow.lua), qui prend toute la largeur. La page du Journal
+-- est la fenêtre moins PAGE_INSET (UI.lua : barre latérale de 150, marges de 14 et de 12) ; un test le vérifie.
+local NARROW_WINDOW_W, PAGE_INSET = 720, 176
+JU.NARROW_PAGE_W = NARROW_WINDOW_W - PAGE_INSET
+local ROW_NARROW = 21 -- lignes du volet Butin en mise en page étroite (23 et 26 sinon)
+local TONIGHT_S = 12 * 3600 -- comme Journal.lua (TONIGHT) : un kill de moins de 12 h compte pour « ce soir »
 local SUBTABS = { { "tactic", N("Tactique") }, { "plan", N("Plan") }, { "loot", N("Butin") } }
 
 local sel = { raid = nil, boss = nil, tab = "tactic" } -- boss nil : la carte du raid ; tab : dernier volet d'un boss
 local view -- le dessin, créé à la première ouverture
+-- Mise en page étroite ? La largeur réelle de la page du Journal (p, ou celle du dessin) ; inconnue ou pas encore calculée : normale
+function JU.Narrow(p)
+  p = p or (view and view.page)
+  local w = p and p.GetWidth and p:GetWidth()
+  return type(w) == "number" and w > 60 and w < JU.NARROW_PAGE_W
+end
 local inEnc, dirty, enc, draws = false, false, nil, 0 -- rencontre en cours, redessin reporté, boss de la rencontre, nombre de dessins
 local selectedFor -- raid où la sélection automatique a déjà eu lieu (une fois par entrée)
 local openedFor = {} -- raids où l'ouverture automatique a déjà eu lieu : une fois par raid et par session de jeu (gardé en sortant)
@@ -131,6 +144,18 @@ local function syncedKill(raidKey, bossKey)
   return r and r.synced and r.synced[bossKey] or false
 end
 
+-- État d'un boss pour le bouton de la ligne du haut (mise en page étroite) : « vaincu ce soir », « vaincu » (plus de 12 h, ou repris du verrou
+-- du jeu : sans heure), « prochain » ; rien sinon. Rend le texte (sans le tiret) et sa couleur, celles de la liste (coche grise, « prochain » bleu).
+local function bossState(raidKey, bossKey, isNext)
+  local at = J.Killed(raidKey, bossKey)
+  if at then
+    local tonight = ns.Now() - at < TONIGHT_S and not syncedKill(raidKey, bossKey)
+    return tonight and L["vaincu ce soir"] or L["vaincu"], DEADC
+  end
+  if isNext then return L["prochain"], BLUEC end
+  return nil
+end
+
 -- Détail d'un objet noté, dans la langue de l'interface (« 3 voix », « jet 54 » ; le reste tel quel)
 local function detailText(detail) return ns.Raid and ns.Raid.DetailText and ns.Raid.DetailText(detail) or ns.text(detail) end
 local function isMsOs(detail)
@@ -175,7 +200,7 @@ function JU.Model()
   if not raid then return nil end
   local killed, total, tonight = J.Progress(raid.key)
   local m = { raid = raid, key = raid.key, raidLabel = raid.name, bossKey = sel.boss, tab = sel.boss and sel.tab or "map",
-    progress = progressText(killed, total, tonight), bosses = {}, next = J.Next(raid.key) }
+    progress = progressText(killed, total, tonight), short = killed .. " / " .. total, bosses = {}, next = J.Next(raid.key) }
   for i, b in ipairs(raid.bosses or {}) do
     m.bosses[i] = { key = b.key, name = b.name, n = i, killed = J.Killed(raid.key, b.key) and true or false, next = b.key == m.next }
   end
@@ -187,6 +212,9 @@ function JU.Model()
     return m
   end
   m.boss = boss
+  for _, b in ipairs(m.bosses) do
+    if b.key == boss.key then m.number, m.state, m.stateColor = b.n, bossState(raid.key, boss.key, b.next) end
+  end
   m.title = boss.name
   local at, n = J.Killed(raid.key, boss.key), J.Tries(raid.key, boss.key)
   if at then
@@ -329,7 +357,7 @@ local function build(p)
   local v = { page = p, pool = { rows = {}, texts = {}, lines = {} }, rows = {}, segs = {} }
   view = v
   -- En haut : le raid (menu) et la progression
-  p:SetScript("OnHide", function() stale = true end)
+  p:SetScript("OnHide", function() stale = true if JU.Top then JU.Top.Close() end end)
   v.pick = K.button(p, "", 200, function(self)
     local items = {}
     for _, raid in ipairs(J.Raids()) do
@@ -337,9 +365,7 @@ local function build(p)
     end
     K.choices(self, items)
   end)
-  v.pick:SetPoint("TOPLEFT", 0, -4)
   v.progress = fs(p)
-  v.progress:SetPoint("LEFT", v.pick, "RIGHT", 12, 0)
   -- Colonne des boss
   local col = CreateFrame("Frame", nil, p)
   col:SetPoint("TOPLEFT", 0, -40) col:SetPoint("BOTTOMLEFT", 0, 0) col:SetWidth(LIST_W)
@@ -348,7 +374,6 @@ local function build(p)
   v.col = col
   -- Page du boss : titre, sous-titre, volets, contenu défilant
   local pane = CreateFrame("Frame", nil, p)
-  pane:SetPoint("TOPLEFT", LIST_W + 10, -40) pane:SetPoint("BOTTOMRIGHT", 0, 0)
   v.pane = pane
   v.title = fs(pane, "GameFontNormalLarge")
   K.titleFont(v.title, 18)
@@ -359,7 +384,6 @@ local function build(p)
   for i, t in ipairs(SUBTABS) do
     local b = CreateFrame("Button", nil, pane)
     b:SetSize(86, 26)
-    b:SetPoint("TOPLEFT", (i - 1) * 86, -30)
     b.text = fs(b) b.text:SetPoint("CENTER", 0, 0)
     b.under = b:CreateTexture(nil, "OVERLAY") b.under:SetPoint("BOTTOMLEFT") b.under:SetPoint("BOTTOMRIGHT") b.under:SetHeight(2)
     K.solid(b.under, C.gold)
@@ -368,10 +392,9 @@ local function build(p)
     v.segs[i] = b
   end
   v.segRule = pane:CreateTexture(nil, "BORDER")
-  v.segRule:SetPoint("TOPLEFT", 0, -57) v.segRule:SetPoint("TOPRIGHT", 0, -57) v.segRule:SetHeight(1)
+  v.segRule:SetHeight(1)
   K.solid(v.segRule, C.line)
   local sf, bar = K.scrollFrame(pane)
-  sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, 0)
   v.sf, v.bar = sf, bar
   -- Pied d'un volet : collé au bas de la page, hors du défilant. Le volet en déclare la hauteur (v.footH, 0 : pas de pied) ;
   -- après le dessin, v.reserve(h) le montre à la hauteur h et raccourcit le défilant d'autant (0 : le cache). Rien ne bouge si
@@ -382,12 +405,15 @@ local function build(p)
   v.foot.rule = v.foot:CreateTexture(nil, "BORDER")
   v.foot.rule:SetPoint("TOPLEFT") v.foot.rule:SetPoint("TOPRIGHT") v.foot.rule:SetHeight(1) K.solid(v.foot.rule, C.line)
   v.foot:Hide()
-  v.reserved, v.footH = 0, 0
+  v.reserved, v.footH, v.sfTop = 0, 0, 64
+  function v.placeScroll()
+    sf:ClearAllPoints()
+    sf:SetPoint("TOPLEFT", 0, -v.sfTop) sf:SetPoint("BOTTOMRIGHT", -bar, v.reserved)
+  end
   function v.reserve(h)
     if h == v.reserved then return end
-    sf:ClearAllPoints()
-    sf:SetPoint("TOPLEFT", 0, -64) sf:SetPoint("BOTTOMRIGHT", -bar, h)
     v.reserved = h
+    v.placeScroll()
     if h > 0 then v.foot:SetHeight(h) v.foot:Show() else v.foot:Hide() end
   end
   v.body = CreateFrame("Frame", nil, sf)
@@ -435,10 +461,41 @@ local function build(p)
   return v
 end
 
-local function bossRow(v, i)
-  local b = v.rows[i]
-  if b then return b end
-  b = CreateFrame("Button", nil, v.col)
+-- Mise en page de la ligne du haut, de la colonne et de la page : large (la liste à gauche) ou étroite (menu déroulant, page pleine
+-- largeur) ; headless : pas de titre au-dessus des onglets (volet Butin en mise en page étroite). Ne repose rien si rien n'a changé.
+local PICK_W, PICK_NARROW_W, PROGRESS_NARROW_W = 200, 124, 56
+JU.PICK_NARROW_W, JU.PROGRESS_NARROW_W, JU.ARROW = PICK_NARROW_W, PROGRESS_NARROW_W, ARROW -- (JournalNarrow.lua pose son bouton entre les deux)
+local function layout(v, narrow, headless)
+  local key = (narrow and "n" or "w") .. (headless and "h" or "t")
+  if v.layoutKey == key then return end
+  v.layoutKey = key
+  local p, pane = v.page, v.pane
+  v.pick:ClearAllPoints() v.pick:SetPoint("TOPLEFT", 0, -4)
+  v.pick:SetWidth(narrow and PICK_NARROW_W or PICK_W)
+  v.progress:ClearAllPoints()
+  pane:ClearAllPoints()
+  if narrow then
+    v.progress:SetPoint("RIGHT", p, "TOPRIGHT", 0, -18)
+    v.progress:SetWidth(PROGRESS_NARROW_W) v.progress:SetJustifyH("RIGHT")
+    v.col:Hide()
+    pane:SetPoint("TOPLEFT", 0, -40) pane:SetPoint("BOTTOMRIGHT", 0, 0)
+  else
+    v.progress:SetPoint("LEFT", v.pick, "RIGHT", 12, 0)
+    v.progress:SetWidth(0) v.progress:SetJustifyH("LEFT")
+    v.col:Show()
+    pane:SetPoint("TOPLEFT", LIST_W + 10, -40) pane:SetPoint("BOTTOMRIGHT", 0, 0)
+  end
+  local top = headless and 0 or 30
+  if headless then v.title:Hide() v.sub:Hide() else v.title:Show() v.sub:Show() end
+  for i, b in ipairs(v.segs) do b:ClearAllPoints() b:SetPoint("TOPLEFT", (i - 1) * 86, -top) end
+  v.segRule:ClearAllPoints() v.segRule:SetPoint("TOPLEFT", 0, -(top + 27)) v.segRule:SetPoint("TOPRIGHT", 0, -(top + 27))
+  v.sfTop = top + 34
+  v.placeScroll()
+end
+
+-- Une ligne de boss (la colonne, et le menu déroulant de JournalNarrow.lua) : même cadre, mêmes marques
+local function newBossRow(parent)
+  local b = CreateFrame("Button", nil, parent)
   b:SetHeight(ROW_H)
   b.bg = b:CreateTexture(nil, "BACKGROUND") b.bg:SetAllPoints() K.solid(b.bg, C.panel2)
   b.bar = b:CreateTexture(nil, "BORDER") b.bar:SetPoint("TOPLEFT") b.bar:SetPoint("BOTTOMLEFT") b.bar:SetWidth(3) K.solid(b.bar, C.gold)
@@ -450,9 +507,33 @@ local function bossRow(v, i)
   b.check:SetTexture("Interface\\RAIDFRAME\\ReadyCheck-Ready")
   b.rule = b:CreateTexture(nil, "BORDER") b.rule:SetPoint("BOTTOMLEFT") b.rule:SetPoint("BOTTOMRIGHT") b.rule:SetHeight(1) K.solid(b.rule, C.line)
   local hl = b:CreateTexture(nil, "HIGHLIGHT") hl:SetAllPoints() K.solid(hl, C.panel2, 0.6)
+  return b
+end
+local function bossRow(v, i)
+  local b = v.rows[i]
+  if b then return b end
+  b = newBossRow(v.col)
   v.rows[i] = b
   return b
 end
+-- Ligne « Carte du raid » (selected : la carte est la page) et ligne d'un boss (bs : une entrée de m.bosses) : le texte, la coche, « prochain »
+local function fillMapRow(b, selected)
+  b.num:SetText("") b.tail:SetText("") b.check:Hide() b.mark:Show() b.rule:Show()
+  b.name:ClearAllPoints() b.name:SetPoint("LEFT", 24, 0) b.name:SetPoint("RIGHT", -6, 0)
+  b.name:SetText(L["Carte du raid"]) color(b.name, GOLDC)
+  if selected then b.bg:Show() b.bar:Show() else b.bg:Hide() b.bar:Hide() end
+end
+local function fillBossRow(b, bs, selected)
+  b.mark:Hide() b.rule:Hide()
+  b.num:SetText(tostring(bs.n)) color(b.num, GOLDC)
+  b.name:ClearAllPoints() b.name:SetPoint("LEFT", 30, 0)
+  b.name:SetPoint("RIGHT", bs.next and b.tail or b, bs.next and "LEFT" or "RIGHT", bs.next and -4 or -24, 0)
+  b.name:SetText(bs.name) color(b.name, bs.killed and DEADC or INKC)
+  if bs.killed then b.check:Show() else b.check:Hide() end
+  if bs.next then b.tail:SetText(L["prochain"]) color(b.tail, BLUEC) else b.tail:SetText("") end
+  if selected then b.bg:Show() b.bar:Show() else b.bg:Hide() b.bar:Hide() end
+end
+JU.NewBossRow, JU.FillMapRow, JU.FillBossRow, JU.ROW_H = newBossRow, fillMapRow, fillBossRow, ROW_H
 
 local function drawList(v, m)
   local y = 1
@@ -463,23 +544,12 @@ local function drawList(v, m)
   end
   -- Carte du raid
   local mapRow = bossRow(v, 1)
-  local onMap = m.bossKey == nil
-  mapRow.num:SetText("") mapRow.tail:SetText("") mapRow.check:Hide() mapRow.mark:Show() mapRow.rule:Show()
-  mapRow.name:ClearAllPoints() mapRow.name:SetPoint("LEFT", 24, 0) mapRow.name:SetPoint("RIGHT", -6, 0)
-  mapRow.name:SetText(L["Carte du raid"]) color(mapRow.name, GOLDC)
-  if onMap then mapRow.bg:Show() mapRow.bar:Show() else mapRow.bg:Hide() mapRow.bar:Hide() end
+  fillMapRow(mapRow, m.bossKey == nil)
   mapRow:SetScript("OnClick", function() pickBoss(nil) end)
   place(mapRow)
   for i, bs in ipairs(m.bosses) do
     local b = bossRow(v, i + 1)
-    b.mark:Hide() b.rule:Hide()
-    b.num:SetText(tostring(bs.n)) color(b.num, GOLDC)
-    b.name:ClearAllPoints() b.name:SetPoint("LEFT", 30, 0)
-    b.name:SetPoint("RIGHT", bs.next and b.tail or b, bs.next and "LEFT" or "RIGHT", bs.next and -4 or -24, 0)
-    b.name:SetText(bs.name) color(b.name, bs.killed and DEADC or INKC)
-    if bs.killed then b.check:Show() else b.check:Hide() end
-    if bs.next then b.tail:SetText(L["prochain"]) color(b.tail, BLUEC) else b.tail:SetText("") end
-    if bs.key == m.bossKey then b.bg:Show() b.bar:Show() else b.bg:Hide() b.bar:Hide() end
+    fillBossRow(b, bs, bs.key == m.bossKey)
     b:SetScript("OnClick", function() pickBoss(bs.key) end)
     place(b)
   end
@@ -502,10 +572,11 @@ JU.Panes.map = waiting(function() return L["Pas de carte pour ce raid"] end) -- 
 -- Butin : ce qui est tombé ce soir et à qui, puis ce que le boss peut donner
 function JU.Panes.loot(v, m)
   local y = 0
+  local hTonight, hMaybe = v.narrow and ROW_NARROW or 26, v.narrow and ROW_NARROW or 23 -- lignes de « Tombé ce soir » et de « Peut tomber »
   if m.dropped then
     y = v.section(L("Tombé ce soir · %d", #m.dropped), nil, y)
     for _, e in ipairs(m.dropped) do
-      local r = v.row(y, 26)
+      local r = v.row(y, hTonight)
       r.item:SetText(ns.Group.displayLink(e.id))
       local cls = classOf(e.who)
       r.who:SetText(cls and K.colored(cls, e.who) or e.who) r.who:Show()
@@ -517,14 +588,14 @@ function JU.Panes.loot(v, m)
         r.who:SetPoint("RIGHT", 0, 0)
       end
       r.item:SetPoint("RIGHT", r.who, "LEFT", -8, 0)
-      y = y + 26
+      y = y + hTonight
     end
   else
     y = v.section(L["Pas de relevé pour ce raid"], nil, y)
   end
   y = v.section(L("Peut tomber · %d", #m.possible), m.showChances and L("vu sur %d kills des guildes du site", m.kills) or nil, y)
   for _, e in ipairs(m.possible) do
-    local r = v.row(y, 23)
+    local r = v.row(y, hMaybe)
     r.item:SetText(ns.Group.displayLink(e.id))
     local prev = r.item
     local k = 0
@@ -539,7 +610,7 @@ function JU.Panes.loot(v, m)
       r.num:SetText(figure) color(r.num, INKC) r.num:Show()
       drawn.chances[e.id] = figure -- pour les tests : le chiffre posé à l'écran, par objet
     end
-    y = y + 23
+    y = y + hMaybe
   end
   if not m.showChances then
     y = y + v.text(L["Moins de 10 kills connus du site : la liste seule, sans chiffres."], 0, y + 8, v.width, INKC) + 14
@@ -551,9 +622,17 @@ local function draw(v, m)
   draws = draws + 1
   stale = false
   local raid = m.raid
+  local narrow = JU.Narrow(v.page)
+  v.narrow = narrow
+  layout(v, narrow, narrow and m.tab == "loot")
   v.pick:SetText(raid.name .. ARROW)
-  v.progress:SetText(m.progress) color(v.progress, INKC)
-  drawList(v, m)
+  v.progress:SetText(narrow and m.short or m.progress) color(v.progress, INKC)
+  if narrow then
+    if JU.Top then JU.Top.Place(v, m) end
+  else
+    if JU.Top then JU.Top.Hide(v) end
+    drawList(v, m)
+  end
   v.title:SetText(m.title)
   v.sub:SetText(m.subtitle) color(v.sub, INKC)
   for i, t in ipairs(SUBTABS) do
@@ -598,6 +677,8 @@ function JU.Refresh(p)
   if not ok then error(err, 0) end
 end
 function JU.IsBuilt() return view ~= nil end
+JU.PickBoss = pickBoss -- clic du joueur sur un boss (nil : la carte) : le menu déroulant de JournalNarrow.lua
+JU.Encounter = encounter
 function JU.Drawn() return drawn end
 function JU.BossRow(i) return view and view.rows[i] end -- ligne de la colonne des boss (1 : la carte), pour les tests
 function JU.Draws() return draws end
