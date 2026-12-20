@@ -20,7 +20,7 @@
 -- événement du raid) ; une tuile n'est chargée que lorsqu'elle est dans la fenêtre.
 -- La carte du raid ajoute le zoom (molette, 1× à 4× autour du curseur) et le glisser, toujours dans les bords de la feuille ; le
 -- fond du plan n'a ni l'un ni l'autre. Rien n'est créé avant la première ouverture de la carte. Aucun appel protégé.
-local _, ns = ...
+local ADDON, ns = ...
 local L = ns.L
 local JM = {}
 ns.JournalMap = JM
@@ -44,14 +44,15 @@ end
 local function num(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge and v or nil end
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
--- Disque plein : une texture unie masquée en rond (comme le cercle doré de TavernUI) ; sans SetMask dans le client, une pastille carrée.
--- Une texture masquée refuse SetTexCoord : celles-ci n'en reçoivent jamais.
-local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- Disque plein : notre image ronde Media/Disc.tga (64 × 64, blanche, alpha = disque lissé touchant les bords), teintée par SetVertexColor.
+-- Image : python, 8 × 8 sous-échantillons par pixel, centre (32, 32), rayon 32, RGB 255, alpha = part du pixel dans le disque.
+-- Ni masque (sans effet sur une couleur unie dans le client : carré) ni SetColorTexture : une teinte ne change pas la forme.
+local DISC = "Interface\\AddOns\\" .. (ADDON or "ForeverRoster") .. "\\Media\\Disc"
 function JM.Disc(parent, layer, sub, size, c)
   local t = parent:CreateTexture(nil, layer, nil, sub)
   t:SetSize(size, size)
-  K.solid(t, c)
-  if t.SetMask then pcall(t.SetMask, t, MASK) end
+  if t.SetTexture then t:SetTexture(DISC) end
+  if t.SetVertexColor then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
   return t
 end
 local DOT_BG = { 0.063, 0.094, 0.2 }
@@ -63,7 +64,7 @@ function JM.RoundDot(frame, size)
   frame.inner = JM.Disc(frame, "BACKGROUND", 2, size - 6, DOT_BG)
   frame.inner:SetPoint("CENTER", 0, 0)
 end
-function JM.RingColor(frame, c) K.solid(frame.ring, c) end
+function JM.RingColor(frame, c) frame.ring:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
 
 --------------------------------------------------------------------------------------------------------------------
 -- Tuiles

@@ -66,6 +66,8 @@ local function frame()
       return tw
     end end
     if k == "SetColorTexture" then return function(self, ...) rawset(self, "rec_color", { ... }) end end
+    -- Teinte d'une image (SetVertexColor) : gardée (rec_vertex), comme rec_color pour une couleur unie
+    if k == "SetVertexColor" then return function(self, ...) rawset(self, "rec_vertex", { ... }) end end
     -- Bouton sécurisé (Taverne, « Lancer ») : comme dans le jeu, ses attributs ne changent pas en combat (action bloquée)
     if k == "SetAttribute" then return function(self, a, v)
       if InCombatLockdown and InCombatLockdown() then error("SetAttribute en combat (" .. tostring(a) .. ")") end
@@ -7219,15 +7221,37 @@ local function journalMap()
   check(shown(JM.Dot(1)) and JM.Dot(1).state == "next", "Onyxia placée : point 1, bleu (prochain)")
   check(JM.Dot(1).num:GetText() == "1", "le point porte le numéro du run")
   local d1 = JM.Dot(1)
-  check(rawget(d1.ring, "masked") == true and rawget(d1.inner, "masked") == true, "point rond : anneau et disque intérieur masqués (SetMask)")
+  local DISC = "Interface\\AddOns\\ForeverRoster\\Media\\Disc"
+  -- Un disque est l'image ronde Disc.tga teintée : jamais masqué, jamais recoloré en couleur unie (carré), sans SetTexCoord
+  local function isDisc(t, r, g, b, msg)
+    local v = rawget(t, "rec_vertex")
+    check(rawget(t, "texture") == DISC and rawget(t, "masked") == nil and rawget(t, "rec_color") == nil and rawget(t, "rec_coord") == nil,
+      msg .. " : image Disc, ni masque ni couleur unie ni SetTexCoord")
+    check(v and math.abs(v[1] - r) < 0.001 and math.abs(v[2] - g) < 0.001 and math.abs(v[3] - b) < 0.001 and v[4] == 1, msg .. " : teinte attendue")
+  end
+  isDisc(d1.ring, 0.44, 0.72, 1, "point rond, anneau (prochain)")
+  isDisc(d1.inner, 0.063, 0.094, 0.2, "point rond, disque intérieur")
   check(rawget(d1, "edges") == nil, "point rond : plus de contour carré")
-  local rc = rawget(d1.ring, "rec_color")
-  check(rc and math.abs(rc[1] - 0.44) < 0.001 and math.abs(rc[2] - 0.72) < 0.001 and rc[3] == 1, "point du prochain boss : anneau bleu")
-  check(rawget(JM.Swatch(1), "masked") == true and rawget(JM.Swatch(2), "masked") == true, "pastilles de la légende : rondes (masquées)")
-  -- Sans SetMask (client qui ne l'a pas) : le disque reste une pastille carrée, sans erreur
-  local fakeTex = { SetColorTexture = function() end, SetSize = function() end }
+  isDisc(JM.Swatch(1), 0.31, 0.83, 0.37, "pastille de la légende (tué)")
+  isDisc(JM.Swatch(2), 0.44, 0.72, 1, "pastille de la légende (prochain)")
+  -- Recolorer l'anneau garde l'image ronde (régression : K.solid remettait un carré uni)
+  local probe = CreateFrame("Frame") JM.RoundDot(probe, 22)
+  JM.RingColor(probe, { 0.2, 0.9, 0.3 })
+  isDisc(probe.ring, 0.2, 0.9, 0.3, "RingColor sur un point rond")
+  -- Client sans SetVertexColor ni SetTexture : pas d'erreur
+  local fakeTex = { SetSize = function() end }
   local made = JM.Disc({ CreateTexture = function() return fakeTex end }, "ARTWORK", 1, 8, { 1, 0, 0 })
-  check(made == fakeTex, "Disc sans SetMask : rend la texture, sans erreur")
+  check(made == fakeTex, "Disc sans SetVertexColor ni SetTexture : pas d'erreur")
+  -- Le fichier de l'image : TGA 64 × 64, 32 bits, sans compression, coin transparent, centre opaque
+  do
+    local fh = assert(io.open("addon/ForeverRoster/Media/Disc.tga", "rb"))
+    local data = fh:read("*a") fh:close()
+    eq(#data, 18 + 64 * 64 * 4, "Disc.tga : 18 octets d'en-tête + 64 × 64 × 4")
+    eqList({ data:byte(1, 18) }, { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 64, 0, 32, 8 }, "Disc.tga : en-tête 64 × 64, 32 bits, type 2")
+    local function alpha(x, y) return data:byte(18 + (y * 64 + x) * 4 + 4) end
+    check(alpha(0, 0) == 0 and alpha(63, 63) == 0, "Disc.tga : les coins sont transparents")
+    check(alpha(32, 32) == 255 and alpha(32, 0) > 200 and alpha(0, 32) > 200, "Disc.tga : centre opaque, le disque touche les bords")
+  end
   near(vg.dots[1].x, vg.viewport.w * 0.25, "Onyxia à 250 millièmes de la largeur") near(vg.dots[1].y, vg.viewport.h * 0.5, "Onyxia à 500 millièmes de la hauteur")
   check(shown(JM.Tiles(JM.Viewport())[1].tex), "la carte pose ses tuiles dans la fenêtre de la carte")
   -- Clic sur le boss : sa page, au dernier volet utilisé (Plan)
@@ -7238,8 +7262,8 @@ local function journalMap()
   J.Kill("ony", "ony:onyxia", 1790000000 - 60)
   JU.Open("ony", nil, "map")
   eq(JM.Dot(1).state, "killed", "boss tué : point vert")
-  rc = rawget(JM.Dot(1).ring, "rec_color")
-  check(rc and math.abs(rc[1] - 0.31) < 0.001 and math.abs(rc[2] - 0.83) < 0.001, "boss tué : anneau vert")
+  isDisc(JM.Dot(1).ring, 0.31, 0.83, 0.37, "boss tué : anneau vert, après redessin")
+  isDisc(JM.Dot(1).inner, 0.063, 0.094, 0.2, "boss tué : disque intérieur après redessin")
   ns.charDB().journalRun = nil
   J.Notify()
 
@@ -7505,9 +7529,9 @@ local function journalMap()
   plan()
   eqList(coords(JM.Tiles(JP.Square())[2]), { 0, 1, 1, 1, 0, 0, 1, 0 }, "plan : tuile tournée, huit arguments")
   ony.sheets = { sheet("Cavern") }
-  check(rawget(JP.Boss().ring, "masked") == true and rawget(JP.Boss(), "edges") == nil, "plan : le point du boss est rond (même disque que la carte)")
-  rc = rawget(JP.Boss().ring, "rec_color")
-  check(rc and math.abs(rc[1] - 0.44) < 0.001 and rc[3] == 1, "plan : anneau bleu")
+  check(rawget(JP.Boss(), "edges") == nil, "plan : le point du boss est rond (même disque que la carte)")
+  isDisc(JP.Boss().ring, 0.44, 0.72, 1, "plan : anneau bleu du badge du boss")
+  isDisc(JP.Boss().inner, 0.063, 0.094, 0.2, "plan : disque intérieur du badge du boss")
   -- Feuille large dans le plan carré : image centrée en bande, le boss reste sur l'image ; les marqueurs restent en millièmes du carré
   ony.sheets = { wide() }
   places["ony:onyxia"] = { sheet = 1, x = 500, y = 500, frame = WHOLE }
