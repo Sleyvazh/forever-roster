@@ -8,13 +8,15 @@ import { statusLabel, type Row } from "./render";
 /**
  * Parcours d'inscription par boutons, comme Raid-Helper :
  *  - clic sur un statut → si le joueur a déjà choisi perso + spé, on change juste le statut ;
+ *  - sinon, s'il s'est déjà inscrit à un raid de la guilde, on l'inscrit avec son dernier choix (`last` : raid du même
+ *    nom d'abord), et la réponse le dit (« comme la dernière fois ») ; « Absent » inscrit toujours sans perso ;
  *  - sinon un menu (visible par lui seul) propose ses persos et spés (compte lié)
  *    ou sa classe puis sa spé (inscription libre, sans compte).
  * Fonctions pures : elles décident quoi répondre, `main.ts` s'occupe de Discord.
  */
 
 export type Step =
-  | { kind: "signup"; body: SignupBody; label: string }
+  | { kind: "signup"; body: SignupBody; label: string; again?: true } // again : inscrit avec le dernier choix retenu
   | { kind: "reply"; content: string; components: Row[] };
 
 const MAX_OPTIONS = 25;
@@ -44,10 +46,13 @@ export function onStatus(raidId: string, status: SignupStatus, c: Choices, force
     const curChar = cur?.characterId ? c.characters.find(ch => ch.id === cur.characterId) : undefined;
     if (!force && curChar) return { kind: "signup", body: { status, characterId: curChar.id, spec: cur!.spec || undefined }, label: charLabel(curChar.name, cur!.spec && specLabel(game, curChar.cls, cur!.spec, lang)) };
     if (status === "absent" && !force) return { kind: "signup", body: { status, characterId: null }, label: "" };
+    const lastChar = !force && c.last?.characterId ? c.characters.find(ch => ch.id === c.last!.characterId) : undefined;
+    if (lastChar) return { kind: "signup", again: true, body: { status, characterId: lastChar.id, spec: c.last!.spec || undefined }, label: charLabel(lastChar.name, c.last!.spec && specLabel(game, lastChar.cls, c.last!.spec, lang)) };
     return memberMenu(raidId, status, c.characters, cur?.characterId ?? null, cur?.spec ?? null, game, lang, ui);
   }
   if (!force && cur?.cls && cur.spec) return { kind: "signup", body: { status, cls: cur.cls, spec: cur.spec }, label: guestLabel(game, lang, cur.cls, cur.spec) };
   if (status === "absent" && !force) return { kind: "signup", body: { status }, label: "" };
+  if (!force && c.last?.cls && c.last.spec) return { kind: "signup", again: true, body: { status, cls: c.last.cls, spec: c.last.spec }, label: guestLabel(game, lang, c.last.cls, c.last.spec) };
   const why = c.linked
     ? tr(ui, "Ton Discord est lié au site, mais tu n'es pas membre de cette guilde : inscription libre.")
     : tr(ui, "Inscription libre, sans compte. Lie ton Discord sur le site (Compte & sécurité) pour t'inscrire avec tes persos.");
@@ -118,15 +123,17 @@ export function onClassPicked(raidId: string, status: SignupStatus, cls: string,
   };
 }
 
-/** Message (visible par le joueur seul) après une inscription réussie. */
-export function confirmation(raidId: string, status: SignupStatus, label: string, url: string | null, ui: Lang = "fr"): { content: string; components: Row[] } {
+/** Message (visible par le joueur seul) après une inscription réussie. again : faite avec le dernier choix retenu. */
+export function confirmation(raidId: string, status: SignupStatus, label: string, url: string | null, ui: Lang = "fr", again = false): { content: string; components: Row[] } {
   const buttons: Row["components"] = [];
   if (status !== "absent") buttons.push({ type: ComponentType.Button, style: ButtonStyle.Secondary, label: tr(ui, "Changer de perso / spé"), custom_id: encodeId({ a: "chg", raidId, status }) });
   // Pas de lien pour un compte sans connexion : il ne peut pas se connecter au site
   if (url) buttons.push({ type: ComponentType.Button, style: ButtonStyle.Link, label: tr(ui, "Voir sur le site"), url });
   const st = `**${statusLabel(ui, status)}**`;
   return {
-    content: label ? tr(ui, "✅ C'est noté : {status} avec {who}.", { status: st, who: label }) : tr(ui, "✅ C'est noté : {status}.", { status: st }),
+    content: !label ? tr(ui, "✅ C'est noté : {status}.", { status: st })
+      : again ? tr(ui, "✅ C'est noté : {status} avec {who}, comme la dernière fois.", { status: st, who: label })
+      : tr(ui, "✅ C'est noté : {status} avec {who}.", { status: st, who: label }),
     components: [{ type: ComponentType.ActionRow, components: buttons }],
   };
 }

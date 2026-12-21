@@ -143,9 +143,11 @@ export interface PollNewBody {
 
 export interface Current { status: SignupStatus; characterId: string | null; cls: string; spec: string }
 export interface ChoiceChar { id: string; name: string; cls: string; spec1: string; spec2: string; specs: { name: string; role: Role }[] }
+/** Dernier choix d'inscription du joueur (raid du même nom, sinon guilde) : un perso et sa spé, ou classe et spé sans compte. */
+export interface LastChoice { characterId: string | null; cls: string; spec: string }
 export type Choices =
-  | { mode: "member"; linked: true; current: Current | null; characters: ChoiceChar[]; game?: Game; lang?: Lang }
-  | { mode: "guest"; linked: boolean; current: Current | null; game?: Game; lang?: Lang };
+  | { mode: "member"; linked: true; current: Current | null; last?: LastChoice | null; characters: ChoiceChar[]; game?: Game; lang?: Lang }
+  | { mode: "guest"; linked: boolean; current: Current | null; last?: LastChoice | null; game?: Game; lang?: Lang };
 export interface SignupBody { status: SignupStatus; characterId?: string | null; cls?: string; spec?: string }
 export interface Deletion { id: number; channelId: string; messageId: string }
 /** Un salon par raid : salons à créer, à renommer, à supprimer (même forme que l'API, lib/raid-channels.ts). */

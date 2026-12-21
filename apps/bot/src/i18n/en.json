@@ -133,6 +133,7 @@
  "Ta spé": "Your spec",
  "Changer de perso / spé": "Change character / spec",
  "✅ C'est noté : {status} avec {who}.": "✅ Got it: {status} with {who}.",
+ "✅ C'est noté : {status} avec {who}, comme la dernière fois.": "✅ Got it: {status} with {who}, like last time.",
  "✅ C'est noté : {status}.": "✅ Got it: {status}.",
  "Une erreur est survenue, réessaie dans un instant.": "Something went wrong, try again in a moment.",
  "Commande à utiliser dans un salon de serveur.": "Command to use in a server channel.",

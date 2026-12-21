@@ -212,6 +212,45 @@ describe("parcours d'inscription", () => {
     expect(c).toHaveLength(1);
     expect((c[0] as { label: string }).label).toBe("Changer de perso / spé");
   });
+  // Dernier choix retenu (21/12/2026) : `last` vient de la route choices (raid du même nom, sinon guilde)
+  it("nouveau raid : un clic reprend le dernier choix", () => {
+    const c: Choices = { ...member(null), last: { characterId: CHAR, cls: "Druid", spec: "Feral Bear" } };
+    expect(onStatus(RAID, "present", c)).toEqual({ kind: "signup", again: true, body: { status: "present", characterId: CHAR, spec: "Feral Bear" }, label: "Perso0 (Feral Bear)" });
+    expect(onStatus(RAID, "alt", c)).toMatchObject({ kind: "signup", again: true, body: { status: "alt", characterId: CHAR } });
+    // « Changer de perso / spé » ouvre toujours le menu
+    expect(onStatus(RAID, "present", c, true).kind).toBe("reply");
+  });
+  it("« Absent » n'utilise jamais le dernier choix", () => {
+    const c: Choices = { ...member(null), last: { characterId: CHAR, cls: "Druid", spec: "Feral Bear" } };
+    expect(onStatus(RAID, "absent", c)).toEqual({ kind: "signup", body: { status: "absent", characterId: null }, label: "" });
+  });
+  it("dernier choix absent, nul ou d'un perso qui n'est plus proposé : le menu", () => {
+    expect(onStatus(RAID, "present", { ...member(null), last: null }).kind).toBe("reply");
+    expect(onStatus(RAID, "present", { ...member(null), last: { characterId: "inconnu", cls: "Druid", spec: "Feral Bear" } }).kind).toBe("reply");
+  });
+  it("dernier choix sans spé : inscrit avec le perso, la spé laissée au site", () => {
+    const s = onStatus(RAID, "bench", { ...member(null), last: { characterId: CHAR, cls: "Druid", spec: "" } });
+    expect(s).toEqual({ kind: "signup", again: true, body: { status: "bench", characterId: CHAR, spec: undefined }, label: "Perso0" });
+  });
+  it("le choix déjà fait pour ce raid passe avant le dernier choix", () => {
+    const cur = { status: "present" as const, characterId: CHAR, cls: "Druid", spec: "Feral Cat" };
+    const s = onStatus(RAID, "late", { ...member(cur, 2), last: { characterId: `${CHAR.slice(0, -1)}1`, cls: "Druid", spec: "Balance" } });
+    expect(s).toEqual({ kind: "signup", body: { status: "late", characterId: CHAR, spec: "Feral Cat" }, label: "Perso0 (Feral Cat)" });
+  });
+  it("sans compte : un clic reprend la classe et la spé", () => {
+    const g: Choices = { mode: "guest", linked: false, current: null, last: { characterId: null, cls: "Priest", spec: "Shadow" } };
+    expect(onStatus(RAID, "late", g)).toEqual({ kind: "signup", again: true, body: { status: "late", cls: "Priest", spec: "Shadow" }, label: "Shadow Priest" });
+    expect(onStatus(RAID, "absent", g)).toEqual({ kind: "signup", body: { status: "absent" }, label: "" });
+    expect(onStatus(RAID, "late", g, true).kind).toBe("reply");
+  });
+  it("confirmation « comme la dernière fois »", () => {
+    expect(confirmation(RAID, "present", "Perso0 (Feral Bear)", "https://x.test", "fr", true).content)
+      .toBe("✅ C'est noté : **Présent** avec Perso0 (Feral Bear), comme la dernière fois.");
+    expect(confirmation(RAID, "present", "Perso0 (Feral Bear)", "https://x.test", "en", true).content)
+      .toBe("✅ Got it: **Present** with Perso0 (Feral Bear), like last time.");
+    // Le bouton « Changer de perso / spé » reste
+    expect(confirmation(RAID, "present", "Perso0 (Feral Bear)", "https://x.test", "fr", true).components[0]!.components).toHaveLength(2);
+  });
 });
 
 describe("synchronisation", () => {
