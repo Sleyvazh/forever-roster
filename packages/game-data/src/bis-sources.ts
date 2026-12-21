@@ -1,5 +1,5 @@
 /**
- * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026, le 07/12/2026 et le 14/12/2026. Elles servent tant que l'addon
+ * Provenances de départ des objets (module BiS), relevées sur le web le 24/11/2026, complétées le 30/11/2026, le 07/12/2026, le 14/12/2026 et le 21/12/2026. Elles servent tant que l'addon
  * n'a rien appris et qu'aucun admin n'a corrigé l'objet (la base l'emporte sur cette table). Un objet présent ici
  * compte comme obtenable même si personne ne l'a encore vu en jeu.
  *
@@ -196,4 +196,11 @@ export const BIS_SOURCE_SEED: Record<number, BisSource> = {
   14557: world(WH_TANK), // The Lion Horn of Stormwind
   270275: quest(undefined, "Saving Sharpbeak", WH_TANK), // Cleansed Vilebranch Medallion
   19120: quest(undefined, "Job Opening: Guard Captain of Revantusk Village", WH_TANK), // Rune of the Guard Captain
+  // 21/12/2026 — Wowhead Forever, BiS Feral DPS (mis à jour le 18/12 ; numéros des liens de la page)
+  11874: quest(undefined, "Ancient Spirit", WH_FERAL), // Clouddrift Mantle
+  22274: quest(undefined, "A Better Ingredient", WH_FERAL), // Grizzled Pelt
+  // 21/12/2026 — Wowhead Forever, BiS Feral tank (mis à jour le 19/12 ; numéros des liens de la page ; zone de la quête : timesaver.gg)
+  12757: quest("Winterspring", "Breastplate of Bloodthirst", WH_TANK), // Breastplate of Bloodthirst
+  272518: { kind: "pvp", ref: WH_TANK }, // Premier Legionnaire's Dragonhide Bracers (rang JcJ 8, Horde)
+  272754: { kind: "pvp", ref: WH_TANK }, // Premier Knight-Captain's Beasthide Bracers (rang JcJ 8, Alliance)
 };

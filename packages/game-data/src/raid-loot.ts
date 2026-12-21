@@ -2,7 +2,7 @@ import type { BisSource } from "./bis";
 
 /**
  * Butin des nouveaux raids de Forever (ouverts le 09/12/2026) : Barrow Deeps, Hyjal Summit et le nouvel Onyxia.
- * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo, complété le 14/12/2026 (rapport : projet, `claude/butin-raids-rapport.md`) :
+ * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo, complété le 14/12/2026 et le 21/12/2026 (Method, boss derrière la porte de Barrow Deeps et Umbrinoth ; rapport : projet, `claude/butin-raids-rapport.md`) :
  * CoachCarry (numéros et boss), wowtbc.gg (noms par boss), Umbral Market (données du serveur). Règle : rien sans
  * référence, rien sans numéro ; la base du jeu l'emporte toujours, une correction d'admin l'emporte sur tout.
  * Mis à jour par la tâche du lundi « Provenances BiS Forever Roster ».
@@ -72,6 +72,54 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278928, // Manaflow Bracers
     278929, // Moonmist Mask
     278930, // Stillwater Striders
+  ] },
+  // Relevé du 21/12/2026 : boss derrière la porte, Method (19/12, numéros Wowhead) ; wowtbc.gg donne les mêmes listes (sauf Doomwarden Spaulders, Method seul)
+  { instance: "Barrow Deeps", boss: "Del'lynar Songwood", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278940, // Circlet of Preserved Moments
+    278943, // Bracers of Elsewhere
+    278971, // Gloves of Distant Self
+    278941, // Songwood Grasps
+    278937, // Flickerstep Treads
+    279499, // Paradox Band
+    278945, // The Uncertain Circle
+    278975, // Inverted Stopwatch
+    278671, // Parallax
+    278665, // Riftbite
+  ] },
+  { instance: "Barrow Deeps", boss: "Ravus and Darlissa", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    279498, // Locket of Forbidden Love
+    278968, // Mantle of Desire
+    278964, // Darlissa's Embrace
+    278965, // Lover's Guile
+    278916, // Waistguard of Hidden Splendor
+    278967, // Kilt of Eternal Devotion
+    278556, // Sayaadstep Sandals
+    278966, // Footpads of Secret Trysts
+    278670, // Edge of Obsession
+    278969, // Idol of Primal Attraction
+  ] },
+  { instance: "Barrow Deeps", boss: "Sonya Darkhallow", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278980, // Hunter's Trophy
+    278987, // Doomwarden Spaulders
+    278979, // Warden's Resolve
+    278977, // Nightwarden Bindings
+    278978, // Bracers of Unending Watch
+    279503, // Talons of the Iron Raven
+    278944, // Waistguard of the Inexorable
+    278976, // Footpads of Final Judgment
+    278981, // Signet of Darkhallow
+    276786, // Quel'Shalla, the Perfect Darkness
+    269027, // Sonya's Darkened Glaive
+    278957, // Buriza-Do Kyanon
+  ] },
+  // Relevé du 21/12/2026 : boss caché (9e), seule source le guide BiS tank Feral de Wowhead Forever (19/12)
+  { instance: "Barrow Deeps", boss: "Umbrinoth", ref: "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank", items: [
+    278678, // Drazhuul, Harvester of Empires
+    280573, // Right Tusk of Umbrinoth
+  ] },
+  // Relevé du 21/12/2026 : trash, Method et wowtbc.gg
+  { instance: "Barrow Deeps", boss: "", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278991, // Ancient Verdict
   ] },
   { instance: "Barrow Deeps", boss: "", ref: "https://coachcarry.com/blog/wow-forever-barrow-deeps-loot", items: [
     278992, // Barrow Bastion
@@ -166,6 +214,10 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278537, // Great-Horn Gauntlets
     278547, // Nighthunt Signet
   ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "Sylvestris Dusksong", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278499, // Kindred Bands
+  ] },
   { instance: "Hyjal Summit", boss: "Old Gloomlurker", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278226, // Wand of Forgotten Wails
     278227, // Dreadmire Hatchet
@@ -236,6 +288,11 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278308, // Moonsplitter Cord
     278538, // Oath of Elune
   ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "Anara Chillwind", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    279487, // Shoulders of the First Priestess
+    278540, // Starlight Throwing Knives
+  ] },
   { instance: "Hyjal Summit", boss: "Elder Minderel", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278312, // Frozen Shoulderpads
     278480, // Foreststalker Treads
@@ -252,6 +309,14 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278501, // Blackthorne Boots
     278222, // Beastbreaker
   ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "Elder Minderel", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278323, // Great Bear's Mark
+    278544, // Wildfang Chainmail
+    278321, // Snowdrift Bindings
+    278322, // Bearclaw Bracers
+    278223, // Fang of the Forlorn
+  ] },
   { instance: "Hyjal Summit", boss: "Tracker Stillwind", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278224, // Yjn'raathma, Sword of the Still Wind
     278451, // Crown of Vigilance
@@ -260,7 +325,10 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278390, // Godhunter Grips
     278502, // Stillwind's Bindings
     278410, // Spaulders of the King's Hunt
-    278411, // Legplates of Predatory Instinct
+  ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "Tracker Stillwind", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278393, // Primeval Beast Girdle
   ] },
   { instance: "Hyjal Summit", boss: "Council of Thorns", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278443, // Leggings of Ancient Council
@@ -269,6 +337,22 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278506, // Ring of Root and Star
     279490, // Vanguard Greathelm
     279488, // Nightsaber Leggings
+  ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg ; Legplates of Predatory Instinct : Council of Thorns chez Method et wowtbc.gg (CoachCarry : Tracker Stillwind)
+  { instance: "Hyjal Summit", boss: "Council of Thorns", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278457, // Starsong Circlet
+    278446, // Cloak of the Verdant Conclave
+    278458, // Bracers of Natural Order
+    278407, // Gloves of Flourishing Grace
+    278392, // Grovemender's Cinch
+    278408, // Chaps of Faded Reverie
+    278409, // Ashleaf Treads
+    278522, // Footpads of the Sisterhood
+    278459, // Direclaw Greaves
+    278454, // Astralthorn Dagger
+    278447, // Sacred Glade Talwar
+    278460, // Idol of the Wild Court
+    278411, // Legplates of Predatory Instinct
   ] },
   { instance: "Hyjal Summit", boss: "Nythus the Dreambound", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     278464, // Gloves of Bitter Service
@@ -280,10 +364,38 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     278395, // Band of the Bound Wyrm
     278461, // Secare'alas, Edge of Shattering Skies
   ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "Nythus the Dreambound", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278452, // Warplate of Burden
+    278507, // Dream Prison Shackles
+    278448, // Lucid Slumber Leggings
+    278444, // Boots of Emerald Lightning
+    278476, // Bark of the Scale
+    266152, // Bough of the World Tree
+    266151, // Twisted Bough of the World Tree
+  ] },
   { instance: "Hyjal Summit", boss: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     280213, // Darkened Apotheosis Signet
     278477, // Sorlandris, Branch of a Thousand Shapes
     278488, // Thaloruun, Crown of the Wild King
+  ] },
+  // Relevé du 21/12/2026 : Method (19/12, numéros Wowhead), recoupé avec wowtbc.gg
+  { instance: "Hyjal Summit", boss: "The Wild King", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [
+    278495, // King's Covenant
+    279482, // Mantle of Malignant Ascension
+    278481, // Final Bloom Spaulders
+    280205, // Cloak of Wild Majesty
+    280210, // Ritualforged Breastplate
+    280208, // Bracers of the Unmade King
+    280211, // Bracers of Borrowed Power
+    280209, // Gloves of Stolen Divinity
+    278486, // Mortal King Legguards
+    280212, // Band of Fallen Ambition
+    291869, // Wild God's Blessing
+    278487, // Wild God's Favor
+    280207, // Amalgamation Splitter
+    278478, // Temerabor, Greatsword of Reckoning
+    278427, // Worldspine Maul
   ] },
   { instance: "Hyjal Summit", boss: "", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot", items: [
     279513, // Dream's Divide
@@ -316,13 +428,16 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
 
 const TOKEN_REF = "https://coachcarry.com/blog/wow-forever-raid-loot-tables";
 const TOKEN_NAME: Record<TokenSlot, string> = { Head: "Helm", Shoulder: "Pauldrons", Chest: "Chestguard", Hands: "Gloves", Legs: "Leggings", Feet: "Boots" };
-/** Boss qui donne chaque jeton, et la page qui l'affirme si ce n'est pas TOKEN_REF (mains et jambes : pas encore connus au 14/12). */
+/** Boss qui donne chaque jeton, et la page qui l'affirme si ce n'est pas TOKEN_REF (tous connus au 21/12). */
 const TOKEN_BOSS: Partial<Record<TokenSlot, { instance: string; boss: string; ref?: string }>> = {
   Head: { instance: "Onyxia's Lair", boss: "Onyxia" },
   Shoulder: { instance: "Hyjal Summit", boss: "Kathris the Haunted" },
   // Relevé du 14/12/2026 : CoachCarry (table de The Wild King, numéros 279024–279026), wowtbc.gg et Umbral Market d'accord
   Chest: { instance: "Hyjal Summit", boss: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" },
   Feet: { instance: "Hyjal Summit", boss: "Tracker Stillwind" },
+  // Relevé du 21/12/2026 : Method (19/12, numéros 279034–279039 dans les tables de ces boss) et wowtbc.gg d'accord
+  Hands: { instance: "Barrow Deeps", boss: "Ravus and Darlissa", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair" },
+  Legs: { instance: "Barrow Deeps", boss: "Sonya Darkhallow", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair" },
 };
 /** Premier numéro de chaque emplacement : Warden, puis Sentinel, puis Harbinger. */
 const TOKEN_FIRST: Record<TokenSlot, number> = { Chest: 279024, Shoulder: 279028, Head: 279031, Hands: 279034, Legs: 279037, Feet: 279040 };

@@ -993,8 +993,17 @@ const CRAFTS: Record<string, BisSource> = {
   "Greenhammer": { kind: "craft", profession: "Blacksmithing", skill: 300, ref: WIKI_BS },
 };
 
+// 21/12/2026 — timesaver.gg, BiS Feral (mis à jour le 21/12) : sources sans numéro publié sur la page
+const TIMESAVER_BIS = "https://timesaver.gg/tools/wow-forever/bis/druid/feral";
+const WEB_1221: Record<string, BisSource> = {
+  "Shifting Cloak": { kind: "craft", profession: "Leatherworking", ref: TIMESAVER_BIS },
+  "Frozen Heart of the Mountain": { kind: "craft", profession: "Enchanting", ref: TIMESAVER_BIS },
+  "Magni's Will": { kind: "quest", where: "Blackrock Depths", npc: "The Princess's Surprise", ref: TIMESAVER_BIS },
+};
+
 export const BIS_SOURCE_BY_NAME: Record<string, BisSource> = {
   ...Object.fromEntries(Object.entries(ROWS).map(([name, [kind, where, npc, ref, cost]]) =>
     [name, { kind, where, npc, ref, ...(cost ? { cost } : {}) } satisfies BisSource])),
   ...CRAFTS,
+  ...WEB_1221,
 };

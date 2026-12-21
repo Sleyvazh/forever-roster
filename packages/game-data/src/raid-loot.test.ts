@@ -9,6 +9,9 @@ describe("butin relevé des nouveaux raids", () => {
     expect(raidSource(17064)?.npc).toBe("Onyxia");
     expect(raidSource(278240)?.ref).toBe("https://umbralmarket.com/forever/guides/hyjal-summit"); // une seule source : Umbral
     expect(raidSource(1)).toBeNull();
+    expect(raidSource(279503)).toMatchObject({ where: "Barrow Deeps", npc: "Sonya Darkhallow" }); // relevé du 21/12
+    expect(raidSource(278678)).toMatchObject({ where: "Barrow Deeps", npc: "Umbrinoth" }); // boss caché
+    expect(raidSource(278411)?.npc).toBe("Council of Thorns"); // Method et wowtbc.gg contre CoachCarry
   });
 
   it("donne le jeton et son boss pour une pièce du Tier 1", () => {
@@ -16,7 +19,8 @@ describe("butin relevé des nouveaux raids", () => {
     expect(tierSource(280450, 20)?.token).toBe("Corrupted Chestguard of the Warden"); // robe
     expect(tierSource(280450, 5)?.token).toBe("Corrupted Chestguard of the Warden");
     expect(tierSource(280450, 20)).toMatchObject({ where: "Hyjal Summit", npc: "The Wild King", ref: "https://coachcarry.com/blog/wow-forever-hyjal-summit-loot" });
-    expect(tierSource(280931, 10)?.where).toBeUndefined(); // boss du jeton de mains inconnu
+    expect(tierSource(280997, 10)).toMatchObject({ where: "Barrow Deeps", npc: "Ravus and Darlissa", token: "Corrupted Gloves of the Warden" });
+    expect(tierSource(280995, 7)).toMatchObject({ where: "Barrow Deeps", npc: "Sonya Darkhallow", token: "Corrupted Leggings of the Warden" });
     expect(tierSource(280903, 3)).toMatchObject({ where: "Hyjal Summit", npc: "Kathris the Haunted", token: "Corrupted Pauldrons of the Harbinger" });
     expect(tierSource(280996, 8)).toMatchObject({ npc: "Tracker Stillwind", token: "Corrupted Boots of the Warden" });
     expect(tierSource(280995, 7)?.token).toBe("Corrupted Leggings of the Warden");
