@@ -13,7 +13,7 @@ local C, INK = K.C, K.INK
 local LABEL = N("Journal")
 local GOLDC, INKC = { C.gold[1], C.gold[2], C.gold[3] }, { C.ink[1], C.ink[2], C.ink[3] }
 local GREENC, WARNC, BLUEC, DEADC = { 0.31, 0.83, 0.37 }, { 0.94, 0.71, 0.24 }, { 0.44, 0.72, 1 }, { 0.62, 0.71, 0.64 }
-local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
+local ARROW = " " .. K.chevron("down", 16, C.ink) -- (chevron de l'addon, à l'encre comme le texte du choix ; boîte de 16 px comme avant : JournalNarrow.lua compte dessus)
 local LIST_W, ROW_H = 166, 27 -- colonne des boss (largeur de la maquette), hauteur d'une ligne
 JU.LIST_W = LIST_W + 10 -- place prise à gauche du volet (colonne et marge) : pour les tests de largeur
 -- Deux mises en page, choisies par la largeur seule : la fenêtre (de 640 à 1200) plus étroite que NARROW_WINDOW_W passe en « étroit » (JU.Narrow) :

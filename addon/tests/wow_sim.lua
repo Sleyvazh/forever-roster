@@ -6206,6 +6206,13 @@ local function journalScreen()
   for _, raidKey in ipairs({ "bd", "hyjal", "ony" }) do
     for _, tab in ipairs({ "tactic", "plan", "loot", "map" }) do JU.Open(raidKey, nil, tab) end
   end
+  -- Le choix du raid porte le chevron bas de l'addon (encre, 16 px), plus la flèche de la barre de défilement du jeu
+  do
+    local _, v = debug.getupvalue(JU.IsBuilt, 1)
+    local t = v and v.pick and v.pick:GetText() or ""
+    check(t:find("Media\\ChevronDown", 1, true) and not t:find("UI-ScrollBar", 1, true), "choix du raid : ChevronDown, pas la flèche du jeu (" .. t .. ")")
+    check(t:find("ChevronDown:16:16:0:0:32:32:0:32:0:32:236:231:216|t$") ~= nil, "choix du raid : chevron à l'encre (K.C.ink), boîte de 16 px")
+  end
   check(errors() == before, "aucune erreur Lua (Journal, écran)")
 
   time, GetServerTime, GetInstanceInfo, InCombatLockdown = keep.time, keep.GetServerTime, keep.GetInstanceInfo, keep.combat
@@ -6339,16 +6346,110 @@ local function journalTactic()
   check(tm.phases[1] == "P1 · " .. base.fr.phases[1] and pill("P1 · " .. base.fr.phases[1]), "phases en pastilles : P1 · …")
   check(not tm.empty and not m.subtitle:find("retouchée", 1, true), "pas de retouche : le sous-titre garde l'état du boss")
 
+  -- Chevrons : fermé ▶ (ChevronRight), ouvert ▼ (ChevronDown), jamais les boutons + et − du jeu ; dorés, 12 px, suivis d'une espace
+  local function blockTitle(label) -- le titre posé en ce moment (TEXTS garde aussi les anciens textes : on garde ceux que le cadre affiche encore)
+    for t, f in pairs(TEXTS) do
+      if type(t) == "string" and rawget(f, "text") == t and t:sub(-(#label + 3)) == "|t " .. label then return t end
+    end
+  end
+  local GOLDESC = "|TInterface\\AddOns\\ForeverRoster\\Media\\Chevron%s:12:12:0:0:32:32:0:32:0:32:230:191:87|t " -- (K.C.gold en 0-255)
+  local closedTitle, openTitle = blockTitle("Tanks"), blockTitle("DPS mêlée")
+  check(closedTitle and closedTitle:find("Media\\ChevronRight", 1, true) and not closedTitle:find("UI-PlusButton", 1, true),
+    "bloc replié : chevron droit (ChevronRight), pas le bouton + du jeu (" .. tostring(closedTitle) .. ")")
+  check(openTitle and openTitle:find("Media\\ChevronDown", 1, true) and not openTitle:find("UI-MinusButton", 1, true),
+    "bloc ouvert : chevron bas (ChevronDown), pas le bouton − du jeu (" .. tostring(openTitle) .. ")")
+  eq(closedTitle, GOLDESC:format("Right") .. "Tanks", "bloc replié : chevron doré de 12 px, une espace, le titre")
+  eq(openTitle, GOLDESC:format("Down") .. "DPS mêlée", "bloc ouvert : chevron doré de 12 px, une espace, le titre")
+  check(not closedTitle:find("UI-", 1, true) and not openTitle:find("UI-", 1, true), "titres de blocs : plus aucune image du jeu")
+
   -- Un clic sur l'en-tête plie ou déplie le bloc (clic du joueur : redessine)
   local d0 = JU.Draws()
   rawget(JT.Header(3), "scripts").OnClick(JT.Header(3))
+  local foldedTitle = blockTitle("DPS mêlée")
+  check(foldedTitle and foldedTitle:find("Media\\ChevronRight", 1, true) and not foldedTitle:find("UI-MinusButton", 1, true), "clic : le bloc replié passe au chevron droit")
   check(not JU.Model().tactic.blocks[3].open, "clic : le bloc de mon rôle se replie")
   rawget(JT.Header(1), "scripts").OnClick(JT.Header(1))
   check(JU.Model().tactic.blocks[1].open and not JU.Model().tactic.blocks[1].mine, "clic : un autre bloc s'ouvre")
+  local unfolded = blockTitle("Tanks")
+  check(unfolded and unfolded:find("Media\\ChevronDown", 1, true) and not unfolded:find("UI-MinusButton", 1, true), "clic : le bloc ouvert passe au chevron bas")
   check(JU.Draws() > d0, "les clics redessinent")
   JU.Open("ony", "ony:onyxia", "tactic")
   check(JU.Model().tactic.blocks[1].open and not JU.Model().tactic.blocks[3].open, "le pli choisi est gardé en rouvrant")
   JT.Toggle("ony:onyxia", "tank") JT.Toggle("ony:onyxia", "melee") -- retour à l'état de départ
+
+  -- L'assistant K.chevron(sens, côté, couleur) : le code |T de l'image Media/Chevron<Sens>, côté × côté, teinté de trois entiers 0-255
+  do
+    local Kit = ns.Kit
+    local function byte(v) return math.floor(v * 255 + 0.5) end
+    for _, name in ipairs({ "gold", "ink" }) do
+      local c = Kit.C[name]
+      local esc = Kit.chevron("down", 12, c)
+      eq(esc, ("|TInterface\\AddOns\\ForeverRoster\\Media\\ChevronDown:12:12:0:0:32:32:0:32:0:32:%d:%d:%d|t"):format(byte(c[1]), byte(c[2]), byte(c[3])),
+        "K.chevron down 12 " .. name .. " : le code attendu")
+    end
+    local r, g, b = Kit.chevron("right", 20, Kit.C.gold):match(":(%d+):(%d+):(%d+)|t$")
+    check(tonumber(r) == byte(Kit.C.gold[1]) and tonumber(g) == byte(Kit.C.gold[2]) and tonumber(b) == byte(Kit.C.gold[3]), "K.chevron : se termine par les trois entiers de K.C.gold")
+    check(Kit.chevron("right", 20, Kit.C.gold):find("ChevronRight:20:20:0:0:32:32:", 1, true), "K.chevron right 20 : ChevronRight, côté 20")
+    check(Kit.chevron("down", 16, { 0, 0, 0 }):find(":0:0:0|t$") and Kit.chevron("down", 16, { 1, 1, 1 }):find(":255:255:255|t$"), "K.chevron : bornes 0 et 255")
+  end
+
+  -- Les deux images : TGA 32 × 32, 32 bits, sans compression, descripteur 8 (origine en bas à gauche : la première ligne du fichier est le BAS de
+  -- l'image), blanches, coins transparents ; la forme est juste telle que le jeu l'affiche (▼ pointe vers le bas, ▶ vers la droite)
+  do
+    local function load(name)
+      local fh = assert(io.open("addon/ForeverRoster/Media/" .. name .. ".tga", "rb"))
+      local data = fh:read("*a") fh:close()
+      eq(#data, 18 + 32 * 32 * 4, name .. ".tga : 18 octets d'en-tête + 32 × 32 × 4")
+      local head = { data:byte(1, 18) }
+      check(table.concat(head, ",") == "0,0,2,0,0,0,0,0,0,0,0,0,32,0,32,0,32,8", name .. ".tga : en-tête 32 × 32, 32 bits, type 2, descripteur 8")
+      local function px(x, y, k) return data:byte(18 + ((31 - y) * 32 + x) * 4 + k) end -- (x, y) : écran, y = 0 en haut (origine du fichier en bas)
+      local white = true
+      for y = 0, 31 do for x = 0, 31 do if px(x, y, 1) ~= 255 or px(x, y, 2) ~= 255 or px(x, y, 3) ~= 255 then white = false end end end
+      check(white, name .. ".tga : tous les pixels sont blancs (seul l'alpha dessine)")
+      local function alpha(x, y) return px(x, y, 4) end
+      check(alpha(0, 0) == 0 and alpha(31, 0) == 0 and alpha(0, 31) == 0 and alpha(31, 31) == 0, name .. ".tga : les coins sont transparents")
+      local partial = 0
+      local x0, x1, y0, y1 = 99, -1, 99, -1
+      for y = 0, 31 do for x = 0, 31 do
+        local a = alpha(x, y)
+        if a > 0 and a < 255 then partial = partial + 1 end
+        if a > 127 then x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y) end
+      end end
+      check(partial > 20, name .. ".tga : bords lissés (" .. partial .. " pixels à demi transparents)")
+      check(x0 >= 6 and x1 <= 25 and y0 >= 6 and y1 <= 25, name .. ".tga : une marge vide autour du chevron")
+      return alpha, { x0 = x0, x1 = x1, y0 = y0, y1 = y1 }
+    end
+    local function span(alpha, y) -- plus petit et plus grand x opaques de la ligne d'écran y (nil si aucun)
+      local a, b
+      for x = 0, 31 do if alpha(x, y) > 127 then a = a or x b = x end end
+      return a, b
+    end
+    local function spanCol(alpha, x) -- idem pour la colonne x
+      local a, b
+      for y = 0, 31 do if alpha(x, y) > 127 then a = a or y b = y end end
+      return a, b
+    end
+    -- ▼ : la ligne opaque la plus BASSE de l'écran est au milieu, les plus hautes aux deux bouts
+    local dn, bb = load("ChevronDown")
+    local lo1, lo2 = span(dn, bb.y1)
+    check(lo1 and (lo1 + lo2) / 2 >= 14.5 and (lo1 + lo2) / 2 <= 17.5, "ChevronDown : la pointe (ligne la plus basse) est au milieu en largeur")
+    local hi1, hi2 = span(dn, bb.y0)
+    check(hi1 and hi1 <= 12 and hi2 >= 19 and hi2 - hi1 >= 8, "ChevronDown : les bouts (ligne la plus haute) sont près de la gauche et de la droite")
+    check(dn(16, bb.y0) < 128, "ChevronDown : le haut est ouvert au milieu")
+    check(bb.x1 - bb.x0 + 1 >= 14 and bb.x1 - bb.x0 + 1 <= 18 and bb.y1 - bb.y0 + 1 >= 7 and bb.y1 - bb.y0 + 1 <= 11, "ChevronDown : environ 16 px de large et 9 de haut")
+    -- ▶ : la colonne opaque la plus à DROITE est au milieu en hauteur, les plus à gauche aux deux bouts
+    local rt, rb = load("ChevronRight")
+    local ri1, ri2 = spanCol(rt, rb.x1)
+    check(ri1 and (ri1 + ri2) / 2 >= 14.5 and (ri1 + ri2) / 2 <= 17.5, "ChevronRight : la pointe (colonne la plus à droite) est au milieu en hauteur")
+    local le1, le2 = spanCol(rt, rb.x0)
+    check(le1 and le1 <= 12 and le2 >= 19 and le2 - le1 >= 8, "ChevronRight : les bouts (colonne la plus à gauche) sont en haut et en bas")
+    check(rt(rb.x0, 16) < 128, "ChevronRight : la gauche est ouverte au milieu")
+    check(rb.y1 - rb.y0 + 1 >= 14 and rb.y1 - rb.y0 + 1 <= 18 and rb.x1 - rb.x0 + 1 >= 7 and rb.x1 - rb.x0 + 1 <= 11, "ChevronRight : environ 9 px de large et 16 de haut")
+    -- Les deux ne sont pas la même image
+    local same = true
+    for y = 0, 31 do for x = 0, 31 do if dn(x, y) ~= rt(x, y) then same = false end end end
+    check(not same, "ChevronDown et ChevronRight sont deux images différentes")
+  end
 
   -- Consignes de la guilde : rappel de strat et « Ta tâche » de la fiche du raid en cours
   local g = J.Guild("ony", "ony:onyxia")
@@ -8347,6 +8448,9 @@ local function journalNarrow()
   eq(b.label:GetText(), "|cffe6bf573|r · Time-Lost Battalion", "bouton : « 3 · Time-Lost Battalion » (numéro doré)")
   eq(b.state:GetText(), "— vaincu ce soir", "bouton : état « vaincu ce soir »")
   check(view.pick:GetText():find("Hyjal Summit", 1, true) ~= nil, "le choix du raid reste sur la ligne")
+  check(view.pick:GetText():find("Media\\ChevronDown", 1, true) and not view.pick:GetText():find("UI-ScrollBar", 1, true), "étroit : choix du raid avec le chevron de l'addon")
+  check(b.arrow:GetText():find("Media\\ChevronDown", 1, true) and not b.arrow:GetText():find("UI-ScrollBar", 1, true), "étroit : flèche du bouton du boss = ChevronDown, pas celle du jeu")
+  check(b.arrow:GetText() == JU.ARROW and b.arrow:GetText():find(":16:16:", 1, true), "étroit : la flèche du bouton est JU.ARROW, boîte de 16 px (ARROW_W)")
   JU.Open("hyjal", hy.bosses[4].key, "loot")
   eq(JN.Button().state:GetText(), "— vaincu", "boss vaincu il y a plus de 12 h : « vaincu »")
   JU.Open("hyjal", hy.bosses[2].key, "loot")
@@ -9541,7 +9645,7 @@ local function sharingJ()
   local function pack(text) return LD:EncodeForWoWAddonChannel((LD:CompressDeflate(text, { level = 5 }))) end
   local function peer(name, opts)
     opts = opts or {}
-    -- release : "1.7.3" ou "1.11.0" (le Share.lua publié, addon/tests/fixtures) ; sans lui, la version d'ici (1.12.0)
+    -- release : "1.7.3" ou "1.11.0" (le Share.lua publié, addon/tests/fixtures) ; sans lui, la version d'ici (1.12.1)
     local cl = { name = name, new = opts.new or false, release = opts.release, guild = opts.guild ~= false, raid = opts.raid, groups = {}, applied = {},
       jgroups = {}, japplied = {}, sent = {}, jsent = {}, jbulk = {}, offered = {}, chars = opts.chars or { name } }
     local zcap = cl.new or cl.release == "1.11.0" -- lit et écrit le format compressé
@@ -10489,6 +10593,10 @@ local function healsSim()
   -- Menus : la liste des plans s'ouvre et change de plan ; « Remplacer par… » remplace l'absent
   local realChoices, lastMenu = ns.Kit.choices, nil
   ns.Kit.choices = function(a, items) lastMenu = realChoices(a, items) return lastMenu end
+  do
+    local t = page.planBtn:GetText() or ""
+    assert(t:find("Media\\ChevronDown", 1, true) and not t:find("UI-ScrollBar", 1, true), "choix du plan des soins : chevron de l'addon, pas la flèche du jeu (" .. t .. ")")
+  end
   rawget(page.planBtn, "scripts").OnClick(page.planBtn)
   assert(lastMenu and lastMenu.buttons[2]:IsShown(), "liste des plans ouverte")
   rawget(lastMenu.buttons[2], "scripts").OnClick()
@@ -11183,6 +11291,10 @@ local function stratUISim()
     and anyText("Envoyer au raid") and anyText("Annoncer au raid") and anyText("Leur chuchoter leur tâche"), "sous-onglet dessiné")
   local realChoices, lastMenu = ns.Kit.choices, nil
   ns.Kit.choices = function(a, items) lastMenu = realChoices(a, items) return lastMenu end
+  do
+    local t = page.planBtn:GetText() or ""
+    assert(t:find("Media\\ChevronDown", 1, true) and not t:find("UI-ScrollBar", 1, true), "choix de la fiche de strat : chevron de l'addon, pas la flèche du jeu (" .. t .. ")")
+  end
   rawget(page.planBtn, "scripts").OnClick(page.planBtn)
   rawget(lastMenu.buttons[3], "scripts").OnClick()
   assert(SU.TabModel().title == "Bandalar", "fiche choisie dans la liste")

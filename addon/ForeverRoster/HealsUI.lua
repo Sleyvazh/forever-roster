@@ -309,7 +309,7 @@ end
 local WHITE, CHECK = "Interface\\Buttons\\WHITE8x8", "Interface\\Buttons\\UI-CheckBox-Check"
 local ORANGE = { 0.94, 0.71, 0.24 }
 -- Flèche de liste et pastilles de couleur en petites textures (la police du jeu n'a pas ▾ ni ●)
-local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
+local ARROW = " " .. K.chevron("down", 16, K.C.ink) -- (chevron de l'addon, à l'encre comme le texte du bouton ; boîte de 16 px comme avant)
 local DISPEL_RGB = { magic = { 60, 140, 255 }, curse = { 166, 77, 255 }, poison = { 47, 179, 68 }, disease = { 184, 134, 46 } }
 local function swatch(d) local c = DISPEL_RGB[d] return ("|T%s:9:9:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(WHITE, c[1], c[2], c[3]) end
 local function fs(parent, size, color)

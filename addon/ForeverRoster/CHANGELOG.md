@@ -2,6 +2,14 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.12.1
+
+- **Journal and pickers**: the section toggles of the Journal's Tactics pane and the arrows of the pickers (Journal, Heals, Strat) now use the addon's own chevrons instead of the game's buttons.
+
+Français :
+
+- **Journal et listes** : les plis des sections du volet Tactique du Journal et les flèches des listes de choix (Journal, Soins, Strat) prennent les chevrons de l'addon à la place des boutons du jeu.
+
 ## 1.12.0
 
 - **Raid Journal**: a new "Journal" tab for the three raids (Barrow Deeps, Hyjal Summit, Onyxia's Lair). It lists the bosses, with the ones killed since the raid reset (the game's reset when it can be read) and the number of tries. When you enter one of these raids, a chat line reminds you of `/fr journal`; an option (Options › Journal) opens it by itself instead (never in combat). Its page follows the boss you fight (it changes when the fight ends if the window was already open), moves to the next boss after a kill and, out of combat, shows the boss you target; a boss you pick yourself stays shown until the next boss fight.

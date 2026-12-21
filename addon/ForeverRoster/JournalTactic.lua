@@ -15,8 +15,8 @@ local GOLDC, INKC, WARNC = KIT.gold, KIT.ink, KIT.warn
 local fs, color = KIT.fs, KIT.color
 
 local HEAD_H, GAP = 26, 8
-local PLUS = "|TInterface\\Buttons\\UI-PlusButton-Up:14:14|t "
-local MINUS = "|TInterface\\Buttons\\UI-MinusButton-Up:14:14|t "
+local CHEV_SIZE = 12
+local CHEV_OPEN, CHEV_CLOSED = K.chevron("down", CHEV_SIZE, C.gold) .. " ", K.chevron("right", CHEV_SIZE, C.gold) .. " " -- (le volet : ▼ ouvert, ▶ replié)
 local GOLDHEX = string.format("|cff%02x%02x%02x", GOLDC[1] * 255 + 0.5, GOLDC[2] * 255 + 0.5, GOLDC[3] * 255 + 0.5)
 
 -- Texte qui ne vient pas de L : tactiques de JournalData.lua (écrites en français et en anglais), retouches et fiches de la
@@ -156,7 +156,7 @@ local function drawBlock(v, i, b, bossKey, y)
   local w = ui.blocks[i]
   if not w then w = newBlock(v.body) ui.blocks[i] = w end
   w:ClearAllPoints() w:SetPoint("TOPLEFT", v.body, "TOPLEFT", 0, -y) w:SetPoint("TOPRIGHT", v.body, "TOPRIGHT", 0, -y)
-  w.title:SetText((b.open and MINUS or PLUS) .. b.label)
+  w.title:SetText((b.open and CHEV_OPEN or CHEV_CLOSED) .. b.label)
   color(w.title, b.open and GOLDC or INKC)
   w.note:SetText(b.open and b.mine and L["ton rôle"] or b.countText)
   color(w.note, b.open and b.mine and GOLDC or INKC)

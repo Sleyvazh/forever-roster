@@ -9,7 +9,7 @@ local S, NF, K = ns.Strat, ns.NoteFrame, ns.Kit
 local GOLD, INK, GREEN = K.GOLD, K.INK, K.GREEN
 local KEY = "strat" -- nolocale
 local GOLDC, GREENC, ORANGEC = { K.C.gold[1], K.C.gold[2], K.C.gold[3] }, { 0.31, 0.83, 0.37 }, { 0.94, 0.71, 0.24 }
-local ARROW = " |TInterface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up:16:16:0:0:32:32:6:26:6:26|t"
+local ARROW = " " .. K.chevron("down", 16, K.C.ink) -- (chevron de l'addon, à l'encre comme le texte du bouton ; boîte de 16 px comme avant)
 local function RA() return ns.Raid end
 
 -- Réglages (communs à tous les persos) : shown (cadre affiché, non par défaut), content (« mine » par défaut ou « all »),
