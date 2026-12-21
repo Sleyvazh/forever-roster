@@ -15,7 +15,7 @@ local GOLDC, INKC, WARNC = KIT.gold, KIT.ink, KIT.warn
 local fs, color = KIT.fs, KIT.color
 
 local HEAD_H, GAP = 26, 8
-local CHEV_SIZE = 12
+local CHEV_SIZE = 14
 local CHEV_OPEN, CHEV_CLOSED = K.chevron("down", CHEV_SIZE, C.gold) .. " ", K.chevron("right", CHEV_SIZE, C.gold) .. " " -- (le volet : ▼ ouvert, ▶ replié)
 local GOLDHEX = string.format("|cff%02x%02x%02x", GOLDC[1] * 255 + 0.5, GOLDC[2] * 255 + 0.5, GOLDC[3] * 255 + 0.5)
 

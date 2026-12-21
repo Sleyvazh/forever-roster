@@ -745,10 +745,10 @@ end
 
 K.hex = hex
 
--- Chevron de l'addon en texture dans le texte (Media/ChevronDown.tga et ChevronRight.tga : 32 × 32, blancs, alpha = un trait de 3,5 px
--- en « v » ou en « > », large de 16 px, centré ; le client les teinte par les trois derniers champs du code |T). dir : "down" ou
+-- Chevron de l'addon en texture dans le texte (Media/ChevronDown.tga et ChevronRight.tga : 32 × 32, blancs, alpha = un trait de 4,5 px
+-- en « v » ou en « > », large de 24 px et haut de 13, centré ; le client les teinte par les trois derniers champs du code |T). dir : "down" ou
 -- "right" ; size : côté en pixels ; c : une couleur { r, g, b } de 0 à 1 (K.C.gold, K.C.ink…).
--- Recette (Python, lancé une fois, non livré) : sur 32 × 32, distance au tracé (9,75;13,25)-(16;18,75)-(22,25;13,25) ≤ 1,75 pour « down »,
+-- Recette (Python, lancé une fois, non livré) : sur 32 × 32, distance au tracé (6,25;11,75)-(16;20,25)-(25,75;11,75) ≤ 2,25 pour « down »,
 -- les coordonnées échangées pour « right » ; alpha = part de 8 × 8 sous-points dans le trait ; TGA 32 bits non compressé, descripteur 8.
 local function chevron(dir, size, c)
   local function byte(v) return math.max(0, math.min(255, math.floor(v * 255 + 0.5))) end

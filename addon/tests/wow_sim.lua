@@ -6346,20 +6346,20 @@ local function journalTactic()
   check(tm.phases[1] == "P1 · " .. base.fr.phases[1] and pill("P1 · " .. base.fr.phases[1]), "phases en pastilles : P1 · …")
   check(not tm.empty and not m.subtitle:find("retouchée", 1, true), "pas de retouche : le sous-titre garde l'état du boss")
 
-  -- Chevrons : fermé ▶ (ChevronRight), ouvert ▼ (ChevronDown), jamais les boutons + et − du jeu ; dorés, 12 px, suivis d'une espace
+  -- Chevrons : fermé ▶ (ChevronRight), ouvert ▼ (ChevronDown), jamais les boutons + et − du jeu ; dorés, 14 px, suivis d'une espace
   local function blockTitle(label) -- le titre posé en ce moment (TEXTS garde aussi les anciens textes : on garde ceux que le cadre affiche encore)
     for t, f in pairs(TEXTS) do
       if type(t) == "string" and rawget(f, "text") == t and t:sub(-(#label + 3)) == "|t " .. label then return t end
     end
   end
-  local GOLDESC = "|TInterface\\AddOns\\ForeverRoster\\Media\\Chevron%s:12:12:0:0:32:32:0:32:0:32:230:191:87|t " -- (K.C.gold en 0-255)
+  local GOLDESC = "|TInterface\\AddOns\\ForeverRoster\\Media\\Chevron%s:14:14:0:0:32:32:0:32:0:32:230:191:87|t " -- (K.C.gold en 0-255)
   local closedTitle, openTitle = blockTitle("Tanks"), blockTitle("DPS mêlée")
   check(closedTitle and closedTitle:find("Media\\ChevronRight", 1, true) and not closedTitle:find("UI-PlusButton", 1, true),
     "bloc replié : chevron droit (ChevronRight), pas le bouton + du jeu (" .. tostring(closedTitle) .. ")")
   check(openTitle and openTitle:find("Media\\ChevronDown", 1, true) and not openTitle:find("UI-MinusButton", 1, true),
     "bloc ouvert : chevron bas (ChevronDown), pas le bouton − du jeu (" .. tostring(openTitle) .. ")")
-  eq(closedTitle, GOLDESC:format("Right") .. "Tanks", "bloc replié : chevron doré de 12 px, une espace, le titre")
-  eq(openTitle, GOLDESC:format("Down") .. "DPS mêlée", "bloc ouvert : chevron doré de 12 px, une espace, le titre")
+  eq(closedTitle, GOLDESC:format("Right") .. "Tanks", "bloc replié : chevron doré de 14 px, une espace, le titre")
+  eq(openTitle, GOLDESC:format("Down") .. "DPS mêlée", "bloc ouvert : chevron doré de 14 px, une espace, le titre")
   check(not closedTitle:find("UI-", 1, true) and not openTitle:find("UI-", 1, true), "titres de blocs : plus aucune image du jeu")
 
   -- Un clic sur l'en-tête plie ou déplie le bloc (clic du joueur : redessine)
@@ -6407,6 +6407,9 @@ local function journalTactic()
       for y = 0, 31 do for x = 0, 31 do if px(x, y, 1) ~= 255 or px(x, y, 2) ~= 255 or px(x, y, 3) ~= 255 then white = false end end end
       check(white, name .. ".tga : tous les pixels sont blancs (seul l'alpha dessine)")
       local function alpha(x, y) return px(x, y, 4) end
+      local edge = 0
+      for i = 0, 31 do for k = 0, 1 do edge = edge + alpha(i, k) + alpha(i, 31 - k) + alpha(k, i) + alpha(31 - k, i) end end
+      eq(edge, 0, name .. ".tga : deux pixels transparents sur chaque bord (la teinte ne déborde pas)")
       check(alpha(0, 0) == 0 and alpha(31, 0) == 0 and alpha(0, 31) == 0 and alpha(31, 31) == 0, name .. ".tga : les coins sont transparents")
       local partial = 0
       local x0, x1, y0, y1 = 99, -1, 99, -1
@@ -6416,7 +6419,7 @@ local function journalTactic()
         if a > 127 then x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y) end
       end end
       check(partial > 20, name .. ".tga : bords lissés (" .. partial .. " pixels à demi transparents)")
-      check(x0 >= 6 and x1 <= 25 and y0 >= 6 and y1 <= 25, name .. ".tga : une marge vide autour du chevron")
+      check(x0 >= 4 and x1 <= 27 and y0 >= 4 and y1 <= 27, name .. ".tga : une marge vide autour du chevron")
       return alpha, { x0 = x0, x1 = x1, y0 = y0, y1 = y1 }
     end
     local function span(alpha, y) -- plus petit et plus grand x opaques de la ligne d'écran y (nil si aucun)
@@ -6434,17 +6437,17 @@ local function journalTactic()
     local lo1, lo2 = span(dn, bb.y1)
     check(lo1 and (lo1 + lo2) / 2 >= 14.5 and (lo1 + lo2) / 2 <= 17.5, "ChevronDown : la pointe (ligne la plus basse) est au milieu en largeur")
     local hi1, hi2 = span(dn, bb.y0)
-    check(hi1 and hi1 <= 12 and hi2 >= 19 and hi2 - hi1 >= 8, "ChevronDown : les bouts (ligne la plus haute) sont près de la gauche et de la droite")
+    check(hi1 and hi1 <= 10 and hi2 >= 21 and hi2 - hi1 >= 12, "ChevronDown : les bouts (ligne la plus haute) sont près de la gauche et de la droite")
     check(dn(16, bb.y0) < 128, "ChevronDown : le haut est ouvert au milieu")
-    check(bb.x1 - bb.x0 + 1 >= 14 and bb.x1 - bb.x0 + 1 <= 18 and bb.y1 - bb.y0 + 1 >= 7 and bb.y1 - bb.y0 + 1 <= 11, "ChevronDown : environ 16 px de large et 9 de haut")
+    check(bb.x1 - bb.x0 + 1 >= 22 and bb.x1 - bb.x0 + 1 <= 26 and bb.y1 - bb.y0 + 1 >= 11 and bb.y1 - bb.y0 + 1 <= 15, "ChevronDown : environ 24 px de large et 13 de haut")
     -- ▶ : la colonne opaque la plus à DROITE est au milieu en hauteur, les plus à gauche aux deux bouts
     local rt, rb = load("ChevronRight")
     local ri1, ri2 = spanCol(rt, rb.x1)
     check(ri1 and (ri1 + ri2) / 2 >= 14.5 and (ri1 + ri2) / 2 <= 17.5, "ChevronRight : la pointe (colonne la plus à droite) est au milieu en hauteur")
     local le1, le2 = spanCol(rt, rb.x0)
-    check(le1 and le1 <= 12 and le2 >= 19 and le2 - le1 >= 8, "ChevronRight : les bouts (colonne la plus à gauche) sont en haut et en bas")
+    check(le1 and le1 <= 10 and le2 >= 21 and le2 - le1 >= 12, "ChevronRight : les bouts (colonne la plus à gauche) sont en haut et en bas")
     check(rt(rb.x0, 16) < 128, "ChevronRight : la gauche est ouverte au milieu")
-    check(rb.y1 - rb.y0 + 1 >= 14 and rb.y1 - rb.y0 + 1 <= 18 and rb.x1 - rb.x0 + 1 >= 7 and rb.x1 - rb.x0 + 1 <= 11, "ChevronRight : environ 9 px de large et 16 de haut")
+    check(rb.y1 - rb.y0 + 1 >= 22 and rb.y1 - rb.y0 + 1 <= 26 and rb.x1 - rb.x0 + 1 >= 11 and rb.x1 - rb.x0 + 1 <= 15, "ChevronRight : environ 13 px de large et 24 de haut")
     -- Les deux ne sont pas la même image
     local same = true
     for y = 0, 31 do for x = 0, 31 do if dn(x, y) ~= rt(x, y) then same = false end end end
