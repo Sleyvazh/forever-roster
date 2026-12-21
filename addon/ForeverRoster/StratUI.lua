@@ -353,8 +353,8 @@ function SU.RefreshTab(p)
       if m.canEdit then
         local cx = x + CHIP_W
         if r.ordered then
-          if k > 1 then btn("<", SMALL, cx, yy, function() S.Move(n, i, who.name, -1) end) end
-          if k < #r.names then btn(">", SMALL, cx + SMALL, yy, function() S.Move(n, i, who.name, 1) end) end
+          if k > 1 then btn(K.chevron("left", 12, K.C.ink), SMALL, cx, yy, function() S.Move(n, i, who.name, -1) end) end
+          if k < #r.names then btn(K.chevron("right", 12, K.C.ink), SMALL, cx + SMALL, yy, function() S.Move(n, i, who.name, 1) end) end
           cx = cx + 2 * SMALL
         end
         btn("x", SMALL, cx, yy, function() S.RemoveName(n, i, who.name) end)
@@ -389,7 +389,7 @@ function SU.RefreshTab(p)
     end
   end
   if m.canEdit then
-    y = y + tall(text(INK .. L["Vert : changé, pas encore envoyé · « ! » : joueur pas dans le raid · < > : ordre de la rotation"] .. "|r", 6, y + 4, width - 12), 24)
+    y = y + tall(text(INK .. L("Vert : changé, pas encore envoyé · « ! » : joueur pas dans le raid · %s %s : ordre de la rotation", K.chevron("left", 12, K.C.ink), K.chevron("right", 12, K.C.ink)) .. "|r", 6, y + 4, width - 12), 24)
     -- Absents : remplacer par un joueur du raid (dans toutes les fiches)
     for _, a in ipairs(m.absents) do
       local t = text("|cfff0b43c" .. L("%s n'est pas dans le raid : sa place est à donner à quelqu'un.", a) .. "|r", 6, y + 4, width - 170)

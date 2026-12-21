@@ -6390,6 +6390,7 @@ local function journalTactic()
     local r, g, b = Kit.chevron("right", 20, Kit.C.gold):match(":(%d+):(%d+):(%d+)|t$")
     check(tonumber(r) == byte(Kit.C.gold[1]) and tonumber(g) == byte(Kit.C.gold[2]) and tonumber(b) == byte(Kit.C.gold[3]), "K.chevron : se termine par les trois entiers de K.C.gold")
     check(Kit.chevron("right", 20, Kit.C.gold):find("ChevronRight:20:20:0:0:32:32:", 1, true), "K.chevron right 20 : ChevronRight, côté 20")
+    eq(Kit.chevron("left", 14, Kit.C.ink), "|TInterface\\AddOns\\ForeverRoster\\Media\\ChevronLeft:14:14:0:0:32:32:0:32:0:32:236:231:216|t", "K.chevron left 14 ink : le code attendu (image à part, sans texcoords inversées)")
     check(Kit.chevron("down", 16, { 0, 0, 0 }):find(":0:0:0|t$") and Kit.chevron("down", 16, { 1, 1, 1 }):find(":255:255:255|t$"), "K.chevron : bornes 0 et 255")
   end
 
@@ -6448,10 +6449,23 @@ local function journalTactic()
     check(le1 and le1 <= 10 and le2 >= 21 and le2 - le1 >= 12, "ChevronRight : les bouts (colonne la plus à gauche) sont en haut et en bas")
     check(rt(rb.x0, 16) < 128, "ChevronRight : la gauche est ouverte au milieu")
     check(rb.y1 - rb.y0 + 1 >= 22 and rb.y1 - rb.y0 + 1 <= 26 and rb.x1 - rb.x0 + 1 >= 11 and rb.x1 - rb.x0 + 1 <= 15, "ChevronRight : environ 13 px de large et 24 de haut")
-    -- Les deux ne sont pas la même image
+    -- ◀ : la colonne opaque la plus à GAUCHE est au milieu en hauteur, les plus à droite aux deux bouts ; miroir exact de ▶
+    local lf, lb = load("ChevronLeft")
+    local lf1, lf2 = spanCol(lf, lb.x0)
+    check(lf1 and (lf1 + lf2) / 2 >= 14.5 and (lf1 + lf2) / 2 <= 17.5, "ChevronLeft : la pointe (colonne la plus à gauche) est au milieu en hauteur")
+    local lr1, lr2 = spanCol(lf, lb.x1)
+    check(lr1 and lr1 <= 10 and lr2 >= 21 and lr2 - lr1 >= 12, "ChevronLeft : les bouts (colonne la plus à droite) sont en haut et en bas")
+    check(lf(lb.x1, 16) < 128, "ChevronLeft : la droite est ouverte au milieu")
+    local mirror = true
+    for y = 0, 31 do for x = 0, 31 do if lf(x, y) ~= rt(31 - x, y) then mirror = false end end end
+    check(mirror, "ChevronLeft est le miroir de ChevronRight")
+    -- Les trois ne sont pas la même image
     local same = true
     for y = 0, 31 do for x = 0, 31 do if dn(x, y) ~= rt(x, y) then same = false end end end
     check(not same, "ChevronDown et ChevronRight sont deux images différentes")
+    local sameL = true
+    for y = 0, 31 do for x = 0, 31 do if lf(x, y) ~= rt(x, y) or lf(x, y) ~= dn(x, y) then sameL = false end end end
+    check(not sameL, "ChevronLeft est différent des deux autres")
   end
 
   -- Consignes de la guilde : rappel de strat et « Ta tâche » de la fiche du raid en cours
@@ -10488,6 +10502,15 @@ local function healsSim()
   -- Options : section du plan des soins et aperçu ; l'aperçu s'arrête en quittant les Options
   local opts = readRows(HU.FillOptions)
   assert(hasRow(opts, "Plan des soins") and hasRow(opts, "Afficher le cadre") and hasRow(opts, "Opacité du fond : 94 %") and hasButton(opts, "Réinitialiser l'apparence"), "Options du plan des soins")
+  do -- le choix de la police : deux boutons à chevrons de l'addon (encre, 14 px), plus les glyphes ◀ ▶ que les polices du jeu n'ont pas forcément
+    local police
+    for _, r in ipairs(opts) do if r.text:find("Police :", 1, true) then police = r end end
+    local b1, b2 = police and police.buttons[1], police and police.buttons[2]
+    assert(b1 and b2 and #police.buttons == 2, "Options : la ligne « Police » a ses deux boutons")
+    assert(b1[1] == "|TInterface\\AddOns\\ForeverRoster\\Media\\ChevronLeft:14:14:0:0:32:32:0:32:0:32:236:231:216|t", "police précédente : chevron gauche de 14 px à l'encre : " .. tostring(b1[1]))
+    assert(b2[1] == "|TInterface\\AddOns\\ForeverRoster\\Media\\ChevronRight:14:14:0:0:32:32:0:32:0:32:236:231:216|t", "police suivante : chevron droit de 14 px à l'encre : " .. tostring(b2[1]))
+    assert(b1[2] == 40 and b2[2] == 40, "boutons de la police : toujours 40 px")
+  end
   HU.Preview(true)
   assert(HU.Note():IsShown(), "aperçu pendant les Options")
   HU.Preview(false)
@@ -11303,6 +11326,18 @@ local function stratUISim()
   assert(SU.TabModel().title == "Bandalar", "fiche choisie dans la liste")
   SU.SelectSheet(1)
   SU.RefreshTab(page)
+  do -- flèches de l'ordre de la rotation (Kick : Gorrak, Tournicoti, Dorine) : « < » sur les 2e et 3e, « > » sur les 1er et 2e, en chevrons de l'addon à l'encre, 12 px
+    local lefts, rights, plain = 0, 0, 0
+    local L12 = "|TInterface\\AddOns\\ForeverRoster\\Media\\Chevron%s:12:12:0:0:32:32:0:32:0:32:236:231:216|t"
+    for _, b in ipairs(page.pool.buttons) do
+      local t = b:IsShown() and rawget(b.label, "text")
+      if t == L12:format("Left") then lefts = lefts + 1 elseif t == L12:format("Right") then rights = rights + 1 elseif t == "<" or t == ">" then plain = plain + 1 end
+    end
+    assert(lefts == 2 and rights == 2 and plain == 0, ("rotation : 2 chevrons gauches, 2 droits, aucun « < » ni « > » (%d, %d, %d)"):format(lefts, rights, plain))
+    local legend = anyText("ordre de la rotation")
+    assert(legend and legend:find("Media\\ChevronLeft", 1, true) and legend:find("Media\\ChevronRight", 1, true) and not legend:find("< >", 1, true)
+      and legend:find("joueur pas dans le raid · |T", 1, true), "légende : les deux chevrons à la place de « < > » : " .. tostring(legend))
+  end
   local function button(label) for _, b in ipairs(page.pool.buttons) do if b:IsShown() and rawget(b.label, "text") == label then return b end end end
   lastMenu = nil
   local add = button("+ perso")
@@ -12095,6 +12130,7 @@ local function tavernSim()
   ------------------------------------------------------------------------------------------------------------------
   local TU = ns.TavernUI
   local W = TU and TU.W or {}
+  local TRAIL_SEP = " |TInterface\\AddOns\\ForeverRoster\\Media\\ChevronRight:12:12:0:0:32:32:0:32:0:32:236:231:216|t " -- (le trait des jets : un petit chevron droit, à l'encre)
   local function click(b, ...) assert(b, "bouton absent") rawget(b, "scripts").OnClick(b, ...) end
   local function animate(f, secs) local h = rawget(f, "scripts").OnUpdate for _ = 1, math.ceil((secs or 3) / 0.05) do h(f, 0.05) end end
   local function dr(msg) SlashCmdList.FOREVERROSTERDR(msg) end
@@ -12210,7 +12246,7 @@ local function tavernSim()
     animate(w, 1.2)
     assert(w.dial.big:GetText() == "523" and w.dial.who:GetText() == "Tu obtiens 523 (1-1000)", "posée sur 523")
     animate(w, 1)
-    assert(w.dial.hi:GetText() == "523" and w.dial.trail:GetText() == "départ 1000 > 523", "fourchette remise à 1 – 523 : " .. tostring(w.dial.trail:GetText()))
+    assert(w.dial.hi:GetText() == "523" and w.dial.trail:GetText() == "départ 1000" .. TRAIL_SEP .. "523", "fourchette remise à 1 – 523 : " .. tostring(w.dial.trail:GetText()))
     assert(not w.roll:IsShown() and w.msg:GetText() == "Au tour de Gorrak…", "au tour de Gorrak")
     roll("Gorrak Martel", 87, 523)
     animate(w, 3)
@@ -12553,7 +12589,7 @@ local function tavernSim()
       assert(not w.roll:IsShown() and w.rollVis:IsShown() and w.rollVis.label:GetText() == "Lancer (1-1000)", "essai : Lancer sans /roll")
       for _ = 1, 3 do click(w.rollVis) animate(w, 7) end -- 250, 62 ; 15, 3 ; 1
       assert(w.dial.skull:IsShown() and w.msg:GetText() == "Tu as fait 1 ! Mannequin gagne.", "fin de l'essai : " .. tostring(w.msg:GetText()))
-      assert(w.dial.trail:GetText() == "départ 1000 > 250 > 62 > 15 > 3 > 1", "les jets : " .. tostring(w.dial.trail:GetText()))
+      assert(w.dial.trail:GetText() == "départ 1000" .. TRAIL_SEP .. "250" .. TRAIL_SEP .. "62" .. TRAIL_SEP .. "15" .. TRAIL_SEP .. "3" .. TRAIL_SEP .. "1", "les jets : " .. tostring(w.dial.trail:GetText()))
     end)
     math.random = keepRnd
     assert(ok, err)

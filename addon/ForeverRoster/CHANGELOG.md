@@ -4,11 +4,11 @@ Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la sectio
 
 ## 1.12.1
 
-- **Journal and pickers**: the section toggles of the Journal's Tactics pane and the arrows of the pickers (Journal, Heals, Strat) now use the addon's own chevrons instead of the game's buttons.
+- **Journal and pickers**: the section toggles of the Journal's Tactics pane, the arrows of the pickers (Journal, Heals, Strat), the rotation order arrows of the Strat tab, the font picker of the note frames' options and the trail of the death rolls now use the addon's own chevrons instead of the game's buttons and text characters.
 
 Français :
 
-- **Journal et listes** : les plis des sections du volet Tactique du Journal et les flèches des listes de choix (Journal, Soins, Strat) prennent les chevrons de l'addon à la place des boutons du jeu.
+- **Journal et listes** : les plis des sections du volet Tactique du Journal, les flèches des listes de choix (Journal, Soins, Strat), les flèches d'ordre de la rotation de l'onglet Strat, le choix de la police dans les options des cadres de note et le fil des jets du death roll prennent les chevrons de l'addon à la place des boutons du jeu et des caractères du texte.
 
 ## 1.12.0
 

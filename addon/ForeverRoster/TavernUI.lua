@@ -250,7 +250,7 @@ function Dial:Trail(d)
   local from, parts = self.shown > 5 and self.shown - 3 or 1, {}
   parts[1] = from == 1 and L("départ %d", d.start) or "…"
   for i = from, self.shown do parts[#parts + 1] = tostring(d.rolls[i].v) end
-  self.trail:SetText(table.concat(parts, " > "))
+  self.trail:SetText(table.concat(parts, " " .. K.chevron("right", 12, K.C.ink) .. " "))
   local s, struck = {}, d.struck or {}
   for i = math.max(1, #struck - 2), #struck do s[#s + 1] = tostring(struck[i].v) end
   self.struck:SetText(table.concat(s, ", "))

@@ -267,7 +267,7 @@ function NF.FillLook(rows, KEY, opts)
   local fonts, fi = NF.Fonts(), 1
   for i, f in ipairs(fonts) do if f.key == look.font then fi = i end end
   local function font(d) return function() local f = fonts[(fi - 1 + d) % #fonts + 1] NF.Set(KEY, "font", f.key) update() ns.UI.Refresh() end end
-  rows.Add(L("Police : %s", NF.FontOf(look.font).label), { { "◀", 40, font(-1) }, { "▶", 40, font(1) } })
+  rows.Add(L("Police : %s", NF.FontOf(look.font).label), { { ns.Kit.chevron("left", 14, ns.Kit.C.ink), 40, font(-1) }, { ns.Kit.chevron("right", 14, ns.Kit.C.ink), 40, font(1) } })
   rows.Add(L("Taille du texte : %d", look.size), { { "−", 40, step("size", -1) }, { "+", 40, step("size", 1) } })
   rows.Add(L["Contour du texte"], { pick(L["Aucun"], 90, look.outline == "none", lookSet("outline", "none")), pick(L["Fin"], 80, look.outline == "thin", lookSet("outline", "thin")),
     pick(L["Épais"], 90, look.outline == "thick", lookSet("outline", "thick")) })
