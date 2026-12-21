@@ -1,5 +1,5 @@
-import { classesOf, isValidSpecFor, roleOf, SIGNUP_STATUSES, type SignupStatus } from "@forever/game-data";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { classesOf, instanceKey, isValidSpecFor, roleOf, SIGNUP_STATUSES, type SignupStatus } from "@forever/game-data";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { characters, groupCharacters, groups, raidChannels, raids, raidSignups, users } from "../db/schema";
@@ -83,6 +83,31 @@ export async function signUpDiscordGuest(db: Db, raidId: string, who: { discordU
     .returning();
   await touchRaid(db, raidId);
   return row!;
+}
+
+/** Dernier choix d'inscription d'un joueur (21/12/2026) : un perso et sa spé, ou classe et spé pour un inscrit sans compte. */
+export interface LastChoice { characterId: string | null; cls: string; spec: string }
+
+/**
+ * Les choix passés d'un joueur dans la guilde, du raid le plus récent au plus ancien (date prévue, sinon création),
+ * hors du raid donné : ses inscriptions avec un perso (compte du site), ou avec classe et spé (inscription libre,
+ * par identifiant Discord). Un « Absent » sans perso n'est pas un choix. Rien n'est gardé à part : les inscriptions
+ * faites sur le site ou relevées en jeu comptent aussi.
+ */
+export async function pastChoices(db: Db, raid: { id: string; groupId: string }, who: { userId: string } | { discordUserId: string }): Promise<(LastChoice & { raidName: string })[]> {
+  const mine = "userId" in who
+    ? and(eq(raidSignups.userId, who.userId), isNotNull(raidSignups.characterId))
+    : and(eq(raidSignups.discordUserId, who.discordUserId), isNull(raidSignups.userId), ne(raidSignups.cls, ""), ne(raidSignups.spec, ""));
+  return db.select({ characterId: raidSignups.characterId, cls: raidSignups.cls, spec: raidSignups.spec, raidName: raids.name })
+    .from(raidSignups).innerJoin(raids, eq(raids.id, raidSignups.raidId))
+    .where(and(eq(raids.groupId, raid.groupId), ne(raids.id, raid.id), mine))
+    .orderBy(desc(sql`coalesce(${raids.scheduledAt}, ${raids.createdAt})`), desc(raidSignups.updatedAt)).limit(200);
+}
+
+/** Parmi les choix encore possibles (`ok`), celui du dernier raid du même nom, sinon le plus récent de la guilde. */
+export function pickLast<T extends { raidName: string }>(rows: T[], raidName: string, ok: (r: T) => boolean): T | null {
+  const valid = rows.filter(ok), key = instanceKey(raidName);
+  return valid.find(r => instanceKey(r.raidName) === key) ?? valid[0] ?? null;
 }
 
 export interface SignupView {

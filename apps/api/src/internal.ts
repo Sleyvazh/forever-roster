@@ -1,5 +1,5 @@
 import { logsRoutes } from "./internal-logs";
-import { RAID_CHANNEL_ERRORS, RAID_GROUPS, roleOf, SIGNUP_STATUSES, specLabel, specsOf } from "@forever/game-data";
+import { RAID_CHANNEL_ERRORS, RAID_GROUPS, isValidSpecFor, roleOf, SIGNUP_STATUSES, specLabel, specsOf } from "@forever/game-data";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type AnyColumn } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -30,7 +30,7 @@ import { guildAnnounceRoutes } from "./internal-guild";
 import { fullNames } from "./lib/guild";
 import { bindReportsChannel, REPORT_DISCORD_FOLLOW_MS, reportDiscordView, reportsChannel } from "./lib/reports";
 import { markSiteAlertPosted, noteBotSeen, pendingSiteAlerts } from "./lib/site-status";
-import { listSignups, retireAnnouncements, signUpDiscordGuest, signUpSiteUser, touchRaid } from "./lib/signups";
+import { listSignups, pastChoices, pickLast, retireAnnouncements, signUpDiscordGuest, signUpSiteUser, touchRaid, type LastChoice } from "./lib/signups";
 import { siteForGame } from "./lib/site";
 import { formatFor } from "./routes/raids";
 
@@ -683,25 +683,35 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
   app.get("/internal/discord/raids/:raidId/choices", async (req: FastifyRequest) => {
     const { raidId } = parse(raidParam, req.params);
     const { discordUserId } = parse(z.object({ discordUserId: snowflake }), req.query);
-    const { group } = await loadRaid(raidId);
+    const { raid, group } = await loadRaid(raidId);
     const { user, role } = await linkedMember(discordUserId, group.id);
     const [current] = await db.select({ status: raidSignups.status, characterId: raidSignups.characterId, cls: raidSignups.cls, spec: raidSignups.spec }).from(raidSignups)
       .where(and(eq(raidSignups.raidId, raidId), user && role ? eq(raidSignups.userId, user.id) : eq(raidSignups.discordUserId, discordUserId)));
+    // Dernier choix (21/12/2026) : seulement tant que ce raid n'a pas le sien ; raid du même nom d'abord, sinon la guilde
+    const here = { id: raidId, groupId: group.id };
+    const last = ({ characterId, cls, spec }: LastChoice): LastChoice => ({ characterId, cls, spec });
     // linked : un vrai compte lié par OAuth, pas membre de cette guilde (un compte sans connexion n'a rien lié lui-même)
-    if (!user || !role) return { mode: "guest" as const, linked: !!user && !user.placeholder, current: current ?? null, game: group.game, lang: group.lang };
+    if (!user || !role) {
+      const found = current?.cls && current.spec ? null
+        : pickLast(await pastChoices(db, here, { discordUserId }), raid.name, c => isValidSpecFor(group.game, c.cls, c.spec));
+      return { mode: "guest" as const, linked: !!user && !user.placeholder, current: current ?? null, last: found && last(found), game: group.game, lang: group.lang };
+    }
     // Persos rangés dans ce groupe (main en tête), puis ceux sans groupe (s'inscrire les y range) ; pas ceux d'un autre groupe
     const all = await db.select({ id: characters.id, name: characters.name, cls: characters.cls, spec1: characters.spec1, spec2: characters.spec2, isMain: groupCharacters.isMain, groupId: groupCharacters.groupId })
       .from(characters)
       .leftJoin(groupCharacters, eq(groupCharacters.characterId, characters.id))
       .where(and(eq(characters.userId, user.id), eq(characters.game, group.game))).orderBy(asc(characters.sortOrder));
-    const here = all.filter(c => c.groupId === group.id).sort((a, b) => Number(!!b.isMain) - Number(!!a.isMain));
-    const chars = [...here, ...all.filter(c => !c.groupId)].map(({ isMain: _, groupId: __, ...c }) => c);
-    return {
-      mode: "member" as const, linked: true, current: current ?? null, game: group.game, lang: group.lang,
-      characters: chars.filter(c => c.cls).map(c => ({
-        ...c, specs: specsOf(group.game, c.cls).map(name => ({ name, role: roleOf(name) ?? "DPS" })),
-      })),
-    };
+    const inGroup = all.filter(c => c.groupId === group.id).sort((a, b) => Number(!!b.isMain) - Number(!!a.isMain));
+    const chars = [...inGroup, ...all.filter(c => !c.groupId)].map(({ isMain: _, groupId: __, ...c }) => c);
+    const choosable = chars.filter(c => c.cls).map(c => ({
+      ...c, specs: specsOf(group.game, c.cls).map(name => ({ name, role: roleOf(name) ?? "DPS" })),
+    }));
+    // Un perso supprimé, sans classe ou rangé depuis dans une autre guilde n'est plus un choix possible
+    const found = current?.characterId ? null : pickLast(await pastChoices(db, here, { userId: user.id }), raid.name, c => {
+      const ch = choosable.find(x => x.id === c.characterId);
+      return !!ch && (!c.spec || ch.specs.some(sp => sp.name === c.spec));
+    });
+    return { mode: "member" as const, linked: true, current: current ?? null, last: found && last(found), game: group.game, lang: group.lang, characters: choosable };
   });
 
   app.post("/internal/discord/raids/:raidId/signup", async (req: FastifyRequest) => {
