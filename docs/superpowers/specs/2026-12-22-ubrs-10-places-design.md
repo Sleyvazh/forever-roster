@@ -68,6 +68,20 @@ Maquette : `maquette-ubrs-10.png` (22/12), six vues.
    reste). Déjà en raid : tout part d'un coup. Les inscrits Discord sans perso restent « à inviter à la main ».
 8. **Accueil, « Trouver quoi faire »** : UBRS y paraît comme un autre donjon, avec la même étiquette.
 
+## Ajouts de la relecture finale (22/12)
+
+- **Groupe déjà formé** : « Inviter les N » d'une sortie à 10 demande le passage en raid au clic, sans attendre qu'un
+  invité rejoigne (dans un groupe de 5, rien ne pouvait partir). Vaut aussi pour « Inviter » de la Compo d'un raid.
+- **File qui s'éteint** : les invitations encore en attente du passage en raid sont abandonnées au bout de 5 minutes
+  (`Compo.QUEUE_KEEP`), pour qu'un groupe formé plus tard pour autre chose ne passe pas en raid.
+- **« Sortie complète »** : une sortie « Autre » complète à 5 puis agrandie à 10 prévient de nouveau son créateur quand
+  elle est complète à 10.
+- **Surnom « UBRS »** : compris par `/sortie`, par sa complétion et par la recherche de « + Sortie »
+  (`DUNGEON_ALIASES` de game-data). Avant, « UBRS » tapé dans `/sortie` créait une sortie « Autre » à 5.
+- **Laissés pour plus tard** (mineurs) : places invalides du formulaire pour une compo à un seul rôle ; UBRS absent des
+  trois donjons de « Trouver quoi faire » (tri) ; raison du bouton « 5 joueurs » grisé seulement en infobulle ; bandeau
+  « dès que complet » de l'addon qui ne revient pas après un agrandissement.
+
 ## Limites connues
 
 - Une sortie n'a ni compo, ni présence, ni butin : un UBRS créé là n'a pas de bilan. La voie « Raids » reste.
