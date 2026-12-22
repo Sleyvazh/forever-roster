@@ -19,6 +19,7 @@ import { gameDataRoutes } from "./routes/gamedata";
 import { groupPublicRoutes, groupRoutes } from "./routes/groups";
 import { templateRoutes } from "./routes/templates";
 import { lootRoutes } from "./routes/loot";
+import { raidManualRoutes } from "./routes/raid-manual";
 import { reachRoutes } from "./routes/reach";
 import { raidChannelRoutes } from "./routes/raid-channels";
 import { absenceRoutes } from "./routes/absences";
@@ -128,6 +129,7 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(raidLogRoutes, { prefix: "/api" });
   await app.register(templateRoutes, { prefix: "/api/groups" });
   await app.register(lootRoutes, { prefix: "/api/groups" });
+  await app.register(raidManualRoutes, { prefix: "/api/groups" });
   await app.register(reachRoutes, { prefix: "/api/groups" });
   await app.register(raidChannelRoutes, { prefix: "/api/groups" });
   await app.register(orderRoutes, { prefix: "/api/groups" });

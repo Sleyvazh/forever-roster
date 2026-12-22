@@ -2,12 +2,12 @@ import {
   gameName, LOOT_CATEGORIES, LOOT_COUNT_DAYS, lootCategory, lootCountLabel, lootCountShort, lootSkipReason, zonedParts, zonedTime,
   type LootCategory, type LootCategoryCounts, type LootSettings,
 } from "@forever/game-data";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, groupCharacters, lootCorrections, lootExclusions, raidLogs, raids, raidSignups, users, type RaidLogLoot } from "../db/schema";
+import { characters, groupCharacters, lootCorrections, lootExclusions, raidSignups, users, type RaidLogLoot } from "../db/schema";
 import { groupLootSettings } from "./loot";
-import { groupGame, nameIndex } from "./log-names";
-import { effectiveLoot, matchDrops, raidReceivers, type EffectiveLoot } from "./loot-receivers";
+import { matchDrops } from "./loot-receivers";
+import { raidBooks, receiverIn, type BookLoot } from "./raid-books";
 import { type Lang } from "./i18n";
 
 /**
@@ -21,7 +21,7 @@ import { type Lang } from "./i18n";
 
 const key = (name: string) => gameName(name).toLowerCase();
 /** Un objet du bilan tel que relevé (nom d'origine, avant un changement de receveur). */
-const dropKey = (raidId: string, l: EffectiveLoot) => `${raidId}:${l.itemId}:${l.at}:${key(l.reassigned?.previous ?? l.name)}`;
+const dropKey = (raidId: string, l: BookLoot) => `${raidId}:${l.itemId}:${l.at}:${key(l.raw ?? l.reassigned?.previous ?? l.name)}`;
 
 /** Minuit (heure de Paris) du jour AAAA-MM-JJ. */
 export function seasonStartDate(day: string | null): Date | null {
@@ -56,32 +56,24 @@ export interface LootCountSummary {
   raids: number;
 }
 
-/** Bilans du groupe dans la période (du plus récent au plus ancien) et début effectif de la période. */
-async function windowLogs(db: Db, groupId: string, s: LootSettings, now: Date) {
-  const when = sql<Date>`coalesce(${raids.scheduledAt}, ${raidLogs.startedAt})`;
+/** Bilans du groupe dans la période (du plus récent au plus ancien, saisies à la main comprises) et début effectif de la période. */
+async function windowBooks(db: Db, groupId: string, s: LootSettings, now: Date) {
   let since: Date | null = s.countMode === "days" ? new Date(now.getTime() - LOOT_COUNT_DAYS * 86400_000)
     : s.countMode === "season" ? seasonStartDate(s.seasonStart) : null;
-  const logs = await db.select({ raidId: raidLogs.raidId, loot: raidLogs.loot, when: when.mapWith(v => new Date(v as unknown as string)) })
-    .from(raidLogs).innerJoin(raids, eq(raids.id, raidLogs.raidId))
-    .where(and(eq(raids.groupId, groupId), ...(since ? [gte(when, since)] : [])))
-    .orderBy(desc(when)).limit(s.countMode === "raids" ? s.countRaids : 500);
+  const books = await raidBooks(db, { groupId, since, limit: s.countMode === "raids" ? s.countRaids : 500 });
   // X derniers raids : la période commence au plus ancien d'entre eux (pour les corrections)
-  if (s.countMode === "raids" && logs.length >= s.countRaids) since = logs.at(-1)!.when;
-  return { logs, since };
+  if (s.countMode === "raids" && books.length >= s.countRaids) since = books.at(-1)!.scheduledAt ?? books.at(-1)!.startedAt;
+  return { books, since };
 }
 
 export async function groupLootCounts(db: Db, groupId: string, settings?: LootSettings, now = new Date(), lang: Lang = "fr") {
   const s = settings ?? await groupLootSettings(db, groupId);
-  const { logs, since } = await windowLogs(db, groupId, s, now);
+  const { books, since } = await windowBooks(db, groupId, s, now);
   const chars = await db.select({ id: characters.id, name: characters.name, realm: characters.realm, cls: characters.cls, userId: characters.userId, owner: users.displayName, isMain: groupCharacters.isMain })
     .from(characters).innerJoin(groupCharacters, and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, groupId)))
     .innerJoin(users, eq(users.id, characters.userId));
-  // Noms relevés : prénom (Forever) ou « Prénom-Royaume » (Roster)
-  const find = nameIndex(await groupGame(db, groupId), chars);
-
-  const ids = logs.map(l => l.raidId);
-  const excluded = await raidExclusions(db, logs);
-  const receivers = await raidReceivers(db, ids);
+  const ids = books.map(b => b.raidId);
+  const excluded = await raidExclusions(db, books);
   const signed = new Set(ids.length ? (await db.select({ raidId: raidSignups.raidId, characterId: raidSignups.characterId }).from(raidSignups).where(inArray(raidSignups.raidId, ids)))
     .flatMap(x => (x.characterId ? [`${x.raidId}:${x.characterId}`] : [])) : []);
 
@@ -96,13 +88,10 @@ export async function groupLootCounts(db: Db, groupId: string, settings?: LootSe
     if (kind) t[kind] += n;
     own.set(id, t);
   };
-  for (const l of logs) {
-    // Receveurs changés par les officiers : un characterId forcé l'emporte sur le prénom du bilan
-    for (const x of effectiveLoot(l.loot, receivers.get(l.raidId) ?? [])) {
-      if (!countsHere(l.raidId, x, excluded, nowSec)) continue;
-      const list = x.characterId ? chars.filter(c => c.id === x.characterId) : find(x.name);
-      // Même prénom pour deux persos du groupe : celui inscrit au raid
-      const c = list.find(c => signed.has(`${l.raidId}:${c.id}`)) ?? list[0];
+  for (const b of books) {
+    for (const x of b.loot) {
+      if (!countsHere(b.raidId, x, excluded, nowSec)) continue;
+      const c = receiverIn(x, chars, id => signed.has(`${b.raidId}:${id}`));
       if (c) add(c.id, 1, lootCategory(x));
     }
   }
@@ -123,7 +112,7 @@ export async function groupLootCounts(db: Db, groupId: string, settings?: LootSe
     return { characterId: c.id, userId: c.userId, name: c.name, realm: c.realm, cls: c.cls, owner: c.owner, isMain: c.isMain,
       own: o.n, player: p.n, count: kept.n, bis: kept.bis, upgrade: kept.upgrade, ms: kept.ms };
   });
-  const summary: LootCountSummary = { mode: s.countMode, by: s.countBy, label: lootCountLabel(s, lang), short: lootCountShort(s, lang), since, raids: logs.length };
+  const summary: LootCountSummary = { mode: s.countMode, by: s.countBy, label: lootCountLabel(s, lang), short: lootCountShort(s, lang), since, raids: books.length };
   return { summary, rows };
 }
 
@@ -134,11 +123,11 @@ export type Exclusions = Set<string>;
  * Exclusions des raids donnés. Une exclusion suit l'objet : retrouvé par son identifiant et son heure (2 s près),
  * le prénom ne sert qu'à départager deux exemplaires ; un nouvel envoi du bilan, ou un changement de receveur, la garde.
  */
-export async function raidExclusions(db: Db, logs: { raidId: string; loot: RaidLogLoot[] }[]): Promise<Exclusions> {
+export async function raidExclusions(db: Db, books: { raidId: string; rawLoot: RaidLogLoot[] }[]): Promise<Exclusions> {
   const out: Exclusions = new Set();
-  if (!logs.length) return out;
-  const lootOf = new Map(logs.map(l => [l.raidId, l.loot]));
-  const rows = await db.select().from(lootExclusions).where(inArray(lootExclusions.raidId, logs.map(l => l.raidId)));
+  if (!books.length) return out;
+  const lootOf = new Map(books.map(b => [b.raidId, b.rawLoot]));
+  const rows = await db.select().from(lootExclusions).where(inArray(lootExclusions.raidId, books.map(b => b.raidId)));
   for (const raidId of new Set(rows.map(e => e.raidId))) {
     const mine = rows.filter(e => e.raidId === raidId), loot = lootOf.get(raidId) ?? [];
     matchDrops(loot, mine.map(e => ({ itemId: e.itemId, at: e.at, name: e.recipient }))).forEach(i => { if (i >= 0) out.add(dropKey(raidId, loot[i]!)); });
@@ -146,10 +135,10 @@ export async function raidExclusions(db: Db, logs: { raidId: string; loot: RaidL
   return out;
 }
 
-/** L'objet est-il sorti du compte par un officier ? */
-export const isExcluded = (raidId: string, l: EffectiveLoot, exclusions: Exclusions) => exclusions.has(dropKey(raidId, l));
+/** L'objet est-il sorti du compte par un officier ? Une saisie à la main sans objet de l'addon se modifie ou se supprime, elle ne s'exclut pas. */
+export const isExcluded = (raidId: string, l: BookLoot, exclusions: Exclusions) => (!l.manual || l.manual.merged) && exclusions.has(dropKey(raidId, l));
 
 /** L'objet compte-t-il (spé principale, ni en attente ni gardé, pas exclu par un officier) ? `now` : heure unix. */
-export function countsHere(raidId: string, l: EffectiveLoot, excluded: Exclusions, now: number) {
+export function countsHere(raidId: string, l: BookLoot, excluded: Exclusions, now: number) {
   return lootSkipReason(l, now) === null && !isExcluded(raidId, l, excluded);
 }

@@ -3,7 +3,8 @@ import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type { Config } from "../config";
 import type { Db } from "../db/client";
-import { groups, raidLogs, raids, raidSummaries } from "../db/schema";
+import { groups, raids, raidSummaries } from "../db/schema";
+import { raidBooks } from "./raid-books";
 import { audit } from "./audit";
 import { badRequest, forbidden, HttpError, notFound } from "./http";
 import { N } from "./i18n";
@@ -74,7 +75,7 @@ async function matchRaid(db: Db, groupId: string, startMs: number) {
 export async function summaryView(db: Db, cfg: Config, row: Row, viewerRole: Role | null): Promise<RaidSummaryView> {
   const [g] = await db.select().from(groups).where(eq(groups.id, row.groupId));
   const raid = row.raidId ? (await db.select({ name: raids.name }).from(raids).where(eq(raids.id, row.raidId)))[0] ?? null : null;
-  const log = row.raidId ? (await db.select().from(raidLogs).where(eq(raidLogs.raidId, row.raidId)))[0] ?? null : null;
+  const book = row.raidId ? (await raidBooks(db, { raidIds: [row.raidId] }))[0] ?? null : null;
   return {
     id: row.id, slug: row.slug,
     url: `${siteForGame(cfg, g!.game).origin}/resume/${row.slug}`,
@@ -82,8 +83,9 @@ export async function summaryView(db: Db, cfg: Config, row: Row, viewerRole: Rol
     raidId: row.raidId, raidName: raid?.name ?? null,
     group: { id: g!.id, name: g!.name, lang: g!.lang, game: g!.game },
     summary: (({ players: _players, ...shown }) => shown)(row.summary),
-    present: (log?.attendees ?? []).map(a => a.name).sort((a, b) => a.localeCompare(b)),
-    loot: (log?.loot ?? []).map(l => ({ itemId: l.itemId, name: l.name })),
+    present: (book?.attendees ?? []).map(a => a.name).sort((a, b) => a.localeCompare(b)),
+    // Tel qu'il compte : receveurs corrigés et saisies à la main ; pas les objets que le maître du butin garde encore
+    loot: (book?.loot ?? []).filter(l => !l.state).map(l => ({ itemId: l.itemId, name: l.name })),
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     canManage: isOfficer(viewerRole),
   };

@@ -1,8 +1,8 @@
 import { gameName, instanceKey, instanceKeys, lootSettings, srPlusBonus, type LootSettings } from "@forever/game-data";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, gameItems, groupCharacters, groups, lootCatalog, raidLogs, raids, softReserves, users, type RaidLogLoot } from "../db/schema";
-import { effectiveLoot, raidReceivers, type Receiver } from "./loot-receivers";
+import { characters, gameItems, groupCharacters, groups, lootCatalog, raids, softReserves, users, type RaidLogLoot } from "../db/schema";
+import { raidBooks, type BookLoot } from "./raid-books";
 
 /** Butin des raids (lot C2) : réglages du groupe, soft reserve (avec SR+) et catalogue appris par les bilans. */
 
@@ -22,10 +22,10 @@ const key = (name: string) => gameName(name).toLowerCase();
  * Objets reçus dans le bilan d'un raid, tel qu'il compte : receveur changé par un officier (clé du perso forcé), sinon
  * prénom en jeu ; un objet que le maître du butin garde encore (en attente, à remettre, gardé) n'est reçu par personne.
  */
-function receivedBy(loot: RaidLogLoot[], receivers: readonly Receiver[]) {
+function receivedBy(loot: readonly BookLoot[]) {
   const got = new Set<string>();
-  for (const l of effectiveLoot(loot, receivers)) {
-    if (l.state) continue;
+  for (const l of loot) {
+    if (l.state || l.outsider) continue;
     got.add(l.characterId ? `id:${l.characterId}:${l.itemId}` : `name:${key(l.name)}:${l.itemId}`);
   }
   return got;
@@ -47,9 +47,7 @@ export async function srBonuses(db: Db, raid: { id: string; groupId: string; nam
   const past = await db.select({ raidId: softReserves.raidId, characterId: softReserves.characterId, itemId: softReserves.itemId }).from(softReserves)
     .where(and(inArray(softReserves.raidId, ids), inArray(softReserves.characterId, reserves.map(r => r.characterId))));
   const reserved = new Set(past.map(p => `${p.raidId}:${p.characterId}:${p.itemId}`));
-  const receivers = await raidReceivers(db, ids);
-  const logs = new Map((await db.select({ raidId: raidLogs.raidId, loot: raidLogs.loot }).from(raidLogs).where(inArray(raidLogs.raidId, ids)))
-    .map(l => [l.raidId, receivedBy(l.loot, receivers.get(l.raidId) ?? [])]));
+  const logs = new Map((await raidBooks(db, { raidIds: ids })).map(b => [b.raidId, receivedBy(b.loot)]));
   for (const r of reserves) {
     const history = prev.map(p => {
       const got = logs.get(p.id);

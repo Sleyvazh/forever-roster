@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -1484,6 +1484,33 @@ export const lootReceivers = pgTable("loot_receivers", {
   createdByName: text("created_by_name").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.raidId, t.itemId, t.at, t.recipient] })]);
+
+/**
+ * Bilan rempli à la main (22/12/2026) : objet noté après coup par un officier, gardé à part du bilan de l'addon et réuni à
+ * lui à la lecture (lib/raid-books.ts). Sans perso : joueur de passage, l'objet ne compte pour personne.
+ */
+export const manualLoot = pgTable("manual_loot", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
+  itemId: integer("item_id").notNull(),
+  characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+  /** Nom du receveur au moment de la saisie (le seul, pour un joueur de passage). */
+  name: text("name").notNull(),
+  boss: text("boss").notNull().default(""),
+  how: text("how").$type<LootHow>().notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [index("manual_loot_raid_idx").on(t.raidId)]);
+
+/** Présence notée à la main (persos venus) ; ne sert que tant que le raid n'a pas de bilan de l'addon. */
+export const manualPresence = pgTable("manual_presence", {
+  raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
+  characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.raidId, t.characterId] })]);
 
 /** Corrections manuelles du compte (± avec motif) sur un perso du groupe ; comptées si elles tombent dans la période. */
 export const lootCorrections = pgTable("loot_corrections", {
