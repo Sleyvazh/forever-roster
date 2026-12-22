@@ -1843,6 +1843,18 @@ button.gp-acc:hover > span:last-child { color: var(--gold); text-decoration: und
 .gd-sub { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); }
 .gd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: min(320px, 42dvh); overflow: auto; }
 .gd-opt { display: grid; grid-template-columns: 18px 22px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); cursor: pointer; }
+/* Bilan rempli à la main (22/12/2026) : listes courtes, cases de présence sur deux colonnes, façon de donner */
+.gd-opt.ml-opt { grid-template-columns: 18px minmax(0, 1fr); }
+.gd-list.ml-list { max-height: min(196px, 26dvh); }
+.gd-list.ml-two { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+.ml-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.gd-opt small.ml-bad { color: var(--bad); } .gd-opt small.ml-warn { color: var(--warn); }
+.ml-hows { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ml-hows legend { padding: 0 0 6px; }
+.ml-hows label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 6px; font-size: 13.5px; cursor: pointer; }
+.ml-hows label:has(input:checked) { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 10%, var(--panel)); }
+.ml-hows label:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ml-hows input { margin: 0; accent-color: var(--gold); }
 .gd-opt.new { grid-template-columns: 18px minmax(0, 1fr); border-style: dashed; background: transparent; }
 .gd-opt:has(input:checked) { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 10%, var(--panel)); }
 .gd-opt:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }

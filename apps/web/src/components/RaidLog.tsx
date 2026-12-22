@@ -1,19 +1,22 @@
-import { gameName, itemLinks, type AttendanceStatus, type LootCategoryCounts, type LootMethod, type LootResponse } from "@forever/game-data";
+import { gameName, itemLinks, type AttendanceStatus, type LootCategoryCounts, type LootHow, type LootMethod, type LootResponse } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, get, put } from "../api";
+import { ApiError, del, get, put } from "../api";
 import { useGameText } from "../gameText";
 import { CharName } from "./CharName";
 import { DialogHead, Modal } from "./Dialog";
 import { ExternalLink } from "./ExternalLink";
 import { LootDetail } from "./Loot";
+import { LootDialog, PasteLootDialog, PresenceDialog, type ManualEntry } from "./ManualLog";
 import { dateLocale, getLang, t, tn } from "../i18n";
 import { attendanceLabel, lootMethodLabel, lootResponseLabel } from "../i18n/game";
 
 /* ---------- Bilan d'un raid (page du raid) ---------- */
 
 export interface RaidLogView {
+  /** Bilan de l'addon reçu ; sinon, rempli à la main (22/12/2026). `presence` : qui a noté la présence à la main. */
+  addon: boolean; hasPresence: boolean; presence: { by: string; at: string } | null;
   recorder: string; startedAt: string; endedAt: string; updatedAt: string;
   attendance: { name: string; characterId: string | null; cls: string; owner: string | null; status: AttendanceStatus; first: number | null; last: number | null }[];
   loot: { itemId: number; itemName: string; quality: number; boss: string; at: number; name: string; characterId: string | null; cls: string; bis: boolean;
@@ -21,7 +24,9 @@ export interface RaidLogView {
     /** Lot I : nom noté par l'addon, raison pour laquelle l'objet ne compte pas d'office, exclusion par un officier. */
     gameName: string; skip: string | null; excluded: boolean;
     /** Suivi du butin : objet gardé par le maître du butin, gagnant prévu, donneur, receveur changé par un officier. */
-    held: "wait" | "hand" | "kept" | null; want: string | null; from: string | null; reassigned: { by: string; previous: string } | null }[];
+    held: "wait" | "hand" | "kept" | null; want: string | null; from: string | null; reassigned: { by: string; previous: string } | null;
+    /** Noté à la main (`merged` : aussi dans le bilan de l'addon, compté une fois), joueur de passage, même objet noté par l'addon chez un autre. */
+    manual: { id: string; by: string; how: LootHow; merged: boolean } | null; outsider: boolean; also: string | null }[];
   /** Persos du groupe, pour « Changer le receveur » (`inRaid` : au raid). */
   guildCharacters: { id: string; name: string; cls: string; inRaid: boolean }[];
 }
@@ -39,13 +44,13 @@ const TONE: Record<AttendanceStatus, string> = { present: "ok", late: "warn", le
 
 export const AttendanceChip = ({ s }: { s: AttendanceStatus }) => <span className={`rl-chip ${TONE[s]}`}>{attendanceLabel(s)}</span>;
 
-export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogView | null | undefined; groupId: string; raidId: string; officer: boolean }) {
+export function RaidLogPanel({ log, groupId, raidId, officer, past }: { log: RaidLogView | null | undefined; groupId: string; raidId: string; officer: boolean; past: boolean }) {
   const qc = useQueryClient();
   const gt = useGameText();
   const clsColor = (cls: string) => gt.color(cls);
   const itemHref = (id: number) => itemLinks(id).wowhead;
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["raid", raidId] }), qc.invalidateQueries({ queryKey: ["attendance", groupId] }), qc.invalidateQueries({ queryKey: ["player-sheet", groupId] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["raid", raidId] }), qc.invalidateQueries({ queryKey: ["attendance", groupId] }), qc.invalidateQueries({ queryKey: ["player-sheet", groupId] }), qc.invalidateQueries({ queryKey: ["manual-log", raidId] })]);
   const toggle = async (l: RaidLogView["loot"][number]) => {
     setError(null);
     try {
@@ -61,6 +66,38 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
       await refresh();
     } catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
   };
+  // Bilan rempli à la main : fenêtres d'ajout, de liste collée et de présence (officiers, raid commencé)
+  const [open, setOpen] = useState<"add" | "paste" | "presence" | null>(null);
+  const [edit, setEdit] = useState<ManualEntry | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const manual = officer && past;
+  const remove = async (id: string) => {
+    if (asked !== id) { setAsked(id); return; } // second clic : confirmé
+    setError(null); setAsked(null);
+    try { await del(`/groups/${groupId}/raids/${raidId}/manual-loot/${id}`); await refresh(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
+  };
+  const saved = () => void refresh();
+  const dialogs = <>
+    {open === "add" && <LootDialog groupId={groupId} raidId={raidId} onSaved={saved} onPaste={() => setOpen("paste")} onClose={() => setOpen(null)} />}
+    {open === "paste" && <PasteLootDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
+    {open === "presence" && <PresenceDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
+    {edit && <LootDialog key={edit.id} groupId={groupId} raidId={raidId} edit={edit} onSaved={saved} onClose={() => setEdit(null)} />}
+  </>;
+  if (!log && manual) {
+    return (
+      <section className="panel pad stack" aria-labelledby="rl-title">
+        <h3 id="rl-title" style={{ margin: 0 }}>{t("Bilan du raid")}</h3>
+        <p className="hint" style={{ margin: 0 }}>{t("Pas encore de bilan de l'addon. Tu peux le remplir à la main : qui était là, et qui a reçu quoi. Si un bilan de l'addon arrive plus tard, il remplace la présence, et tes objets restent.")}</p>
+        <div className="row" style={{ justifyContent: "flex-start" }}>
+          <button type="button" className="btn primary" onClick={() => setOpen("presence")}>{t("Noter la présence")}</button>
+          <button type="button" className="btn" onClick={() => setOpen("add")}>{t("Ajouter un objet")}</button>
+          <button type="button" className="btn" onClick={() => setOpen("paste")}>{t("Coller une liste")}</button>
+        </div>
+        {dialogs}
+      </section>
+    );
+  }
   if (!log) {
     return (
       <section className="panel pad stack" aria-labelledby="rl-title">
@@ -76,8 +113,14 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
     <section className="panel pad stack" aria-labelledby="rl-title">
       <div className="row between">
         <h3 id="rl-title" style={{ margin: 0 }}>{t("Bilan du raid")}</h3>
-        <span className="hint">{t("Relevé par l'addon de {name}", { name: log.recorder || "?" })} · {hm(Math.floor(new Date(log.startedAt).getTime() / 1000))} → {hm(Math.floor(new Date(log.endedAt).getTime() / 1000))} · {t("enregistré le {when}", { when })}</span>
+        {!log.addon ? <span className="hint">{t("Rempli à la main par {names} · le {when}", { names: [...new Set([...(log.presence ? [log.presence.by] : []), ...log.loot.flatMap(l => (l.manual ? [l.manual.by] : []))])].join(", "), when })}</span>
+          : <span className="hint">{t("Relevé par l'addon de {name}", { name: log.recorder || "?" })} · {hm(Math.floor(new Date(log.startedAt).getTime() / 1000))} → {hm(Math.floor(new Date(log.endedAt).getTime() / 1000))} · {t("enregistré le {when}", { when })}</span>}
       </div>
+      {manual && <div className="row" style={{ justifyContent: "flex-start" }}>
+        <button type="button" className="btn sm" onClick={() => setOpen("add")}>{t("Ajouter un objet")}</button>
+        <button type="button" className="btn sm" onClick={() => setOpen("paste")}>{t("Coller une liste")}</button>
+        {!log.addon && <button type="button" className="btn sm" onClick={() => setOpen("presence")}>{log.presence ? t("Modifier la présence") : t("Noter la présence")}</button>}
+      </div>}
       <div className="rl-grid">
         <div className="stack" style={{ gap: 8 }}>
           <h4 className="rl-h">{t("Butin")} <span className="muted small">{tn(log.loot.length, "{n} objet", "{n} objets")}</span></h4>
@@ -86,7 +129,7 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
               <thead><tr><th>{t("Objet")}</th><th>{t("À")}</th><th /></tr></thead>
               <tbody>
                 {log.loot.map((l, i) => (
-                  <tr key={`${l.itemId}-${l.at}-${i}`}>
+                  <tr key={l.manual?.id ?? `${l.itemId}-${l.at}-${i}`}>
                     <td><ExternalLink className={`q${l.quality}`} href={itemHref(l.itemId)}>{l.itemName}</ExternalLink>
                       {l.boss && <div className="muted small">{l.boss}</div>}</td>
                     <td style={{ color: clsColor(l.cls) }}>{l.name}</td>
@@ -97,13 +140,20 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
                       {l.held === "kept" && <span className="rl-chip muted">{t("gardé par le maître du butin")}</span>}
                       {l.from && !l.held && <span className="rl-chip gold">{t("remis par {name}", { name: l.from })}</span>}
                       {l.reassigned && <span className="rl-chip gold">{t("changé par {by} · avant : {previous}", { by: l.reassigned.by, previous: gameName(l.reassigned.previous) })}</span>}
+                      {l.manual && <span className="rl-chip gold" title={l.manual.merged ? t("Aussi dans le bilan de l'addon : compté une seule fois") : undefined}>{t("ajouté par {name}", { name: l.manual.by })}</span>}
+                      {l.also && <span className="rl-chip warn" title={t("L'addon a noté cet objet chez quelqu'un d'autre : garde les deux s'il est tombé deux fois, sinon corrige l'autre ligne.")}>{t("aussi noté pour {name}", { name: gameName(l.also) })}</span>}
+                      {l.outsider && <span className="rl-chip muted">{t("joueur de passage · ne compte pas")}</span>}
                       {l.bis && <span className="rl-chip ok" title={t("Objectif BiS de la fiche, coché « obtenu »")}>{t("BiS ✓")}</span>}
                       {l.skip ? <span className="rl-chip muted" title={t("Ne compte pas dans les objets reçus (spé principale seulement)")}>{t("ne compte pas · {reason}", { reason: skipLabel(l.skip) })}</span>
                         : l.excluded && <span className="rl-chip bad" title={t("Sorti du compte des objets reçus par un officier")}>{t("ne compte pas")}</span>}
-                      {officer && (l.reassigned
+                      {officer && l.manual && <>
+                        <button type="button" className="btn ghost xs rl-excl" onClick={() => setEdit({ id: l.manual!.id, itemId: l.itemId, itemName: l.itemName, quality: l.quality, boss: l.boss, how: l.manual!.how, characterId: l.characterId, name: l.name })}>{t("Modifier")}</button>
+                        <button type="button" className={`btn ghost xs rl-excl${asked === l.manual.id ? " danger" : ""}`} onClick={() => void remove(l.manual!.id)} onBlur={() => setAsked(null)}>{asked === l.manual.id ? t("Confirmer ?") : t("Supprimer")}</button>
+                      </>}
+                      {officer && !l.manual && (l.reassigned
                         ? <button type="button" className="btn ghost xs rl-excl" onClick={() => void undo(l)}>{t("Annuler le changement")}</button>
                         : <button type="button" className="btn ghost xs rl-excl" onClick={() => setReceiverOf(l)}>{t("Changer le receveur")}</button>)}
-                      {officer && !l.skip && <button type="button" className="btn ghost xs rl-excl" onClick={() => void toggle(l)}
+                      {officer && !l.skip && (!l.manual || l.manual.merged) && <button type="button" className="btn ghost xs rl-excl" onClick={() => void toggle(l)}
                         title={l.excluded ? t("Remettre cet objet dans le compte des objets reçus") : t("Sortir cet objet du compte des objets reçus (donné par erreur, désenchanté…)")}>{l.excluded ? t("Compter") : t("Ne pas compter")}</button>}
                     </div></td>
                   </tr>
@@ -113,24 +163,25 @@ export function RaidLogPanel({ log, groupId, raidId, officer }: { log: RaidLogVi
           )}
         </div>
         <div className="stack" style={{ gap: 8 }}>
-          <h4 className="rl-h">{t("Présence")} <span className="muted small">{tn(came, "{n} venu", "{n} venus")}</span></h4>
-          <div className="tscroll"><table className="data rl-table">
-            <thead><tr><th>{t("Perso")}</th><th>{t("Dans le raid")}</th><th className="r">{t("Statut")}</th></tr></thead>
+          <h4 className="rl-h">{t("Présence")} {log.hasPresence && <span className="muted small">{tn(came, "{n} venu", "{n} venus")}</span>}</h4>
+          {!log.hasPresence ? <p className="muted small" style={{ margin: 0 }}>{t("Pas de présence notée : ce raid n'entre pas dans les colonnes de Présence & butin.")}</p> : <div className="tscroll"><table className="data rl-table">
+            <thead><tr><th>{t("Perso")}</th>{log.addon && <th>{t("Dans le raid")}</th>}<th className="r">{t("Statut")}</th></tr></thead>
             <tbody>
               {log.attendance.map(a => (
                 <tr key={`${a.name}-${a.characterId}`}>
                   <td style={{ color: clsColor(a.cls) }}>{a.name}{!a.characterId && <span className="muted small" title={t("Aucune fiche de ce nom dans la guilde")}> {t("· sans fiche")}</span>}</td>
-                  <td className="muted">{a.first ? `${hm(a.first)} → ${hm(a.last)}` : "—"}</td>
+                  {log.addon && <td className="muted">{a.first ? `${hm(a.first)} → ${hm(a.last)}` : "—"}</td>}
                   <td className="r"><AttendanceChip s={a.status} /></td>
                 </tr>
               ))}
             </tbody>
-          </table></div>
+          </table></div>}
         </div>
       </div>
+      {dialogs}
       {error && <div className="alert error" role="alert">{error}</div>}
       {receiverOf && <ReceiverDialog groupId={groupId} raidId={raidId} loot={receiverOf} characters={log.guildCharacters} onDone={() => { setReceiverOf(null); void refresh(); }} onClose={() => setReceiverOf(null)} />}
-        <p className="hint" style={{ margin: 0 }}>{t("En retard : arrivé plus de 10 min après l'heure prévue. Parti tôt : absent du dernier quart de la soirée. Un nouveau collage du bilan remplace celui-ci (les objets sortis du compte le restent).")}</p>
+        {log.addon && <p className="hint" style={{ margin: 0 }}>{t("En retard : arrivé plus de 10 min après l'heure prévue. Parti tôt : absent du dernier quart de la soirée. Un nouveau collage du bilan remplace celui-ci (les objets sortis du compte le restent).")}</p>}
         <p className="hint" style={{ margin: 0 }}>{t("Objets reçus (onglet Présence & butin, conseil en jeu) : comptent la soft reserve, les jets MS, le conseil BiS et Upgrade, et les objets notés sans méthode. Pas les jets OS, le jet libre, Off-Spec ni Transmo.")}</p>
     </section>
   );

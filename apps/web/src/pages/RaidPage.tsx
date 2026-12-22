@@ -270,6 +270,8 @@ export function RaidPage() {
   // Onglets selon le moment (refonte du 09/11) : avant le raid, les inscriptions d'abord ; après (bilan reçu, ou 3 h après
   // l'heure), le bilan d'abord. Butin : seulement en soft reserve ou en conseil ; le mode de butin se règle dans Réglages.
   const after = !!raidQ.data.log || (!!when && Date.now() > Date.parse(when) + 3 * 3600e3);
+  // Rempli à la main (22/12/2026) : un officier a l'onglet dès l'heure du raid, avant même les 3 h
+  const past = !when || Date.parse(when) <= Date.now();
   const lootTab = r.lootMode === "softres" || r.lootMode === "council";
   const ins: [RaidTab, string] = ["inscriptions", t("Inscriptions · {n}", { n: answered })];
   const tabs: [RaidTab, string][] = [
@@ -277,6 +279,7 @@ export function RaidPage() {
     // Plan des soins (addon 1.8.0) : juste après la compo, comme la Préparation (Forever, avant le raid)
     ...(!after && forever ? [["soins", t("Soins")], ["preparation", t("Préparation")]] as [RaidTab, string][] : []),
     ...(lootTab ? [["butin", t("Butin")]] as [RaidTab, string][] : []),
+    ...(!after && past && canEdit ? [["bilan", t("Bilan")]] as [RaidTab, string][] : []),
     ...(canEdit ? [["reglages", t("Réglages")]] as [RaidTab, string][] : []),
   ];
   const tab: RaidTab = tabs.some(([k]) => k === tabParam) ? tabParam as RaidTab : tabs[0]![0];
@@ -474,7 +477,7 @@ export function RaidPage() {
           {tab === "soins" && <RaidHealsPanel groupId={groupId} raidId={raidId} />}
           {tab === "preparation" && <RaidPrepPanel groupId={groupId} raidId={raidId} />}
 
-          {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} /><RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} /></>}
+          {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} /><RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} past={past} /></>}
 
           {tab === "reglages" && canEdit && (
             <div className="rp-set">
