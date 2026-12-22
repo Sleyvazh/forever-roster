@@ -1,6 +1,6 @@
 import { gameName, itemLinks, type AttendanceStatus, type LootCategoryCounts, type LootHow, type LootMethod, type LootResponse } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, del, get, put } from "../api";
 import { useGameText } from "../gameText";
@@ -78,12 +78,13 @@ export function RaidLogPanel({ log, groupId, raidId, officer, past }: { log: Rai
     catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
   };
   const saved = () => void refresh();
-  const dialogs = <>
+  // Même clé dans les deux mises en page : une fenêtre ouverte garde sa saisie quand le bilan apparaît
+  const dialogs = <Fragment key="dialogs">
     {open === "add" && <LootDialog groupId={groupId} raidId={raidId} onSaved={saved} onPaste={() => setOpen("paste")} onClose={() => setOpen(null)} />}
     {open === "paste" && <PasteLootDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
     {open === "presence" && <PresenceDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
     {edit && <LootDialog key={edit.id} groupId={groupId} raidId={raidId} edit={edit} onSaved={saved} onClose={() => setEdit(null)} />}
-  </>;
+  </Fragment>;
   if (!log && manual) {
     return (
       <section className="panel pad stack" aria-labelledby="rl-title">

@@ -54,13 +54,15 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
   const needle = low(who);
   const people = useMemo(() => (data?.characters ?? []).filter(c => c.id === to?.characterId || (needle ? low(c.name).includes(needle) : coming(c)))
     .sort((a, b) => Number(b.id === to?.characterId) - Number(a.id === to?.characterId) || Number(coming(b)) - Number(coming(a)) || a.name.localeCompare(b.name)), [data, needle, to?.characterId]);
-  const guest = to && !to.characterId ? to.name : who.trim().length >= 2 ? who.trim().slice(0, 40) : "";
+  // Le joueur de passage choisi, et le nom en cours de saisie s'il est différent
+  const typed = who.trim().slice(0, 40);
+  const guests = [...new Set([...(to && !to.characterId ? [to.name] : []), ...(typed.length >= 2 ? [typed] : [])])];
 
   const pickItem = (i: Item) => {
     setItem(i);
-    // Objet d'un seul boss connu : le boss se remplit tout seul
+    // Objet d'un seul boss connu : c'est lui, même si un autre était resté choisi
     const from = (data?.bosses ?? []).filter(b => b.items.some(x => x.id === i.id));
-    if (!boss && from.length === 1) setBoss(from[0]!.boss);
+    if (from.length === 1) setBoss(from[0]!.boss);
   };
   const save = async () => {
     if (!item || !to) return;
@@ -99,9 +101,9 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
           <ul className="gd-list ml-list" aria-label={t("Persos de la guilde")}>
             {people.map(c => <li key={c.id}><label className="gd-opt ml-opt"><input type="radio" name="ml-who" checked={to?.characterId === c.id} onChange={() => setTo({ characterId: c.id, name: c.name })} />
               <span className="ml-line"><CharName name={c.name} cls={c.cls} />{c.signup && <small>{signupLabel(c.signup)}</small>}</span></label></li>)}
-            {guest && <li><label className="gd-opt new ml-opt"><input type="radio" name="ml-who" checked={!!to && !to.characterId} onChange={() => setTo({ characterId: null, name: guest })} />
-              <span className="ml-line"><span>{guest}</span><small>{t("joueur de passage, ne compte pour personne")}</small></span></label></li>}
-            {!people.length && !guest && <li className="muted small">{data ? t("Cherche un perso de la guilde, ou écris le nom d'un joueur de passage.") : t("Chargement…")}</li>}
+            {guests.map(guest => <li key={`g:${guest}`}><label className="gd-opt new ml-opt"><input type="radio" name="ml-who" checked={!!to && !to.characterId && to.name === guest} onChange={() => setTo({ characterId: null, name: guest })} />
+              <span className="ml-line"><span>{guest}</span><small>{t("joueur de passage, ne compte pour personne")}</small></span></label></li>)}
+            {!people.length && !guests.length && <li className="muted small">{data ? t("Cherche un perso de la guilde, ou écris le nom d'un joueur de passage.") : t("Chargement…")}</li>}
           </ul>
         </div>
         <fieldset className="ml-hows"><legend className="lbl">{t("Donné comment")}</legend>
@@ -119,7 +121,7 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
   );
 }
 
-interface Row { line: string; status: "ok" | "outsider" | "noitem" | "format"; characterId: string | null; name: string; cls: string; itemId: number | null; itemName: string; quality: number; boss: string; how: LootHow; fixed: boolean; dup: boolean }
+interface Row { line: string; status: "ok" | "outsider" | "noitem" | "format"; characterId: string | null; name: string; cls: string; itemId: number | null; itemName: string; quality: number; boss: string; how: LootHow; fixed: boolean; dup: boolean; who: "exact" | "several" | "near" | null; rest: string }
 
 /** « Coller une liste » : le site montre ce qu'il a compris ; rien n'est enregistré avant « Ajouter ». */
 export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { onSaved: () => void; onClose: () => void }) {
@@ -135,8 +137,8 @@ export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { o
     try {
       const r = await post<{ rows: Row[] }>(`${base(ids)}/manual-loot/parse`, { text });
       setRows(r.rows);
-      // Joueur inconnu (faute de frappe, ou joueur de passage) et objet déjà noté : à cocher soi-même
-      setOn(new Set(r.rows.flatMap((x, i) => (x.status === "ok" && !x.dup ? [i] : []))));
+      // Joueur inconnu ou pas sûr, objet déjà noté, texte pas compris : à cocher soi-même
+      setOn(new Set(r.rows.flatMap((x, i) => (x.status === "ok" && !x.dup && x.who === "exact" && !x.rest ? [i] : []))));
     } catch (e) { setErr(errorOf(e)); }
     setBusy(false);
   };
@@ -163,6 +165,9 @@ export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { o
                 : <span className="t"><span className="ml-line"><span>{r.characterId ? <CharName name={r.name} cls={r.cls} /> : r.name} · <span className={`q${r.quality}`}>{r.itemName || "?"}</span></span><small>{howLabel(r.how)}</small></span>
                   {r.status === "noitem" && <small className="ml-bad">{t("objet introuvable")}</small>}
                   {r.status === "outsider" && <small className="ml-warn">{t("pas dans la guilde : coche pour le noter comme joueur de passage (ne compte pour personne)")}</small>}
+                  {r.who === "near" && r.status === "ok" && <small className="ml-warn">{t("nom de perso approchant, vérifie puis coche : {line}", { line: r.line })}</small>}
+                  {r.who === "several" && r.status === "ok" && <small className="ml-warn">{t("plusieurs persos portent ce prénom : coche si c'est le bon, sinon écris son nom entier")}</small>}
+                  {r.rest && <small className="ml-warn">{t("pas compris : « {text} ». Coche si l'objet compte quand même.", { text: r.rest })}</small>}
                   {r.dup && <small className="ml-warn">{t("déjà noté pour ce joueur : coche s'il en a reçu un autre")}</small>}
                   {r.fixed && r.status !== "noitem" && <small className="ml-warn">{t("nom corrigé, vérifie : {line}", { line: r.line })}</small>}</span>}
             </label></li>)}

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lootSettings } from "@forever/game-data";
 import { eq } from "drizzle-orm";
-import { characters, gameItems, manualLoot, raids, softReserves } from "../src/db/schema";
+import { characters, gameItems, groupCharacters, manualLoot, raids, softReserves } from "../src/db/schema";
 import { srBonuses } from "../src/lib/loot";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -143,6 +143,15 @@ describe("saisie à la main et bilan de l'addon", () => {
     expect(v.loot[0]).toMatchObject({ boss: "Ragnaros", method: "council", response: "bis", manual: { merged: true } });
   });
 
+  it("joueur de passage du même prénom qu'un perso de la guilde : la ligne de l'addon reste au perso", async () => {
+    const t = await guild();
+    await t.addon([{ itemId: GIRDLE, name: "Greta", at: t.at, boss: "" }, { itemId: RING, name: "Zorglub", at: t.at, boss: "" }]);
+    await t.add([{ itemId: GIRDLE, name: "Greta", how: "none" }, { itemId: RING, name: "Zorglub", how: "none" }]);
+    expect((await t.counts()).Greta!.own).toBe(1);
+    const v = await t.view();
+    expect(v.loot.map((l: { name: string; outsider: boolean; also: string | null }) => [l.name, l.outsider, l.also])).toEqual([["Greta", false, null], ["Zorglub", true, null], ["Greta", true, "Greta"]]);
+  });
+
   it("sans précision : la façon relevée par l'addon reste", async () => {
     const t = await guild();
     await t.addon([{ itemId: GIRDLE, name: "Greta", at: t.at, boss: "", method: "roll", detail: "MS 87" }]);
@@ -206,6 +215,16 @@ describe("présence notée à la main", () => {
     expect(of(await t.attendance()).Vex).toBe("present");
     expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.vex.id] })).statusCode).toBe(409);
   });
+  it("un perso noté puis sorti de la guilde : montré, et la présence reste modifiable", async () => {
+    const t = await guild();
+    await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id, t.vex.id] });
+    await t.db.delete(groupCharacters).where(eq(groupCharacters.characterId, t.vex.id));
+    const m = (await t.gm.c.get(`${t.url}/manual`)).json();
+    expect(m.characters.map((c: { name: string }) => c.name)).toContain("Vex");
+    expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id, t.vex.id] })).statusCode).toBe(200);
+    expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id] })).statusCode).toBe(200);
+    expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.vex.id] })).statusCode).toBe(400);
+  });
   it("liste vide : la présence est retirée", async () => {
     const t = await guild();
     await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id, t.greta.id] });
@@ -236,6 +255,17 @@ describe("liste collée", () => {
       { status: "noitem", name: "Greta", itemId: null },
       { status: "format" },
       { status: "ok", characterId: t.vex.id, itemId: CLOAK },
+    ]);
+  });
+  it("persos : prénom exact d'abord, homonymes et noms approchants signalés", async () => {
+    const t = await guild();
+    for (const name of ["Marina Stone", "Marina Vale", "Karina", "Thoral"]) {
+      const [c] = await t.db.insert(characters).values({ userId: t.p1.user.id, name, race: "Orc", cls: "Shaman", spec1: "Restoration" } as never).returning({ id: characters.id });
+      await t.db.insert(groupCharacters).values({ groupId: t.g.id, characterId: c!.id, userId: t.p1.user.id });
+    }
+    const parse = async (text: string) => (await t.gm.c.post(`${t.url}/manual-loot/parse`, { text })).json().rows;
+    expect(await parse("Marina - Onslaught Girdle\nMarina Vale - Onslaught Girdle\nThoran - Onslaught Girdle\nGreta - https://www.wowhead.com/forever/item=19137 - désenchanté")).toMatchObject([
+      { name: "Marina Stone", who: "several" }, { name: "Marina Vale", who: "exact" }, { name: "Thoral", who: "near" }, { name: "Greta", who: "exact", rest: "désenchanté" },
     ]);
   });
   it("recherche d'objet : base du jeu, et butin connu du raid", async () => {

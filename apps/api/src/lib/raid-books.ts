@@ -1,7 +1,7 @@
 import { gameName, howToLoot, RAID_ITEMS_WEB, RAID_TOKENS, attendanceStatus, type AttendanceStatus, type LootHow, type RaidLogAttendee, type RaidLogLoot, type SignupStatus } from "@forever/game-data";
 import { and, asc, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, gameItems, manualLoot, manualPresence, raidLogs, raids } from "../db/schema";
+import { characters, gameItems, groupCharacters, manualLoot, manualPresence, raidLogs, raids } from "../db/schema";
 import { effectiveLoot, raidReceivers, type EffectiveLoot } from "./loot-receivers";
 
 /**
@@ -38,15 +38,20 @@ const key = (name: string) => gameName(name).toLowerCase();
 const sec = (d: Date) => Math.floor(d.getTime() / 1000);
 type ManualRow = { id: string; itemId: number; characterId: string | null; name: string; boss: string; how: LootHow; by: string };
 
-/** Réunit les saisies au butin de l'addon : le même objet pour le même joueur n'est compté qu'une fois, la façon saisie l'emporte. */
-export function mergeManual(addon: readonly EffectiveLoot[], manual: readonly ManualRow[], at: number): BookLoot[] {
+/**
+ * Réunit les saisies au butin de l'addon : le même objet pour le même joueur n'est compté qu'une fois, la façon saisie l'emporte.
+ * `inGuild` : ce prénom est-il celui d'un perso de la guilde ? Un joueur de passage ne prend jamais la ligne d'un perso de la
+ * guilde, même du même prénom.
+ */
+export function mergeManual(addon: readonly EffectiveLoot[], manual: readonly ManualRow[], at: number, inGuild: (name: string) => boolean): BookLoot[] {
   const out: BookLoot[] = addon.map(l => ({ ...l }));
   const claimed = new Set<number>();
   const added: BookLoot[] = [];
   for (const m of manual) {
     const who = key(m.name);
-    const same = (l: EffectiveLoot) => (l.characterId ? l.characterId === m.characterId : key(l.name) === who);
-    const planned = (l: EffectiveLoot) => l.state === "hand" && !!l.want && key(l.want) === who;
+    const guest = !m.characterId;
+    const same = (l: EffectiveLoot) => (guest && inGuild(m.name) ? false : l.characterId ? l.characterId === m.characterId : key(l.name) === who);
+    const planned = (l: EffectiveLoot) => !(guest && inGuild(m.name)) && l.state === "hand" && !!l.want && key(l.want) === who;
     const free = addon.flatMap((l, i) => (l.itemId === m.itemId && !claimed.has(i) ? [i] : []));
     const i = free.find(n => !addon[n]!.state && same(addon[n]!)) ?? free.find(n => planned(addon[n]!)) ?? free.find(n => same(addon[n]!));
     const mark = { name: m.name, ...(m.characterId ? { characterId: m.characterId } : { outsider: true }) };
@@ -75,7 +80,7 @@ export async function raidBooks(db: Db, q: { groupId: string; since?: Date | nul
   if ("raidIds" in q && !q.raidIds.length) return [];
   const when = sql`coalesce(${raids.scheduledAt}, ${raidLogs.startedAt}, ${raids.createdAt})`;
   const rows = await db.select({
-    raidId: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, createdAt: raids.createdAt,
+    raidId: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, createdAt: raids.createdAt,
     addon: sql<boolean>`${raidLogs.raidId} IS NOT NULL`, recorder: raidLogs.recorder, startedAt: raidLogs.startedAt, endedAt: raidLogs.endedAt, updatedAt: raidLogs.updatedAt,
     attendees: raidLogs.attendees, loot: raidLogs.loot,
   }).from(raids).leftJoin(raidLogs, eq(raidLogs.raidId, raids.id)).where(and(
@@ -89,6 +94,11 @@ export async function raidBooks(db: Db, q: { groupId: string; since?: Date | nul
   const loot = await db.select({ id: manualLoot.id, raidId: manualLoot.raidId, itemId: manualLoot.itemId, characterId: manualLoot.characterId, noted: manualLoot.name, name: characters.name,
     boss: manualLoot.boss, how: manualLoot.how, by: manualLoot.createdByName, at: manualLoot.createdAt })
     .from(manualLoot).leftJoin(characters, eq(characters.id, manualLoot.characterId)).where(inArray(manualLoot.raidId, ids)).orderBy(asc(manualLoot.createdAt), asc(manualLoot.id));
+  // Prénoms de la guilde, seulement s'il y a un joueur de passage à en distinguer
+  const guestRaids = new Set(loot.filter(l => !l.characterId).map(l => l.raidId));
+  const guestGroups = [...new Set(rows.filter(r => guestRaids.has(r.raidId)).map(r => r.groupId))];
+  const members = new Set((guestGroups.length ? await db.select({ groupId: groupCharacters.groupId, name: characters.name }).from(groupCharacters)
+    .innerJoin(characters, eq(characters.id, groupCharacters.characterId)).where(inArray(groupCharacters.groupId, guestGroups)) : []).map(c => `${c.groupId}:${key(c.name)}`));
   const came = await db.select({ raidId: manualPresence.raidId, characterId: manualPresence.characterId, name: characters.name, by: manualPresence.createdByName, at: manualPresence.createdAt })
     .from(manualPresence).innerJoin(characters, eq(characters.id, manualPresence.characterId)).where(inArray(manualPresence.raidId, ids));
 
@@ -104,7 +114,7 @@ export async function raidBooks(db: Db, q: { groupId: string; since?: Date | nul
       attendees: r.addon ? r.attendees ?? [] : present.map(c => ({ name: c.name, characterId: c.characterId, first: sec(start), last: sec(end), samples: 0 })),
       hasPresence: r.addon || present.length > 0,
       presence: present.length ? { by: present[0]!.by, at: present[0]!.at } : null,
-      loot: mergeManual(effectiveLoot(rawLoot, receivers.get(r.raidId) ?? []), mine.map(l => ({ ...l, name: l.name ?? l.noted })), sec(r.scheduledAt ?? start)),
+      loot: mergeManual(effectiveLoot(rawLoot, receivers.get(r.raidId) ?? []), mine.map(l => ({ ...l, name: l.name ?? l.noted })), sec(r.scheduledAt ?? start), n => members.has(`${r.groupId}:${key(n)}`)),
       rawLoot,
     };
   });

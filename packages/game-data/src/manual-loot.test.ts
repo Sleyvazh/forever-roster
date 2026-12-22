@@ -20,7 +20,10 @@ describe("butin saisi à la main : façon de donner", () => {
 describe("liste de butin collée", () => {
   const one = (s: string) => parseLootLines(s)[0];
   it("perso - objet - façon", () => {
-    expect(one("Greta - Onslaught Girdle - BiS")).toEqual({ line: "Greta - Onslaught Girdle - BiS", a: "Greta", b: "Onslaught Girdle", itemId: null, how: "bis" });
+    expect(one("Greta - Onslaught Girdle - BiS")).toEqual({ line: "Greta - Onslaught Girdle - BiS", a: "Greta", b: "Onslaught Girdle", itemId: null, how: "bis", rest: "" });
+    expect(one("Greta: Onslaught Girdle - BiS")).toMatchObject({ a: "Greta", b: "Onslaught Girdle", how: "bis" });
+    expect(one("Vex - Band of Accuria - Off-Spec 45")).toMatchObject({ how: "off" });
+    expect(one("Vex - Band of Accuria - OS roll")).toMatchObject({ how: "os" });
     expect(one("Vex\tBand of Accuria\tMS 87")).toMatchObject({ a: "Vex", b: "Band of Accuria", how: "ms" });
     expect(one("Vex → Band of Accuria (OS)")).toMatchObject({ a: "Vex", b: "Band of Accuria", how: "os" });
     expect(one("- Pikou : Cloak of the Shrouded Mists")).toMatchObject({ a: "Pikou", b: "Cloak of the Shrouded Mists", how: "none" });
@@ -35,6 +38,12 @@ describe("liste de butin collée", () => {
     expect(one("Greta - https://www.wowhead.com/forever/item=19137/onslaught-girdle - Upgrade")).toMatchObject({ a: "Greta", itemId: 19137, how: "upgrade" });
     expect(one("Greta |cffa335ee|Hitem:19137::::::::60:::::|h[Onslaught Girdle]|h|r")).toMatchObject({ a: "Greta", itemId: 19137, how: "none" });
     expect(one("https://www.wowhead.com/forever/item=19137 - Greta")).toMatchObject({ b: "Greta", itemId: 19137 });
+  });
+  it("texte en trop après un lien : signalé, jamais ignoré", () => {
+    const l = "https://www.wowhead.com/forever/item=19137/onslaught-girdle";
+    expect(one(`Greta - ${l} - Off-Spec 45`)).toMatchObject({ a: "Greta", itemId: 19137, how: "off", rest: "" });
+    expect(one(`Greta - ${l} - désenchanté`)).toMatchObject({ a: "Greta", itemId: 19137, how: "none", rest: "désenchanté" });
+    expect(one(`Greta - ${l}, https://www.wowhead.com/forever/item=19138`)!.rest).toContain("19138");
   });
   it("lignes vides sautées, ligne sans séparateur gardée comme incomprise", () => {
     expect(parseLootLines("\n  \nGreta - A\r\nn'importe quoi\n")).toHaveLength(2);

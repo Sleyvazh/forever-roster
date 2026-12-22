@@ -3585,5 +3585,8 @@
  "Butin ajouté à la main au bilan d'un raid": "Loot added by hand to a raid's report",
  "Butin noté à la main modifié": "Hand-logged loot edited",
  "Butin noté à la main supprimé": "Hand-logged loot removed",
- "Présence d'un raid notée à la main": "Raid attendance logged by hand"
+ "Présence d'un raid notée à la main": "Raid attendance logged by hand",
+ "nom de perso approchant, vérifie puis coche : {line}": "close character name, check then tick: {line}",
+ "plusieurs persos portent ce prénom : coche si c'est le bon, sinon écris son nom entier": "several characters share this first name: tick if it's the right one, otherwise write the full name",
+ "pas compris : « {text} ». Coche si l'objet compte quand même.": "not understood: “{text}”. Tick if the item still counts."
 }

@@ -89,8 +89,11 @@ export async function raidManualRoutes(app: FastifyInstance) {
     const { raid, groupId } = await open(req, false);
     const signups = new Map((await db.select({ id: raidSignups.characterId, status: raidSignups.status }).from(raidSignups).where(eq(raidSignups.raidId, raid.id))).flatMap(s => (s.id ? [[s.id, s.status] as const] : [])));
     const present = (await db.select({ id: manualPresence.characterId }).from(manualPresence).where(eq(manualPresence.raidId, raid.id))).map(p => p.id);
+    // Un perso noté présent puis sorti de la guilde reste montré, pour pouvoir le décocher
+    const guild = await guildCharacters(db, groupId), here = new Set(guild.map(c => c.id)), gone = present.filter(id => !here.has(id));
+    const left = gone.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters).where(inArray(characters.id, gone)) : [];
     return {
-      characters: (await guildCharacters(db, groupId)).map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
+      characters: [...guild, ...left].map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
       present: present.length ? present : null, bosses: await raidTable(db, raid.name),
     };
   });
@@ -152,7 +155,8 @@ export async function raidManualRoutes(app: FastifyInstance) {
     const ids = [...new Set(parse(z.object({ characterIds: z.array(z.uuid()).max(80) }), req.body).characterIds)];
     const [log] = await db.select({ id: raidLogs.raidId }).from(raidLogs).where(eq(raidLogs.raidId, raid.id));
     if (log) throw new HttpError(409, N("L'addon a relevé la présence de ce raid : elle ne se modifie pas."));
-    const mine = new Set((await guildCharacters(db, groupId)).map(c => c.id));
+    // Les persos déjà notés restent permis, même sortis de la guilde depuis
+    const mine = new Set([...(await guildCharacters(db, groupId)).map(c => c.id), ...(await db.select({ id: manualPresence.characterId }).from(manualPresence).where(eq(manualPresence.raidId, raid.id))).map(c => c.id)]);
     if (ids.some(id => !mine.has(id))) throw badRequest("Ce perso n'est pas dans la guilde.");
     const by = await nameOf(u.id);
     await db.transaction(async tx => {
@@ -173,7 +177,18 @@ export async function raidManualRoutes(app: FastifyInstance) {
     // Inscrits d'abord : deux persos du même prénom, celui du raid l'emporte
     const people = [...chars].sort((a, b) => Number(signed.has(b.id)) - Number(signed.has(a.id)));
     const full = people.map(c => c.name), first = people.map(c => gameName(c.name));
-    const person = (s: string) => closestName(s, full) ?? closestName(s, first) ?? null;
+    const same = (a: string, b: string) => instanceKey(a) === instanceKey(b);
+    /** Nom entier, sinon prénom exact (plusieurs, sans inscrit pour trancher : `several`), sinon le plus proche (`near`). */
+    const person = (s: string): { c: Member; how: "exact" | "several" | "near" } | null => {
+      if (!instanceKey(s)) return null;
+      const whole = people.find(c => same(c.name, s));
+      if (whole) return { c: whole, how: "exact" };
+      const homonyms = people.filter((_, i) => same(first[i]!, s));
+      if (homonyms.length) return { c: homonyms[0]!, how: homonyms.length > 1 && signed.has(homonyms[0]!.id) === signed.has(homonyms[1]!.id) ? "several" : "exact" };
+      const near = closestName(s, first) ?? closestName(s, full);
+      return near ? { c: people[near.index]!, how: "near" } : null;
+    };
+    const known = (s: string) => { const p = person(s); return !!p && p.how !== "near"; };
     const table = (await raidTable(db, raid.name)).flatMap(b => b.items.map(i => ({ ...i, boss: b.boss })));
     const tidy = (s: string) => s.replace(/[’`]/g, "'").replace(/^\[|\]$/g, "").trim();
     const texts = [...new Set(lines.flatMap(l => [l.a, l.b]).map(s => tidy(s).toLowerCase()).filter(Boolean))];
@@ -198,17 +213,19 @@ export async function raidManualRoutes(app: FastifyInstance) {
       let who = l.a, what = l.b;
       // Écrit « objet - perso » : le second est un perso connu, ou le premier un objet connu
       if (l.itemId !== null) who = l.a || l.b;
-      else if (l.b && !person(l.a)?.exact && (person(l.b)?.exact || (await item(l.a))?.exact)) { who = l.b; what = l.a; }
+      else if (l.b && !known(l.a) && (known(l.b) || (await item(l.a))?.exact)) { who = l.b; what = l.a; }
       const n = l.itemId !== null ? linked.get(l.itemId) : undefined;
       const it = l.itemId !== null ? (n ? { id: l.itemId, ...n, exact: true } : null) : what ? await item(what) : null;
-      const p = who ? person(who) : null, c = p ? people[p.index]! : null;
+      const p = who ? person(who) : null, c = p?.c ?? null;
       const bosses = it ? [...new Set(table.filter(x => x.id === it.id).map(x => x.boss))] : [];
       const status = !who || (l.itemId === null && !what) ? "format" as const : !it ? "noitem" as const : c ? "ok" as const : "outsider" as const;
       rows.push({
         line: l.line, status, characterId: c?.id ?? null, name: c?.name ?? who.slice(0, 40), cls: c?.cls ?? "",
         itemId: it?.id ?? null, itemName: it?.name ?? what, quality: it?.quality ?? 1, boss: bosses.length === 1 ? bosses[0]! : "", how: l.how as LootHow,
-        /** Nom d'objet ou de perso corrigé par le site : à vérifier. */
-        fixed: (!!it && !it.exact) || (!!p && !p.exact),
+        /** Nom d'objet corrigé par le site : à vérifier. */
+        fixed: !!it && !it.exact,
+        /** Perso pas sûr (nom approchant, ou plusieurs du même prénom) et texte en trop : la ligne n'est pas cochée d'avance. */
+        who: p?.how ?? null, rest: l.rest.slice(0, 120),
         /** Déjà noté à la main pour ce joueur (liste collée deux fois). */
         dup: !!it && already.has(`${it.id}:${c?.id ?? who.toLowerCase()}`),
       });
