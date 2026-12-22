@@ -178,3 +178,45 @@ describe("relève des annonces", () => {
     expect(upsert.mock.calls[1]![1]).toBe("300000000000000009");
   });
 });
+
+describe("sortie à 10 places (Upper Blackrock Spire)", () => {
+  const ubrs = (signups: OutingView["signups"], waiting: OutingView["waiting"] = []) => view({
+    dungeon: "upper-blackrock-spire", title: "Upper Blackrock Spire", levels: "58-60", note: "", places: { tank: 2, heal: 2, dps: 6 }, signups, waiting,
+  });
+  const dps = (n: number) => Array.from({ length: n }, (_, i) => ({ role: "DPS" as const, name: `Dps${i + 1}`, cls: "Mage", spec: "Frost", guest: false }));
+  it("annonce : une place par inscrit et par place libre, pied « 4/10 », rôles ouverts", () => {
+    const p = renderOuting(ubrs([
+      { role: "Tank", name: "Brindille", cls: "Druid", spec: "Feral Bear", guest: false }, { role: "Heal", name: "Ysalis", cls: "Priest", spec: "Holy", guest: false }, ...dps(2),
+    ]), undefined, NOW);
+    const e = p.embeds[0]!;
+    expect(e.title).toBe("Upper Blackrock Spire · 58-60 · ce soir 21:00");
+    expect(e.description).toBe("🛡️ **Brindille**, *libre*\n✚ **Ysalis**, *libre*\n⚔️ **Dps1**, **Dps2**, *libre*, *libre*, *libre*, *libre*");
+    expect(e.footer!.text).toBe("Proposée par Pikou · 4/10");
+    const b = p.components[0]!.components as Btn[];
+    expect(b.map(x => `${x.label}${x.disabled ? " (grisé)" : ""}`)).toEqual(["🛡️ Tank", "✚ Soigneur", "⚔️ DPS", "Me retirer"]);
+  });
+  it("complète à 10 inscrits seulement : rôles grisés, « Me mettre en attente »", () => {
+    const tanks = ["Brindille", "Gorrak"].map(name => ({ role: "Tank" as const, name, cls: "Warrior", spec: "Protection", guest: false }));
+    const heals = ["Ysalis", "Maelis"].map(name => ({ role: "Heal" as const, name, cls: "Priest", spec: "Holy", guest: false }));
+    const nine = renderOuting(ubrs([...tanks, ...heals, ...dps(5)]), undefined, NOW);
+    expect(nine.embeds[0]!.title).not.toContain("complète");
+    expect((nine.components[0]!.components as Btn[]).find(x => x.label === "⚔️ DPS")!.disabled).toBeFalsy();
+    const full = renderOuting(ubrs([...tanks, ...heals, ...dps(6)]), undefined, NOW);
+    expect(full.embeds[0]!.title).toBe("Upper Blackrock Spire · 58-60 · ce soir 21:00 · complète");
+    expect(full.embeds[0]!.footer!.text).toBe("Proposée par Pikou · 10/10");
+    const labels = full.components.flatMap(r => r.components as Btn[]).map(x => `${x.label}${x.disabled ? " (grisé)" : ""}`);
+    expect(labels).toEqual(["🛡️ Tank (grisé)", "✚ Soigneur (grisé)", "⚔️ DPS (grisé)", "⏳ Me mettre en attente", "Me retirer"]);
+  });
+});
+
+describe("commande /sortie", () => {
+  it("dit les deux tailles (5 joueurs, 10 pour UBRS), en 100 caractères au plus pour Discord", async () => {
+    const { COMMANDS } = await import("../src/commands");
+    const c = COMMANDS.find(x => x.name === "sortie")!;
+    const fr = c.description_localizations!.fr!;
+    expect(fr).toContain("10 pour UBRS");
+    expect(c.description).toContain("10 for UBRS");
+    expect(fr.length).toBeLessThanOrEqual(100);
+    expect(c.description.length).toBeLessThanOrEqual(100);
+  });
+});

@@ -30,7 +30,7 @@ export const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     // Sorties donjon (WoW Forever) : droits vérifiés par le site (réglage « Qui peut créer des sorties » du groupe)
     type: ApplicationCommandType.ChatInput,
     name: "sortie",
-    ...d("Propose une sortie donjon (groupe de 5, aujourd'hui ou demain) à la guilde liée à ce salon.", "Proposes a dungeon run (group of 5, today or tomorrow) to the guild linked to this channel."),
+    ...d("Propose une sortie donjon (5 joueurs, 10 pour UBRS ; aujourd'hui ou demain) à la guilde de ce salon.", "Proposes a dungeon run (5 players, 10 for UBRS; today or tomorrow) to this channel's guild."),
     contexts: [InteractionContextType.Guild],
     options: [
       { type: ApplicationCommandOptionType.String, name: "donjon", ...d("Ex. Gnomeregan, ou un titre libre (quête de groupe, élite…)", "E.g. Gnomeregan, or a free title (group quest, elite…)"), required: true, autocomplete: true, max_length: 60 },
