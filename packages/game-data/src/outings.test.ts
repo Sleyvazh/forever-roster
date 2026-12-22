@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { groupAddonExport, outingLine, type GroupExportOuting } from "./addon";
 import {
-  addDays, atTime, characterRoles, classRoles, dayKeyOf, endOfDay, levelsText, outingDays, outingExpiry, outingWhen, outingWhenText, placesText, specForRole, validPlaces,
+  addDays, atTime, characterRoles, classRoles, dayKeyOf, DEFAULT_OUTING_PLACES, defaultPlaces, endOfDay, levelsText, outingDays, outingExpiry, outingSizes, OUTING_SIZES, outingWhen,
+  outingWhenText, placesText, placesTotal, resizePlaces, specForRole, validPlaces,
 } from "./outings";
 import { canonicalGroupBlock } from "./share";
 
@@ -51,6 +52,38 @@ describe("places et rôles", () => {
     expect(validPlaces({ tank: 1, heal: 1, dps: 4 })).toBe(false);
     expect(validPlaces({ tank: -1, heal: 2, dps: 4 })).toBe(false);
     expect(placesText({ tank: 1, heal: 1, dps: 3 })).toBe("1/1/3");
+  });
+  it("tailles permises : 10 pour UBRS, 5 ou 10 pour « Autre », 5 pour le reste", () => {
+    expect(OUTING_SIZES).toEqual([5, 10]);
+    expect(outingSizes("upper-blackrock-spire")).toEqual([10]);
+    expect(outingSizes("other")).toEqual([5, 10]);
+    expect(outingSizes("gnomeregan")).toEqual([5]);
+    expect(outingSizes("inconnu")).toEqual([5]);
+  });
+  it("places par défaut : 1 / 1 / 3 à 5, 2 / 2 / 6 à 10", () => {
+    expect(defaultPlaces(5)).toEqual({ tank: 1, heal: 1, dps: 3 });
+    expect(defaultPlaces(10)).toEqual({ tank: 2, heal: 2, dps: 6 });
+    expect(DEFAULT_OUTING_PLACES).toEqual(defaultPlaces(5));
+    expect(placesTotal({ tank: 2, heal: 2, dps: 6 })).toBe(10);
+  });
+  it("places valides : des entiers positifs dont le total est une des tailles permises (5 sans précision)", () => {
+    expect(validPlaces({ tank: 2, heal: 2, dps: 6 })).toBe(false);
+    expect(validPlaces({ tank: 2, heal: 2, dps: 6 }, [10])).toBe(true);
+    expect(validPlaces({ tank: 0, heal: 2, dps: 8 }, [5, 10])).toBe(true);
+    expect(validPlaces({ tank: 1, heal: 1, dps: 3 }, [10])).toBe(false);
+    expect(validPlaces({ tank: 3, heal: 2, dps: 2 }, [5, 10])).toBe(false);
+    expect(validPlaces({ tank: 1.5, heal: 1, dps: 2.5 }, [5])).toBe(false);
+    expect(validPlaces({ tank: -1, heal: 1, dps: 5 }, [5])).toBe(false);
+  });
+  it("changer de taille : le défaut, relevé aux inscrits de chaque rôle, repris sur le DPS puis le heal puis le tank", () => {
+    expect(resizePlaces(10, { tank: 1, heal: 1, dps: 3 })).toEqual({ tank: 2, heal: 2, dps: 6 });
+    expect(resizePlaces(10, { tank: 3, heal: 1, dps: 1 })).toEqual({ tank: 3, heal: 2, dps: 5 });
+    expect(resizePlaces(5, { tank: 1, heal: 1, dps: 2 })).toEqual({ tank: 1, heal: 1, dps: 3 });
+    expect(resizePlaces(5, { tank: 2, heal: 2, dps: 1 })).toEqual({ tank: 2, heal: 2, dps: 1 });
+    expect(resizePlaces(5, { tank: 0, heal: 1, dps: 0 })).toEqual({ tank: 1, heal: 1, dps: 3 });
+  });
+  it("changer de taille : impossible quand les inscrits ne tiennent pas", () => {
+    expect(resizePlaces(5, { tank: 2, heal: 2, dps: 2 })).toBeNull();
   });
   it("rôles d'un perso : ceux de ses spés, sinon ceux de sa classe", () => {
     expect(classRoles("Druid")).toEqual(["Tank", "Heal", "DPS"]);

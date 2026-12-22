@@ -1,12 +1,21 @@
 import { CLASS_SPECS, specDef, type Role, type SpecDef } from "./core";
+import { dungeonByKey, OTHER_DUNGEON, type OutingSize } from "./dungeons";
 import { GAME_TIMEZONE, zonedParts, zonedTime } from "./time";
 
 /**
- * Sorties donjon (Forever) : un groupe de 5 pour aujourd'hui ou demain (heure de Paris), places par rôle.
+ * Sorties donjon (Forever) : un groupe de 5 (10 pour Upper Blackrock Spire, 5 ou 10 pour « Autre ») pour aujourd'hui
+ * ou demain (heure de Paris), places par rôle. La taille d'une sortie est le total de ses places.
  * Règles et libellés partagés par l'API, le site et le bot. Cahier des charges : forever-guilde.md, §3.
  */
 
+/** Taille ordinaire d'une sortie ; les tailles possibles : voir `outingSizes`. */
 export const OUTING_SIZE = 5;
+export const OUTING_SIZES: readonly OutingSize[] = [5, 10];
+/** Tailles permises pour un donjon : la sienne (10 pour Upper Blackrock Spire) ; « Autre » : 5 ou 10 ; clé inconnue : 5. */
+export function outingSizes(dungeonKey: string): readonly OutingSize[] {
+  if (dungeonKey === OTHER_DUNGEON) return OUTING_SIZES;
+  return [dungeonByKey(dungeonKey)?.size ?? OUTING_SIZE];
+}
 export const OUTING_NOTE_MAX = 80;
 /** Une sortie (et son message Discord) disparaît 2 h après son heure. */
 export const OUTING_KEEP_MS = 2 * 3600e3;
@@ -18,12 +27,31 @@ export const OUTING_SOON_MS = 15 * 60e3;
 
 export const OUTING_ROLES = ["Tank", "Heal", "DPS"] as const satisfies readonly Role[];
 export interface OutingPlaces { tank: number; heal: number; dps: number }
-export const DEFAULT_OUTING_PLACES: OutingPlaces = { tank: 1, heal: 1, dps: 3 };
+/** Places par défaut : 1 / 1 / 3 à 5, 2 / 2 / 6 à 10. */
+export const defaultPlaces = (size: OutingSize): OutingPlaces => (size === 10 ? { tank: 2, heal: 2, dps: 6 } : { tank: 1, heal: 1, dps: 3 });
+export const DEFAULT_OUTING_PLACES: OutingPlaces = defaultPlaces(5);
+export const placesTotal = (p: OutingPlaces) => p.tank + p.heal + p.dps;
 export const placesOf = (p: OutingPlaces, role: Role) => (role === "Tank" ? p.tank : role === "Heal" ? p.heal : p.dps);
 /** Places « T/H/D » (ligne X du FRG, ex. 1/1/3). */
 export const placesText = (p: OutingPlaces) => `${p.tank}/${p.heal}/${p.dps}`;
-/** Places valides : chaque rôle entre 0 et 5, 5 en tout. */
-export const validPlaces = (p: OutingPlaces) => [p.tank, p.heal, p.dps].every(n => Number.isInteger(n) && n >= 0 && n <= OUTING_SIZE) && p.tank + p.heal + p.dps === OUTING_SIZE;
+/** Places valides : des entiers positifs ou nuls, dont le total est une des tailles permises (5 sans précision). */
+export const validPlaces = (p: OutingPlaces, sizes: readonly number[] = [OUTING_SIZE]) => [p.tank, p.heal, p.dps].every(n => Number.isInteger(n) && n >= 0) && sizes.includes(placesTotal(p));
+/**
+ * Places proposées en changeant de taille : le défaut de la taille, relevé dans chaque rôle au nombre de places déjà
+ * prises (`taken`) ; s'il y en a trop, on en reprend aux rôles qui ont de la marge, le DPS d'abord, puis le heal, puis
+ * le tank. null : les places prises ne tiennent pas dans cette taille.
+ */
+export function resizePlaces(size: OutingSize, taken: OutingPlaces): OutingPlaces | null {
+  const base = defaultPlaces(size);
+  const p: OutingPlaces = { tank: Math.max(base.tank, taken.tank), heal: Math.max(base.heal, taken.heal), dps: Math.max(base.dps, taken.dps) };
+  const order = ["dps", "heal", "tank"] as const;
+  while (placesTotal(p) > size) {
+    const role = order.find(r => p[r] > taken[r]);
+    if (!role) return null;
+    p[role]--;
+  }
+  return p;
+}
 
 /** Rôles que la classe peut tenir (d'après ses spés de Forever). */
 export function classRoles(cls: string): Role[] {

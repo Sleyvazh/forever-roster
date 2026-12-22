@@ -1,5 +1,6 @@
 /**
- * Donjons de WoW Forever, pour les sorties à 5 (lot « Sorties donjon ») : une seule difficulté chacun.
+ * Donjons de WoW Forever, pour les sorties (lot « Sorties donjon ») : une seule difficulté chacun, à 5 joueurs sauf
+ * Upper Blackrock Spire, à 10.
  *
  * Sources (recherche du 15/10/2026) :
  * - **nouveaux** (`new`, `confirmed`) : noms et fourchettes officiels donnés par Blizzard (Kaivax, forums EU,
@@ -7,8 +8,12 @@
  *   panel de la BlizzCon (Icy Veins, Wowhead, Warcraft Tavern) ;
  * - **Classic** (`confirmed: false`) : fourchettes de Classic, qui varient selon les sources (Wowhead, GameSkinny ;
  *   Zul'Farrak d'après progameguides et PC Games) : à corriger quand le jeu sera sorti.
- * Upper Blackrock Spire n'y est pas : c'est un raid à 10, il passe par l'onglet Raids (cahier des charges, §3).
+ * Upper Blackrock Spire y est à 10 places (choix de Flo du 22/12/2026) ; il peut toujours se monter comme un raid par
+ * l'onglet Raids, seul moyen d'avoir une compo et un bilan.
  */
+
+/** Taille d'une sortie : un groupe de 5, ou 10 joueurs (Upper Blackrock Spire, « Autre » au choix). */
+export type OutingSize = 5 | 10;
 
 export interface ForeverDungeon {
   /** Clé stable (sorties, ligne X du FRG). */
@@ -22,12 +27,14 @@ export interface ForeverDungeon {
   new: boolean;
   /** Fourchette officielle ; faux pour celles de Classic, à confirmer. */
   confirmed: boolean;
+  /** Nombre de joueurs : 5, sauf Upper Blackrock Spire (10). */
+  size: OutingSize;
 }
 
-const nw = (key: string, name: string, min: number, max: number, zone: string): ForeverDungeon => ({ key, name, min, max, zone, new: true, confirmed: true });
-const cl = (key: string, name: string, min: number, max: number, zone: string): ForeverDungeon => ({ key, name, min, max, zone, new: false, confirmed: false });
+const nw = (key: string, name: string, min: number, max: number, zone: string, size: OutingSize = 5): ForeverDungeon => ({ key, name, min, max, zone, new: true, confirmed: true, size });
+const cl = (key: string, name: string, min: number, max: number, zone: string, size: OutingSize = 5): ForeverDungeon => ({ key, name, min, max, zone, new: false, confirmed: false, size });
 
-/** Les 28 donjons des sorties (9 de Forever, 19 de Classic), du plus bas au plus haut. */
+/** Les 29 donjons des sorties (9 de Forever, 20 de Classic), du plus bas au plus haut. */
 export const FOREVER_DUNGEONS: readonly ForeverDungeon[] = [
   cl("ragefire-chasm", "Ragefire Chasm", 13, 18, "Orgrimmar"),
   nw("hall-of-thanes", "The Hall of Thanes", 13, 18, "Ironforge"),
@@ -55,6 +62,7 @@ export const FOREVER_DUNGEONS: readonly ForeverDungeon[] = [
   cl("lower-blackrock-spire", "Lower Blackrock Spire", 55, 60, "Blackrock Mountain"),
   cl("dire-maul", "Dire Maul", 55, 60, "Feralas"),
   nw("shapers-terrace", "Shaper's Terrace", 58, 60, "Un'Goro Crater"),
+  cl("upper-blackrock-spire", "Upper Blackrock Spire", 58, 60, "Blackrock Mountain", 10),
   cl("stratholme", "Stratholme", 58, 60, "Eastern Plaguelands"),
   cl("scholomance", "Scholomance", 58, 60, "Western Plaguelands"),
 ];

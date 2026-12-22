@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { charactersAtLevel, dungeonByKey, dungeonOffReason, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, OTHER_DUNGEON, pickCharacterFor } from "./dungeons";
 
 describe("FOREVER_DUNGEONS", () => {
-  it("9 donjons de Forever (fourchettes officielles) et 19 de Classic (à confirmer), sans UBRS", () => {
+  it("9 donjons de Forever (fourchettes officielles) et 20 de Classic (à confirmer), UBRS compris", () => {
     const fresh = FOREVER_DUNGEONS.filter(d => d.new);
     expect(fresh.map(d => `${d.name} ${d.min}-${d.max}`)).toEqual([
       "The Hall of Thanes 13-18", "Ruins of Lordaeron 15-20", "Excavation Site: Wetlands 24-29", "City of Dalaran 28-33", "The Drowned City 35-40",
@@ -10,9 +10,17 @@ describe("FOREVER_DUNGEONS", () => {
     ]);
     expect(fresh.every(d => d.confirmed)).toBe(true);
     const classic = FOREVER_DUNGEONS.filter(d => !d.new);
-    expect(classic).toHaveLength(19);
+    expect(classic).toHaveLength(20);
     expect(classic.every(d => !d.confirmed)).toBe(true);
-    expect(FOREVER_DUNGEONS.some(d => /Upper Blackrock/.test(d.name))).toBe(false);
+    expect(FOREVER_DUNGEONS).toHaveLength(29);
+  });
+
+  it("Upper Blackrock Spire : 58-60, à 10 places, le seul donjon qui ne soit pas à 5", () => {
+    const ubrs = dungeonByKey("upper-blackrock-spire")!;
+    expect(ubrs).toMatchObject({ name: "Upper Blackrock Spire", min: 58, max: 60, zone: "Blackrock Mountain", new: false, confirmed: false, size: 10 });
+    expect(FOREVER_DUNGEONS.filter(d => d.size !== 5).map(d => d.key)).toEqual(["upper-blackrock-spire"]);
+    expect(dungeonsFor(60).fit.map(c => c.dungeon.key)).toContain("upper-blackrock-spire");
+    expect(dungeonsFor(57).off.find(c => c.dungeon.key === "upper-blackrock-spire")?.off).toBe("low");
   });
 
   it("clés uniques et stables, fourchettes cohérentes, aucun « ; » ni « | » (ligne X du FRG)", () => {
