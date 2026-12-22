@@ -1,4 +1,4 @@
--- Sorties donjon (1.6.1) : groupes de 5 du jour et de demain, venus du site dans les blocs FRG (lignes X, Format.lua).
+-- Sorties donjon (1.6.1) : groupes de 5 (ou de 10 joueurs depuis la 1.12.2) du jour et de demain, venus du site dans les blocs FRG (lignes X, Format.lua).
 -- Onglet « Sorties » de la fenêtre (UI.lua) et, au bon moment, un bandeau : chez le créateur (un de mes persos),
 -- « <Donjon> à <heure>, complet » et « Inviter les N » ; chez un inscrit, « Chuchoter <créateur> ». Le bandeau paraît
 -- 15 min avant l'heure (sortie « dès que complet » : dès qu'elle est complète), une fois par sortie, jamais en combat ni

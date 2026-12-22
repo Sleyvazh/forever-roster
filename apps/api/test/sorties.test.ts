@@ -350,13 +350,53 @@ describe("sorties à 10 places : Upper Blackrock Spire, et « Autre » à 5 ou �
     expect((await s.create(cy.s, { ...ubrs(cy.char), dungeon: "stratholme", places: { tank: 2, heal: 2, dps: 6 } })).json().error).toBe("Places invalides : 5 en tout.");
     // Le niveau : 58-60
     expect((await s.create(low.s, ubrs(low.char))).json().error).toBe("Nyx (niveau 57) n'a pas le niveau de Upper Blackrock Spire (58-60).");
-    // Par le bot, sans places : 2 / 2 / 6 aussi, le tank a sa place
+    // Par le bot (/sortie), sans places : 2 / 2 / 6 aussi, et le tank qui la crée a sa place
     const guild = nextId(), channel = nextId();
     const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/code`)).json();
     await bot("POST", "/internal/discord/bind", { code, guildId: guild, channelId: channel, discordUserId: s.lead.discordId });
-    const viaBot = await bot("POST", "/internal/discord/outings", { guildId: guild, channelId: channel, discordUserId: cy.discordId, dungeon: "upper-blackrock-spire", day: tomorrow(), at: tomorrowAt("20:00") });
+    const viaBot = await bot("POST", "/internal/discord/outings", { guildId: guild, channelId: channel, discordUserId: bob.discordId, dungeon: "upper-blackrock-spire", day: tomorrow(), at: tomorrowAt("20:00") });
     expect(viaBot.statusCode).toBe(200);
     expect(viaBot.json().view).toMatchObject({ places: { tank: 2, heal: 2, dps: 6 } });
+    expect(viaBot.json().view.signups).toEqual([expect.objectContaining({ role: "Tank", name: "Bramm" })]);
+  });
+
+  it("« UBRS », le surnom du donjon, est compris par /sortie et sa complétion : pas une sortie « Autre » à 5", async () => {
+    const s = await scene("Surnom", [["Bob", "Bramm", "Warrior", 60]]);
+    const bob = s.people.Bramm!;
+    const guild = nextId(), channel = nextId();
+    const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/code`)).json();
+    await bot("POST", "/internal/discord/bind", { code, guildId: guild, channelId: channel, discordUserId: s.lead.discordId });
+    for (const q of ["ubrs", "UBRS", "ubr"]) {
+      const found = await bot("GET", `/internal/discord/outings/dungeons?guildId=${guild}&channelId=${channel}&discordUserId=${bob.discordId}&q=${q}`);
+      expect(found.json().choices.map((c: { key: string }) => c.key), `complétion de « ${q} »`).toEqual(["upper-blackrock-spire"]);
+    }
+    const typed = await bot("POST", "/internal/discord/outings", { guildId: guild, channelId: channel, discordUserId: bob.discordId, dungeon: "UBRS", day: tomorrow(), at: tomorrowAt("20:00") });
+    expect(typed.statusCode).toBe(200);
+    expect(typed.json().view).toMatchObject({ dungeon: "upper-blackrock-spire", title: "Upper Blackrock Spire", levels: "58-60", places: { tank: 2, heal: 2, dps: 6 } });
+    // Un titre libre qui n'est pas un surnom reste une sortie « Autre »
+    const libre = await bot("POST", "/internal/discord/outings", { guildId: guild, channelId: channel, discordUserId: bob.discordId, dungeon: "UBRS clé", day: tomorrow(), at: tomorrowAt("21:00") });
+    expect(libre.json().view).toMatchObject({ dungeon: "other", title: "UBRS clé", places: { tank: 1, heal: 1, dps: 3 } });
+  });
+
+  it("« Autre » complète à 5 puis agrandie à 10 : le créateur est de nouveau prévenu quand elle est complète à 10", async () => {
+    const s = await scene("Complet", [
+      ["Bob", "Bramm", "Warrior", 60], ["Ana", "Kaelys", "Priest", 60], ["Da", "Aldo", "Mage", 60], ["Db", "Bea", "Mage", 60], ["Dc", "Cid", "Mage", 60],
+      ["Tb", "Torv", "Warrior", 60], ["Hea", "Lumi", "Priest", 60], ["Dd", "Dan", "Mage", 60], ["De", "Eve", "Mage", 60], ["Df", "Fay", "Mage", 60],
+    ]);
+    const bob = s.people.Bramm!;
+    const fullFor = async () => (await claim()).filter(n => n.kind === "full" && n.discordUserId === bob.discordId);
+    await s.create(bob.s, autre(bob.char, { role: "Tank" }));
+    const o = await byTitle(s, "Dragons d'Émeraude");
+    await claim();
+    for (const [who, role] of [["Kaelys", "Heal"], ["Aldo", "DPS"], ["Bea", "DPS"], ["Cid", "DPS"]] as const) expect((await s.join(who, o.id, role)).statusCode).toBe(200);
+    expect(await fullFor()).toHaveLength(1);
+    expect((await patch(bob.s, s.g.id, o.id, { tank: 2, heal: 2, dps: 6 })).statusCode).toBe(200);
+    for (const [who, role] of [["Torv", "Tank"], ["Lumi", "Heal"], ["Dan", "DPS"], ["Eve", "DPS"]] as const) expect((await s.join(who, o.id, role)).statusCode).toBe(200);
+    expect(await fullFor()).toHaveLength(0);
+    expect((await s.join("Fay", o.id, "DPS")).statusCode).toBe(200);
+    const again = await fullFor();
+    expect(again).toHaveLength(1);
+    expect(again[0]!.payload).toMatchObject({ count: 10, title: "Dragons d'Émeraude" });
   });
 
   it("modifier un UBRS ou un donjon à 5 : on redistribue, le total ne change pas", async () => {

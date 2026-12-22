@@ -1,5 +1,5 @@
 import {
-  characterRoles, classRoles, dayKeyOf, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, MAX_OPEN_OUTINGS_PER_PLAYER, OTHER_DUNGEON, OUTING_ROLES, OUTING_SOON_MS,
+  characterRoles, classRoles, dayKeyOf, dungeonByName, dungeonMatches, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, MAX_OPEN_OUTINGS_PER_PLAYER, OTHER_DUNGEON, OUTING_ROLES, OUTING_SOON_MS,
   pickCharacterFor, specForRole, type Game, type Role,
 } from "@forever/game-data";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -128,12 +128,14 @@ export function outingRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpe
 
   /* ----- /sortie ----- */
 
-  /** Donjon tapé dans /sortie : une clé (complétion), un nom connu, sinon une sortie « Autre » avec ce titre. */
+  /** Donjon tapé dans /sortie : une clé (complétion), un surnom (« UBRS »), un nom connu, sinon une sortie « Autre » avec ce titre. */
   const dungeonOf = (text: string) => {
     const t = text.trim();
     const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
     const byKey = FOREVER_DUNGEONS.find(d => d.key === t);
     if (byKey) return { dungeon: byKey.key, title: null };
+    const byAlias = dungeonByName(t);
+    if (byAlias) return { dungeon: byAlias.key, title: null };
     const n = norm(t);
     const exact = FOREVER_DUNGEONS.filter(d => norm(d.name) === n || norm(d.name.replace(/^The /, "")) === n);
     const prefix = FOREVER_DUNGEONS.filter(d => n.length >= 3 && (norm(d.name).startsWith(n) || norm(d.name.replace(/^The /, "")).startsWith(n)));
@@ -155,7 +157,7 @@ export function outingRoutes(app: FastifyInstance, db: Db, cfg: Config, h: Helpe
     const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
     const wanted = norm(q.q.trim());
     const { fit, off } = dungeonsFor(me?.level ?? 60, levels);
-    const list = [...fit, ...off].filter(c => !wanted || norm(c.dungeon.name).includes(wanted) || c.dungeon.key.includes(wanted));
+    const list = [...fit, ...off].filter(c => !wanted || norm(c.dungeon.name).includes(wanted) || c.dungeon.key.includes(wanted) || dungeonMatches(c.dungeon, wanted));
     return {
       choices: list.slice(0, 25).map(c => ({ key: c.dungeon.key, name: c.dungeon.name, levels: `${c.dungeon.min}-${c.dungeon.max}`, count: c.count, fits: !c.off && !!me })),
     };

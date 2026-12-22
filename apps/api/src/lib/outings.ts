@@ -17,7 +17,8 @@ import { canDm } from "./reach";
 
 /**
  * Sorties donjon (Forever, cahier des charges §3) : toute la logique est ici, partagée par le site et le bot (mêmes
- * règles quelle que soit l'origine). Une sortie a 5 places par rôle (1/1/3 par défaut), premier arrivé premier servi ;
+ * règles quelle que soit l'origine). Une sortie a 5 places réparties par rôle (1/1/3 par défaut), ou 10 pour Upper Blackrock
+ * Spire et, au choix, pour « Autre » (2/2/6 par défaut) ; premier arrivé premier servi ;
  * complète, on passe en liste d'attente, et la place libérée va au premier en attente pour ce rôle (MP).
  * Une sortie disparaît à `expires_at` (2 h après son heure, ou fin de son jour) : toutes les lectures filtrent dessus.
  */
@@ -368,6 +369,13 @@ export async function updateOuting(db: Db, o: OutingRow, g: GroupRow, input: { p
     const [next] = await tx.update(outings).set({ tanks: places.tank, heals: places.heal, dps: places.dps, note, discordChangedAt: new Date(), updatedAt: new Date() })
       .where(eq(outings.id, o.id)).returning();
     await promote(tx, next!, g, origin);
+    // Des places en plus (« Autre » passée de 5 à 10) : la sortie n'est plus complète, et son créateur sera de
+    // nouveau prévenu quand elle le redeviendra
+    const { placed: now } = (await signupsOf(tx, [o.id])).get(o.id)!;
+    if (next!.fullNotifiedAt && !isFull(next!, now)) {
+      await tx.update(outings).set({ fullNotifiedAt: null }).where(eq(outings.id, o.id));
+      next!.fullNotifiedAt = null;
+    }
     await notifyFull(tx, next!, g, origin, actorUserId);
   });
   bus.group({ t: "outings", g: o.groupId });

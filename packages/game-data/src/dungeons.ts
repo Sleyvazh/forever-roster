@@ -73,6 +73,21 @@ export const OTHER_DUNGEON = "other";
 const BY_KEY = new Map(FOREVER_DUNGEONS.map(d => [d.key, d]));
 export const dungeonByKey = (key: string): ForeverDungeon | null => BY_KEY.get(key) ?? null;
 
+/** Surnoms que les joueurs tapent (recherche du site, /sortie) → clé du donjon. En minuscules, lettres et chiffres seulement. */
+export const DUNGEON_ALIASES: Readonly<Record<string, string>> = { ubrs: "upper-blackrock-spire" };
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+/** Donjon désigné par son surnom exact (« UBRS ») ; null sinon. */
+export function dungeonByName(text: string): ForeverDungeon | null {
+  const key = DUNGEON_ALIASES[plain(text)];
+  return key ? dungeonByKey(key) : null;
+}
+/** Recherche d'un donjon : un morceau de son nom (sans accents, majuscules ni espaces), ou le début d'un de ses surnoms. */
+export function dungeonMatches(d: ForeverDungeon, query: string): boolean {
+  const q = plain(query);
+  if (!q) return true;
+  return plain(d.name).includes(q) || Object.entries(DUNGEON_ALIASES).some(([alias, key]) => key === d.key && alias.startsWith(q));
+}
+
 /** Le perso a-t-il le niveau du donjon (fourchette incluse) ? */
 export const hasDungeonLevel = (d: { min: number; max: number }, level: number) => level >= d.min && level <= d.max;
 

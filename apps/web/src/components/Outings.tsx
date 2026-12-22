@@ -1,5 +1,5 @@
 import {
-  addDays, atTime, characterRoles, classColor, classRoles, dayKeyOf, defaultPlaces, dungeonByKey, dungeonsFor, hasDungeonLevel, hhmmOf, levelsText, OUTING_NOTE_MAX, OUTING_ROLES,
+  addDays, atTime, characterRoles, classColor, classRoles, dayKeyOf, defaultPlaces, dungeonByKey, dungeonMatches, dungeonsFor, hasDungeonLevel, hhmmOf, levelsText, OUTING_NOTE_MAX, OUTING_ROLES,
   OUTING_SIZES, outingSizes, outingWhen, pickCharacterFor, resizePlaces, type OutingPlaces, type OutingSize, type Role,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -517,9 +517,9 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
   const chosen = dungeon && dungeon !== OTHER ? dungeonByKey(dungeon) : null;
   const countOf = (key: string) => [...sorted.fit, ...sorted.off].find(c => c.dungeon.key === key)?.count ?? 0;
   const who = (n: number) => (n === 0 ? <>{t("personne n'a le niveau")}</> : tx(isMany(n) ? "{n} persos ont le niveau" : "{n} perso a le niveau", { n: <b>{n}</b> }));
-  const match = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
-  const fit = sorted.fit.filter(c => match(c.dungeon.name));
-  const offAll = sorted.off.filter(c => match(c.dungeon.name));
+  // Un morceau du nom, ou un surnom (« UBRS »)
+  const fit = sorted.fit.filter(c => dungeonMatches(c.dungeon, q));
+  const offAll = sorted.off.filter(c => dungeonMatches(c.dungeon, q));
   const off = q.trim() || more ? offAll : offAll.slice(0, 3);
   const isToday = day === data.today;
   const chipTimes = ["21:00", ...CHIP_TIMES].filter(tm => !isToday || (atTime(day, tm)?.getTime() ?? 0) > now.getTime());

@@ -215,7 +215,9 @@ test("sorties à 10 places : Upper Blackrock Spire, et « Autre » à 5 ou à 10
 
   await test.step("« + Sortie » : UBRS dans la liste, 58-60, « 10 joueurs », places 2 / 2 / 6", async () => {
     await page.goto(`/groups/${group}/sorties/nouvelle`);
-    await form.getByRole("searchbox", { name: "Chercher un donjon" }).fill("Upper");
+    // Par son surnom : « ubrs » ne trouve que lui
+    await form.getByRole("searchbox", { name: "Chercher un donjon" }).fill("ubrs");
+    await expect(form.locator(".dg-list .dg")).toHaveCount(2); // Upper Blackrock Spire, et « Autre »
     const line = form.getByRole("option", { name: /Upper Blackrock Spire/ });
     await expect(line).toContainText("58-60");
     await expect(line.locator(".size-tag")).toHaveText("10 joueurs");

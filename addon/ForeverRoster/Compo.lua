@@ -93,20 +93,27 @@ function C.CanInvite()
   return true
 end
 
--- File des invitations qui attendent le passage en raid (une seule : la dernière demande remplace la précédente)
-local pending = {}
-function C.ClearQueue() wipe(pending) end
+-- File des invitations qui attendent le passage en raid (une seule : la dernière demande remplace la précédente).
+-- Elle s'éteint au bout de QUEUE_KEEP secondes : si personne n'a rejoint, un groupe formé plus tard pour autre chose
+-- ne doit ni passer en raid ni recevoir ces invitations.
+local pending, pendingAt = {}, 0
+C.QUEUE_KEEP = 5 * 60
+function C.ClearQueue() wipe(pending) pendingAt = 0 end
 -- Invite ces persos : tout de suite ce que le groupe permet (tout en raid ; hors raid un groupe ne dépasse pas 5, donc
 -- 4 joueurs au plus), le reste en file : il part après le passage en raid (GROUP_ROSTER_UPDATE, plus bas). Rend le
 -- nombre d'invitations envoyées et le nombre en file. Sert à la Compo d'un raid et aux sorties à 10 places (Outings.lua).
 function C.InviteQueue(names)
   wipe(pending)
   for _, name in ipairs(names) do pending[#pending + 1] = name end
+  pendingAt = time()
   local sent = 0
   local room = IsInRaid() and #pending or math.max(0, 5 - math.max(1, GetNumGroupMembers()))
   for _ = 1, math.min(room, #pending) do
     InviteUnit(table.remove(pending, 1)); sent = sent + 1
   end
+  -- Groupe déjà formé (2 joueurs ou plus), hors raid : le passage en raid se demande tout de suite, sans attendre
+  -- qu'un invité rejoigne (un groupe de 5 n'a plus de place pour personne)
+  if #pending > 0 and not IsInRaid() and GetNumGroupMembers() > 1 and UnitIsGroupLeader("player") then ConvertToRaid() end
   return sent, #pending
 end
 function C.Invite()
@@ -126,7 +133,9 @@ function C.Invite()
 end
 
 ns.on("GROUP_ROSTER_UPDATE", function()
-  if #pending == 0 or not UnitIsGroupLeader("player") then return end
+  if #pending == 0 then return end
+  if time() - pendingAt > C.QUEUE_KEEP then C.ClearQueue() return end
+  if not UnitIsGroupLeader("player") then return end
   if not IsInRaid() and GetNumGroupMembers() > 1 then ConvertToRaid() return end
   if IsInRaid() then
     local n = #pending

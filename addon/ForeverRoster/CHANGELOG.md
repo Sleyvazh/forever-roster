@@ -5,12 +5,14 @@ Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la sectio
 ## 1.12.2
 
 - **Dungeon runs with 10 spots**: Upper Blackrock Spire can now be proposed as a run on the website (levels 58-60, 2 tanks, 2 healers and 6 DPS by default), and an "Other" run can have 5 or 10 spots. The Runs tab shows up to 10 players per role (an older addon stops at 5 per role, so a run with 6 DPS shows 9 spots there).
-- **"Invite all 9"**: for a run with 10 spots, the creator's invite button turns the group into a raid by itself: 4 invites first, the raid conversion as soon as one player has joined, then the remaining invites. Already in a raid: all invites go at once. A run with 5 spots never turns the group into a raid.
+- **"Invite all 9"**: for a run with 10 spots, the creator's invite button turns the group into a raid by itself: 4 invites first, the raid conversion as soon as one player has joined, then the remaining invites. Already in a group: the raid conversion is asked right away. Already in a raid: all invites go at once. A run with 5 spots never turns the group into a raid.
+- **Raid comp, "Invite"**: same behaviour. In a group that is already formed, the raid conversion no longer waits for an invited player to join; invites still waiting after 5 minutes are dropped, so a group formed later for something else is not turned into a raid.
 
 Français :
 
 - **Sorties à 10 places** : Upper Blackrock Spire se propose maintenant en sortie sur le site (niveaux 58-60, 2 tanks, 2 heals et 6 DPS par défaut), et une sortie « Autre » peut avoir 5 ou 10 places. L'onglet Sorties montre jusqu'à 10 joueurs par rôle (un addon plus ancien s'arrête à 5 par rôle : une sortie à 6 DPS y paraît à 9 places).
-- **« Inviter les 9 »** : pour une sortie à 10 places, le bouton d'invitation du créateur passe le groupe en raid tout seul : 4 invitations d'abord, le passage en raid dès qu'un joueur a rejoint, puis les autres invitations. Déjà en raid : tout part d'un coup. Une sortie à 5 places ne passe jamais le groupe en raid.
+- **« Inviter les 9 »** : pour une sortie à 10 places, le bouton d'invitation du créateur passe le groupe en raid tout seul : 4 invitations d'abord, le passage en raid dès qu'un joueur a rejoint, puis les autres invitations. Déjà en groupe : le passage en raid est demandé tout de suite. Déjà en raid : tout part d'un coup. Une sortie à 5 places ne passe jamais le groupe en raid.
+- **Compo de raid, « Inviter »** : même comportement. Dans un groupe déjà formé, le passage en raid n'attend plus qu'un invité rejoigne ; les invitations encore en attente au bout de 5 minutes sont abandonnées, pour qu'un groupe formé plus tard pour autre chose ne passe pas en raid.
 
 ## 1.12.1
 

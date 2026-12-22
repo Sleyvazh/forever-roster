@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { charactersAtLevel, dungeonByKey, dungeonOffReason, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, OTHER_DUNGEON, pickCharacterFor } from "./dungeons";
+import { charactersAtLevel, DUNGEON_ALIASES, dungeonByKey, dungeonByName, dungeonMatches, dungeonOffReason, dungeonsFor, FOREVER_DUNGEONS, hasDungeonLevel, OTHER_DUNGEON, pickCharacterFor } from "./dungeons";
 
 describe("FOREVER_DUNGEONS", () => {
   it("9 donjons de Forever (fourchettes officielles) et 20 de Classic (à confirmer), UBRS compris", () => {
@@ -36,6 +36,28 @@ describe("FOREVER_DUNGEONS", () => {
     expect(dungeonByKey("gnomeregan")).toMatchObject({ name: "Gnomeregan", min: 29, max: 38, zone: "Dun Morogh" });
     expect(dungeonByKey("kroldok-stronghold")).toMatchObject({ min: 40, max: 45, zone: "Riverglades" });
     expect(dungeonByKey("other")).toBeNull();
+  });
+});
+
+describe("surnoms des donjons", () => {
+  it("« ubrs » désigne Upper Blackrock Spire ; un surnom mène toujours à un donjon de la liste", () => {
+    expect(DUNGEON_ALIASES.ubrs).toBe("upper-blackrock-spire");
+    for (const [alias, key] of Object.entries(DUNGEON_ALIASES)) {
+      expect(alias).toMatch(/^[a-z0-9]+$/);
+      expect(dungeonByKey(key)).not.toBeNull();
+    }
+  });
+  it("chercher un donjon : un morceau de son nom, sans accents ni majuscules, ou le début d'un surnom", () => {
+    const ubrs = dungeonByKey("upper-blackrock-spire")!, lbrs = dungeonByKey("lower-blackrock-spire")!;
+    expect(dungeonMatches(ubrs, "UBRS")).toBe(true);
+    expect(dungeonMatches(ubrs, " ubr ")).toBe(true);
+    expect(dungeonMatches(ubrs, "blackrock")).toBe(true);
+    expect(dungeonMatches(ubrs, "Upper Black")).toBe(true);
+    expect(dungeonMatches(lbrs, "ubrs")).toBe(false);
+    expect(dungeonMatches(ubrs, "brs")).toBe(false);
+    expect(dungeonMatches(ubrs, "")).toBe(true);
+    expect(dungeonByName("UBRS")?.key).toBe("upper-blackrock-spire");
+    expect(dungeonByName("ubrs clé")).toBeNull();
   });
 });
 

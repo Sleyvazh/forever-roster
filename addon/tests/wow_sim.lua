@@ -3301,7 +3301,8 @@ local function sortiesDix()
   local function lastPrinted(text) for i = #printed, 1, -1 do if printed[i]:find(text, 1, true) then return printed[i] end end end
 
   local base = os.time({ year = 2026, month = 12, day = 22, hour = 20, min = 30 })
-  time = function() return base end
+  local clock = base
+  time = function() return clock end
   -- Moi : Tournicoti, créateur. Guilde : les neuf autres inscrits, tous en ligne.
   local S = { group = 0, raid = false, converted = 0 }
   local OTHERS = { "Gorrak", "Ysalis", "Maelis", "Vex", "Kaelda", "Thorn", "Sylwen", "Dorak", "Nyra", "Bramm", "Kaelys" }
@@ -3322,7 +3323,7 @@ local function sortiesDix()
   GetRaidRosterInfo = function(i) local n = i <= S.group and RAID[i] if n then return n, 0, 1, 60, "Classe", "MAGE", "Zone", true end end
   local invited = {}
   C_PartyInfo = { InviteUnit = function(name) invited[#invited + 1] = name end, ConvertToRaid = function() S.converted = S.converted + 1 end }
-  local function reset() invited, S.group, S.raid, S.converted = {}, 0, false, 0 ns.Compo.ClearQueue() end
+  local function reset() invited, S.group, S.raid, S.converted, clock = {}, 0, false, 0, base ns.Compo.ClearQueue() end
 
   local ID = { ubrs = "s-ubrs", mixte = "s-ubrs-discord", gnome = "s-gnome" }
   assert(ns.UI.LoadFromSite(table.concat({
@@ -3390,6 +3391,51 @@ local function sortiesDix()
   S.group = 5
   fire("GROUP_ROSTER_UPDATE")
   assert(S.converted == 0, "sortie à 5, groupe complet : pas de passage en raid")
+  -- Déjà dans un groupe de 5 (hors raid, avec d'autres joueurs) : aucune place, mais le passage en raid est demandé
+  -- tout de suite, sans attendre que quelqu'un rejoigne ; devenu raid : les 9 invitations
+  reset()
+  S.group = 5
+  assert(O.Invite(ID.ubrs) == 0 and #invited == 0 and S.converted == 1, "groupe de 5 : passage en raid demandé au clic (" .. S.converted .. ")")
+  assert(lastPrinted("0 invitation(s) envoyée(s), 9 en attente du passage en raid."), "groupe de 5 : le chat dit ce qui attend")
+  S.raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 9 and S.converted == 1 and lastPrinted("raid formé : 9 invitation(s) de plus."), "groupe de 5 devenu raid : les 9 invitations (" .. #invited .. ")")
+  -- Déjà dans un groupe de 3 : 2 invitations, et le passage en raid demandé au clic
+  reset()
+  S.group = 3
+  assert(O.Invite(ID.ubrs) == 2 and #invited == 2 and S.converted == 1, "groupe de 3 : 2 invitations et passage en raid demandé au clic")
+  S.raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 9, "groupe de 3 devenu raid : les 7 autres invitations (" .. #invited .. ")")
+  -- Pas chef d'un groupe déjà formé : CanInvite refuse, rien ne part et rien n'est mis en file
+  reset()
+  S.group = 3
+  UnitIsGroupLeader = function() return false end
+  assert(O.Invite(ID.ubrs) == 0 and #invited == 0 and S.converted == 0, "pas chef du groupe : ni invitation ni passage en raid")
+  UnitIsGroupLeader = function() return true end
+  S.raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 0, "pas chef du groupe : aucune file laissée")
+
+  -- Une file que personne n'a servie s'éteint : 4 invitations, personne n'accepte, et un groupe formé plus tard pour
+  -- autre chose n'est pas passé en raid et ne reçoit pas les invitations restantes
+  reset()
+  assert(O.Invite(ID.ubrs) == 4, "seul : 4 invitations, 5 en attente")
+  clock = base + ns.Compo.QUEUE_KEEP + 1
+  S.group = 2
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 0 and #invited == 4, "file trop ancienne : ni passage en raid ni invitation (" .. S.converted .. ", " .. #invited .. ")")
+  clock = base
+  S.raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 4, "file trop ancienne : oubliée pour de bon")
+  -- Dans le délai, la file sert toujours
+  reset()
+  assert(O.Invite(ID.ubrs) == 4, "seul : 4 invitations, 5 en attente")
+  clock = base + ns.Compo.QUEUE_KEEP - 1
+  S.group = 2
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 1, "file encore valable : passage en raid demandé")
   quiet("invitations des sorties à 10 places")
 
   -- Remise en place
