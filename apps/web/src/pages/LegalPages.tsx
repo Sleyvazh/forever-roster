@@ -222,7 +222,7 @@ const ROWS: Row[] = [
   {
     title: "Sorties donjon",
     data: "Créateur et prénom de son perso, inscrits (perso, rôle, liste d'attente), messages privés du bot à envoyer.",
-    why: "Former un groupe de 5 pour aujourd'hui ou demain.",
+    why: "Former un groupe de 5 ou de 10 pour aujourd'hui ou demain.",
     basis: "Contrat",
     keep: "Effacées automatiquement 2 heures après l'heure prévue (ou à la fin du jour), avec leur message Discord. Messages privés : effacés 7 jours après leur envoi.",
     who: "Les membres de la guilde et le salon Discord de la sortie.",

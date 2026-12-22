@@ -179,3 +179,126 @@ test("sorties : créer, s'inscrire d'un clic, liste d'attente, place libérée",
     await expect(page.getByRole("button", { name: "Les miennes · 1" })).toBeVisible();
   });
 });
+
+test("sorties à 10 places : Upper Blackrock Spire, et « Autre » à 5 ou à 10", async ({ page }) => {
+  test.setTimeout(90_000);
+  const email = `ubrs-${Date.now()}@example.test`;
+  await page.goto("/register");
+  await page.fill("#dn", "Thalion");
+  await page.fill("#em", email);
+  await page.fill("#pw", PASSWORD);
+  await page.getByRole("button", { name: /créer/i }).click();
+  await expect.poll(() => lastVerifyToken(email)).not.toBe("");
+  await page.goto(`/verify-email#${lastVerifyToken(email)}`);
+  await expect(page.getByText("Adresse confirmée")).toBeVisible();
+  await page.goto("/login");
+  await page.fill("#email", email);
+  await page.fill("#password", PASSWORD);
+  await page.getByRole("button", { name: /se connecter/i }).click();
+  await expect(page.getByRole("heading", { name: "Ta guilde" })).toBeVisible();
+
+  // Groupe de Forever : Thalion officier, Brindille (druide 60, tank / heal)
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  const me = (await db.query("SELECT id FROM users WHERE email = $1", [email])).rows[0].id as string;
+  const group = (await db.query("INSERT INTO groups (name) VALUES ('Le Pic') RETURNING id")).rows[0].id as string;
+  await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'officer')", [group, me]);
+  const brindille = (await db.query("INSERT INTO characters (user_id, name, race, cls, spec1, spec2, level, professions) VALUES ($1, 'Brindille', 'Tauren', 'Druid', 'Feral Bear', 'Restoration', 60, $2) RETURNING id",
+    [me, PROFS])).rows[0].id as string;
+  await db.query("INSERT INTO group_characters (group_id, character_id, user_id, is_main) VALUES ($1, $2, $3, true)", [group, brindille, me]);
+  await db.end();
+
+  const form = page.locator("form.gr-form");
+  const tank = form.getByRole("spinbutton", { name: "Places tank" });
+  const heal = form.getByRole("spinbutton", { name: "Places heal" });
+  const size = form.getByRole("group", { name: "Taille de la sortie" });
+
+  await test.step("« + Sortie » : UBRS dans la liste, 58-60, « 10 joueurs », places 2 / 2 / 6", async () => {
+    await page.goto(`/groups/${group}/sorties/nouvelle`);
+    await form.getByRole("searchbox", { name: "Chercher un donjon" }).fill("Upper");
+    const line = form.getByRole("option", { name: /Upper Blackrock Spire/ });
+    await expect(line).toContainText("58-60");
+    await expect(line.locator(".size-tag")).toHaveText("10 joueurs");
+    await line.click();
+    await expect(form.locator(".dg-chosen")).toContainText("Upper Blackrock Spire");
+    await expect(form.locator(".dg-chosen .size-tag")).toHaveText("10 joueurs");
+    await expect(tank).toHaveValue("2");
+    await expect(heal).toHaveValue("2");
+    await expect(form.locator(".place .dps")).toHaveText("6");
+    await expect(form.locator(".missing")).toHaveText("10 en tout");
+    // UBRS n'a qu'une taille : pas de bouton 5 | 10
+    await expect(size).toHaveCount(0);
+    // Créatrice tank : le tank monte jusqu'à ne plus laisser de DPS (10 moins les 2 heals), pas au-delà
+    await tank.fill("99");
+    await tank.blur();
+    await expect(tank).toHaveValue("8");
+    await expect(form.locator(".place .dps")).toHaveText("0");
+    await tank.fill("2");
+    await tank.blur();
+    await expect(form.locator(".place .dps")).toHaveText("6");
+    await form.getByRole("button", { name: "Demain", exact: true }).click();
+    await form.getByRole("button", { name: "Demain 21:00" }).click();
+    await expect(form.locator(".gr-sum")).toContainText("Upper Blackrock Spire · demain 21:00 · 2 tanks (toi), 2 heals, 6 DPS");
+    await form.getByRole("button", { name: "Publier la sortie" }).click();
+    await expect(page).toHaveURL(new RegExp(`/groups/${group}/sorties$`));
+  });
+
+  const ubrs = page.locator("article.so-card", { hasText: "Upper Blackrock Spire" });
+  await test.step("la carte : 1/10, « 10 joueurs », neuf places libres", async () => {
+    await expect(ubrs.locator(".so-count")).toHaveText("1/10");
+    await expect(ubrs.locator(".so-head .size-tag")).toHaveText("10 joueurs");
+    await expect(ubrs.locator(".so-slot.me")).toContainText("Brindille");
+    await expect(ubrs.locator(".so-free")).toHaveCount(9);
+    // Pas de défilement horizontal, sur un écran large comme sur un téléphone
+    for (const width of [1360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `pas de défilement horizontal à ${width} px`).toBe(true);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  await test.step("un donjon à 5 : ni étiquette, ni bouton de taille ; « Autre » : 5 ou 10 au choix", async () => {
+    await page.getByRole("link", { name: "+ Sortie" }).click();
+    await form.getByRole("option", { name: /Stratholme/ }).click();
+    await expect(form.locator(".dg-chosen .size-tag")).toHaveCount(0);
+    await expect(size).toHaveCount(0);
+    await expect(form.locator(".missing")).toHaveText("5 en tout");
+    await form.getByRole("button", { name: "Changer" }).click();
+    await form.locator(".dg.other").click();
+    await form.getByRole("textbox", { name: "Titre de la sortie" }).fill("Dragons d'Émeraude");
+    await expect(size.getByRole("button", { name: "5 joueurs" })).toHaveAttribute("aria-pressed", "true");
+    await expect(form.locator(".missing")).toHaveText("5 en tout");
+    await size.getByRole("button", { name: "10 joueurs" }).click();
+    await expect(tank).toHaveValue("2");
+    await expect(heal).toHaveValue("2");
+    await expect(form.locator(".place .dps")).toHaveText("6");
+    await expect(form.locator(".missing")).toHaveText("10 en tout");
+    await size.getByRole("button", { name: "5 joueurs" }).click();
+    await expect(tank).toHaveValue("1");
+    await expect(heal).toHaveValue("1");
+    await expect(form.locator(".place .dps")).toHaveText("3");
+    await size.getByRole("button", { name: "10 joueurs" }).click();
+    await expect(form.locator(".gr-sum")).toContainText("2 tanks (toi), 2 heals, 6 DPS");
+    await form.getByRole("button", { name: "Publier la sortie" }).click();
+    await expect(page).toHaveURL(new RegExp(`/groups/${group}/sorties$`));
+  });
+
+  await test.step("« Places et note » : « Autre » change de taille, UBRS garde ses 10 places", async () => {
+    const autre = page.locator("article.so-card", { hasText: "Dragons d'Émeraude" });
+    await expect(autre.locator(".so-count")).toHaveText("1/10");
+    await autre.getByRole("button", { name: "Gérer ma sortie" }).click();
+    await autre.getByRole("button", { name: "Places et note" }).click();
+    const panelSize = autre.getByRole("group", { name: "Taille de la sortie" });
+    await expect(panelSize.getByRole("button", { name: "10 joueurs" })).toHaveAttribute("aria-pressed", "true");
+    await panelSize.getByRole("button", { name: "5 joueurs" }).click();
+    await expect(autre.locator(".missing")).toHaveText("5 en tout");
+    await autre.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(autre.locator(".so-count")).toHaveText("1/5");
+    await expect(autre.locator(".so-head .size-tag")).toHaveCount(0);
+
+    await ubrs.getByRole("button", { name: "Gérer ma sortie" }).click();
+    await ubrs.getByRole("button", { name: "Places et note" }).click();
+    await expect(ubrs.getByRole("group", { name: "Taille de la sortie" })).toHaveCount(0);
+    await expect(ubrs.locator(".missing")).toHaveText("10 en tout");
+  });
+});

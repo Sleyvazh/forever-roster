@@ -196,7 +196,7 @@ const ROWS: Row[] = [
   {
     title: "Dungeon runs",
     data: "Creator and their character's first name, signups (character, role, waiting list), the bot's direct messages to send.",
-    why: "Forming a group of 5 for today or tomorrow.",
+    why: "Forming a group of 5 or 10 for today or tomorrow.",
     basis: "Contract",
     keep: "Deleted automatically 2 hours after the planned time (or at the end of the day), with their Discord message. Direct messages: deleted 7 days after being sent.",
     who: "The guild's members and the run's Discord channel.",

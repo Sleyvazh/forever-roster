@@ -1,6 +1,6 @@
 import {
-  addDays, atTime, characterRoles, classColor, classRoles, dayKeyOf, dungeonByKey, dungeonsFor, hasDungeonLevel, hhmmOf, levelsText, OUTING_NOTE_MAX, OUTING_ROLES,
-  outingWhen, pickCharacterFor, type OutingPlaces, type Role,
+  addDays, atTime, characterRoles, classColor, classRoles, dayKeyOf, defaultPlaces, dungeonByKey, dungeonsFor, hasDungeonLevel, hhmmOf, levelsText, OUTING_NOTE_MAX, OUTING_ROLES,
+  OUTING_SIZES, outingSizes, outingWhen, pickCharacterFor, resizePlaces, type OutingPlaces, type OutingSize, type Role,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
@@ -47,6 +47,26 @@ const ROLE_WORD: Record<Role, string> = { Tank: N("tank"), Heal: N("heal"), DPS:
 const roleWord = (r: Role) => (r === "DPS" ? "DPS" : t(ROLE_WORD[r]));
 const placesOf = (p: OutingPlaces, r: Role) => (r === "Tank" ? p.tank : r === "Heal" ? p.heal : p.dps);
 const total = (p: OutingPlaces) => p.tank + p.heal + p.dps;
+/** Taille d'une sortie d'après ses places : 10 joueurs, sinon un groupe de 5. */
+const sizeOf = (p: OutingPlaces): OutingSize => (total(p) > 5 ? 10 : 5);
+const only = (role: Role): OutingPlaces => ({ tank: Number(role === "Tank"), heal: Number(role === "Heal"), dps: Number(role === "DPS") });
+
+/** Étiquette « 10 joueurs » d'une sortie ou d'un donjon à 10 ; rien pour un groupe de 5. */
+export function SizeTag({ size }: { size: number }) {
+  return size > 5 ? <span className="size-tag">{t("10 joueurs")}</span> : null;
+}
+
+/** Bouton « 5 joueurs | 10 joueurs » (sorties « Autre ») ; `blocked` : taille impossible, avec sa raison en infobulle. */
+function SizeChoice({ size, onChange, blocked }: { size: OutingSize; onChange: (s: OutingSize) => void; blocked?: Partial<Record<OutingSize, string>> }) {
+  return (
+    <div className="seg size-seg" role="group" aria-label={t("Taille de la sortie")}>
+      {OUTING_SIZES.map(n => (
+        <button key={n} type="button" className={size === n ? "on" : ""} aria-pressed={size === n} disabled={size !== n && !!blocked?.[n]} title={size !== n ? blocked?.[n] : undefined}
+          onClick={() => size !== n && onChange(n)}>{n === 10 ? t("10 joueurs") : t("5 joueurs")}</button>
+      ))}
+    </div>
+  );
+}
 const rangeOf = (o: { minLevel: number | null; maxLevel: number | null }) => (o.minLevel && o.maxLevel ? { min: o.minLevel, max: o.maxLevel } : null);
 const dayTitle = (day: string) => new Intl.DateTimeFormat(dateLocale(), { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00Z`));
 /** « 1er », « 2e » (en attente) ; en anglais « 1st », « 2nd ». */
@@ -197,7 +217,7 @@ function OutingCard({ groupId, o, chars, guard, discordLinked }: { groupId: stri
     <article className={`so-card ${kind}`} aria-label={`${o.title}, ${getLang() === "fr" ? w.day.toLowerCase() : w.day} ${w.time ?? t("dès que complet")}`}>
       <div className="so-when"><small>{w.day}</small>{w.time ? <b>{w.time}</b> : <span className="asap">{t("Dès que complet")}</span>}</div>
       <div className="so-head">
-        <span className="so-name">{o.title}</span>
+        <span className="so-name">{o.title}<SizeTag size={tot} /></span>
         {o.minLevel && <span className="so-lv">{levelsText(o.minLevel, o.maxLevel)}</span>}
         {o.zone && <span className="so-zone">{o.zone}</span>}
       </div>
@@ -366,17 +386,17 @@ function TimePanel({ groupId, o, others, onDone, guard }: { groupId: string; o: 
   );
 }
 
-/** Places par rôle : le DPS se déduit, le total reste à 5 ; `keep` : rôle qui garde au moins une place. */
-function PlacesFields({ places, onChange, keep }: { places: OutingPlaces; onChange: (p: OutingPlaces) => void; keep?: Role | null }) {
+/** Places par rôle : le DPS se déduit, le total reste à la taille de la sortie (5 ou 10) ; `keep` : rôle qui garde au moins une place. */
+function PlacesFields({ places, onChange, keep, size }: { places: OutingPlaces; onChange: (p: OutingPlaces) => void; keep?: Role | null; size: OutingSize }) {
   const min = (r: Role) => (keep === r ? 1 : 0);
-  const set = (tank: number, heal: number) => onChange({ tank, heal, dps: 5 - tank - heal });
+  const set = (tank: number, heal: number) => onChange({ tank, heal, dps: size - tank - heal });
   const dpsMin = min("DPS");
   return (
     <div className="places">
-      <span className="place"><RoleIcon role="Tank" size={18} /><NumberField label={t("Places tank")} min={min("Tank")} max={5 - places.heal - dpsMin} value={places.tank} onChange={v => set(v, places.heal)} /></span>
-      <span className="place"><RoleIcon role="Heal" size={18} /><NumberField label={t("Places heal")} min={min("Heal")} max={5 - places.tank - dpsMin} value={places.heal} onChange={v => set(places.tank, v)} /></span>
+      <span className="place"><RoleIcon role="Tank" size={18} /><NumberField label={t("Places tank")} min={min("Tank")} max={size - places.heal - dpsMin} value={places.tank} onChange={v => set(v, places.heal)} /></span>
+      <span className="place"><RoleIcon role="Heal" size={18} /><NumberField label={t("Places heal")} min={min("Heal")} max={size - places.tank - dpsMin} value={places.heal} onChange={v => set(places.tank, v)} /></span>
       <span className="place"><RoleIcon role="DPS" size={18} /><span className="dps num" aria-label={t("Places DPS")}>{places.dps}</span></span>
-      <span className="missing">{t("5 en tout")}</span>
+      <span className="missing">{t("{n} en tout", { n: size })}</span>
     </div>
   );
 }
@@ -386,6 +406,11 @@ function PlacesPanel({ groupId, o, onDone, guard }: { groupId: string; o: Outing
   const [places, setPlaces] = useState(o.places);
   const [note, setNote] = useState(o.note);
   const creatorRole = o.signups.find(s => s.creator)?.role ?? null;
+  const size = sizeOf(places);
+  // « Autre » change de taille, dans les deux sens ; les inscrits de chaque rôle gardent leur place
+  const taken: OutingPlaces = { tank: o.signups.filter(s => s.role === "Tank").length, heal: o.signups.filter(s => s.role === "Heal").length, dps: o.signups.filter(s => s.role === "DPS").length };
+  const sizes = outingSizes(o.dungeon);
+  const resize = (n: OutingSize) => { const p = resizePlaces(n, taken); if (p) setPlaces(p); };
   const save = () => void guard(async () => {
     await patch(`/groups/${groupId}/outings/${o.id}`, { places, note });
     await qc.invalidateQueries({ queryKey: ["outings", groupId] });
@@ -394,7 +419,8 @@ function PlacesPanel({ groupId, o, onDone, guard }: { groupId: string; o: Outing
   return (
     <div className="sx-panel">
       <div className="sx-h">{t("Places et note")}</div>
-      <PlacesFields places={places} onChange={setPlaces} keep={creatorRole} />
+      {sizes.length > 1 && <SizeChoice size={size} onChange={resize} blocked={resizePlaces(5, taken) ? undefined : { 5: t("Il y a plus de 5 inscrits.") }} />}
+      <PlacesFields places={places} onChange={setPlaces} keep={creatorRole} size={size} />
       <div className="note-wrap">
         <input type="text" maxLength={OUTING_NOTE_MAX} aria-label={t("Note")} placeholder={t("Ex. Quête de VanCleef")} value={note} onChange={e => setNote(e.target.value)} />
         <span className="cnt">{note.length}/{OUTING_NOTE_MAX}</span>
@@ -453,8 +479,12 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
   const [day, setDay] = useState(data.today);
   const defaultTime = (atTime(data.today, "21:00")?.getTime() ?? 0) > now.getTime() + 5 * 60e3 ? "21:00" : ASAP;
   const [time, setTime] = useState(defaultTime);
-  const [places, setPlaces] = useState<OutingPlaces>({ tank: 1, heal: 1, dps: 3 });
   const [role, setRole] = useState<Role>(() => (me ? characterRoles(me)[0] ?? "DPS" : "DPS"));
+  // Taille : celle du donjon (10 pour Upper Blackrock Spire) ; « Autre » : 5 d'abord, 10 au choix
+  const [places, setPlaces] = useState<OutingPlaces>(() => defaultPlaces(outingSizes(dungeon ?? "")[0]!));
+  const size = sizeOf(places);
+  const sizes = outingSizes(dungeon ?? "");
+  const resize = (n: OutingSize) => setPlaces(resizePlaces(n, only(role)) ?? defaultPlaces(n));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -468,8 +498,14 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
   // Mon rôle garde au moins une place
   useEffect(() => {
     if (placesOf(places, role) > 0) return;
-    setPlaces(p => (role === "Tank" ? { tank: 1, heal: p.heal, dps: 4 - p.heal } : role === "Heal" ? { tank: p.tank, heal: 1, dps: 4 - p.tank } : { tank: Math.max(0, p.tank - 1), heal: p.heal, dps: 1 }));
+    const n = total(places) - 1;
+    setPlaces(p => (role === "Tank" ? { tank: 1, heal: p.heal, dps: n - p.heal } : role === "Heal" ? { tank: p.tank, heal: 1, dps: n - p.tank } : { tank: Math.max(0, p.tank - 1), heal: p.heal, dps: 1 }));
   }, [role, places]);
+  // Un donjon d'une autre taille (UBRS à 10, les autres à 5, « Autre » à 5 d'abord) remet les places par défaut de sa taille
+  useEffect(() => {
+    const first = outingSizes(dungeon ?? "")[0]!;
+    if (sizeOf(places) !== first) setPlaces(resizePlaces(first, only(role)) ?? defaultPlaces(first));
+  }, [dungeon]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!chars.length) return (
     <section className="gr-form" aria-labelledby="so-new">
@@ -525,7 +561,7 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
             <>
               <div className="dg-chosen">
                 {chosen
-                  ? <span className="t"><b>{chosen.name} <span className="lvn">{chosen.min}-{chosen.max}</span></b><small>{chosen.zone} · {tn(countOf(chosen.key), "{n} perso de la guilde a le niveau", "{n} persos de la guilde ont le niveau")}</small></span>
+                  ? <span className="t"><b>{chosen.name} <span className="lvn">{chosen.min}-{chosen.max}</span><SizeTag size={chosen.size} /></b><small>{chosen.zone} · {tn(countOf(chosen.key), "{n} perso de la guilde a le niveau", "{n} persos de la guilde ont le niveau")}</small></span>
                   : <span className="t"><b>{t("Autre")}</b><small>{t("quête de groupe, élite… avec un titre libre")}</small></span>}
                 <button type="button" className="btn ghost sm" onClick={() => setListOpen(true)}>{t("Changer")}</button>
               </div>
@@ -539,7 +575,7 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
                 {fit.map(c => (
                   <li key={c.dungeon.key} role="presentation">
                     <button type="button" className="dg" role="option" aria-selected={dungeon === c.dungeon.key} onClick={() => pick(c.dungeon.key)}>
-                      <span className="n">{c.dungeon.name}<span className="lv">{c.dungeon.min}-{c.dungeon.max}</span></span>
+                      <span className="n">{c.dungeon.name}<span className="lv">{c.dungeon.min}-{c.dungeon.max}</span><SizeTag size={c.dungeon.size} /></span>
                       <span className="z">{c.dungeon.zone}</span>
                       <span className="who">{who(c.count)}</span>
                     </button>
@@ -549,7 +585,7 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
                 {off.map(c => (
                   <li key={c.dungeon.key} role="presentation">
                     <button type="button" className="dg off" role="option" aria-selected={false} aria-disabled="true" tabIndex={-1}>
-                      <span className="n">{c.dungeon.name}<span className="lv">{c.dungeon.min}-{c.dungeon.max}</span></span>
+                      <span className="n">{c.dungeon.name}<span className="lv">{c.dungeon.min}-{c.dungeon.max}</span><SizeTag size={c.dungeon.size} /></span>
                       <span className="z">{c.dungeon.zone} · <span className="why">{c.off === "low" ? t("dès le niveau {n}", { n: c.dungeon.min }) : c.off === "high" ? t("trop bas pour {name}", { name: me?.name ?? "" }) : ""}</span></span>
                       <span className="who">{who(c.count)}</span>
                     </button>
@@ -587,7 +623,8 @@ function NewOuting({ groupId, data, channelName, discordLinked, onClose }: { gro
       </div>
       <div className="gr-line"><span className="lbl">{t("Places")}</span>
         <div>
-          <PlacesFields places={places} onChange={setPlaces} keep={role} />
+          {sizes.length > 1 && <SizeChoice size={size} onChange={resize} />}
+          <PlacesFields places={places} onChange={setPlaces} keep={role} size={size} />
           <div className="myrole">{t("Toi :")}
             <div className="seg" role="group" aria-label={t("Mon rôle")}>
               {ROLES.map(r => <button key={r} type="button" className={role === r ? "on" : ""} aria-pressed={role === r} disabled={!me || !classRoles(me.cls).includes(r)} onClick={() => setRole(r)}>{r}</button>)}

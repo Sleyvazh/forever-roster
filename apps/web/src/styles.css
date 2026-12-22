@@ -1625,6 +1625,10 @@ input.cp-input { width: 12ch; flex: 0 0 auto; text-transform: uppercase; letter-
 .dg-chosen small { color: var(--ink-3); font-size: 13px; }
 .dg-title { margin-top: 8px; }
 .day-seg { margin-bottom: 8px; }
+/* Sortie à 10 joueurs (Upper Blackrock Spire, « Autre » au choix) : étiquette près du nom, bouton 5 | 10 au-dessus des places */
+.size-tag { display: inline-block; margin-left: 8px; padding: 3px 6px; border: 1px solid var(--gold); border-radius: 3px; color: var(--gold); font: 600 10px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; vertical-align: 2px; }
+.size-seg { margin-bottom: 10px; }
+.sx-panel .size-seg { justify-self: start; margin-bottom: 0; }
 .places { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
 .place { display: inline-flex; align-items: center; gap: 8px; }
 .place .numfield { width: 112px; }

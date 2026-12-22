@@ -1,5 +1,5 @@
 import { openSync, syncState } from "../syncPanel";
-import { CLASS_SPECS, firstNameOf, zonedParts, type GuildHomeResponse, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
+import { CLASS_SPECS, dungeonByKey, firstNameOf, zonedParts, type GuildHomeResponse, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -12,7 +12,7 @@ import { QuestionBand, refreshGuild } from "../components/GuildMembers";
 import { CharName } from "../components/CharName";
 import { answerConsumables } from "../components/ConsumablesSettings";
 import { FactionBadge } from "../components/Icons";
-import { ClassDot } from "../components/Outings";
+import { ClassDot, SizeTag } from "../components/Outings";
 import { AnswerState, QuickAnswerButtons, useQuickAnswer } from "../components/QuickAnswer";
 import { useWeek, whenText, type WeekRaid } from "../components/Week";
 import { useGameText } from "../gameText";
@@ -326,7 +326,7 @@ function FindCard({ groupId, find, tomorrow, canCreate }: { groupId: string; fin
         <ul className="ag-list">{dungeons.map(d => (
           <li key={d.key} className={`ag tf-d${d.planned ? "" : " can"}`}>
             <div className="ag-main">
-              <span className="ag-t">{d.name} <span className="lvn">{d.min}-{d.max}</span>{d.forever && <span className="tag gold">{t("Forever")}</span>}</span>
+              <span className="ag-t">{d.name} <span className="lvn">{d.min}-{d.max}</span>{d.forever && <span className="tag gold">{t("Forever")}</span>}<SizeTag size={dungeonByKey(d.key)?.size ?? 5} /></span>
               <span className="ag-s">{count(d.guildCount)}</span>
             </div>
             <div className="ag-end">
