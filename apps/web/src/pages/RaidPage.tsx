@@ -271,7 +271,7 @@ export function RaidPage() {
   // l'heure), le bilan d'abord. Butin : seulement en soft reserve ou en conseil ; le mode de butin se règle dans Réglages.
   const after = !!raidQ.data.log?.addon || (!!when && Date.now() > Date.parse(when) + 3 * 3600e3);
   // Rempli à la main (22/12/2026) : un officier a l'onglet dès l'heure du raid, tous dès qu'il y a une saisie ; pendant les 3 h,
-  // les onglets d'avant le raid restent (Soins, Préparation)
+  // les onglets d'avant le raid restent (Soins, Préparation). Raid sans date : pas d'onglet tant qu'il n'a pas de bilan
   const past = !when || Date.parse(when) <= Date.now();
   const lootTab = r.lootMode === "softres" || r.lootMode === "council";
   const ins: [RaidTab, string] = ["inscriptions", t("Inscriptions · {n}", { n: answered })];
@@ -280,7 +280,7 @@ export function RaidPage() {
     // Plan des soins (addon 1.8.0) : juste après la compo, comme la Préparation (Forever, avant le raid)
     ...(!after && forever ? [["soins", t("Soins")], ["preparation", t("Préparation")]] as [RaidTab, string][] : []),
     ...(lootTab ? [["butin", t("Butin")]] as [RaidTab, string][] : []),
-    ...(!after && (raidQ.data.log || (past && canEdit)) ? [["bilan", t("Bilan")]] as [RaidTab, string][] : []),
+    ...(!after && (raidQ.data.log || (!!when && past && canEdit)) ? [["bilan", t("Bilan")]] as [RaidTab, string][] : []),
     ...(canEdit ? [["reglages", t("Réglages")]] as [RaidTab, string][] : []),
   ];
   const tab: RaidTab = tabs.some(([k]) => k === tabParam) ? tabParam as RaidTab : tabs[0]![0];
