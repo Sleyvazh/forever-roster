@@ -5,7 +5,7 @@ Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la sectio
 ## 1.12.2
 
 - **Dungeon runs with 10 spots**: Upper Blackrock Spire can now be proposed as a run on the website (levels 58-60, 2 tanks, 2 healers and 6 DPS by default), and an "Other" run can have 5 or 10 spots. The Runs tab shows up to 10 players per role (an older addon stops at 5 per role, so a run with 6 DPS shows 9 spots there).
-- **"Invite the 9"**: for a run with 10 spots, the creator's invite button turns the group into a raid by itself: 4 invites first, the raid conversion as soon as one player has joined, then the remaining invites. Already in a raid: all invites go at once. A run with 5 spots never turns the group into a raid.
+- **"Invite all 9"**: for a run with 10 spots, the creator's invite button turns the group into a raid by itself: 4 invites first, the raid conversion as soon as one player has joined, then the remaining invites. Already in a raid: all invites go at once. A run with 5 spots never turns the group into a raid.
 
 Français :
 
