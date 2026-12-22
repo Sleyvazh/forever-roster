@@ -1,6 +1,6 @@
 # Sorties : UBRS à 10 places — conception courte
 
-**Statut :** à valider par Flo (22/12/2026). Petit changement : game-data, API (une migration), site, addon ; le bot
+**Statut :** validée par Flo (22/12/2026, « Oui, validées », maquette comprise). Petit changement : game-data, API (une migration), site, addon ; le bot
 ne change pas de logique.
 
 ## Pourquoi
@@ -18,6 +18,8 @@ vite, « premier arrivé, premier servi », sans la lourdeur d'un raid.
 - **Niveaux d'UBRS : 58-60** (comme Stratholme et Scholomance).
 - **En jeu, « Inviter les 9 » passe en raid tout seul** : 4 invitations, passage en raid dès que le premier accepte,
   puis les autres invitations.
+- **Taille après la publication : « Les deux sens »**, pour « Autre » seulement (UBRS reste à 10). Une sortie à 5 peut
+  passer à 10, et une sortie à 10 revenir à 5 s'il y a 5 inscrits ou moins, rôle par rôle.
 
 ## Ce que voit le joueur
 
@@ -50,8 +52,12 @@ Maquette : `maquette-ubrs-10.png` (22/12), six vues.
    envoyées, l'API prend le défaut de la taille du donjon (« Autre » : 5).
 2. **Entrée UBRS** : clé `upper-blackrock-spire`, « Upper Blackrock Spire », 58-60, Blackrock Mountain, fourchette
    « à confirmer » comme celles de Classic.
-3. **Taille fixe après la création.** « Places et note » garde le total de la sortie (10 reste 10) : on redistribue
-   entre les rôles, on ne change pas de taille. Pour changer : annuler et recréer.
+3. **Taille après la création** (choix de Flo : les deux sens). « Places et note » d'une sortie « Autre » montre le
+   bouton « 5 joueurs | 10 joueurs » ; celle d'UBRS ou d'un donjon à 5 ne le montre pas et garde son total. Passer à
+   10 propose 2 / 2 / 6, relevé rôle par rôle au nombre d'inscrits s'il le faut ; les places gagnées vont aux premiers
+   en attente (règle actuelle). Revenir à 5 propose les places actuelles des inscrits complétées jusqu'à 5 ; la règle
+   actuelle s'applique (« Il y a {n} inscrits en {role} : retire-en avant de passer à {p} places. »), donc impossible
+   avec plus de 5 inscrits. La liste d'attente n'est pas touchée par un retour à 5.
 4. **Base** : migration 0067, la contrainte devient « chaque rôle entre 0 et 10, total 5 ou 10 ». Le lien entre le
    donjon et la taille est vérifié par l'API (création et modification), pas par la base.
 5. **Messages** : « Places invalides : 5 en tout. » devient « Places invalides : {n} en tout. » (FR et EN).
@@ -71,7 +77,7 @@ Maquette : `maquette-ubrs-10.png` (22/12), six vues.
 ## Ce qu'on ne fait pas
 
 - Pas de 10 places pour les autres donjons, pas de 20 ni de 40.
-- Pas de changement de taille après la création.
+- Pas de changement de taille pour UBRS ni pour les donjons à 5.
 - Rien de neuf sur Discord au-delà du total affiché.
 
 ## Livraison
@@ -81,6 +87,6 @@ Maquette : `maquette-ubrs-10.png` (22/12), six vues.
 - À mettre d'accord : `forever-guilde.md` §3 (« UBRS à 10 et les raids passent par Raids »), le commentaire d'en-tête
   de `dungeons.ts`, le README de l'addon, le parcours des patchs.
 - Tests : game-data (tailles, défauts, validation), API (création UBRS à 10, refus d'un UBRS à 5, « Autre » à 5 et à
-  10, modification qui garde le total, migration), bot (annonce à 10), Lua (ligne `X` à 6 DPS, invitation avec passage
+  10, « Autre » de 5 à 10 et retour, UBRS dont le total ne change pas, migration), bot (annonce à 10), Lua (ligne `X` à 6 DPS, invitation avec passage
   en raid, sortie à 5 inchangée), i18n, e2e (créer un UBRS).
 - À vérifier en jeu par Flo : « Inviter les 9 » seul puis avec un joueur déjà groupé ; l'onglet Sorties à 10 places.
