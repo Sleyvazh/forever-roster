@@ -93,7 +93,7 @@ export async function raidManualRoutes(app: FastifyInstance) {
     const guild = await guildCharacters(db, groupId), here = new Set(guild.map(c => c.id)), gone = present.filter(id => !here.has(id));
     const left = gone.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters).where(inArray(characters.id, gone)) : [];
     return {
-      characters: [...guild, ...left].map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
+      characters: [...guild.map(c => ({ ...c, left: false })), ...left.map(c => ({ ...c, left: true }))].map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
       present: present.length ? present : null, bosses: await raidTable(db, raid.name),
     };
   });
@@ -181,8 +181,9 @@ export async function raidManualRoutes(app: FastifyInstance) {
     /** Nom entier, sinon prénom exact (plusieurs, sans inscrit pour trancher : `several`), sinon le plus proche (`near`). */
     const person = (s: string): { c: Member; how: "exact" | "several" | "near" } | null => {
       if (!instanceKey(s)) return null;
-      const whole = people.find(c => same(c.name, s));
-      if (whole) return { c: whole, how: "exact" };
+      // Nom entier écrit : sans doute possible. Un prénom seul passe par les homonymes, même si une fiche n'a que ce prénom
+      const whole = people.filter(c => same(c.name, s) && !same(gameName(c.name), s));
+      if (whole.length === 1) return { c: whole[0]!, how: "exact" };
       const homonyms = people.filter((_, i) => same(first[i]!, s));
       if (homonyms.length) return { c: homonyms[0]!, how: homonyms.length > 1 && signed.has(homonyms[0]!.id) === signed.has(homonyms[1]!.id) ? "several" : "exact" };
       const near = closestName(s, first) ?? closestName(s, full);
@@ -209,6 +210,8 @@ export async function raidManualRoutes(app: FastifyInstance) {
     const already = new Set((await db.select({ itemId: manualLoot.itemId, characterId: manualLoot.characterId, name: manualLoot.name }).from(manualLoot).where(eq(manualLoot.raidId, raid.id)))
       .map(m => `${m.itemId}:${m.characterId ?? m.name.toLowerCase()}`));
     const rows = [];
+    // Nom de l'objet écrit à côté de son lien (« [Onslaught Girdle](https://…) ») : pas du texte en trop
+    const extra = (rest: string, name?: string) => (name && instanceKey(rest) === instanceKey(name) ? "" : rest.slice(0, 120));
     for (const l of lines) {
       let who = l.a, what = l.b;
       // Écrit « objet - perso » : le second est un perso connu, ou le premier un objet connu
@@ -225,7 +228,7 @@ export async function raidManualRoutes(app: FastifyInstance) {
         /** Nom d'objet corrigé par le site : à vérifier. */
         fixed: !!it && !it.exact,
         /** Perso pas sûr (nom approchant, ou plusieurs du même prénom) et texte en trop : la ligne n'est pas cochée d'avance. */
-        who: p?.how ?? null, rest: l.rest.slice(0, 120),
+        who: p?.how ?? null, rest: extra(l.rest, it?.name),
         /** Déjà noté à la main pour ce joueur (liste collée deux fois). */
         dup: !!it && already.has(`${it.id}:${c?.id ?? who.toLowerCase()}`),
       });

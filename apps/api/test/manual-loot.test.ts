@@ -221,6 +221,7 @@ describe("présence notée à la main", () => {
     await t.db.delete(groupCharacters).where(eq(groupCharacters.characterId, t.vex.id));
     const m = (await t.gm.c.get(`${t.url}/manual`)).json();
     expect(m.characters.map((c: { name: string }) => c.name)).toContain("Vex");
+    expect(m.characters.find((c: { name: string }) => c.name === "Vex").left).toBe(true);
     expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id, t.vex.id] })).statusCode).toBe(200);
     expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.greta.id] })).statusCode).toBe(200);
     expect((await t.gm.c.put(`${t.url}/manual-presence`, { characterIds: [t.vex.id] })).statusCode).toBe(400);
@@ -259,13 +260,14 @@ describe("liste collée", () => {
   });
   it("persos : prénom exact d'abord, homonymes et noms approchants signalés", async () => {
     const t = await guild();
-    for (const name of ["Marina Stone", "Marina Vale", "Karina", "Thoral"]) {
+    for (const name of ["Greta Vale", "Marina Stone", "Marina Vale", "Karina", "Thoral"]) {
       const [c] = await t.db.insert(characters).values({ userId: t.p1.user.id, name, race: "Orc", cls: "Shaman", spec1: "Restoration" } as never).returning({ id: characters.id });
       await t.db.insert(groupCharacters).values({ groupId: t.g.id, characterId: c!.id, userId: t.p1.user.id });
     }
     const parse = async (text: string) => (await t.gm.c.post(`${t.url}/manual-loot/parse`, { text })).json().rows;
-    expect(await parse("Marina - Onslaught Girdle\nMarina Vale - Onslaught Girdle\nThoran - Onslaught Girdle\nGreta - https://www.wowhead.com/forever/item=19137 - désenchanté")).toMatchObject([
-      { name: "Marina Stone", who: "several" }, { name: "Marina Vale", who: "exact" }, { name: "Thoral", who: "near" }, { name: "Greta", who: "exact", rest: "désenchanté" },
+    expect(await parse("Marina - Onslaught Girdle\nMarina Vale - Onslaught Girdle\nThoran - Onslaught Girdle\nVex - https://www.wowhead.com/forever/item=19137 - désenchanté\nVex - [Onslaught Girdle](https://www.wowhead.com/forever/item=19137)\nGreta - Onslaught Girdle")).toMatchObject([
+      { name: "Marina Stone", who: "several" }, { name: "Marina Vale", who: "exact" }, { name: "Thoral", who: "near" }, { name: "Vex", who: "exact", rest: "désenchanté" }, { name: "Vex", itemId: GIRDLE, rest: "" },
+      { name: "Greta", who: "exact" }, // inscrite au raid : elle l'emporte sur Greta Vale
     ]);
   });
   it("recherche d'objet : base du jeu, et butin connu du raid", async () => {

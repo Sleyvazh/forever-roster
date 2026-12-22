@@ -16,7 +16,7 @@ const HOW: Record<LootHow, string> = { bis: N("BiS"), upgrade: N("Upgrade"), ms:
 export const howLabel = (h: LootHow) => t(HOW[h]);
 
 interface Item { id: number; name: string; quality: number }
-interface GuildChar { id: string; name: string; cls: string; signup: SignupStatus | null }
+interface GuildChar { id: string; name: string; cls: string; signup: SignupStatus | null; /** Noté présent puis sorti de la guilde : à décocher, jamais à choisir. */ left: boolean }
 interface ManualData { characters: GuildChar[]; present: string[] | null; bosses: { boss: string; items: Item[] }[] }
 interface Ids { groupId: string; raidId: string }
 const base = (x: Ids) => `/groups/${x.groupId}/raids/${x.raidId}`;
@@ -52,7 +52,7 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
     return [...(item ? [item] : []), ...all].filter(i => !seen.has(i.id) && !!seen.add(i.id));
   }, [data, boss, dq, search.data, item]);
   const needle = low(who);
-  const people = useMemo(() => (data?.characters ?? []).filter(c => c.id === to?.characterId || (needle ? low(c.name).includes(needle) : coming(c)))
+  const people = useMemo(() => (data?.characters ?? []).filter(c => !c.left && (c.id === to?.characterId || (needle ? low(c.name).includes(needle) : coming(c))))
     .sort((a, b) => Number(b.id === to?.characterId) - Number(a.id === to?.characterId) || Number(coming(b)) - Number(coming(a)) || a.name.localeCompare(b.name)), [data, needle, to?.characterId]);
   // Le joueur de passage choisi, et le nom en cours de saisie s'il est différent
   const typed = who.trim().slice(0, 40);
@@ -82,7 +82,7 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
         <DialogHead id="ml-t" title={edit ? t("Modifier l'objet") : t("Ajouter un objet")} onClose={onClose} />
         {error && <div className="alert error" role="alert">{errorOf(error)}</div>}
         {!!data?.bosses.length && <div className="fld"><label htmlFor="ml-boss">{t("Boss")}</label>
-          <select id="ml-boss" value={boss} onChange={e => { setBoss(e.target.value); if (!edit) setItem(null); }}>
+          <select id="ml-boss" value={boss} onChange={e => setBoss(e.target.value)}>
             <option value="">{t("Tous, ou je ne sais plus")}</option>
             {data.bosses.filter(b => b.boss).map(b => <option key={b.boss} value={b.boss}>{b.boss}</option>)}
             {boss && !data.bosses.some(b => b.boss === boss) && <option value={boss}>{boss}</option>}
