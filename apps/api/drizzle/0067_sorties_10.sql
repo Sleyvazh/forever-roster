@@ -1,0 +1,2 @@
+ALTER TABLE "outings" DROP CONSTRAINT "outings_places_chk";--> statement-breakpoint
+ALTER TABLE "outings" ADD CONSTRAINT "outings_places_chk" CHECK ("outings"."tanks" between 0 and 10 and "outings"."heals" between 0 and 10 and "outings"."dps" between 0 and 10 and "outings"."tanks" + "outings"."heals" + "outings"."dps" in (5, 10));

@@ -891,7 +891,7 @@ export const raidLogs = pgTable("raid_logs", {
 /* ---------- Sorties donjon (Forever) ---------- */
 
 /**
- * Sortie donjon : un groupe de 5 pour aujourd'hui ou demain (heure de Paris), places par rôle. Ce n'est pas un raid :
+ * Sortie donjon : un groupe de 5 (ou 10 joueurs : Upper Blackrock Spire, « Autre » au choix) pour aujourd'hui ou demain (heure de Paris), places par rôle. Ce n'est pas un raid :
  * table à part (pas de compo, de présence ni de butin, hors de la limite des raids). Elle disparaît 2 h après son
  * heure (« dès que complet » : à la fin de son jour), son message Discord avec elle. Annulée : supprimée.
  */
@@ -930,7 +930,8 @@ export const outings = pgTable("outings", {
 }, t => [
   index("outings_group_idx").on(t.groupId, t.expiresAt),
   index("outings_expires_idx").on(t.expiresAt),
-  check("outings_places_chk", sql`${t.tanks} between 0 and 5 and ${t.heals} between 0 and 5 and ${t.dps} between 0 and 5 and ${t.tanks} + ${t.heals} + ${t.dps} = 5`),
+  // 5 joueurs, ou 10 (Upper Blackrock Spire, « Autre » au choix) ; quel donjon a droit à quelle taille : lib/outings.ts
+  check("outings_places_chk", sql`${t.tanks} between 0 and 10 and ${t.heals} between 0 and 10 and ${t.dps} between 0 and 10 and ${t.tanks} + ${t.heals} + ${t.dps} in (5, 10)`),
   check("outings_note_chk", sql`char_length(${t.note}) <= 80`),
 ]);
 

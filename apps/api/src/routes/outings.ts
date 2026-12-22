@@ -20,7 +20,7 @@ const oid = gid.extend({ outingId: z.uuid() });
 const role = z.enum(OUTING_ROLES);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const at = z.iso.datetime({ offset: true }).nullable();
-const places = z.object({ tank: z.int().min(0).max(5), heal: z.int().min(0).max(5), dps: z.int().min(0).max(5) });
+const places = z.object({ tank: z.int().min(0).max(10), heal: z.int().min(0).max(10), dps: z.int().min(0).max(10) });
 
 export async function outingRoutes(app: FastifyInstance) {
   const { db, cfg } = app.ctx;
@@ -133,7 +133,7 @@ export async function outingRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** Places (5 en tout) et note. */
+  /** Places (le total permis par le donjon : 5, 10 pour UBRS, 5 ou 10 pour « Autre ») et note. */
   app.patch("/:id/outings/:outingId", async (req) => {
     const u = currentUser(req);
     const p = parse(oid, req.params);

@@ -1,6 +1,6 @@
 import {
   addDays, CLASS_SPECS, classRoles, dayKeyOf, dungeonByKey, FOREVER_DUNGEONS, hasDungeonLevel, isValidSpec, levelsText, MAX_OPEN_OUTINGS_PER_PLAYER, MAX_OUTINGS_PER_GROUP,
-  OTHER_DUNGEON, OUTING_NOTE_MAX, OUTING_ROLES, outingDays, outingExpiry, placesOf, specDef, specForRole, validPlaces, type OutingPlaces, type Role,
+  defaultPlaces, OTHER_DUNGEON, OUTING_NOTE_MAX, OUTING_ROLES, outingDays, outingExpiry, outingSizes, placesOf, specDef, specForRole, validPlaces, type OutingPlaces, type Role,
 } from "@forever/game-data";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
@@ -310,13 +310,20 @@ export async function openCounts(db: Tx, groupId: string, userId: string) {
   return { mine: mine?.n ?? 0, group: all?.n ?? 0 };
 }
 
+/** Total des places permis par le donjon : 5 ; 10 pour Upper Blackrock Spire ; 5 ou 10 pour « Autre ». */
+function checkPlaces(places: OutingPlaces, dungeon: string) {
+  const sizes = outingSizes(dungeon);
+  if (validPlaces(places, sizes)) return;
+  throw sizes.length > 1 ? badRequest("Places invalides : 5 ou 10 en tout.") : badRequest("Places invalides : {n} en tout.", { n: sizes[0]! });
+}
+
 export async function createOuting(db: Db, g: GroupRow, role: GroupRole | null, user: { id: string; displayName: string }, input: CreateInput) {
   assertForever(g);
   if (!mayCreate(g.outingCreators, role)) throw forbidden("Seuls les officiers de la guilde peuvent créer une sortie.");
   const when = checkWhen(input.day, input.at);
   const d = checkDungeon(input.dungeon, input.title);
-  const places = input.places ?? { tank: 1, heal: 1, dps: 3 };
-  if (!validPlaces(places)) throw badRequest("Places invalides : 5 en tout.");
+  const places = input.places ?? defaultPlaces(outingSizes(d.dungeon)[0]!);
+  checkPlaces(places, d.dungeon);
   if (placesOf(places, input.role) < 1) throw badRequest("Garde au moins une place en {v} : c'est la tienne.", { v: ROLE_FR[input.role] });
   const note = cleanNote(input.note);
   const id = await db.transaction(async tx => {
@@ -345,7 +352,7 @@ export const canManage = (o: Pick<OutingRow, "createdBy">, userId: string, role:
 /** Places (le DPS se déduit) et note. Un rôle ne descend pas sous ses inscrits ; une place en plus va au premier en attente. */
 export async function updateOuting(db: Db, o: OutingRow, g: GroupRow, input: { places?: OutingPlaces; note?: string }, origin: string, actorUserId: string) {
   const places = input.places ?? placesOfRow(o);
-  if (!validPlaces(places)) throw badRequest("Places invalides : 5 en tout.");
+  checkPlaces(places, o.dungeon);
   const { placed } = (await signupsOf(db, [o.id])).get(o.id)!;
   for (const role of OUTING_ROLES) {
     const n = placed.filter(s => s.role === role).length;

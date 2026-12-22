@@ -327,3 +327,99 @@ describe("bot Discord (API interne)", () => {
     expect((await claim()).filter(n => n.kind === "soon")).toEqual([]);
   });
 });
+
+describe("sorties à 10 places : Upper Blackrock Spire, et « Autre » à 5 ou à 10", () => {
+  const ubrs = (characterId: string, extra: object = {}) => ({ dungeon: "upper-blackrock-spire", day: tomorrow(), at: tomorrowAt(), characterId, role: "DPS", ...extra });
+  const autre = (characterId: string, extra: object = {}) => ({ dungeon: "other", title: "Dragons d'Émeraude", day: tomorrow(), at: null, characterId, role: "DPS", ...extra });
+  const patch = (s: Signed, groupId: string, outingId: string, places: object) => s.c.patch(`/api/groups/${groupId}/outings/${outingId}`, { places });
+  const byTitle = async (s: Awaited<ReturnType<typeof scene>>, title: string) => (await s.list()).outings.find(o => o.title === title)!;
+
+  it("UBRS se crée à 10 : 2 / 2 / 6 par défaut, répartition libre, jamais 5 ; les autres donjons restent à 5", async () => {
+    const s = await scene("Pic", [["Ana", "Kaelys", "Priest", 60], ["Bob", "Bramm", "Warrior", 60], ["Cy", "Cyr", "Mage", 60], ["Low", "Nyx", "Mage", 57]]);
+    const ana = s.people.Kaelys!, bob = s.people.Bramm!, cy = s.people.Cyr!, low = s.people.Nyx!;
+    // Sans places envoyées (comme /sortie sur Discord), créatrice soigneuse : 2 / 2 / 6, elle a sa place
+    expect((await s.create(ana.s, ubrs(ana.char, { role: "Heal" }))).statusCode).toBe(201);
+    const o = await byTitle(s, "Upper Blackrock Spire");
+    expect(o).toMatchObject({ places: { tank: 2, heal: 2, dps: 6 }, minLevel: 58, maxLevel: 60, zone: "Blackrock Mountain" });
+    expect(o.signups).toEqual([expect.objectContaining({ role: "Heal", name: "Kaelys" })]);
+    // Jamais à 5, ni un autre total
+    expect((await s.create(bob.s, ubrs(bob.char, { role: "Tank", places: { tank: 1, heal: 1, dps: 3 } }))).json().error).toBe("Places invalides : 10 en tout.");
+    expect((await s.create(bob.s, ubrs(bob.char, { role: "Tank", places: { tank: 2, heal: 2, dps: 5 } }))).json().error).toBe("Places invalides : 10 en tout.");
+    expect((await s.create(bob.s, ubrs(bob.char, { role: "Tank", places: { tank: 1, heal: 3, dps: 6 } }))).statusCode).toBe(201);
+    // Un donjon à 5 reste à 5
+    expect((await s.create(cy.s, { ...ubrs(cy.char), dungeon: "stratholme", places: { tank: 2, heal: 2, dps: 6 } })).json().error).toBe("Places invalides : 5 en tout.");
+    // Le niveau : 58-60
+    expect((await s.create(low.s, ubrs(low.char))).json().error).toBe("Nyx (niveau 57) n'a pas le niveau de Upper Blackrock Spire (58-60).");
+    // Par le bot, sans places : 2 / 2 / 6 aussi, le tank a sa place
+    const guild = nextId(), channel = nextId();
+    const { code } = (await s.gm.c.post(`/api/groups/${s.g.id}/discord/code`)).json();
+    await bot("POST", "/internal/discord/bind", { code, guildId: guild, channelId: channel, discordUserId: s.lead.discordId });
+    const viaBot = await bot("POST", "/internal/discord/outings", { guildId: guild, channelId: channel, discordUserId: cy.discordId, dungeon: "upper-blackrock-spire", day: tomorrow(), at: tomorrowAt("20:00") });
+    expect(viaBot.statusCode).toBe(200);
+    expect(viaBot.json().view).toMatchObject({ places: { tank: 2, heal: 2, dps: 6 } });
+  });
+
+  it("modifier un UBRS ou un donjon à 5 : on redistribue, le total ne change pas", async () => {
+    const s = await scene("Total", [["Ana", "Kaelys", "Priest", 60], ["Bob", "Bramm", "Warrior", 60]]);
+    const ana = s.people.Kaelys!, bob = s.people.Bramm!;
+    await s.create(ana.s, ubrs(ana.char, { role: "Heal" }));
+    const o = await byTitle(s, "Upper Blackrock Spire");
+    expect((await patch(ana.s, s.g.id, o.id, { tank: 1, heal: 1, dps: 3 })).json().error).toBe("Places invalides : 10 en tout.");
+    expect((await patch(ana.s, s.g.id, o.id, { tank: 3, heal: 2, dps: 5 })).statusCode).toBe(200);
+    expect((await byTitle(s, "Upper Blackrock Spire")).places).toEqual({ tank: 3, heal: 2, dps: 5 });
+    await s.create(bob.s, { ...ubrs(bob.char, { role: "Tank" }), dungeon: "stratholme" });
+    const strat = await byTitle(s, "Stratholme");
+    expect((await patch(bob.s, s.g.id, strat.id, { tank: 2, heal: 2, dps: 6 })).json().error).toBe("Places invalides : 5 en tout.");
+    expect((await byTitle(s, "Stratholme")).places).toEqual({ tank: 1, heal: 1, dps: 3 });
+  });
+
+  it("« Autre » : 5 par défaut, 10 au choix, aucun autre total", async () => {
+    const s = await scene("Choix", [["Ana", "Kaelys", "Priest", 60], ["Bob", "Bramm", "Warrior", 60]]);
+    const ana = s.people.Kaelys!, bob = s.people.Bramm!;
+    expect((await s.create(ana.s, autre(ana.char, { role: "Heal", title: "Élite à cinq" }))).statusCode).toBe(201);
+    expect((await byTitle(s, "Élite à cinq")).places).toEqual({ tank: 1, heal: 1, dps: 3 });
+    expect((await s.create(bob.s, autre(bob.char, { role: "Tank", places: { tank: 2, heal: 2, dps: 6 } }))).statusCode).toBe(201);
+    expect((await byTitle(s, "Dragons d'Émeraude")).places).toEqual({ tank: 2, heal: 2, dps: 6 });
+    expect((await s.create(bob.s, autre(bob.char, { role: "Tank", title: "À sept", places: { tank: 2, heal: 2, dps: 3 } }))).json().error).toBe("Places invalides : 5 ou 10 en tout.");
+    expect((await s.create(bob.s, autre(bob.char, { role: "Tank", title: "À onze", places: { tank: 1, heal: 0, dps: 10 } }))).statusCode).toBe(400);
+  });
+
+  it("« Autre » de 5 à 10 : chaque joueur en attente qui tient dans les nouvelles places en reçoit une, avec son MP", async () => {
+    const s = await scene("Grandir", [
+      ["Ana", "Kaelys", "Priest", 60], ["Bob", "Bramm", "Warrior", 60], ["Hea", "Lumi", "Priest", 60],
+      ["Da", "Aldo", "Mage", 60], ["Db", "Bea", "Mage", 60], ["Dc", "Cid", "Mage", 60], ["Dd", "Dan", "Mage", 60], ["De", "Eve", "Mage", 60],
+    ]);
+    const bob = s.people.Bramm!;
+    await s.create(bob.s, autre(bob.char, { role: "Tank" }));
+    const o = await byTitle(s, "Dragons d'Émeraude");
+    for (const [who, role] of [["Kaelys", "Heal"], ["Aldo", "DPS"], ["Bea", "DPS"], ["Cid", "DPS"]] as const) expect((await s.join(who, o.id, role)).statusCode).toBe(200);
+    for (const [who, role] of [["Dan", "DPS"], ["Eve", "DPS"], ["Lumi", "Heal"]] as const) expect((await s.join(who, o.id, role, true)).statusCode).toBe(200);
+    expect((await byTitle(s, "Dragons d'Émeraude")).waiting.map(w => w.name).sort()).toEqual(["Dan", "Eve", "Lumi"]);
+    await claim();
+    expect((await patch(bob.s, s.g.id, o.id, { tank: 2, heal: 2, dps: 6 })).statusCode).toBe(200);
+    const after = await byTitle(s, "Dragons d'Émeraude");
+    expect(after.places).toEqual({ tank: 2, heal: 2, dps: 6 });
+    expect(after.waiting).toEqual([]);
+    expect(after.signups).toHaveLength(8);
+    const promoted = (await claim()).filter(n => n.kind === "promoted").map(n => n.discordUserId).sort();
+    expect(promoted).toEqual([s.people.Dan!.discordId, s.people.Eve!.discordId, s.people.Lumi!.discordId].sort());
+  });
+
+  it("« Autre » de 10 à 5 : possible si chaque rôle garde ses inscrits, refusé sinon sans rien changer", async () => {
+    const s = await scene("Reduire", [
+      ["Ana", "Kaelys", "Priest", 60], ["Bob", "Bramm", "Warrior", 60], ["Tb", "Torv", "Warrior", 60], ["Da", "Aldo", "Mage", 60], ["Db", "Bea", "Mage", 60],
+    ]);
+    const bob = s.people.Bramm!;
+    await s.create(bob.s, autre(bob.char, { role: "Tank", places: { tank: 2, heal: 2, dps: 6 } }));
+    const o = await byTitle(s, "Dragons d'Émeraude");
+    for (const [who, role] of [["Torv", "Tank"], ["Kaelys", "Heal"], ["Aldo", "DPS"], ["Bea", "DPS"]] as const) expect((await s.join(who, o.id, role)).statusCode).toBe(200);
+    // Deux tanks inscrits : pas de retour à 1 / 1 / 3
+    expect((await patch(bob.s, s.g.id, o.id, { tank: 1, heal: 1, dps: 3 })).json().error).toBe("Il y a 2 inscrits en tank : retire-en avant de passer à 1 place.");
+    expect((await byTitle(s, "Dragons d'Émeraude")).places).toEqual({ tank: 2, heal: 2, dps: 6 });
+    // Cinq inscrits, rôle par rôle : 2 / 1 / 2 passe
+    expect((await patch(bob.s, s.g.id, o.id, { tank: 2, heal: 1, dps: 2 })).statusCode).toBe(200);
+    const after = await byTitle(s, "Dragons d'Émeraude");
+    expect(after.places).toEqual({ tank: 2, heal: 1, dps: 2 });
+    expect(after.signups).toHaveLength(5);
+  });
+});
