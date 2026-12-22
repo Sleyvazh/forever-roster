@@ -123,7 +123,8 @@ local function outing(f)
   local id = txt(f[2], 40)
   if id == "" then return nil end
   local t, h, d = plain(f[9]):match("^%s*(%d+)%s*/%s*(%d+)%s*/%s*(%d+)%s*$")
-  local places = t and { math.min(tonumber(t), 5), math.min(tonumber(h), 5), math.min(tonumber(d), 5) } or { 1, 1, 3 }
+  -- Jusqu'à 10 places par rôle : une sortie fait 5 joueurs, ou 10 (Upper Blackrock Spire, « Autre » au choix)
+  local places = t and { math.min(tonumber(t), 10), math.min(tonumber(h), 10), math.min(tonumber(d), 10) } or { 1, 1, 3 }
   local wait = {}
   for part in plain(f[13]):gmatch("[^,]+") do
     local role, name = part:match("^%s*([^:]-)%s*:(.+)$")
@@ -133,7 +134,7 @@ local function outing(f)
   return {
     id = id, time = tonumber(f[3]) or 0, dungeon = txt(f[4], 40), title = utf8txt(f[5], 120),
     min = tonumber(f[6]), max = tonumber(f[7]), creator = utf8txt(f[8], 40), places = places,
-    tanks = people(f[10], 5), heals = people(f[11], 5), dps = people(f[12], 5), wait = wait,
+    tanks = people(f[10], 10), heals = people(f[11], 10), dps = people(f[12], 10), wait = wait,
     note = utf8txt(f[14], 240),
   }
 end

@@ -3276,6 +3276,132 @@ local function sorties()
 end
 sorties()
 
+-- 8 sexies bis. Sorties à 10 places (1.12.2 : Upper Blackrock Spire, « Autre » au choix). L'onglet montre les 10 places ;
+-- « Inviter les 9 » du créateur : 4 invitations, passage en raid dès qu'un joueur a rejoint, puis les autres (même file
+-- que « Inviter » de la Compo d'un raid) ; déjà en raid : tout d'un coup. Une sortie à 5 ne passe jamais en raid, même
+-- juste après un clic sur une sortie à 10 dont des invitations attendaient encore.
+local function sortiesDix()
+  local O = ns.Outings
+  local keep = { time = time, UnitName = UnitName, InCombatLockdown = InCombatLockdown, IsInGroup = IsInGroup, IsInRaid = IsInRaid, GetNumGroupMembers = GetNumGroupMembers,
+    GetNumSubgroupMembers = GetNumSubgroupMembers, UnitIsGroupLeader = UnitIsGroupLeader, GetRaidRosterInfo = GetRaidRosterInfo, groups = ForeverRosterDB.groups,
+    raidLogs = ForeverRosterDB.raidLogs, lastLoad = ForeverRosterDB.lastLoad, tab = ForeverRosterDB.tab }
+  ForeverRosterDB.groups, ForeverRosterDB.raidLogs, ForeverRosterDB.outingsSeen = {}, {}, nil
+  local before = errors()
+  local function quiet(what) assert(errors() == before and failures == 0, what .. " : " .. tostring(printed[#printed])) end
+  local function shownText(...)
+    local wanted = { ... }
+    for t, f in pairs(TEXTS) do
+      if type(t) == "string" and rawget(f, "text") == t then
+        local all = true
+        for _, w in ipairs(wanted) do if not t:find(w, 1, true) then all = false break end end
+        if all then return t end
+      end
+    end
+  end
+  local function lastPrinted(text) for i = #printed, 1, -1 do if printed[i]:find(text, 1, true) then return printed[i] end end end
+
+  local base = os.time({ year = 2026, month = 12, day = 22, hour = 20, min = 30 })
+  time = function() return base end
+  -- Moi : Tournicoti, créateur. Guilde : les neuf autres inscrits, tous en ligne.
+  local S = { group = 0, raid = false, converted = 0 }
+  local OTHERS = { "Gorrak", "Ysalis", "Maelis", "Vex", "Kaelda", "Thorn", "Sylwen", "Dorak", "Nyra", "Bramm", "Kaelys" }
+  C_GuildInfo = { GuildRoster = function() end }
+  IsInGuild = function() return true end
+  GetNumGuildMembers = function() return #OTHERS, #OTHERS, #OTHERS end
+  GetGuildRosterInfo = function(i) local n = OTHERS[i] if n then return n, "Membre", 3, 60, "Classe", "Zone", "", "", true, 0, "MAGE" end end
+  InCombatLockdown = function() return false end
+  UnitName = function(unit) if unit == "player" or unit == nil then return "Tournicoti" end end
+  UnitIsConnected = function() return true end
+  UnitIsGroupLeader = function() return true end
+  IsInGroup = function() return S.group > 1 end
+  IsInRaid = function() return S.raid end
+  GetNumSubgroupMembers = function() return math.max(0, S.group - 1) end
+  GetNumGroupMembers = function() return S.group > 1 and S.group or 0 end
+  -- En raid : moi et des joueurs qui ne sont pas inscrits à la sortie
+  local RAID = { "Tournicoti", "Zed", "Yann", "Xavier", "Wil" }
+  GetRaidRosterInfo = function(i) local n = i <= S.group and RAID[i] if n then return n, 0, 1, 60, "Classe", "MAGE", "Zone", true end end
+  local invited = {}
+  C_PartyInfo = { InviteUnit = function(name) invited[#invited + 1] = name end, ConvertToRaid = function() S.converted = S.converted + 1 end }
+  local function reset() invited, S.group, S.raid, S.converted = {}, 0, false, 0 ns.Compo.ClearQueue() end
+
+  local ID = { ubrs = "s-ubrs", mixte = "s-ubrs-discord", gnome = "s-gnome" }
+  assert(ns.UI.LoadFromSite(table.concat({
+    "FRG;1;g-dix;" .. (base - 3600) .. ";Kill Brill",
+    "X;" .. ID.ubrs .. ";" .. (base + 1800) .. ";upper-blackrock-spire;Upper Blackrock Spire;58;60;Tournicoti;2/2/6;Tournicoti,Gorrak;Ysalis,Maelis;Vex,Kaelda,Thorn,Sylwen,Dorak,Nyra;;",
+    "X;" .. ID.mixte .. ";" .. (base + 3600) .. ";other;Élite de la Vallée;;;Tournicoti;2/2/6;Tournicoti,Gorrak;Ysalis,Maelis;Vex,Kaelda,Thorn,Sylwen,Dorak,@vexdiscord;;",
+    "X;" .. ID.gnome .. ";" .. (base + 5400) .. ";gnomeregan;Gnomeregan;29;38;Tournicoti;1/1/3;Bramm;Kaelys;Tournicoti,Vex,Thorn;;",
+    "M;Tournicoti",
+    "END;0",
+  }, "\n")), "bloc FRG avec des sorties à 10 chargé")
+  local function find(id) local e = O.Find(id) return e and e.o end
+
+  -- Les 10 places et les 10 inscrits sont lus et affichés
+  local filled, total, full = O.Count(find(ID.ubrs))
+  assert(filled == 10 and total == 10 and full == true, "UBRS : 10 inscrits sur 10, complet (" .. tostring(filled) .. "/" .. tostring(total) .. ")")
+  ns.UI.Show("sorties")
+  assert(shownText("Upper Blackrock Spire", "58-60", "10/10", "complet", "Gorrak", "Maelis", "Nyra", "ta sortie"), "onglet Sorties : UBRS à 10 places, les six DPS nommés")
+  assert(TEXTS["Inviter les 9"] and TEXTS["Inviter les 9"]:IsShown(), "bouton « Inviter les 9 »")
+  quiet("onglet Sorties à 10 places")
+
+  -- Seul : 4 invitations, les 5 autres attendent le passage en raid
+  reset()
+  assert(O.Invite(ID.ubrs) == 4 and #invited == 4, "seul : 4 invitations d'abord (" .. #invited .. ")")
+  assert(lastPrinted("4 invitation(s) envoyée(s), 5 en attente du passage en raid."), "le chat dit ce qui attend : " .. tostring(printed[#printed]))
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 0 and #invited == 4, "personne n'a encore rejoint : pas de passage en raid")
+  -- Un joueur rejoint : passage en raid demandé, une fois ; devenu raid : les 5 autres invitations
+  S.group = 2
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 1 and #invited == 4, "un joueur a rejoint : passage en raid demandé")
+  S.raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 9 and lastPrinted("raid formé : 5 invitation(s) de plus."), "raid formé : les 5 autres invitations (" .. #invited .. ")")
+  local seen = {}
+  for _, n in ipairs(invited) do assert(not seen[n], "invité deux fois : " .. n) seen[n] = true end
+  assert(seen.Gorrak and seen.Ysalis and seen.Nyra and not seen.Tournicoti, "les neuf autres, pas moi")
+  fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 9 and S.converted == 1, "file vide : plus rien ensuite")
+
+  -- Déjà en raid : tout part d'un coup, sans passage en raid
+  reset()
+  S.group, S.raid = 3, true
+  assert(O.Invite(ID.ubrs) == 9 and #invited == 9 and S.converted == 0 and lastPrinted("9 invitation(s) envoyée(s)."), "déjà en raid : 9 invitations d'un coup")
+
+  -- Un inscrit Discord sans perso : à inviter à la main, jamais dans la file
+  reset()
+  assert(O.Invite(ID.mixte) == 4 and lastPrinted("à inviter à la main (inscrits Discord) : @vexdiscord"), "inscrit Discord : à la main")
+  S.group = 2 fire("GROUP_ROSTER_UPDATE")
+  S.raid = true fire("GROUP_ROSTER_UPDATE")
+  assert(#invited == 8, "8 persos invités, le pseudo Discord jamais (" .. #invited .. ")")
+  for _, n in ipairs(invited) do assert(n:sub(1, 1) ~= "@", "pseudo Discord invité : " .. n) end
+
+  -- Sortie à 5 juste après un clic sur une sortie à 10 qui attendait : la file est vidée, pas de passage en raid
+  reset()
+  assert(O.Invite(ID.ubrs) == 4, "UBRS : 4 invitations, 5 en attente")
+  invited = {}
+  assert(O.Invite(ID.gnome) == 4 and #invited == 4 and lastPrinted("4 invitation(s) envoyée(s)."), "Gnomeregan : ses 4 invitations")
+  S.group = 2
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 0 and #invited == 4, "sortie à 5 : jamais de passage en raid, la file d'UBRS est oubliée")
+  -- Sortie à 5, groupe de 4 : une seule place, le reste nommé
+  reset()
+  S.group = 4
+  assert(O.Invite(ID.gnome) == 1 and #invited == 1 and lastPrinted("groupe complet : pas d'invitation pour"), "sortie à 5 : le groupe s'arrête à 5")
+  S.group = 5
+  fire("GROUP_ROSTER_UPDATE")
+  assert(S.converted == 0, "sortie à 5, groupe complet : pas de passage en raid")
+  quiet("invitations des sorties à 10 places")
+
+  -- Remise en place
+  reset()
+  time, UnitName, InCombatLockdown, IsInGroup, IsInRaid, GetNumGroupMembers, GetNumSubgroupMembers, UnitIsGroupLeader, GetRaidRosterInfo = keep.time, keep.UnitName,
+    keep.InCombatLockdown, keep.IsInGroup, keep.IsInRaid, keep.GetNumGroupMembers, keep.GetNumSubgroupMembers, keep.UnitIsGroupLeader, keep.GetRaidRosterInfo
+  IsInGuild, GetNumGuildMembers, GetGuildRosterInfo, UnitIsConnected, C_PartyInfo, C_GuildInfo = nil, nil, nil, nil, nil, nil
+  ForeverRosterDB.groups, ForeverRosterDB.raidLogs, ForeverRosterDB.lastLoad, ForeverRosterDB.tab = keep.groups, keep.raidLogs, keep.lastLoad, keep.tab
+  ForeverRosterDB.outingsSeen = nil
+end
+sortiesDix()
+
 -- 8 septies. Liste des inscrits du site (ligne FRG Y, 1.6.3) : dans un bloc reçu d'un autre joueur, mon inscription se
 -- lit dans la liste (sample.frg, vraie signature du site : Greta présente, Thalwen? porté par deux joueurs, Brindille) ;
 -- mes propres données gardent leurs champs personnels et prennent l'heure du statut sur le site (r.siteAt) ; le site a

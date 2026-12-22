@@ -93,25 +93,35 @@ function C.CanInvite()
   return true
 end
 
+-- File des invitations qui attendent le passage en raid (une seule : la dernière demande remplace la précédente)
 local pending = {}
-function C.Invite()
-  if not C.CanInvite() then return end
-  local roster = C.Roster()
-  local _, members = C.Get()
-  local me, sent, manual = lower(UnitName("player")), 0, {}
+function C.ClearQueue() wipe(pending) end
+-- Invite ces persos : tout de suite ce que le groupe permet (tout en raid ; hors raid un groupe ne dépasse pas 5, donc
+-- 4 joueurs au plus), le reste en file : il part après le passage en raid (GROUP_ROSTER_UPDATE, plus bas). Rend le
+-- nombre d'invitations envoyées et le nombre en file. Sert à la Compo d'un raid et aux sorties à 10 places (Outings.lua).
+function C.InviteQueue(names)
   wipe(pending)
-  for _, m in ipairs(members) do
-    local key = lower(m.name)
-    if m.group > 0 and key ~= me and not roster[key] and INVITABLE[m.status or ""] then
-      if m.source == "discord" then manual[#manual + 1] = m.name else pending[#pending + 1] = m.name end
-    end
-  end
-  -- Hors raid, un groupe ne dépasse pas 5 : on invite 4 joueurs, la suite part après le passage en raid
+  for _, name in ipairs(names) do pending[#pending + 1] = name end
+  local sent = 0
   local room = IsInRaid() and #pending or math.max(0, 5 - math.max(1, GetNumGroupMembers()))
   for _ = 1, math.min(room, #pending) do
     InviteUnit(table.remove(pending, 1)); sent = sent + 1
   end
-  ns.print(#pending > 0 and L("%d invitation(s) envoyée(s), %d en attente du passage en raid.", sent, #pending) or L("%d invitation(s) envoyée(s).", sent))
+  return sent, #pending
+end
+function C.Invite()
+  if not C.CanInvite() then return end
+  local roster = C.Roster()
+  local _, members = C.Get()
+  local me, manual, names = lower(UnitName("player")), {}, {}
+  for _, m in ipairs(members) do
+    local key = lower(m.name)
+    if m.group > 0 and key ~= me and not roster[key] and INVITABLE[m.status or ""] then
+      if m.source == "discord" then manual[#manual + 1] = m.name else names[#names + 1] = m.name end
+    end
+  end
+  local sent, queued = C.InviteQueue(names)
+  ns.print(queued > 0 and L("%d invitation(s) envoyée(s), %d en attente du passage en raid.", sent, queued) or L("%d invitation(s) envoyée(s).", sent))
   if #manual > 0 then ns.print(L("à inviter à la main (inscrits Discord) : %s", table.concat(manual, ", "))) end
 end
 

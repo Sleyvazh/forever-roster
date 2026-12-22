@@ -180,13 +180,24 @@ end
 -- Actions : inviter (créateur), chuchoter (inscrits). Rien n'est envoyé tout seul.
 --------------------------------------------------------------------------------------------------------------------
 -- Invitations des inscrits qui sont des persos (C_PartyInfo.InviteUnit par Compo.lua), hors combat et hors rencontre,
--- seul ou chef du groupe ; un groupe de 5 au plus (pas de passage en raid). Les « @pseudo » : à inviter à la main.
+-- seul ou chef du groupe. Sortie à 5 : un groupe de 5 au plus, jamais de passage en raid. Sortie de plus de 5 places
+-- (Upper Blackrock Spire, « Autre » à 10) : la file de Compo.lua (4 invitations, passage en raid dès qu'un joueur a
+-- rejoint, puis le reste ; déjà en raid : tout d'un coup). Les « @pseudo » : à inviter à la main.
 function O.Invite(id)
   local e = O.Find(id)
   if not e then return 0 end
   if busy() then ns.print(L["impossible en combat."]) return 0 end
   if not ns.Compo.CanInvite() then return 0 end
   local plan = O.Plan(e.o)
+  local _, places = O.Count(e.o)
+  if places > 5 then
+    local sent, queued = ns.Compo.InviteQueue(plan.invite)
+    ns.print(queued > 0 and L("%d invitation(s) envoyée(s), %d en attente du passage en raid.", sent, queued) or L("%d invitation(s) envoyée(s).", sent))
+    if #plan.manual > 0 then ns.print(L("à inviter à la main (inscrits Discord) : %s", table.concat(plan.manual, ", "))) end
+    return sent
+  end
+  -- Une file laissée par une sortie à 10 ou par la Compo d'un raid ne doit pas passer ce groupe de 5 en raid
+  ns.Compo.ClearQueue()
   local inGroup = call(GetNumGroupMembers)
   inGroup = (type(inGroup) == "number" and not ns.secret(inGroup)) and inGroup or 0
   local room = yes(call(IsInRaid)) and 40 or (5 - math.max(1, inGroup))

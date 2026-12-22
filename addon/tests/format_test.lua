@@ -254,6 +254,20 @@ check(o1 and #o1.wait == 1 and o1.wait[1].role == "Heal" and o1.wait[1].name == 
 check(o2 and o2.time == 0 and o2.dungeon == "other" and o2.title == "Élite de la Vallée" and o2.min == nil and o2.max == nil and o2.creator == "Torvin"
   and o2.tanks[1] == "Torvin" and #o2.heals == 0 and #o2.dps == 0 and #o2.wait == 0 and o2.note == "", "sortie « dès que complet », autre, champs vides")
 check(xg and xg[1].text and xg[1].text:find("\n" .. X1 .. "\n", 1, true) and xg[1].text:find("\n" .. X2 .. "\n", 1, true), "lignes X dans le texte signé gardé")
+-- Sorties à 10 places (1.12.2 : Upper Blackrock Spire, « Autre » au choix) : jusqu'à 10 places et 10 noms par rôle
+local function x10(places, tanks, heals, dps)
+  local g = F.ParseFRG("FRG;1;g;1;G\nX;s10;1792105200;upper-blackrock-spire;Upper Blackrock Spire;58;60;Brindille;" .. places .. ";" .. tanks .. ";" .. heals .. ";" .. dps .. ";;\nEND;0")
+  return g and g[1].outings[1]
+end
+local u = x10("2/2/6", "Brindille,Gorrak", "Ysalis,Maelis", "Vex,Kaelda,Thorn,Sylwen,Dorak,Nyra")
+check(u and table.concat(u.places, "/") == "2/2/6" and #u.tanks == 2 and #u.heals == 2 and table.concat(u.dps, ",") == "Vex,Kaelda,Thorn,Sylwen,Dorak,Nyra",
+  "sortie à 10 : places 2/2/6, six DPS lus")
+u = x10("0/2/8", "", "Ysalis,Maelis", "A,B,C,D,E,F,G,H")
+check(u and table.concat(u.places, "/") == "0/2/8" and #u.tanks == 0 and #u.dps == 8 and u.dps[8] == "H", "sortie à 10 sans tank : 0/2/8, huit DPS lus")
+u = x10("12/0/0", "A,B,C,D,E,F,G,H,I,J,K,L", "", "")
+check(u and table.concat(u.places, "/") == "10/0/0" and #u.tanks == 10, "places et noms hors norme ramenés à 10 par rôle")
+u = x10("1/1/3", "Brindille", "Ysalis", "Vex")
+check(u and table.concat(u.places, "/") == "1/1/3", "sortie à 5 : inchangée")
 -- Attente dans l'ordre, rôles écrits autrement, inscrit Discord ; ligne courte (site plus ancien) ; champs abîmés
 local xw = F.ParseFRG("FRG;1;g;1;G\nX;s1;0;other;|cffff0000Titre|r;;;Bob;x;;;;DPS:@vex,heal:Kaelys, Tank :Bramm,:Zed,Sans rôle;\nX;s2;1792105200;rfc\nX;;0;other;Sans id\nEND;0")
 local w1, w2 = xw and xw[1].outings[1], xw and xw[1].outings[2]
