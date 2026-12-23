@@ -10,7 +10,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DEST=icons/items
 CDN=https://render.worldofwarcraft.com/us/icons/56
-mkdir -p "$DEST" icons/faction
+mkdir -p "$DEST" icons/faction icons/roles
+# Lancé par la minuterie (root), le conteneur écrit quand même au nom du propriétaire du dépôt : « api » tourne sans aucun
+# droit spécial (cap_drop ALL), donc root lui-même n'y peut pas écrire dans un dossier qui n'est pas à lui.
+OWNER=$(stat -c %u:%g .)
+if [ "$(id -u)" -eq 0 ]; then chown "$OWNER" icons "$DEST" icons/faction icons/roles; fi
 
 # Emblèmes de faction (étendards de bataille du jeu) : icons/faction/horde.jpg et alliance.jpg
 for pair in "horde inv_bannerpvp_01" "alliance inv_bannerpvp_02"; do
@@ -20,9 +24,8 @@ done
 
 # Icônes de rôle (Tank, Heal, DPS) : atlas de l'interface du jeu découpés en PNG, icons/roles/tank.png, heal.png, dps.png.
 # Sans elles, le site et le bot écrivent le rôle en toutes lettres.
-mkdir -p icons/roles
 if [ ! -s icons/roles/tank.png ] || [ ! -s icons/roles/heal.png ] || [ ! -s icons/roles/dps.png ]; then
-  sudo docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "$PWD/icons/roles:/out" api node dist/role-icons.js /out \
+  sudo docker compose run --rm --no-deps -T --user "$OWNER" -v "$PWD/icons/roles:/out" api node dist/role-icons.js /out \
     || echo "Icônes de rôle : non récupérées (le site affiche le texte à la place)."
 fi
 
@@ -59,5 +62,5 @@ awk -v F="$fails" 'BEGIN { while ((getline l < F) > 0) failed[l] = 1 }
   ($1 ~ /^f[0-9]+$/ || $1 in failed) && $2 != "" { print $2, $1 }' "$todo" | sort -u > "$blp"
 if [ -s "$blp" ]; then
   echo "Fichiers du jeu : $(wc -l < "$blp") icônes à convertir…"
-  sudo docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "$PWD/$DEST:/out" api node dist/blp-icons.js /out < "$blp"
+  sudo docker compose run --rm --no-deps -T --user "$OWNER" -v "$PWD/$DEST:/out" api node dist/blp-icons.js /out < "$blp"
 fi
