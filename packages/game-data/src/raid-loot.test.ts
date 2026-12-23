@@ -11,6 +11,9 @@ describe("butin relevé des nouveaux raids", () => {
     expect(raidSource(1)).toBeNull();
     expect(raidSource(279503)).toMatchObject({ where: "Barrow Deeps", npc: "Sonya Darkhallow" }); // relevé du 21/12
     expect(raidSource(278678)).toMatchObject({ where: "Barrow Deeps", npc: "Umbrinoth" }); // boss caché
+    expect(raidSource(278913)).toEqual({ kind: "raid", where: "Barrow Deeps", npc: "Umbrinoth", ref: "https://www.method.gg/wow-forever/raids/the-barrow-deeps/umbrinoth" }); // relevé du 23/12
+    expect(RAID_LOOT.filter(e => e.boss === "Umbrinoth").flatMap(e => e.items)).toHaveLength(23);
+    expect(raidSource(278948)).toBeNull(); // Destructive Bindings : aucun site ne donne le boss
     expect(raidSource(278411)?.npc).toBe("Council of Thorns"); // Method et wowtbc.gg contre CoachCarry
   });
 

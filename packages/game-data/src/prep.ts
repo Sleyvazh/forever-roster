@@ -82,8 +82,8 @@ const b = (name: string, encounterId: number | null, ...npcIds: number[]): BossD
 /**
  * Raids connus : boss dans l'ordre habituel, rencontre du jeu et PNJ. Ceux de Classic avec leurs identifiants ; les
  * nouveaux raids de Forever (Barrow Deeps, Hyjal Summit, 09/12/2026) dans l'ordre des hauts faits « Conqueror of the
- * Deeps / of the Wilds », sans identifiant connu : l'addon compare le nom et apprend leurs PNJ au premier combat (il
- * corrige aussi ces identifiants s'ils diffèrent).
+ * Deeps / of the Wilds » (Umbrinoth, boss caché de Barrow Deeps, n'y compte pas : en dernier), sans identifiant connu :
+ * l'addon compare le nom et apprend leurs PNJ au premier combat (il corrige aussi ces identifiants s'ils diffèrent).
  */
 export const RAID_INSTANCES: RaidInstance[] = [
   { key: "mc", name: "Molten Core", aliases: ["mc", "molten core", "coeur du magma"], bosses: [
@@ -109,7 +109,7 @@ export const RAID_INSTANCES: RaidInstance[] = [
     b("Thaddius", 1120, 15928, 15929, 15930), b("Sapphiron", 1119, 15989), b("Kel'Thuzad", 1114, 15990)] },
   { key: "bd", name: "Barrow Deeps", aliases: ["bd", "barrow", "barrow deeps"], bosses: [
     b("Chillhowl", null), b("Elder Tangleclaw", null), b("Khalith the Dreadspinner", null), b("Well of Sorrow", null), b("Amethrax", null),
-    b("Del'lynar Songwood", null), b("Ravus and Darlissa", null), b("Sonya Darkhallow", null)] },
+    b("Del'lynar Songwood", null), b("Ravus and Darlissa", null), b("Sonya Darkhallow", null), b("Umbrinoth", null)] },
   { key: "hyjal", name: "Hyjal Summit", aliases: ["hyjal", "hs", "hyjal summit", "mount hyjal", "mont hyjal", "sommet d hyjal"], bosses: [
     b("Bandalar", null), b("Ancient of Decay", null), b("Time-Lost Battalion", null), b("Sylvestris Dusksong", null), b("Old Gloomlurker", null),
     b("Gharalis the Abyssal", null), b("Kathris the Haunted", null), b("Anara Chillwind", null), b("Elder Minderel", null), b("Tracker Stillwind", null),

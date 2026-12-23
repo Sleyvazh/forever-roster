@@ -64,8 +64,8 @@ describe("nouveaux raids de Forever (butin des raids)", () => {
     expect(instanceOf("Mount Hyjal")).toBe("hyjal");
     expect(instanceOf("Barrow 10")).toBe("bd");
   });
-  it("propose leurs boss dans l'ordre des hauts faits, sans rencontre inventée", () => {
-    expect(knownBosses("bd").map(b => b.name)).toEqual(["Chillhowl", "Elder Tangleclaw", "Khalith the Dreadspinner", "Well of Sorrow", "Amethrax", "Del'lynar Songwood", "Ravus and Darlissa", "Sonya Darkhallow"]);
+  it("propose leurs boss dans l'ordre des hauts faits (le boss caché en dernier), sans rencontre inventée", () => {
+    expect(knownBosses("bd").map(b => b.name)).toEqual(["Chillhowl", "Elder Tangleclaw", "Khalith the Dreadspinner", "Well of Sorrow", "Amethrax", "Del'lynar Songwood", "Ravus and Darlissa", "Sonya Darkhallow", "Umbrinoth"]);
     expect(knownBosses("hyjal")).toHaveLength(13);
     expect(knownBosses("hyjal")[0]!.name).toBe("Bandalar");
     expect(knownBosses("hyjal").at(-1)!.name).toBe("The Wild King");

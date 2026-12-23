@@ -2,6 +2,14 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.12.3
+
+- **Raid Journal, Barrow Deeps**: Umbrinoth, the hidden boss behind Sonya Darkhallow, is now the ninth boss of the list, with his loot table (23 items). He has no base tactic yet: officers can write one on the website.
+
+Français :
+
+- **Journal de raid, Barrow Deeps** : Umbrinoth, le boss caché derrière Sonya Darkhallow, est maintenant le neuvième boss de la liste, avec sa table de butin (23 objets). Il n'a pas encore de tactique de base : les officiers peuvent en écrire une sur le site.
+
 ## 1.12.2
 
 - **Dungeon runs with 10 spots**: Upper Blackrock Spire can now be proposed as a run on the website (levels 58-60, 2 tanks, 2 healers and 6 DPS by default), and an "Other" run can have 5 or 10 spots. The Runs tab shows up to 10 players per role (an older addon stops at 5 per role, so a run with 6 DPS shows 9 spots there).

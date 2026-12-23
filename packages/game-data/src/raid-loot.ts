@@ -2,7 +2,7 @@ import type { BisSource } from "./bis";
 
 /**
  * Butin des nouveaux raids de Forever (ouverts le 09/12/2026) : Barrow Deeps, Hyjal Summit et le nouvel Onyxia.
- * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo, complété le 14/12/2026 et le 21/12/2026 (Method, boss derrière la porte de Barrow Deeps et Umbrinoth ; rapport : projet, `claude/butin-raids-rapport.md`) :
+ * Relevé du 10/12/2026 recoupé avec le cache du jeu de Flo, complété le 14/12/2026, le 21/12/2026 (Method, boss derrière la porte de Barrow Deeps) et le 23/12/2026 (Umbrinoth ; rapport : projet, `claude/butin-raids-rapport.md`) :
  * CoachCarry (numéros et boss), wowtbc.gg (noms par boss), Umbral Market (données du serveur). Règle : rien sans
  * référence, rien sans numéro ; la base du jeu l'emporte toujours, une correction d'admin l'emporte sur tout.
  * Mis à jour par la tâche du lundi « Provenances BiS Forever Roster ».
@@ -112,10 +112,33 @@ export const RAID_LOOT: { instance: string; boss: string; ref: string; items: nu
     269027, // Sonya's Darkened Glaive
     278957, // Buriza-Do Kyanon
   ] },
-  // Relevé du 21/12/2026 : boss caché (9e), seule source le guide BiS tank Feral de Wowhead Forever (19/12)
-  { instance: "Barrow Deeps", boss: "Umbrinoth", ref: "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank", items: [
-    278678, // Drazhuul, Harvester of Empires
+  // Relevé du 23/12/2026 : boss caché (9e). Page de Method (22/12), recoupée avec AtlasLoot Forever (22 objets sur 23 ; il
+  // laisse Pauldrons of Shattered Summits sans boss) et BiS Planner (22 sur 23, sans Worldbreaker Belt). Laissé de côté :
+  // Armplates of Dominion (278685), donné par BiS Planner et ConquestCapped seulement.
+  { instance: "Barrow Deeps", boss: "Umbrinoth", ref: "https://www.method.gg/wow-forever/raids/the-barrow-deeps/umbrinoth", items: [
+    278913, // Umbrinoth's Heart
+    278946, // Deepburn Mantle
+    278922, // Legion Commander Mantle
+    278925, // Skullforged Pauldrons
+    278613, // Pit Lord Pauldrons
+    278915, // Pauldrons of Shattered Summits
+    278917, // Drape of the Black March
+    278608, // Demonhide Harness
+    278956, // Doomseer Breastplate
+    278973, // Warhide Vest
+    278923, // Grips of Tortured Worlds
+    278924, // Mooncrusher Handguards
+    278655, // Felclaw Gauntlets
+    278988, // Legionmaster's Handgrips
+    278986, // Defiance Waistcord
+    278951, // Darklash Girdle
+    278926, // Fallen World Girdle
+    278989, // Worldbreaker Belt
+    278970, // Legwraps of Gathering Flame
+    278990, // Left Tusk of Umbrinoth
     280573, // Right Tusk of Umbrinoth
+    278678, // Drazhuul, Harvester of Empires
+    278985, // Felbrand
   ] },
   // Relevé du 21/12/2026 : trash, Method et wowtbc.gg
   { instance: "Barrow Deeps", boss: "", ref: "https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair", items: [

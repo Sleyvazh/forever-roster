@@ -24,7 +24,7 @@ describe("tactiques du Journal", () => {
   it("un membre lit la base et les retouches de sa guilde", async () => {
     const { gm, p, g } = await guild("Lecture");
     const d = (await p.c.get(`${list}/${g.id}/tactics`)).json();
-    expect(d.bosses).toHaveLength(22);
+    expect(d.bosses).toHaveLength(23);
     expect(d.canEdit).toBe(false);
     expect((await gm.c.get(`${list}/${g.id}/tactics`)).json().canEdit).toBe(true);
     expect(d.bosses.map((b: Row) => b.key)).toEqual(["bd", "hyjal", "ony"].flatMap(r => journalBosses(r).map(b => b.key)));

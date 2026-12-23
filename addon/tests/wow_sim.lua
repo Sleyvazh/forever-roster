@@ -6112,7 +6112,7 @@ local function journalScreen()
   J.Kill("bd", "bd:elder tangleclaw", NOW - 300)
   m = JU.Model()
   check(m.bosses[1].killed and m.bosses[2].killed and not m.bosses[3].killed and m.bosses[3].next and not m.bosses[4].next, "liste des boss : coches, prochain")
-  eq(m.progress, "2 boss tués sur 8 ce soir", "progression avec « ce soir »")
+  eq(m.progress, "2 boss tués sur 9 ce soir", "progression avec « ce soir »")
   eq(#m.bosses, #J.Raid("bd").bosses, "tous les boss du raid")
 
   -- Kill d'Onyxia avec relevé : coche, « Tombé ce soir · 2 », « à remettre à Pikou »
@@ -6182,8 +6182,8 @@ local function journalScreen()
   eq(JU.Model().progress, "1 of 1 boss killed tonight", "anglais : « 1 of 1 boss killed tonight » (pas « 1 bosses »)")
   J.Kill("bd", "bd:chillhowl", NOW - 60) J.Kill("bd", "bd:elder tangleclaw", NOW - 30)
   JU.Open("bd", nil, "map")
-  eq(JU.Model().subtitle, "8 bosses", "anglais : « 8 bosses »")
-  eq(JU.Model().progress, "2 of 8 bosses killed tonight", "anglais : « 2 of 8 bosses killed tonight »")
+  eq(JU.Model().subtitle, "9 bosses", "anglais : « 9 bosses »")
+  eq(JU.Model().progress, "2 of 9 bosses killed tonight", "anglais : « 2 of 9 bosses killed tonight »")
   JU.Open("ony", nil, "map")
   ForeverRosterDB.lang = nil
 
@@ -7666,7 +7666,7 @@ local function journalMap()
   JU.Open("bd", nil, "map")
   check(shown(JM.Tab(1)) and shown(JM.Tab(2)) and not shown(JM.Tab(3)), "deux feuilles : deux onglets")
   check(shown(JM.Dot(1)) and shown(JM.Dot(2)) and not shown(JM.Dot(3)), "feuille 1 : les boss 1 et 2 seulement")
-  eq(JM.Note() and JM.Note():GetText(), "5 boss sans place", "légende : 5 boss sans place (8 boss, 3 placés sur une feuille qui existe)")
+  eq(JM.Note() and JM.Note():GetText(), "6 boss sans place", "légende : 6 boss sans place (9 boss, 3 placés sur une feuille qui existe)")
   check(JM.Dot(1).state == "next" and JM.Dot(2).state == "idle", "prochain en bleu, les autres neutres")
   click(JM.Tab(2))
   check(shown(JM.Dot(3)) and not shown(JM.Dot(1)) and not shown(JM.Dot(2)), "feuille 2 : le boss 3 seulement")
@@ -7674,14 +7674,14 @@ local function journalMap()
   eq(JM.State().sheet, 2, "onglet 2 choisi")
   ForeverRosterDB.lang = "en"
   JU.Open("bd", nil, "map")
-  eq(JM.Note():GetText(), "5 bosses not placed", "anglais : « 5 bosses not placed »")
+  eq(JM.Note():GetText(), "6 bosses not placed", "anglais : « 6 bosses not placed »")
   ForeverRosterDB.lang = nil
   places["bd:chillhowl"], places["bd:elder tangleclaw"], places["bd:khalith the dreadspinner"], places["bd:amethrax"] = nil, nil, nil, nil
   places["bd:chillhowl"] = { sheet = 1, x = 100, y = 100 }
-  for _, k in ipairs({ "bd:elder tangleclaw", "bd:khalith the dreadspinner", "bd:well of sorrow", "bd:amethrax", "bd:del lynar songwood", "bd:ravus and darlissa" }) do places[k] = { sheet = 1, x = 500, y = 500 } end
+  for _, k in ipairs({ "bd:elder tangleclaw", "bd:khalith the dreadspinner", "bd:well of sorrow", "bd:amethrax", "bd:del lynar songwood", "bd:ravus and darlissa", "bd:sonya darkhallow" }) do places[k] = { sheet = 1, x = 500, y = 500 } end
   JU.Open("bd", nil, "map")
   eq(JM.Note() and JM.Note():GetText(), "1 boss sans place", "un seul boss sans place : « 1 boss sans place »")
-  places["bd:sonya darkhallow"] = { sheet = 1, x = 500, y = 500 }
+  places["bd:umbrinoth"] = { sheet = 1, x = 500, y = 500 }
   JU.Open("bd", nil, "map")
   check(JM.Note() == nil or not shown(JM.Note()), "tous les boss placés : aucune mention")
   JU.Open("ony", nil, "map")

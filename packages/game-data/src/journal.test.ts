@@ -13,8 +13,8 @@ const fs = () => import(/* @vite-ignore */ ["node", "fs"].join(":")) as Promise<
 const tactic = (over: Partial<Tactic> = {}): Tactic => ({ phases: ["P1"], tank: ["a"], heal: ["b"], melee: ["c"], ranged: ["d"], spells: ["Souffle : feu"], ...over });
 
 describe("catalogue du Journal", () => {
-  it("trois raids, 8 + 13 + 1 boss, dans l'ordre du catalogue", () => {
-    expect(JOURNAL_RAIDS.map(k => journalBosses(k).length)).toEqual([8, 13, 1]);
+  it("trois raids, 9 + 13 + 1 boss, dans l'ordre du catalogue", () => {
+    expect(JOURNAL_RAIDS.map(k => journalBosses(k).length)).toEqual([9, 13, 1]);
     expect(journalBosses("ony")[0]).toMatchObject({ key: "ony:onyxia", encounterId: 1084, npcIds: [10184] });
     expect(journalBosses("bd")[0]!.name).toBe("Chillhowl");
     expect(journalBosses("zzz")).toEqual([]);
@@ -27,6 +27,14 @@ describe("catalogue du Journal", () => {
     const heads = Object.entries(RAID_TOKENS).filter(([, t]) => t.slot === "Head").map(([id]) => Number(id));
     expect(heads).toHaveLength(3);
     expect(loot.slice(-3)).toEqual(heads);
+  });
+
+  it("Umbrinoth, le boss caché de Barrow Deeps : dernier de la liste, avec sa table de butin", () => {
+    const boss = journalBosses("bd").at(-1)!;
+    expect(boss).toMatchObject({ key: "bd:umbrinoth", name: "Umbrinoth" });
+    expect(boss.loot).toHaveLength(23);
+    expect(boss.loot).toContain(278913); // Umbrinoth's Heart
+    expect(matchJournalBoss("bd", "Umbrinoth")).toBe("bd:umbrinoth");
   });
 
   it("un alias retrouve le boss, un nom inconnu rend null", () => {
@@ -65,9 +73,9 @@ describe("tactiques", () => {
     }
   });
 
-  it("au moins 18 des 22 boss ont une tactique", () => {
+  it("au moins 18 des 23 boss ont une tactique", () => {
     const keys = JOURNAL_RAIDS.flatMap(r => journalBosses(r).map(b => b.key));
-    expect(keys).toHaveLength(22);
+    expect(keys).toHaveLength(23);
     expect(keys.filter(k => BASE_TACTICS[k]).length).toBeGreaterThanOrEqual(18);
     expect(Object.keys(BASE_TACTICS).every(k => keys.includes(k))).toBe(true);
   });
@@ -110,7 +118,7 @@ describe("fichier Lua pour l'addon", () => {
     expect(lua).toContain("ne pas modifier");
     expect(lua).toContain('key = "ony:onyxia"');
     expect(lua).toContain("mapId = 249");
-    expect(lua.match(/\{ key = "[a-z]+:/g)).toHaveLength(22);
+    expect(lua.match(/\{ key = "[a-z]+:/g)).toHaveLength(23);
     (await fs()).writeFileSync(new URL("../../../addon/ForeverRoster/JournalData.lua", import.meta.url), lua);
   });
 });
