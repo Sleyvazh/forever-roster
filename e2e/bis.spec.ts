@@ -287,6 +287,29 @@ test("objets à effet : mon avis entre dans le score, celui de la guilde s'affic
   await expect(detail).toContainText("Guilde : 1 Feral Cat sur 1 le trouve utile");
 });
 
+test("vue Objectif BiS en anglais, et objectif saisi à la main dans « Où aller »", async ({ page, context }) => {
+  const char = await feralCat(context, { guild: true });
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  await db.query("UPDATE characters SET gear = gear || $2::jsonb WHERE id = $1", [char, JSON.stringify({ Neck: { bis: "Collier rêvé" }, "Trinket 2": { bis: "Hand of Justice", bisId: HAND, bisQ: 3 } })]);
+  await db.end();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/persos/${char}/equipement`);
+  await goBis(page);
+  const unknown = page.getByRole("region", { name: "Où aller et enchantements" }).locator(".gs-cards > li", { hasText: "Provenance inconnue" });
+  await expect(unknown).toContainText("Collier rêvé · Cou");
+  // Effet visé, pas encore jugé : « effet » à la place du gain
+  await expect(slot(page, "Trinket 2").locator(".gend")).toHaveText("effet");
+  await context.addCookies([{ name: "fr-lang", value: "en", url: "http://localhost:4173" }]);
+  await page.reload();
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "BiS goal" }).click();
+  await expect(page.locator(".gs-strip")).toContainText("Hit, raid boss");
+  await expect(page.getByRole("region", { name: "Where to go and enchants" })).toContainText("Unknown source");
+  await slot(page, "Trinket 2").click();
+  await expect(page.locator(".gmid")).toContainText("Guild: 1 of 1 Feral Cat finds it useful");
+  await shot(page, "fiche-anglais.png");
+});
+
 test("spé sans profil BiS : même cadre, sans toucher ni gain", async ({ page, context }) => {
   const char = await feralCat(context, { spec: "Balance" });
   await page.setViewportSize({ width: 1440, height: 1000 });

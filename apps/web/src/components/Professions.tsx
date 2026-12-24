@@ -167,7 +167,7 @@ function Recipes({ characterId, profession, skill, marks, manual, readOnly }: { 
         <input type="search" aria-label={t("Chercher un patron")} placeholder={t("Chercher un patron ou un objet…")} value={q} onChange={e => setQ(e.target.value)} />
         <div className="seg vw" role="group" aria-label={t("Patrons affichés")}>
           {([["known", t("Connus")], ["wanted", t("Recherchés")], ["all", t("Tous")]] as const).map(([k, l]) => (
-            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} · {list.data ? counts[k] : "…"}</button>
+            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <small>· {list.data ? counts[k] : "…"}</small></button>
           ))}
         </div>
         <div className="pf-filters" ref={filters}>

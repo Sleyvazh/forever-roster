@@ -103,7 +103,11 @@ export function bonusLabel(b: SetProgress["unlocked"][number], bis: BisState) {
 export function BisTabs({ bis, c, onPick }: { bis: BisState; c: Character; onPick: (slot: GearSlot) => void }) {
   const [tab, setTab] = useState<"go" | "ench">("go");
   const goals = GEAR_SLOTS.filter(s => c.gear[s]?.bis?.trim());
-  const missing = goals.flatMap((s): Missing[] => { const g = bis.goalOf(s); return g.item && !g.got ? [{ slot: s, item: g.item, gain: g.gain, unjudged: g.unjudged }] : []; });
+  // Objectif saisi à la main, ou hors du module : listé aussi, sans provenance
+  const missing = goals.flatMap((s): Missing[] => {
+    const g = bis.goalOf(s), e = c.gear[s]!;
+    return g.got ? [] : [{ slot: s, item: g.item, name: g.item?.name ?? e.bis!.trim(), quality: g.item?.quality ?? e.bisQ ?? 1, gain: g.gain, unjudged: g.unjudged }];
+  });
   const rows = goals.flatMap(s => { const e = bis.enchants[s]; return e ? [{ slot: s, e }] : []; });
   return (
     <section className="gs-more" aria-label={t("Où aller et enchantements")}>
@@ -117,11 +121,11 @@ export function BisTabs({ bis, c, onPick }: { bis: BisState; c: Character; onPic
   );
 }
 
-interface Missing { slot: GearSlot; item: BisItem; gain: number; unjudged: boolean }
+interface Missing { slot: GearSlot; item?: BisItem; name: string; quality: number; gain: number; unjudged: boolean }
 
 /** Où se trouve un objet : le lieu quand il est connu (donjon, raid, zone), sinon JcJ, Artisanat, Réputation, Vendeurs… */
-function placeOf(it: BisItem): { key: string; sub: string } {
-  if (!sourceKnown(it)) return { key: "", sub: "" };
+function placeOf(it: BisItem | undefined): { key: string; sub: string } {
+  if (!it || !sourceKnown(it)) return { key: "", sub: "" };
   if (isPvp(it)) return { key: t("JcJ"), sub: it.pvpRank ? t("rang {n}", { n: it.pvpRank }) : "" };
   const s = it.source!;
   /** Le reste de la provenance, sans le lieu déjà en titre ; vide si elle ne dit rien de plus que sa sorte. */
@@ -154,7 +158,7 @@ function BisPlaces({ list, onPick }: { list: Missing[]; onPick: (slot: GearSlot)
           <div className="gs-ch"><b className={key ? "" : "t-warn"}>{key || t("Provenance inconnue")}</b><span className="num t-ok">{g.gain > 0 ? `+${g.gain}` : ""}</span></div>
           {g.items.map(x => (
             <div key={x.slot} className="gs-ci">
-              <button type="button" className={`link q${x.item.quality}`} title={t("Voir le détail : {slot}", { slot: slotName(x.slot) })} onClick={() => onPick(x.slot)}>{x.item.name}</button>
+              <button type="button" className={`link q${x.quality}`} title={t("Voir le détail : {slot}", { slot: slotName(x.slot) })} onClick={() => onPick(x.slot)}>{x.name}</button>
               <span> · {x.sub || slotName(x.slot)}</span>{g.items.length > 1 && x.gain > 0 && <> · <span className="num">+{x.gain}</span></>}{x.unjudged && <span> · {t("effet")}</span>}
             </div>
           ))}

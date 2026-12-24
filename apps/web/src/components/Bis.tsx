@@ -91,7 +91,7 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   const fxQ = useQuery({ queryKey: fxKey, enabled, staleTime: 60_000, queryFn: () => get<EffectOpinions>(`/bis/${key}/effects${groupId ? `?groupId=${groupId}` : ""}`) });
   const ratings = fxQ.data?.me ?? NO_RATINGS;
   const [rateError, setRateError] = useState<string | null>(null);
-  const saving = useRef(0);
+  const saving = useRef(0), queue = useRef(Promise.resolve());
   /** Donner, changer ou retirer (null) mon avis : affiché tout de suite, remis comme avant si l'enregistrement échoue. */
   const rate = async (itemId: number, rating: EffectRating | null) => {
     const before = ratings[itemId] ?? null;
@@ -100,8 +100,15 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
     setRateError(null);
     await qc.cancelQueries({ queryKey: fxKey });
     show(rating);
-    try { await put(`/bis/${key}/effects/${itemId}`, { rating }); }
-    catch (e) { show(before); setRateError((e as Error).message); }
+    // L'un après l'autre : le dernier clic est aussi le dernier enregistré
+    const sent = queue.current.then(() => put(`/bis/${key}/effects/${itemId}`, { rating }));
+    queue.current = sent.then(() => {}, () => {});
+    try { await sent; }
+    catch (e) {
+      // Un autre avis a pu être donné entre-temps : il reste
+      if ((qc.getQueryData<EffectOpinions>(fxKey)?.me[itemId] ?? null) === rating) show(before);
+      setRateError((e as Error).message);
+    }
     finally { if (--saving.current === 0) void qc.invalidateQueries({ queryKey: ["bis-effects", key] }); }
   };
   const [whatIf, setWhatIf] = useState<number | null>(null);

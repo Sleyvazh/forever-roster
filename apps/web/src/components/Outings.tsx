@@ -138,7 +138,7 @@ export function GroupOutings({ groupId, guard, channelName, discordLinked, creat
     <div className="so-bar">
       <div className="seg vw" role="group" aria-label={t("Sorties affichées")}>
         {([["me", t("Pour moi")], ["all", t("Toutes")], ["mine", t("Les miennes")]] as const).map(([k, l]) => (
-          <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => { setFilter(k); setOthers([]); }}>{l} · {counts[k]}</button>
+          <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => { setFilter(k); setOthers([]); }}>{l} <small>· {counts[k]}</small></button>
         ))}
       </div>
       <span className="grow1" />

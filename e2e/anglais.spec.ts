@@ -328,6 +328,8 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
     await page.mouse.move(0, 0);
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "BiS goal" }).click();
     await page.getByRole("button", { name: /^Head: Helm of Might/ }).click();
+    await expectEnglish(page, "le détail d'un emplacement");
+    await page.getByRole("button", { name: "Pick a goal" }).click();
     const list = page.getByRole("dialog", { name: "Head" });
     await expect(list.locator(".ic-scope")).toHaveText("Plate · all levels · green and up · 1 item");
     await list.getByRole("button", { name: "Filters", exact: true }).click();
