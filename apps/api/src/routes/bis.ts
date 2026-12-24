@@ -1,11 +1,11 @@
 import {
   BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, RAID_ITEMS_WEB, SKILL_LINE_NAMES, WEIGHT_KEYS,
-  type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type ItemDetails, type Weights,
+  type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type EffectRating, type EffectRatings, type ItemDetails, type Weights,
 } from "@forever/game-data";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { bisWeights, gameHotfixes, gameItems, gameRecipes, itemOverrides, users } from "../db/schema";
+import { bisEffectRatings, bisWeights, gameHotfixes, gameItems, gameRecipes, groupMembers, itemOverrides, users } from "../db/schema";
 import { TABLE_HASH } from "../gamedata/dbcache";
 import { audit } from "../lib/audit";
 import { catalogSources, hasNumberedSource, staticSource, webItemsFor } from "../lib/bis-sources";
@@ -194,6 +194,47 @@ export async function bisRoutes(app: FastifyInstance) {
     const b = parse(weightsBody, req.body);
     await saveWeights("group", params.groupId, p.key, b.weights, u.id);
     await audit(db, req, "bis_weights_group", { userId: u.id, groupId: params.groupId, meta: { profile: p.key, reset: !b.weights } });
+    return { ok: true };
+  });
+
+  /**
+   * Avis sur les effets des objets : les miens pour cette spé et, si groupId, combien de membres de la guilde les jugent
+   * utiles (« Utile » ou « Très utile »), sur ceux qui ont donné un avis. Des nombres seulement, jamais de noms.
+   */
+  app.get("/:profile/effects", async (req) => {
+    const u = currentUser(req);
+    const p = profileOf(parse(profileParam, req.params).profile);
+    const { groupId } = parse(z.object({ groupId: z.uuid().optional() }), req.query);
+    const mine = await db.select({ itemId: bisEffectRatings.itemId, rating: bisEffectRatings.rating }).from(bisEffectRatings)
+      .where(and(eq(bisEffectRatings.userId, u.id), eq(bisEffectRatings.profile, p.key)));
+    const guild: Record<number, { useful: number; total: number }> = {};
+    if (groupId) {
+      await membership(db, groupId, u.id);
+      const rows = await db.select({
+        itemId: bisEffectRatings.itemId, total: sql<number>`count(*)::int`, useful: sql<number>`(count(*) filter (where ${bisEffectRatings.rating} > 0))::int`,
+      }).from(bisEffectRatings)
+        .innerJoin(groupMembers, and(eq(groupMembers.userId, bisEffectRatings.userId), eq(groupMembers.groupId, groupId)))
+        .where(eq(bisEffectRatings.profile, p.key)).groupBy(bisEffectRatings.itemId);
+      for (const r of rows) guild[r.itemId] = { useful: r.useful, total: r.total };
+    }
+    const me: EffectRatings = Object.fromEntries(mine.map(r => [r.itemId, r.rating]));
+    return { profile: p.key, me, guild };
+  });
+
+  /** Mon avis sur l'effet d'un objet, pour cette spé (null : le retirer). */
+  app.put("/:profile/effects/:itemId", async (req) => {
+    const u = currentUser(req);
+    const params = parse(profileParam.extend({ itemId: z.coerce.number().int().min(1).max(2_147_483_647) }), req.params);
+    const p = profileOf(params.profile);
+    const { rating } = parse(z.object({ rating: z.union([z.literal(0), z.literal(1), z.literal(2)]).nullable() }), req.body);
+    if (rating === null) {
+      await db.delete(bisEffectRatings).where(and(eq(bisEffectRatings.userId, u.id), eq(bisEffectRatings.profile, p.key), eq(bisEffectRatings.itemId, params.itemId)));
+      return { ok: true };
+    }
+    const [known] = await db.select({ id: gameItems.id }).from(gameItems).where(eq(gameItems.id, params.itemId));
+    if (!known && !RAID_ITEMS_WEB.some(i => i.id === params.itemId)) throw notFound(N("Objet introuvable."));
+    await db.insert(bisEffectRatings).values({ userId: u.id, profile: p.key, itemId: params.itemId, rating: rating as EffectRating })
+      .onConflictDoUpdate({ target: [bisEffectRatings.userId, bisEffectRatings.profile, bisEffectRatings.itemId], set: { rating: rating as EffectRating, updatedAt: new Date() } });
     return { ok: true };
   });
 
