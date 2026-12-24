@@ -111,8 +111,6 @@ export interface BisProfile {
   weights: Weights;
   /** Enchantements conseillés par emplacement (lot BiS-2) ; absent : aucun conseil pour cet emplacement. */
   enchants?: Partial<Record<GearSlot, BisEnchantPick>>;
-  /** Effets utiles à la spé dans la section « Objets à effet » : offensifs en mêlée, ou défensifs (tank). */
-  focus: "melee" | "tank";
 }
 
 /**
@@ -150,11 +148,11 @@ export type HitTarget = keyof typeof HIT_TARGETS;
  */
 export const BIS_PROFILES: BisProfile[] = [
   {
-    key: "druid-feral-cat", cls: "Druid", spec: "Feral Cat", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "melee",
+    key: "druid-feral-cat", cls: "Druid", spec: "Feral Cat", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8,
     weights: { str: 2, agi: 2.1, ap: 1, fap: 1, crit: 22, hit: 20, wdps: 14, sta: 0, exp: 1.5 }, enchants: CAT_ENCHANTS,
   },
   {
-    key: "druid-feral-bear", cls: "Druid", spec: "Feral Bear", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8, focus: "tank",
+    key: "druid-feral-bear", cls: "Druid", spec: "Feral Bear", armor: [0, 1, 2], weapons: [4, 5, 6, 10, 13, 15], relic: 8, offHand: [23], hitCap: 8,
     weights: { sta: 1.5, armor: 0.1, def: 1.5, dodge: 1.2, agi: 1.2, str: 0.6, ap: 0.3, fap: 0.3, hit: 8, crit: 4, wdps: 3, exp: 1 },
   },
 ];
@@ -287,9 +285,22 @@ export const isPvp = (it: BisItem) => (it.pvpRank ?? 0) > 0 || it.source?.kind =
 export const isBoe = (it: BisItem) => it.details.bond === 2;
 /**
  * Objet à effet : il a un effet non chiffré (« Utiliser », « Chances quand vous touchez », ou un « Équipé » qui n'est pas
- * une caractéristique exacte). Ces objets sont classés à part (section « Objets à effet », 25/11).
+ * une caractéristique exacte). Depuis le 24/12, il est classé avec les autres, à sa valeur sans l'effet, et chaque joueur
+ * juge l'effet pour lui (EffectRating) : c'est cet avis qui ajoute des points.
  */
 export const hasEffect = (it: BisItem) => itemEffects(it.details).rest.length > 0;
+
+/** Avis d'un joueur sur un effet non chiffré : 0 « Ignorer », 1 « Utile », 2 « Très utile ». Sans avis : pas de clé. */
+export type EffectRating = 0 | 1 | 2;
+/** Avis d'un joueur pour une spé, par numéro d'objet. */
+export type EffectRatings = Record<number, EffectRating>;
+/** Points ajoutés au score par un avis (équivalent puissance d'attaque) : valeurs de départ, pas issues d'une simulation. */
+export const EFFECT_POINTS: Record<EffectRating, number> = { 0: 0, 1: 20, 2: 40 };
+/** Points que l'avis du joueur ajoute à cet objet (0 sans avis, ou si l'objet n'a pas d'effet). */
+export const effectPoints = (it: BisItem, ratings?: EffectRatings) => {
+  const v = ratings?.[it.id];
+  return v && hasEffect(it) ? EFFECT_POINTS[v] : 0;
+};
 export const isObtainable = (it: BisItem) => !it.unobtainable && (!!it.seen || (!!it.source && it.source.from !== "auto"));
 
 export interface BisFilters {
@@ -334,7 +345,10 @@ export interface ItemScore {
   hit: number;
   /** Valeur avec le toucher qui compte encore (jusqu'au cap). */
   total: number;
+  /** L'objet a un effet non chiffré. */
   effect: boolean;
+  /** Points venus de l'avis du joueur sur l'effet (déjà dans base et total). */
+  fx: number;
   /** Pièce d'un set : où en est le set avec cette pièce, et ce que cette pièce débloque. */
   set?: SetProgress;
 }
@@ -381,9 +395,9 @@ export function activeSetBonuses(items: (BisItem | null | undefined)[]) {
 }
 
 /** Score d'une sélection entière : caractéristiques des objets et bonus de set actifs, toucher jusqu'au cap. */
-export function scoreSelection(items: (BisItem | null | undefined)[], w: Weights, hitRoom: number) {
+export function scoreSelection(items: (BisItem | null | undefined)[], w: Weights, hitRoom: number, ratings?: EffectRatings) {
   let base = 0, hit = 0;
-  for (const it of items) if (it) { const sc = scoreItem(it, w, 0); base += sc.base; hit += sc.hit; }
+  for (const it of items) if (it) { const sc = scoreItem(it, w, 0, ratings); base += sc.base; hit += sc.hit; }
   const sets = activeSetBonuses(items);
   const bonus = bonusValue(sets.active, w);
   base += bonus.base; hit += bonus.hit;
@@ -391,15 +405,19 @@ export function scoreSelection(items: (BisItem | null | undefined)[], w: Weights
   return { base: r(base), hit: r(hit), total: r(base + (w.hit ?? 0) * Math.min(hit, Math.max(0, hitRoom))), sets };
 }
 
-/** Score d'un objet ; `hitRoom` = toucher qui manque encore avant le cap (%), sans compter cet objet. */
-export function scoreItem(it: BisItem, w: Weights, hitRoom: number): ItemScore {
+/**
+ * Score d'un objet ; `hitRoom` = toucher qui manque encore avant le cap (%), sans compter cet objet. `ratings` : avis du
+ * joueur sur les effets, ajouté en points.
+ */
+export function scoreItem(it: BisItem, w: Weights, hitRoom: number, ratings?: EffectRatings): ItemScore {
   const st = itemStats(it.details);
-  let base = 0;
+  const fx = effectPoints(it, ratings);
+  let base = fx;
   for (const k of WEIGHT_KEYS) if (k !== "hit") base += (w[k] ?? 0) * (st[k] ?? 0);
   const hit = st.hit ?? 0;
   const total = base + (w.hit ?? 0) * Math.min(hit, Math.max(0, hitRoom));
   const r = (x: number) => Math.round(x * 10) / 10;
-  return { base: r(base), hit: r(hit), total: r(total), effect: hasEffect(it) };
+  return { base: r(base), hit: r(hit), total: r(total), effect: hasEffect(it), fx };
 }
 
 export interface RankedItem { item: BisItem; score: ItemScore }
@@ -428,70 +446,23 @@ function withSet(it: BisItem, sc: ItemScore, w: Weights, hitRoom: number, others
  */
 export function rankSlot(items: BisItem[], slot: GearSlot, p: BisProfile, w: Weights, hitRoom: number, f: BisFilters = {},
   /** Objets des autres emplacements (objectif actuel) : une pièce de set compte ce qu'elle débloque avec eux. */
-  others: (BisItem | null | undefined)[] = []) {
+  others: (BisItem | null | undefined)[] = [], ratings?: EffectRatings) {
   const scored: RankedItem[] = [], effects: RankedItem[] = [];
   for (const it of items) {
     if (!slotAccepts(slot, it, p) || !usable(it, p, f)) continue;
-    const score = withSet(it, scoreItem(it, w, hitRoom), w, hitRoom, others);
+    const score = withSet(it, scoreItem(it, w, hitRoom, ratings), w, hitRoom, others);
     (score.effect ? effects : scored).push({ item: it, score });
   }
-  scored.sort((a, b) => b.score.total - a.score.total || b.item.itemLevel - a.item.itemLevel || a.item.name.localeCompare(b.item.name));
+  scored.sort(byScore);
   effects.sort((a, b) => a.item.name.localeCompare(b.item.name));
   return { scored, effects };
 }
-
-/* ---------- Section « Objets à effet » (demande de Flo, 25/11) ---------- */
-
-/**
- * Effets utiles à la spé, lus dans le texte du jeu (anglais) : pour la mêlée, ce qui touche à l'attaque, au critique, à la
- * vitesse, à l'énergie ou aux dégâts ; pour le tank, la défense. Le reste (sorts, soins, vitesse de course, autres
- * classes…) va dans « Autres ».
- */
-const USEFUL: Record<BisProfile["focus"], [RegExp, RegExp]> = {
-  melee: [
-    /attack|melee|critical|haste|energy|damage|agility|strength|armor penetration|Feral Combat|Cat Form|Claw|Rake|Shred|Rip\b|Ferocious Bite|Tiger's Fury/i,
-    /\bspells?\b|healing|\bmana\b|when struck|struck in combat|struck by|victim|absorb|dodge|parry|block|ranged|stealth|run speed|movement speed|\bfear\b|silence|interrupt|threat|resistance|cannot cast spells or attack|strikes you|enemy's attack power|lowers their attack power|Ghost Wolf|Sprint|Hamstring|Multi-Shot|Arcane Shot|Paladin|Judgement/i,
-  ],
-  tank: [
-    /armor|dodge|parry|block|absorb|health|stamina|threat|when struck|struck in combat|damage taken|defense|Feral Combat|Bear Form|Maul|Swipe/i,
-    /\bspells?\b|healing|\bmana\b|ranged|stealth|run speed|reduce your threat|less likely to attack|Ghost Wolf|Paladin/i,
-  ],
-};
-export function effectUseful(text: string, p: BisProfile) {
-  const [yes, no] = USEFUL[p.focus];
-  return yes.test(text) && !no.test(text);
-}
-
-export interface EffectOption {
-  item: BisItem;
-  /** Score de l'objet sans son effet (caractéristiques et « Équipé » exacts). */
-  score: ItemScore;
-  /** Effets non chiffrés (trigger 0 « Utiliser », 1 « Équipé », 2 « Chances quand vous touchez »). */
-  effects: { trigger: number; text: string }[];
-  useful: boolean;
-}
-
-/**
- * Objets à effet que la spé peut porter, groupés par emplacement (les doigts et les bijoux une seule fois), du plus fort
- * au moins fort sans leur effet. `seenOnly` (coché par défaut) : seulement les objets vus en jeu.
- */
-export function effectOptions(items: BisItem[], p: BisProfile, w: Weights, hitRoom: number, f: BisFilters = {}, seenOnly = true) {
-  const slots = GEAR_SLOTS.filter(s => s !== "Finger 2" && s !== "Trinket 2");
-  const groups = new Map<GearSlot, EffectOption[]>();
-  for (const it of items) {
-    if (seenOnly && !it.seen) continue;
-    const rest = itemEffects(it.details).rest;
-    if (!rest.length || !usable(it, p, f)) continue;
-    const slot = slots.find(s => slotAccepts(s, it, p));
-    if (!slot) continue;
-    const list = groups.get(slot) ?? [];
-    list.push({ item: it, score: scoreItem(it, w, hitRoom), effects: rest, useful: rest.some(e => effectUseful(e.text, p)) });
-    groups.set(slot, list);
-  }
-  return slots.filter(s => groups.has(s)).map(slot => ({
-    slot,
-    items: groups.get(slot)!.sort((a, b) => b.score.total - a.score.total || a.item.name.localeCompare(b.item.name)),
-  }));
+const byScore = (a: RankedItem, b: RankedItem) =>
+  b.score.total - a.score.total || b.item.itemLevel - a.item.itemLevel || a.item.name.localeCompare(b.item.name);
+/** Les mêmes options en une seule liste (24/12) : un objet à effet est à sa place d'après son score et l'avis du joueur. */
+export function rankAll(...args: Parameters<typeof rankSlot>): RankedItem[] {
+  const { scored, effects } = rankSlot(...args);
+  return [...scored, ...effects].sort(byScore);
 }
 
 /* ---------- Proposition d'une BiS complète ---------- */
@@ -513,20 +484,22 @@ const TWO_HAND = 17;
 /**
  * Meilleure combinaison sous le cap de toucher : on part du meilleur objet de chaque emplacement, puis on revoit
  * chaque emplacement tant que le total progresse (le toucher est partagé entre les emplacements). Les objets à
- * effet ne sont pas proposés (non chiffrés). `fixed` garde un objet imposé (déjà obtenu…) dans un emplacement.
+ * effet ne sont proposés que si le joueur a jugé leur effet « Utile » ou « Très utile » (`ratings`), la relique comprise.
+ * `fixed` garde un objet imposé (déjà obtenu…) dans un emplacement.
  */
 export function proposeBis(
   items: BisItem[], p: BisProfile, w: Weights,
-  opts: { hitHave: number; hitCap?: number; filters?: BisFilters; fixed?: Partial<Record<GearSlot, BisItem>>; slots?: GearSlot[] },
+  opts: { hitHave: number; hitCap?: number; filters?: BisFilters; fixed?: Partial<Record<GearSlot, BisItem>>; slots?: GearSlot[]; ratings?: EffectRatings },
 ): BisProposal {
   const f = opts.filters ?? {};
   const cap = opts.hitCap ?? p.hitCap;
-  const slots = (opts.slots ?? GEAR_SLOTS.filter(s => s !== "Ranged / Relic")).slice();
+  const rt = opts.ratings;
+  const slots = (opts.slots ?? GEAR_SLOTS.filter(s => s !== "Ranged / Relic" || Object.values(rt ?? {}).some(v => v > 0))).slice();
   const cands = new Map<GearSlot, BisItem[]>();
   for (const s of slots) {
     // Objets sans valeur pour la spé (score nul ou négatif) : jamais proposés, l'emplacement reste à choisir.
-    const list = items.filter(it => slotAccepts(s, it, p) && usable(it, p, f) && !hasEffect(it) && scoreItem(it, w, cap).total > 0);
-    list.sort((a, b) => scoreItem(b, w, cap).total - scoreItem(a, w, cap).total);
+    const list = items.filter(it => slotAccepts(s, it, p) && usable(it, p, f) && (!hasEffect(it) || effectPoints(it, rt) > 0) && scoreItem(it, w, cap, rt).total > 0);
+    list.sort((a, b) => scoreItem(b, w, cap, rt).total - scoreItem(a, w, cap, rt).total);
     // Les pièces de set restent candidates même faibles seules : leur bonus peut tout changer
     cands.set(s, [...new Set([...list.slice(0, 40), ...list.filter(it => it.details.set)])]);
   }
@@ -534,7 +507,7 @@ export function proposeBis(
   const evaluate = (m: Map<GearSlot, BisItem | null>) => {
     const main = m.get("Main Hand");
     const chosen = [...m].filter(([s, it]) => it && !(s === "Off Hand" && main?.inventoryType === TWO_HAND)).map(([, it]) => it);
-    const sc = scoreSelection(chosen, w, Math.max(0, cap - opts.hitHave));
+    const sc = scoreSelection(chosen, w, Math.max(0, cap - opts.hitHave), rt);
     return { total: sc.total, hit: sc.hit, sets: sc.sets };
   };
   const conflicts = (m: Map<GearSlot, BisItem | null>, s: GearSlot, it: BisItem) => {
@@ -569,7 +542,7 @@ export function proposeBis(
     if (!id) continue;
     const m = setSlots.get(id) ?? new Map<GearSlot, BisItem>();
     const prev = m.get(s);
-    if (!prev || scoreItem(it, w, cap).total > scoreItem(prev, w, cap).total) m.set(s, it);
+    if (!prev || scoreItem(it, w, cap, rt).total > scoreItem(prev, w, cap, rt).total) m.set(s, it);
     setSlots.set(id, m);
   }
   for (const m of setSlots.values()) {
@@ -590,7 +563,7 @@ export function proposeBis(
   for (const [s, it] of sel) {
     if (!it) continue;
     const before = Math.max(0, room - used);
-    const score = withSet(it, scoreItem(it, w, before), w, before, chosen.filter(x => x && x.details.set?.id === it.details.set?.id && x.id !== it.id && chosen.indexOf(x) < chosen.indexOf(it)));
+    const score = withSet(it, scoreItem(it, w, before, rt), w, before, chosen.filter(x => x && x.details.set?.id === it.details.set?.id && x.id !== it.id && chosen.indexOf(x) < chosen.indexOf(it)));
     used += score.hit;
     out[s] = { item: it, score };
   }
