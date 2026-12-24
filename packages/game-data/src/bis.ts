@@ -373,9 +373,11 @@ function bonusValue(list: SetBonus[], w: Weights) {
   }
   return { base, hit };
 }
+/** Points d'un bonus de set avec des poids, sans son toucher (0 : effet non chiffré, ou caractéristique sans poids). */
+export const setBonusPoints = (b: SetBonus, w: Weights) => bonusValue([b], w).base;
 
 /** Bonus actifs d'une sélection d'objets (chaque objet compté une fois). */
-export function activeSetBonuses(items: (BisItem | null | undefined)[]) {
+export function activeSetBonuses(items: (Pick<BisItem, "id" | "details"> | null | undefined)[]) {
   const sets = new Map<number, { name: string; ids: Set<number>; bonuses: SetBonus[]; total: number }>();
   for (const it of items) {
     const set = it?.details.set;

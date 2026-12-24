@@ -175,7 +175,7 @@ test("Hyjal : « Copier vers… » garde les joueurs, un modèle appliqué donne
     await clickPlan(0.3, 0.7);
     await page.getByRole("textbox", { name: "Nom de la position Triangle" }).fill("Distance");
     await page.getByRole("combobox", { name: "Ajouter un joueur : Distance" }).selectOption({ label: "Orvane" });
-    await page.getByText("Copier vers… ▾").click();
+    await page.getByText("Copier vers…").click();
     await page.getByRole("checkbox", { name: "Ancient of Decay" }).check();
     await page.getByRole("button", { name: "Copier vers 1 plan" }).click();
     await page.getByRole("button", { name: "Enregistrer le plan" }).click();
@@ -196,13 +196,13 @@ test("Hyjal : « Copier vers… » garde les joueurs, un modèle appliqué donne
 
   await test.step("modèle enregistré depuis Bandalar, appliqué à Time-Lost Battalion : positions sans joueurs", async () => {
     await bossPlan("Bandalar");
-    await page.getByText("Modèles ▾").click();
+    await page.getByText("Modèles").click();
     await page.getByRole("textbox", { name: "Nom du modèle" }).fill("Hyjal, deux flancs");
     await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.getByRole("button", { name: "Hyjal, deux flancs", exact: true })).toBeVisible();
     await bossPlan("Time-Lost Battalion");
     await expect(page.getByText("Positions · 0")).toBeVisible();
-    await page.getByText("Modèles ▾").click();
+    await page.getByText("Modèles").click();
     await page.getByRole("button", { name: "Hyjal, deux flancs", exact: true }).click();
     await expect(page.getByText("Positions · 2")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Nom de la position Triangle" })).toHaveValue("Distance");

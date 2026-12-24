@@ -136,7 +136,7 @@ export function GroupOutings({ groupId, guard, channelName, discordLinked, creat
   const plus = data.canCreate && !headPlus && <button type="button" className="btn primary" onClick={onCreate}>{t("+ Sortie")}</button>;
   const bar = (withPlus: boolean) => (
     <div className="so-bar">
-      <div className="seg so-filter" role="group" aria-label={t("Sorties affichées")}>
+      <div className="seg vw" role="group" aria-label={t("Sorties affichées")}>
         {([["me", t("Pour moi")], ["all", t("Toutes")], ["mine", t("Les miennes")]] as const).map(([k, l]) => (
           <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => { setFilter(k); setOthers([]); }}>{l} · {counts[k]}</button>
         ))}

@@ -268,7 +268,7 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
       await expectEnglish(page, `l'onglet ${tab} de la fiche`);
     }
     // Profil : l'éditeur (identité, spés, talents)
-    await page.getByRole("button", { name: "✎ Edit the profile" }).click();
+    await page.getByRole("button", { name: "Edit the profile" }).click();
     await expect(page.getByRole("button", { name: "Confirm the profile" })).toBeVisible();
     await expectEnglish(page, "le profil d'un perso");
     await page.getByRole("button", { name: "Confirm the profile" }).click();

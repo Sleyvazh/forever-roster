@@ -82,10 +82,10 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.getByRole("group", { name: "Spé" }).getByRole("button", { name: /Feral Cat/ }).click();
     await page.getByRole("button", { name: "Créer le perso" }).click();
     await expect(page).toHaveURL(/\/persos\/[0-9a-f-]{36}$/);
-    // L'identité en texte dans l'en-tête, Équipement par défaut ; « ✎ Modifier le profil » ouvre l'édition (refonte du 09/11)
+    // L'identité en texte dans l'en-tête, Équipement par défaut ; « Modifier le profil » ouvre l'édition (refonte du 09/11)
     await expect(page.getByRole("tab", { name: "Équipement" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab", { name: "Profil" })).toHaveCount(0);
-    await page.getByRole("button", { name: "✎ Modifier le profil" }).click();
+    await page.getByRole("button", { name: "Modifier le profil" }).click();
     // Un seul doré pendant l'édition : « + Ajouter un perso » et les onglets sont désactivés
     await expect(page.getByRole("button", { name: "+ Ajouter un perso" })).toBeDisabled();
     await expect(page.getByRole("tab", { name: "Métiers" })).toBeDisabled();
@@ -434,7 +434,7 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.locator(".gm-fold").getByRole("link", { name: "Gérer dans Mes persos" }).click();
     await expect(page.locator(".mp-list .card").filter({ hasText: "Tournicoti" })).toContainText("★");
     await page.locator(".mp-list .card").filter({ hasText: "Greta" }).click();
-    await page.getByRole("button", { name: "✎ Modifier le profil" }).click();
+    await page.getByRole("button", { name: "Modifier le profil" }).click();
     // Greta vient de l'addon : nom, niveau, classe et race en lecture, avec un cadenas
     await expect(page.locator(".pe-locks")).toContainText("relevés par l'addon");
     await expect(page.locator("#f-guild")).toHaveValue("");

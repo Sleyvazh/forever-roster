@@ -13,6 +13,7 @@ import { GiveFicheDialog } from "./GiveFiche";
 import { useGameText } from "../gameText";
 import { colon, N, t, tn } from "../i18n";
 import { roleLabel } from "../i18n/game";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Onglet Personnages d'un groupe : les persos que chaque membre y joue (son main marqué ★, ses alts),
@@ -57,7 +58,7 @@ function DisplayMenu({ scope, onScope, view, onView, views }: {
   return (
     <div className="gm-disp" ref={box}>
       <button type="button" className="btn gm-disp-btn" aria-expanded={open} aria-controls="gm-disp-pop" onClick={() => setOpen(o => !o)}>
-        {t("Affichage · {label}", { label })} <span aria-hidden="true">▾</span>
+        {t("Affichage · {label}", { label })} <UiIcon name="down" size={16} />
       </button>
       {open && (
         <div className="gm-disp-pop" id="gm-disp-pop">

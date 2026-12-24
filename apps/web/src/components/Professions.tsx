@@ -8,6 +8,7 @@ import { NumberField } from "./NumberField";
 import { openSync, syncState } from "../syncPanel";
 import { t, tn, tx } from "../i18n";
 import { itemQualityLabel, professionTierText } from "../i18n/game";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Onglet Métiers de Mes persos (refonte du 09/11, maquette-persos-metiers.png) : à gauche les cinq métiers en lignes
@@ -164,13 +165,13 @@ function Recipes({ characterId, profession, skill, marks, manual, readOnly }: { 
     <div className="pf-recipes">
       <div className="pf-tools">
         <input type="search" aria-label={t("Chercher un patron")} placeholder={t("Chercher un patron ou un objet…")} value={q} onChange={e => setQ(e.target.value)} />
-        <div className="seg eq" role="group" aria-label={t("Patrons affichés")}>
+        <div className="seg vw" role="group" aria-label={t("Patrons affichés")}>
           {([["known", t("Connus")], ["wanted", t("Recherchés")], ["all", t("Tous")]] as const).map(([k, l]) => (
             <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} · {list.data ? counts[k] : "…"}</button>
           ))}
         </div>
         <div className="pf-filters" ref={filters}>
-          <button type="button" className="btn" aria-expanded={open} aria-controls="pf-filters" onClick={() => setOpen(o => !o)}>{t("Filtres")}{nFilters ? ` · ${nFilters}` : ""} <span aria-hidden="true">▾</span></button>
+          <button type="button" className="btn" aria-expanded={open} aria-controls="pf-filters" onClick={() => setOpen(o => !o)}>{t("Filtres")}{nFilters ? ` · ${nFilters}` : ""} <UiIcon name="down" size={16} /></button>
           {open && (
             <div className="pf-pop" id="pf-filters">
               <div className="fld"><label htmlFor="pf-src">{t("Source")}</label>

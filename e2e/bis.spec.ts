@@ -5,9 +5,9 @@ import path from "node:path";
 import pg from "pg";
 
 /**
- * Module BiS, lot 2 (24/11) : vue « Objectif BiS » de Mes persos pour un Druide Feral Félin Tauren. Bandeau du toucher
- * (Nature's Reach lu sur les talents relevés), « Proposer la BiS » (aperçu puis valider), provenance sous les objets,
- * classement BiS de la fenêtre de choix, écran des poids avec import Pawn. Objets réels de Forever (base de Flo, 24/11).
+ * Fiche d'équipement (refonte du 24/12) : Équipé et Objectif BiS dans le même cadre, détail d'un emplacement au centre, « Où
+ * aller », enchantements, avis sur les effets ; et le module BiS (toucher, proposition, classement, poids avec import Pawn)
+ * pour un Druide Feral Félin Tauren. Objets réels de Forever (base de Flo, 24/11).
  * Captures : SHOTS_DIR=/chemin npx playwright test bis
  */
 const test = base.extend<{ page: Page }>({
@@ -17,6 +17,7 @@ const test = base.extend<{ page: Page }>({
     page.on("console", m => {
       if (m.type() !== "error") return;
       if ((m.location().url ?? "").includes("/icons/")) return; // icônes du jeu absentes en test
+      if ((m.location().url ?? "").includes("/effects/")) return; // échec d'enregistrement provoqué exprès
       problems.push(`Console : ${m.text().slice(0, 200)}`);
     });
     await use(page);
@@ -27,13 +28,15 @@ const test = base.extend<{ page: Page }>({
 const DB = process.env.DATABASE_URL_E2E ?? "postgres://forever:forever@localhost:5432/forever_e2e";
 const PROFS = JSON.stringify({ prof1: { name: "Leatherworking", skill: 300 }, prof2: { name: "Skinning", skill: 300 }, cooking: 0, fishing: 0, firstAid: 0 });
 const ITEMS_HASH = 0x919be54e;
+/** Hand of Justice : le bijou à effet porté. */
+const HAND = 11815;
 const shot = async (page: Page, name: string, el?: string) => {
   if (!process.env.SHOTS_DIR) return;
   await (el ? page.locator(el).first() : page).screenshot({ path: path.join(process.env.SHOTS_DIR, name), ...(el ? {} : { fullPage: true }) });
 };
 
 /** Compte, session, objets réels et Druide Feral Félin Tauren (Nature's Reach 2/2) ; renvoie l'identifiant du perso. */
-async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean } = {}): Promise<string> {
+async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean; guild?: boolean; spec?: string } = {}): Promise<string> {
   // Compte et session créés en base : la suite entière ne dépasse pas la limite de 20 connexions par quart d'heure
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
@@ -56,78 +59,152 @@ async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean } =
   await db.query(`INSERT INTO game_talents (id, cls, tree, tier, col, link_index, max_rank, name, spell_id) VALUES (990001, 'Druid', 0, 1, 1, 3, 2, 'Nature''s Reach', 16819)
     ON CONFLICT DO NOTHING`);
   const char = (await db.query(`INSERT INTO characters (user_id, name, race, cls, spec1, spec2, level, professions, gear, talent_nodes)
-    VALUES ($1, 'Tournicoti', 'Tauren', 'Druid', 'Feral Cat', 'Feral Bear', 60, $2, $3, $4) RETURNING id`,
+    VALUES ($1, 'Tournicoti', 'Tauren', 'Druid', $5, 'Feral Bear', 60, $2, $3, $4) RETURNING id`,
   [me, PROFS, JSON.stringify({ Head: { cur: "Mask of the Unforgiven", curId: 13404, q: 3 }, "Trinket 2": { cur: "Hand of Justice", curId: 11815, q: 3 } }),
-    JSON.stringify([{ id: 990001, rank: 2, max: 2, x: 0, y: 0, spell: 16819, sub: 0, tree: 0 }])])).rows[0].id as string;
+    JSON.stringify([{ id: 990001, rank: 2, max: 2, x: 0, y: 0, spell: 16819, sub: 0, tree: 0 }]), opts.spec ?? "Feral Cat"])).rows[0].id as string;
+  if (opts.guild) {
+    // Guilde avec un deuxième membre, qui juge Hand of Justice utile au Félin
+    const group = (await db.query("INSERT INTO groups (name) VALUES ('Les Griffes') RETURNING id")).rows[0].id as string;
+    const other = (await db.query("INSERT INTO users (email, email_verified_at, password_hash, display_name) VALUES ($1, now(), '$argon2id$v=19$m=19456,t=2,p=1$aW5jb25udQ$aW5jb25udWluY29ubnVpbmNvbm51', 'Griffon') RETURNING id", [`griffon-${Date.now()}@example.test`])).rows[0].id as string;
+    await db.query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'member')", [group, me, other]);
+    await db.query("INSERT INTO group_characters (group_id, character_id, user_id, is_main) VALUES ($1, $2, $3, true)", [group, char, me]);
+    await db.query("INSERT INTO bis_effect_ratings (user_id, profile, item_id, rating) VALUES ($1, 'druid-feral-cat', $2, 1)", [other, HAND]);
+  }
   await db.end();
 
   return char;
 }
 
-test("BiS du Félin : toucher, proposition, classement et poids", async ({ page, context }) => {
+/** Place et taille du cadre et de chaque emplacement, arrondies au pixel, par rapport au haut de la page. */
+const boxes = (page: Page) => page.evaluate(() => Object.fromEntries(
+  [".panel.fi", ".mp-list", ".gs-top", ".gs-strip", ".doll", ".gmid", ...[...document.querySelectorAll<HTMLElement>(".gslot")].map(e => `.gslot[data-slot="${e.dataset.slot}"]`)]
+    .map(q => { const b = document.querySelector(q)!.getBoundingClientRect(); return [q, [b.left, b.top + scrollY, b.width, q === ".panel.fi" || q === ".mp-list" ? 0 : b.height].map(Math.round)]; })));
+const slot = (page: Page, s: string) => page.locator(`.gslot[data-slot='${s}']`);
+const goBis = (page: Page) => page.getByRole("group", { name: "Vue" }).getByRole("button", { name: "Objectif BiS" }).click();
+
+test("fiche : le même cadre dans les deux vues, au pixel près", async ({ page, context }) => {
+  const char = await feralCat(context, { guild: true });
+  for (const [width, height] of [[1600, 1000], [1280, 800], [1024, 800], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/persos/${char}/equipement`);
+    await expect(slot(page, "Head")).toContainText("Mask of the Unforgiven");
+    await expect(page.locator(".gm-tot")).not.toContainText("…");
+    const cur = await boxes(page);
+    await goBis(page);
+    await expect(page.locator(".gs-strip")).toContainText("Toucher, boss de raid");
+    expect(await boxes(page), `à ${width} px, rien ne bouge en changeant de vue`).toEqual(cur);
+    expect(cur[".gslot[data-slot=\"Head\"]"]![3]).toBe(56);
+    if (width >= 1280) expect(cur[".gmid"]!.slice(2)).toEqual([320, 490]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width} px : rien ne déborde`).toBeLessThanOrEqual(width);
+    // Un détail ouvert ne déplace rien non plus (au-dessus de 820 px de fiche, il est au centre)
+    if (width >= 1280) {
+      await slot(page, "Trinket 2").click();
+      await expect(page.getByRole("complementary", { name: "Détail : Bijou 2" })).toBeVisible();
+      expect(await boxes(page)).toEqual(cur);
+    }
+  }
+});
+
+test("BiS du Félin : toucher, proposition, détail, où aller, classement et poids", async ({ page, context }) => {
   const char = await feralCat(context);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/persos/${char}/equipement`);
-  await page.getByRole("button", { name: "Objectif BiS" }).click();
+  // Vue Équipé : l'objet porté et, au centre, les scores
+  await expect(slot(page, "Head")).toContainText("Tête · niv. 57");
+  await expect(page.locator(".gmid")).toContainText("Ton équipement");
+  await shot(page, "fiche-equipe.png");
+  await goBis(page);
 
   // Bandeau : 4 % de talents, cap de 8 % contre un boss de raid
-  const bar = page.getByRole("group", { name: "BiS : toucher et réglages" });
-  await expect(bar).toContainText("4 % / 8 %");
-  await expect(bar).toContainText("Nature's Reach 2/2");
-  await expect(bar).toContainText("il manque 4 %");
+  const strip = page.locator(".gs-strip");
+  await expect(strip).toContainText("4 / 8 %");
+  await expect(strip).toContainText("il manque 4 %");
+  await expect(strip).toContainText("Nature's Reach 2/2");
+  // Rien de visé : l'objet porté en pointillés
+  await expect(slot(page, "Trinket 2")).toHaveClass(/nogoal/);
+  await expect(slot(page, "Trinket 2")).toContainText("Pas d'objectif : à choisir");
+  await expect(page.getByRole("region", { name: "Où aller et enchantements" })).toContainText("Choisis d'abord un objectif");
 
-  // Proposer la BiS : aperçu, puis Appliquer
+  // Proposer la BiS : aperçu, puis Appliquer. Sans avis, aucun objet à effet
   await page.getByRole("button", { name: "Proposer la BiS" }).click();
   const dlg = page.getByRole("dialog", { name: "Proposer la BiS" });
   await expect(dlg).toContainText("Feralheart Cap");
   await expect(dlg).toContainText("Timbermaw Tunic");
   await expect(dlg).not.toContainText("Guise of the Devourer"); // jamais vu, sans provenance
   await expect(dlg).not.toContainText("Marshal's Leather Leggings"); // Alliance
+  await expect(dlg).not.toContainText("Hand of Justice"); // effet pas encore jugé
   await shot(page, "bis-proposer.png", "dialog");
   await dlg.getByRole("button", { name: /^Appliquer \d+ changements$/ }).click();
   await expect(dlg).toHaveCount(0);
 
-  // Sous les objets : provenance, toucher, enchantement
-  await expect(page.locator(".gslot[data-slot='Back']")).toContainText("Stratholme · Baron Rivendare");
-  await expect(page.locator(".gslot[data-slot='Legs']")).toContainText("JcJ · rang 12");
-  await expect(page.locator(".gslot[data-slot='Wrist']")).toContainText("✦ Agilité supérieure (+9)");
-  await expect(bar).toContainText("Objectif BiS");
-  // Set de donjon (Tier 0.5) : provenance de la quête, bonus par bonus au milieu
-  await expect(page.locator(".gslot[data-slot='Head']")).toContainText("Feralheart Cap");
-  await expect(page.locator(".gslot[data-slot='Head']")).toContainText("◆ Feralheart 1/8");
-  await expect(page.locator(".gslot[data-slot='Head']")).toContainText("Saving the Best for Last");
-  await expect(page.locator(".portrait")).toContainText("Ton équipement actuel");
-  await expect(page.locator(".portrait")).toContainText("+40 Attack Power.encore 5 pièces+40");
+  // Chaque emplacement : où trouver l'objet, et ce qu'il apporte
+  await expect(slot(page, "Back")).toContainText("Stratholme · Baron Rivendare");
+  await expect(slot(page, "Back").locator(".gend")).toHaveText(/^\+\d+$/);
+  await expect(slot(page, "Legs")).toContainText("JcJ · rang 12");
+  await expect(page.locator(".gmid")).toContainText(/À gagner\s*\+/);
+  // Main gauche : prise par l'arme à deux mains de l'objectif
+  await expect(slot(page, "Off Hand")).toContainText("Prise par l'arme à deux mains");
+  // Set sous les emplacements de gauche
+  await expect(page.locator(".gs-sets")).toContainText("Feralheart Raiment");
+  await expect(page.locator(".gs-sets")).toContainText(/Prochain bonus \(\d\)/);
+  await shot(page, "fiche-bis.png");
 
-  // Bijou 2 sans objectif : l'objet porté en pointillés, « En faire l'objectif »
-  const t2 = page.locator(".gslot[data-slot='Trinket 2']");
-  await expect(t2).toHaveClass(/nogoal/);
-  await expect(t2).toContainText("pas d'objectif");
-  await shot(page, "bis-fiche.png");
-  await page.locator(".gwrap", { has: t2 }).getByRole("button", { name: "En faire l'objectif" }).click();
-  await expect(t2).not.toHaveClass(/nogoal/);
-  await expect(t2).toContainText("Hand of Justice");
-
-  // Section à part : les objets à effet, utiles au Félin d'abord
-  const fx = page.getByRole("region", { name: "Objets à effet" });
-  await expect(fx.getByRole("button", { name: /^Utiles au Félin/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(fx).toContainText("Hand of Justice");
-  await expect(fx).toContainText("sans l'effet");
-  await shot(page, "bis-effets.png", ".bis-fx");
-
-  // Fenêtre de choix : classement BiS par défaut, objets à effet à part
-  await page.locator(".gslot[data-slot='Head']").click();
-  const chooser = page.getByRole("dialog");
-  await expect(chooser.getByRole("button", { name: "Classement BiS" })).toHaveAttribute("aria-pressed", "true");
-  await expect(chooser.locator(".ic-row.bis").first()).toContainText("1. ");
-  await expect(chooser.getByText("À effet · non chiffré")).toBeVisible();
-  await expect(chooser).toContainText("Brewmancer Nightcap");
-  await expect(chooser).toContainText("Feralheart Cap");
-  await shot(page, "bis-classement.png", "dialog");
+  // Détail au centre : provenance entière, objet remplacé, enchantement, bonus de set un par un
+  const detail = page.locator(".gmid");
+  await slot(page, "Head").click();
+  await expect(slot(page, "Head")).toHaveAttribute("aria-expanded", "true");
+  await expect(detail).toContainText("Feralheart Cap");
+  await expect(detail).toContainText("Saving the Best for Last");
+  await expect(detail).toContainText(/À la place de\s*Mask of the Unforgiven · score [\d,]+ → [\d,]+ \(\+\d+\)/);
+  await expect(detail).toContainText("Lesser Arcanum of Voracity");
+  await expect(detail).toContainText(/\+40 Attack Power\. \+40\s*encore \d pièces/);
+  await shot(page, "fiche-detail.png");
+  // Marquer comme obtenu, puis revenir en arrière
+  await detail.getByRole("button", { name: "Marquer comme obtenu" }).click();
+  await expect(slot(page, "Head")).toContainText("Tête · obtenu");
+  await expect(detail).toContainText("✓ Obtenu");
+  await expect(slot(page, "Head").locator(".gend")).toHaveCount(0);
+  await detail.getByRole("button", { name: "Pas encore obtenu" }).click();
+  await expect(slot(page, "Head").locator(".gend")).toHaveCount(1);
+  // Le détail suit la vue ; Échap le ferme et rend le focus à l'emplacement
+  await page.getByRole("button", { name: "Équipé", exact: true }).click();
+  await expect(detail).toContainText("Mask of the Unforgiven");
+  await expect(detail).toContainText(/Ton objectif\s*Feralheart Cap/);
+  await detail.getByRole("button", { name: "Voir l'objectif BiS" }).click();
+  await expect(detail).toContainText("Feralheart Cap");
   await page.keyboard.press("Escape");
+  await expect(slot(page, "Head")).toHaveAttribute("aria-expanded", "false");
+  await expect(slot(page, "Head")).toBeFocused();
+  await expect(detail).toContainText("Score de la BiS");
 
-  // Poids : import d'une chaîne Pawn, puis enregistrement
-  await bar.getByRole("button", { name: /Poids : défaut/ }).click();
+  // Bijou 2 : en faire l'objectif
+  await slot(page, "Trinket 2").click();
+  await detail.getByRole("button", { name: "En faire l'objectif" }).click();
+  await expect(slot(page, "Trinket 2")).not.toHaveClass(/nogoal/);
+  await expect(slot(page, "Trinket 2")).toContainText("Bijou 2 · obtenu");
+  await detail.getByRole("button", { name: "Fermer le détail" }).click();
+
+  // Où aller : les objets qui manquent, par lieu ; un clic ouvre leur détail
+  const more = page.getByRole("region", { name: "Où aller et enchantements" });
+  const strat = more.locator(".gs-cards > li", { hasText: "Stratholme" });
+  await expect(strat).toContainText("Cape of the Black Baron · Baron Rivendare");
+  await expect(more.locator(".gs-cards > li", { hasText: "JcJ" })).toContainText("rang 12");
+  await expect(more).not.toContainText("Hand of Justice"); // déjà obtenu
+  await strat.getByRole("button", { name: "Cape of the Black Baron" }).click();
+  await expect(page.getByRole("complementary", { name: "Détail : Dos" })).toContainText("Stratholme · Baron Rivendare");
+  await more.getByRole("button", { name: /^Enchantements/ }).click();
+  await expect(more.locator(".gs-cards > li", { hasText: "Poignets" })).toContainText("Agilité supérieure (+9)");
+  await expect(more.getByRole("group", { name: "Liste de courses" })).toBeVisible();
+  await shot(page, "fiche-enchantements.png");
+
+  // Réglages : cible, puis les poids avec l'import d'une chaîne Pawn
+  await page.getByRole("button", { name: "Réglages" }).click();
+  const set = page.getByRole("group", { name: "Réglages de la BiS" });
+  await set.getByRole("button", { name: /^Donjon/ }).click();
+  await expect(strip).toContainText("Toucher, boss de donjon");
+  await set.getByRole("button", { name: /^Boss de raid/ }).click();
+  await shot(page, "fiche-reglages.png");
+  await set.getByRole("button", { name: "Poids : défaut" }).click();
   const wd = page.getByRole("dialog", { name: /Poids/ });
   await wd.getByLabel("Importer depuis un site de simulation").fill('( Pawn: v1: "Feral sim": Class=Druid, Strength=2.2, Agility=2.1, HitPercent=19.5 )');
   await wd.getByRole("button", { name: "Importer" }).click();
@@ -136,12 +213,98 @@ test("BiS du Félin : toucher, proposition, classement et poids", async ({ page,
   await expect(wd.getByRole("status")).toContainText("Poids enregistrés");
   await shot(page, "bis-poids.png", "dialog");
   await page.keyboard.press("Escape");
-  await expect(bar.getByRole("button", { name: /Poids : les miens/ })).toBeVisible();
+  await expect(set.getByRole("button", { name: "Poids : les miens" })).toBeVisible();
 
-  // Téléphone : rien ne déborde
-  await page.setViewportSize({ width: 390, height: 800 });
+  // Téléphone : rien ne déborde, le détail s'ouvre en fenêtre plein écran, et la fenêtre de choix par-dessus
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await goBis(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await shot(page, "bis-mobile.png");
+  await shot(page, "fiche-tel.png");
+  await slot(page, "Legs").click();
+  const sheet = page.getByRole("dialog", { name: "Jambes" });
+  await expect(sheet).toContainText("JcJ · rang 12");
+  expect(await sheet.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await shot(page, "fiche-tel-detail.png", "dialog");
+  await sheet.getByRole("button", { name: "Changer d'objectif" }).click();
+  await expect(sheet.getByRole("button", { name: "Classement BiS" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet.getByRole("button", { name: "Changer d'objectif" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
+test("objets à effet : mon avis entre dans le score, celui de la guilde s'affiche", async ({ page, context }) => {
+  const char = await feralCat(context, { guild: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/persos/${char}/equipement`);
+  await goBis(page);
+  await slot(page, "Trinket 2").click();
+  const detail = page.locator(".gmid");
+  const rate = detail.getByRole("group", { name: "L'effet de Hand of Justice, pour toi" });
+  await expect(detail).toContainText("Guilde : 1 Feral Cat sur 1 le trouve utile");
+  await expect(detail).toContainText("Ton avis compte dans ton score");
+  await rate.getByRole("button", { name: "Utile", exact: true }).click();
+  await expect(rate.getByRole("button", { name: "Utile", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(detail).toContainText(/Ton score : [\d,]+ \+ 20 = [\d,]+/);
+  await expect(detail).toContainText("Guilde : 2 Feral Cat sur 2 le trouvent utile");
+  await shot(page, "fiche-avis.png");
+
+  // Jugé utile : la proposition peut le prendre
+  await page.getByRole("button", { name: "Proposer la BiS" }).click();
+  const dlg = page.getByRole("dialog", { name: "Proposer la BiS" });
+  await expect(dlg).toContainText("Hand of Justice");
+  await expect(dlg).not.toContainText("Behemoth Bones");
+  await dlg.getByRole("button", { name: "Annuler" }).click();
+
+  // Fenêtre de choix : une seule liste, l'effet à son rang ; juger ne choisit pas l'objet et reclasse la liste
+  await detail.getByRole("button", { name: "Choisir un objectif" }).click();
+  const chooser = page.getByRole("dialog", { name: "Bijou 2" });
+  await expect(chooser.getByRole("button", { name: "Classement BiS" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chooser.getByText("À effet · non chiffré")).toHaveCount(0);
+  const names = chooser.locator(".ic-row.bis .ic-name > span:first-child");
+  await expect(names.first()).toHaveText("1. Behemoth Bones");
+  const hand = chooser.locator(".ic-bisli", { hasText: "Hand of Justice" });
+  await hand.getByRole("button", { name: "Très utile" }).click();
+  await expect(names.first()).toHaveText("1. Hand of Justice");
+  await expect(chooser).toBeVisible();
+  await expect(chooser.locator(".ic-bisli", { hasText: "Behemoth Bones" })).toContainText("Guilde : pas encore d'avis");
+  await shot(page, "choix-effets.png", "dialog");
+
+  // Échec d'enregistrement : l'avis d'avant revient, et c'est dit
+  await page.route("**/api/bis/druid-feral-cat/effects/*", route => route.fulfill({ status: 503, json: { error: "Serveur occupé" } }));
+  await hand.getByRole("button", { name: "Ignorer" }).click();
+  await expect(chooser.getByRole("alert")).toContainText("Avis non enregistré");
+  await expect(hand.getByRole("button", { name: "Très utile" })).toHaveAttribute("aria-pressed", "true");
+  await page.unroute("**/api/bis/druid-feral-cat/effects/*");
+  // Un clic sur son avis le retire ; la page rechargée s'en souvient
+  await hand.getByRole("button", { name: "Très utile" }).click();
+  await expect(names.first()).toHaveText("1. Behemoth Bones");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await goBis(page);
+  await slot(page, "Trinket 2").click();
+  await expect(detail).toContainText("Guilde : 1 Feral Cat sur 1 le trouve utile");
+});
+
+test("spé sans profil BiS : même cadre, sans toucher ni gain", async ({ page, context }) => {
+  const char = await feralCat(context, { spec: "Balance" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/persos/${char}/equipement`);
+  await expect(slot(page, "Head")).toContainText("Mask of the Unforgiven");
+  const cur = await boxes(page);
+  await goBis(page);
+  await expect(slot(page, "Head")).toContainText("Pas d'objectif");
+  expect(await boxes(page)).toEqual(cur);
+  await expect(page.locator(".gs-strip")).toContainText("BiS obtenus");
+  await expect(page.getByRole("button", { name: "Proposer la BiS" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Où aller et enchantements" })).toHaveCount(0);
+  await slot(page, "Head").click();
+  await page.locator(".gmid").getByRole("button", { name: "Choisir un objectif" }).click();
+  const chooser = page.getByRole("dialog", { name: "Tête" });
+  await chooser.getByRole("button", { name: /^Eye of Rend/ }).click();
+  await expect(slot(page, "Head")).toContainText("Eye of Rend");
+  await expect(slot(page, "Head")).toContainText("Tête · niv. 63");
 });
 
 test("objet à confirmer : étiquette et infobulle", async ({ page, context }) => {
@@ -161,22 +324,22 @@ test("objet à confirmer : étiquette et infobulle", async ({ page, context }) =
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/persos/${char}/equipement`);
-  await page.getByRole("button", { name: "Objectif BiS" }).click();
+  await goBis(page);
   await page.getByRole("button", { name: "Proposer la BiS" }).click();
   const dlg = page.getByRole("dialog", { name: "Proposer la BiS" });
   await expect(dlg).toContainText("Crown of the Crescent Hunt");
   await dlg.getByRole("button", { name: /^Appliquer \d+ changements$/ }).click();
 
-  // Emplacement Tête : provenance, puis « à confirmer » avec l'explication au survol
-  const head = page.locator(".gslot[data-slot='Head']");
+  // Emplacement Tête : la provenance ; dans le détail, « À confirmer » avec son explication
+  const head = slot(page, "Head");
   await expect(head).toContainText("Hyjal Summit · Bandalar");
-  const tag = head.locator(".bis-ch.web");
-  await expect(tag).toHaveText("⚠ à confirmer");
-  await expect(tag).toHaveAttribute("title", NOTE);
-  await shot(page, "bis-a-confirmer.png", ".gslot[data-slot='Head']");
+  await head.click();
+  await expect(page.locator(".gmid")).toContainText("À confirmer");
+  await expect(page.locator(".gmid")).toContainText(NOTE);
+  await shot(page, "bis-a-confirmer.png", ".gmid");
 
   // Fenêtre de choix : étiquette sur la ligne, et l'infobulle de l'objet commence par la même phrase
-  await head.click();
+  await page.locator(".gmid").getByRole("button", { name: "Changer d'objectif" }).click();
   const row = page.getByRole("dialog").locator(".ic-row.bis", { hasText: "Crown of the Crescent Hunt" });
   await expect(row.locator(".tag.warn")).toHaveText("⚠ À confirmer");
   const li = page.locator(".ic-bisli", { hasText: "Crown of the Crescent Hunt" });

@@ -1,15 +1,16 @@
-import { ARMOR_TYPED_SLOTS, INVENTORY_LABEL, INVENTORY_LABEL_EN, itemRowStats, itemSearchText, itemSubclass, mainArmorSubclass, matchesSearch, subclassText, type GEAR_SLOTS } from "@forever/game-data";
+import { ARMOR_TYPED_SLOTS, itemEffects, INVENTORY_LABEL, INVENTORY_LABEL_EN, itemRowStats, itemSearchText, itemSubclass, mainArmorSubclass, matchesSearch, subclassText, type BisItem, type GEAR_SLOTS } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { get, type Character, type GameItem, type GearEntry } from "../api";
-import type { BisItem, RankedItem } from "@forever/game-data";
 import { sourceOf, toggleUnobtainable, useSiteAdmin, webNote, type BisState } from "./Bis";
 import { DialogHead, Modal } from "./Dialog";
+import { EffectRater, guildLine } from "./GearDetail";
 import { ItemPicker, useGameStatus, useGameVersion } from "./GameData";
 import { FloatingTip, ItemIcon, ItemTooltipBody } from "./ItemTooltip";
 import { useGameText } from "../gameText";
 import { getLang, N, t, tn } from "../i18n";
 import { itemQualityLabels } from "../i18n/game";
+import { UiIcon } from "./UiIcon";
 
 type Slot = (typeof GEAR_SLOTS)[number];
 type View = "cur" | "bis";
@@ -30,6 +31,7 @@ function typeOf(it: SlotItem, slot: Slot) {
   if (it.classId === 4 && it.subclassId === 0) return slot === "Off Hand" ? (en ? INVENTORY_LABEL_EN : INVENTORY_LABEL)[it.inventoryType] ?? "" : "";
   return subclassText(itemSubclass(it), getLang());
 }
+const asRow = (it: BisItem): SlotItem => ({ ...it, kind: it.kind ?? "" });
 /** Arme : à une main, deux mains, main droite (sous le type, dans la ligne). */
 const handOf = (it: SlotItem, slot: Slot) =>
   it.classId === 2 && (slot === "Main Hand" || slot === "Off Hand") ? (getLang() === "en" ? INVENTORY_LABEL_EN : INVENTORY_LABEL)[it.inventoryType] ?? "" : "";
@@ -71,7 +73,6 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
   const admin = useSiteAdmin();
   const bisMode = sort.key === "bis" && !!bisData?.profile;
   const ranked = useMemo(() => (bisMode ? bisData!.rank(slot) : null), [bisMode, bisData, slot]);
-  const asRow = (it: BisItem): SlotItem => ({ ...it, kind: it.kind ?? "" });
   const [shown, setShown] = useState(PAGE);
   const [pop, setPop] = useState(false);
   const [manual, setManual] = useState(false);
@@ -129,12 +130,10 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
   }, [pop]);
 
   const reset = () => { setQuality(2); setLvl(defLevel); setPicked({}); setSort({ key: bisData?.profile ? "bis" : "il", desc: true }); };
-  // Classement BiS : objets chiffrés puis objets à effet, filtrés par le texte
-  const bisRows = useMemo(() => {
-    if (!ranked) return null;
-    const keep = (r: RankedItem) => !q.trim() || matchesSearch(itemSearchText(asRow(r.item)), q);
-    return { scored: ranked.scored.filter(keep), effects: ranked.effects.filter(keep) };
-  }, [ranked, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Classement BiS : une seule liste, les objets à effet à leur place (avis du joueur compris), filtrée par le texte.
+  // Le rang est celui de la liste entière : chercher un nom ne le renumérote pas.
+  const bisRows = useMemo(() => ranked?.map((r, i) => ({ ...r, i: i + 1 }))
+    .filter(r => !q.trim() || matchesSearch(itemSearchText(asRow(r.item)), q)) ?? null, [ranked, q]);
 
   // Infobulle de la ligne survolée (ou atteinte au clavier), comparée à l'objet équipé
   const [tip, setTip] = useState<{ item: SlotItem; rect: DOMRect; note?: string | null } | null>(null);
@@ -177,7 +176,7 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
             value={q} onChange={e => setQ(e.target.value)}
             onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); rows()[0]?.focus(); } }} />
           <button ref={popBtn} type="button" className="btn" aria-expanded={pop} aria-controls={`${id}-pop`} onClick={() => setPop(p => !p)}>
-            {t("Filtres")} <span aria-hidden="true">▾</span></button>
+            {t("Filtres")} <UiIcon name="down" size={16} /></button>
           {pop && (
             <div className="ic-pop" id={`${id}-pop`} ref={popRef} role="group" aria-label={t("Filtres")}>
               {types.length > 1 && <>
@@ -207,45 +206,51 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
           )}
         </div>
         {bisData?.profile && (
-          <div className="seg eq ic-mode" role="group" aria-label={t("Tri")}>
+          <div className="seg vw ic-mode" role="group" aria-label={t("Tri")}>
             <button type="button" className={bisMode ? "on" : ""} aria-pressed={bisMode} onClick={() => setSort({ key: "bis", desc: true })}>{t("Classement BiS")}</button>
             <button type="button" className={!bisMode ? "on" : ""} aria-pressed={!bisMode} onClick={() => setSort({ key: "il", desc: true })}>{t("Tous les objets")}</button>
           </div>
         )}
         {bisMode && bisRows ? <>
-          <p className="ic-scope" aria-live="polite">{t("Objets obtenables pour ta spé, du plus fort au moins fort")} · <b>{tn(bisRows.scored.length + bisRows.effects.length, "{n} objet", "{n} objets")}</b>
+          {bisData!.rateError && <p className="ic-msg t-bad" role="alert">{t("Avis non enregistré : {why}", { why: bisData!.rateError })}</p>}
+          <p className="ic-scope" aria-live="polite">{t("Objets obtenables pour ta spé, du plus fort au moins fort")} · <b>{tn(bisRows.length, "{n} objet", "{n} objets")}</b>
             {bisData!.roomFor(slot) > 0 ? ` · ${t("il te manque {p} % de toucher", { p: String(bisData!.roomFor(slot)).replace(".", getLang() === "en" ? "." : ",") })}` : ""}</p>
           <div className="ic-th bis"><span /><span>{t("Objet")}</span><span>{t("Score")}</span><span>{t("Toucher")}</span><span>{t("Provenance")}</span></div>
-          {!bisRows.scored.length && !bisRows.effects.length ? <p className="ic-msg">{t("Aucun objet obtenable connu pour cet emplacement.")}</p> : (
+          {!bisRows.length ? <p className="ic-msg">{t("Aucun objet obtenable connu pour cet emplacement.")}</p> : (
             <ul className="ic-list" ref={listRef} aria-label={t("Classement BiS : {slot}", { slot: slotLabel })} onScroll={() => setTip(null)}>
-              {[...bisRows.scored.map((r, i) => ({ r, i: i + 1 })), ...bisRows.effects.map(r => ({ r, i: 0 }))].map(({ r, i }, k, arr) => {
+              {bisRows.map(r => {
                 const it = asRow(r.item);
                 const src = sourceOf(r.item);
                 const note = webNote(r.item);
                 const isCur = !!g.curId && g.curId === it.id, isBis = !!g.bisId && g.bisId === it.id;
                 const stats = itemRowStats(it.details, lang).join(" · ");
-                const firstFx = i === 0 && (k === 0 || arr[k - 1]!.i !== 0);
                 const atPointer = (e: MouseEvent) => setTip({ item: it, rect: new DOMRect(e.clientX + 6, e.clientY + 10, 0, 0), note });
                 return (
                   <li key={it.id} className="ic-bisli">
-                    {firstFx && <p className="ic-sep">{t("À effet · non chiffré")}</p>}
                     <button type="button" className={`ic-row bis${mine === it.id ? " on" : ""}`}
-                      aria-label={[i ? `${i}.` : "", it.name, r.score.effect ? t("effet non chiffré") : t("score {n}", { n: r.score.total }), src?.text ?? "", note ? t("à confirmer") : ""].filter(Boolean).join(", ")}
+                      aria-label={[`${r.i}.`, it.name, t("score {n}", { n: r.score.total }), r.score.effect ? t("effet") : "", src?.text ?? "", note ? t("à confirmer") : ""].filter(Boolean).join(", ")}
                       onClick={() => choose(it)} onKeyDown={rowKey} onMouseEnter={atPointer} onMouseMove={atPointer} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)}>
                       <ItemIcon item={it} size={36} />
                       <span className="ic-name">
-                        <span className={`q${it.quality}`}>{i ? `${i}. ` : ""}{it.name}</span>
-                        {(isCur || isBis || note) && <span className="ic-tags">{isCur && <span className="tag gold">{t("Équipé")}</span>}{isBis && <span className="tag ok">{t("Objectif BiS")}</span>}
+                        <span className={`q${it.quality}`}>{r.i}. {it.name}</span>
+                        {(isCur || isBis || note || r.score.effect) && <span className="ic-tags">{isCur && <span className="tag gold">{t("Équipé")}</span>}{isBis && <span className="tag ok">{t("Objectif BiS")}</span>}
+                          {r.score.effect && <span className="tag fx">{t("Effet")}</span>}
                           {note && <span className="tag warn web" title={note}><span aria-hidden="true">⚠ </span>{t("À confirmer")}</span>}</span>}
                         <small>{[typeOf(it, slot), t("niv. {n}", { n: it.itemLevel }), stats].filter(Boolean).join(" · ")}</small>
                         {r.score.set && <small className="bis-set">{t("{set} {have}/{total}", { set: r.score.set.name, have: r.score.set.have, total: r.score.set.total })}
                           {r.score.set.unlocked.filter(b => b.n === r.score.set!.have).map(b => ` · (${b.n}) ${b.text}`).join("")}
                           {r.score.set.next ? ` · ${t("prochain bonus à {n}", { n: r.score.set.next.n })}` : ""}</small>}
                       </span>
-                      <span className="ic-n num">{r.score.effect ? "—" : String(r.score.total).replace(".", lang === "en" ? "." : ",")}</span>
+                      <span className="ic-n num">{String(r.score.total).replace(".", lang === "en" ? "." : ",")}</span>
                       <span className={`ic-n num${r.score.hit > 0 ? " t-ok" : ""}`}>{r.score.hit > 0 ? `${String(r.score.hit).replace(".", lang === "en" ? "." : ",")} %` : "—"}</span>
                       <span className={`ic-st t-${src?.tone ?? "warn"}`}>{src?.text ?? ""}</span>
                     </button>
+                    {/* L'effet se juge depuis la ligne, sans choisir l'objet ; la liste se reclasse tout de suite */}
+                    {r.score.effect && <div className="ic-fx">
+                      <span className="ic-fxt">{itemEffects(r.item.details).rest.map(e => e.text).join(" ")}
+                        {guildLine(bisData!, it.id) && <small>{guildLine(bisData!, it.id)}</small>}</span>
+                      <EffectRater bis={bisData!} item={r.item} />
+                    </div>}
                     {/* Objet « à confirmer » : dans aucune base, rien à corriger (il disparaît quand le jeu l'apporte) */}
                     {admin && !note && <button type="button" className="link ic-admin" onClick={() => void toggleUnobtainable(bisData!.profile!.key, r.item, qc)}>{t("Marquer non obtenable")}</button>}
                   </li>

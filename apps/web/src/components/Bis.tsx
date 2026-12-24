@@ -1,34 +1,31 @@
 import {
-  bisProfile, effectOptions, GEAR_SLOTS, gearHit, HIT_TARGETS, isObtainable, isPvp, mergeWeights, parseTalentLink, parseWeightsImport, proposeBis,
-  RACE_HIT, RACES, rankSlot, scoreSelection, setBonuses, sourceLabel, talentHit, WEIGHT_KEYS,
-  type BisFilters, type BisSource, type EffectOption, type BisItem, type BisProposal, type GearSlot, type HitTarget, type ItemDetails, type WeightKey, type Weights,
+  bisProfile, GEAR_SLOTS, gearHit, hasEffect, HIT_TARGETS, isPvp, mergeWeights, parseTalentLink, parseWeightsImport, proposeBis,
+  RACE_HIT, RACES, rankAll, scoreItem, scoreSelection, sourceLabel, talentHit, WEIGHT_KEYS,
+  type BisFilters, type BisItem, type BisProposal, type EffectRating, type GearSlot, type HitTarget, type ItemDetails, type WeightKey, type Weights,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { get, put, type Character, type GameItem, type GearEntry } from "../api";
 import { useMe } from "../auth";
+import { withRating, type EffectOpinions } from "../effectRatings";
+import { slotName } from "../gearSlots";
 import { getLang, N, t, tn } from "../i18n";
 import { DialogHead, Modal } from "./Dialog";
 import { ItemIcon } from "./ItemTooltip";
 import { ranksFrom, useTalentData } from "./TalentTrees";
 
 /**
- * Module BiS, lot 2 (24/11/2026, maquettes validées par Flo) : dans la vue « Objectif BiS » de l'onglet Équipement, le
- * bandeau du toucher, « Proposer la BiS » (aperçu puis valider), la provenance, l'enchantement et le toucher sous chaque
- * objet, le tri « Classement BiS » de la fenêtre de choix, l'écran des poids (défaut, guilde, les miens, import Pawn) et
- * le récapitulatif des enchantements avec la liste de courses. Une icône du jeu devant chaque objet, partout.
- *
- * Lot 3 (25/11, maquette v2 validée) : chaque emplacement sur trois lignes (nom et score ; emplacement, niveau,
- * toucher ; pastilles de provenance, set, enchantement et gain), les emplacements sans objectif en pointillés avec
- * « En faire l'objectif », l'avancement des sets bonus par bonus au milieu, et la section « Objets à effet » à part.
+ * Module BiS (24/11/2026, refonte du 24/12) : les données et les calculs de la vue « Objectif BiS » (useBis), la provenance
+ * lisible d'un objet, « Proposer la BiS » (aperçu puis valider) et l'écran des poids. La fiche est dans Paperdoll.tsx, le
+ * détail d'un emplacement dans GearDetail.tsx, le bandeau, les réglages et le bas de page dans BisPanels.tsx.
  */
 
 type Mode = "default" | "group" | "me";
 type PvpChoice = "all" | "none" | number;
-interface Prefs { target: HitTarget; pvp: PvpChoice; boe: boolean; mode: Mode | null; fxSeen: boolean; fxTab: "useful" | "other" }
+interface Prefs { target: HitTarget; pvp: PvpChoice; boe: boolean; mode: Mode | null }
 
 const PREFS_KEY = (p: string) => `fr-bis-${p}`;
-const DEFAULT_PREFS: Prefs = { target: "raid", pvp: "all", boe: true, mode: null, fxSeen: true, fxTab: "useful" };
+const DEFAULT_PREFS: Prefs = { target: "raid", pvp: "all", boe: true, mode: null };
 function loadPrefs(p: string): Prefs {
   try { const v = JSON.parse(localStorage.getItem(PREFS_KEY(p)) ?? "null"); if (v && typeof v === "object") return { ...DEFAULT_PREFS, ...v }; } catch { /* stockage indisponible */ }
   return DEFAULT_PREFS;
@@ -43,7 +40,7 @@ export interface EnchantView {
   item: Pick<GameItem, "id" | "name" | "quality" | "inventoryType" | "details"> | null;
   reagents: { n: number; item: Pick<GameItem, "id" | "name" | "quality" | "inventoryType" | "details"> }[];
 }
-interface EnchantsResponse { profile: string; slots: Partial<Record<GearSlot, { best: EnchantView; cheaper: EnchantView | null }>> }
+export interface EnchantsResponse { profile: string; slots: Partial<Record<GearSlot, { best: EnchantView; cheaper: EnchantView | null }>> }
 
 /** Une provenance lisible et son ton (vert : connue, orange : à trouver, rouge : JcJ). */
 export function sourceOf(it: BisItem | undefined): { text: string; tone: "ok" | "warn" | "bad" } | null {
@@ -61,7 +58,19 @@ export function webNote(it: BisItem | undefined): string | null {
   return it?.web ? t("Stats et provenance lues sur {site}, pas encore vues en jeu.", { site: it.web.site }) : null;
 }
 
-const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString(getLang() === "en" ? "en-US" : "fr-FR");
+/** Provenance courte, pour une ligne de la fiche : lieu et boss, métier, réputation (sans le prix ni le jeton). */
+export function shortSource(it: BisItem | undefined): string | null {
+  if (!it) return null;
+  if (isPvp(it) || !it.source) return sourceOf(it)?.text ?? null;
+  return sourceLabel({ ...it.source, cost: undefined, token: undefined }, getLang());
+}
+/** La provenance de l'objet est-elle connue ? */
+export const sourceKnown = (it: BisItem | undefined) => !!it && (isPvp(it) || !!it.source);
+
+export const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString(getLang() === "en" ? "en-US" : "fr-FR");
+
+const NO_ITEMS: BisItem[] = [];
+const NO_RATINGS: EffectOpinions["me"] = {};
 
 /** Tout ce dont la vue « Objectif BiS » a besoin, pour un perso dont la spé a un profil BiS (null sinon). */
 export function useBis(c: Character, on: boolean, items: Record<number, GameItem>) {
@@ -76,6 +85,25 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   const talentsQ = useTalentData(c.cls, enabled);
   const [prefs, setPrefsState] = useState<Prefs>(() => loadPrefs(key));
   const setPrefs = (p: Partial<Prefs>) => setPrefsState(old => { const v = { ...old, ...p }; savePrefs(key, v); return v; });
+  // Avis sur les effets : les miens (dans mon score) et le total de ma guilde
+  const qc = useQueryClient();
+  const fxKey = ["bis-effects", key, groupId ?? ""];
+  const fxQ = useQuery({ queryKey: fxKey, enabled, staleTime: 60_000, queryFn: () => get<EffectOpinions>(`/bis/${key}/effects${groupId ? `?groupId=${groupId}` : ""}`) });
+  const ratings = fxQ.data?.me ?? NO_RATINGS;
+  const [rateError, setRateError] = useState<string | null>(null);
+  const saving = useRef(0);
+  /** Donner, changer ou retirer (null) mon avis : affiché tout de suite, remis comme avant si l'enregistrement échoue. */
+  const rate = async (itemId: number, rating: EffectRating | null) => {
+    const before = ratings[itemId] ?? null;
+    const show = (v: EffectRating | null) => qc.setQueryData<EffectOpinions>(fxKey, d => withRating(d ?? { me: {}, guild: {} }, itemId, v, !!groupId));
+    saving.current++;
+    setRateError(null);
+    await qc.cancelQueries({ queryKey: fxKey });
+    show(rating);
+    try { await put(`/bis/${key}/effects/${itemId}`, { rating }); }
+    catch (e) { show(before); setRateError((e as Error).message); }
+    finally { if (--saving.current === 0) void qc.invalidateQueries({ queryKey: ["bis-effects", key] }); }
+  };
   const [whatIf, setWhatIf] = useState<number | null>(null);
 
   // Toucher hors équipement : talents (lien ou relevé de l'addon) et race
@@ -97,7 +125,7 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   const weights = useMemo(() => w ? mergeWeights(w.defaults, mode !== "default" ? w.group : null, mode === "me" ? w.me : null) : profile?.weights ?? {}, [w, mode, profile]);
   const faction = RACES[c.race]?.faction ?? null;
   const filters: BisFilters = { faction, level: 60, pvp: prefs.pvp, noBoe: !prefs.boe };
-  const all = itemsQ.data?.items ?? [];
+  const all = itemsQ.data?.items ?? NO_ITEMS;
   const byId = useMemo(() => new Map(all.map(it => [it.id, it])), [all]);
 
   // Toucher de l'objectif BiS actuel (objets de la base, chiffrés), bonus de set compris
@@ -110,260 +138,55 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   // Objectif actuel en objets du module (bonus de set compris) : score, sets, toucher
   const objItems = GEAR_SLOTS.map(s => { const id = c.gear[s]?.bis?.trim() ? c.gear[s]?.bisId : null; return id ? byId.get(id) ?? null : null; });
   const objKey = objItems.map(o => o?.id ?? 0).join(",");
-  const objSel = useMemo(() => scoreSelection(objItems, weights, Math.max(0, cap - baseHit)), [objKey, weights, cap, baseHit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const objSel = useMemo(() => scoreSelection(objItems, weights, Math.max(0, cap - baseHit), ratings), [objKey, weights, cap, baseHit, ratings]); // eslint-disable-line react-hooks/exhaustive-deps
   const objScore = objSel.total;
   // Ce que tu portes, chiffré pareil : pour le gain de chaque emplacement et le total « À gagner »
-  const curItems = GEAR_SLOTS.map(s => { const id = c.gear[s]?.curId; return id ? byId.get(id) ?? null : null; });
+  // (un objet porté trop faible pour la liste du module vient de la base des objets)
+  const worn = (slot: GearSlot): BisItem | null => {
+    const id = c.gear[slot]?.curId;
+    if (!id) return null;
+    const it = byId.get(id), base = items[id];
+    return it ?? (base ? { ...base, details: base.details ?? {}, classId: 4, subclassId: 0 } : null);
+  };
+  const curItems = GEAR_SLOTS.map(worn);
   const curKey = curItems.map(o => o?.id ?? 0).join(",");
-  const curScore = useMemo(() => scoreSelection(curItems, weights, Math.max(0, cap - baseHit)).total, [curKey, weights, cap, baseHit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const curScore = useMemo(() => scoreSelection(curItems, weights, Math.max(0, cap - baseHit), ratings).total, [curKey, weights, cap, baseHit, ratings]); // eslint-disable-line react-hooks/exhaustive-deps
   const others = (slot: GearSlot, list: (BisItem | null)[]) => GEAR_SLOTS.filter(s => s !== slot).map(s => list[GEAR_SLOTS.indexOf(s)]);
-  /** Score d'un objet dans un emplacement (bonus de set compris avec le reste de l'objectif) ; null : objet à effet ou inconnu. */
+  /** Score d'un objet dans un emplacement (bonus de set compris avec le reste de l'objectif) ; null : objet inconnu du module. */
   const slotScore = (slot: GearSlot, it: BisItem | null | undefined) => {
     if (!profile || !it) return null;
-    const r = rankSlot([it], slot, profile, weights, roomFor(slot), { ...filters, includeUnobtainable: true, pvp: "all", noBoe: false, faction: null }, others(slot, objItems));
-    return r.scored[0]?.score ?? (r.effects[0] ? { ...r.effects[0].score, effect: true } : null);
+    const open = { ...filters, includeUnobtainable: true, pvp: "all" as const, noBoe: false, faction: null };
+    return rankAll([it], slot, profile, weights, roomFor(slot), open, others(slot, objItems), ratings)[0]?.score ?? scoreItem(it, weights, roomFor(slot), ratings);
   };
-  /** Objets visés sans provenance connue (ni graine, ni addon, ni admin ; JcJ exclu). */
-  const unknownSources = objItems.filter((it): it is BisItem => !!it && !isPvp(it) && !it.source).length;
-
+  /** Un emplacement de l'objectif : l'objet visé, celui porté, leurs scores, et ce que l'objectif apporte. */
+  const goalOf = (slot: GearSlot) => {
+    const g = c.gear[slot] ?? {};
+    const item = g.bis?.trim() && g.bisId ? byId.get(g.bisId) : undefined;
+    const got = !!g.got || (!!item && g.curId === item.id);
+    const score = slotScore(slot, item);
+    const mine = worn(slot);
+    const from = mine ? slotScore(slot, mine)?.total ?? 0 : 0;
+    // Porté saisi à la main (hors base) : rien à comparer
+    const blind = !!g.cur?.trim() && !mine;
+    /** Effet que le joueur n'a pas encore jugé : « effet » à la place du gain. */
+    const unjudged = !!item && hasEffect(item) && ratings[item.id] === undefined;
+    return { item, got, score, from, blind, unjudged, gain: score && !got && !blind && !unjudged ? Math.round(score.total - from) : 0 };
+  };
   return {
-    objScore, objSets: objSel.sets, profile, ready: enabled && itemsQ.isSuccess, loading: enabled && itemsQ.isPending, all, byId, weights, weightsData: w, mode, prefs, setPrefs,
+    objScore, profile, ready: enabled && itemsQ.isSuccess, loading: enabled && itemsQ.isPending, all, byId, weights, weightsData: w, mode, prefs, setPrefs,
     filters, cap, baseHit, talentPart, raceHit, whatIf, setWhatIf, objHit, roomFor, enchants: enchQ.data?.slots ?? {},
-    rank: (slot: GearSlot) => (profile ? rankSlot(all, slot, profile, weights, roomFor(slot), filters, GEAR_SLOTS.filter(s => s !== slot).map(s => objItems[GEAR_SLOTS.indexOf(s)])) : { scored: [], effects: [] }),
+    /** Toutes les options d'un emplacement, de la plus forte à la moins forte (effets jugés compris). */
+    rank: (slot: GearSlot) => (profile ? rankAll(all, slot, profile, weights, roomFor(slot), filters, others(slot, objItems), ratings) : []),
     propose: (): BisProposal | null => {
       if (!profile) return null;
       const fixed: Partial<Record<GearSlot, BisItem>> = {};
       for (const s of GEAR_SLOTS) { const g = c.gear[s]; const it = g?.got && g.bisId ? byId.get(g.bisId) : undefined; if (it) fixed[s] = it; }
-      return proposeBis(all, profile, weights, { hitHave: baseHit, hitCap: cap, filters, fixed });
+      return proposeBis(all, profile, weights, { hitHave: baseHit, hitCap: cap, filters, fixed, ratings });
     },
-    curScore, slotScore, unknownSources, objItems,
-    /** Section « Objets à effet » : par emplacement, vus en jeu seulement si la case est cochée. */
-    effectGroups: () => (profile ? effectOptions(all, profile, weights, Math.max(0, cap - baseHit - objHit), filters, prefs.fxSeen) : []),
+    curScore, slotScore, goalOf, ratings, guildRatings: fxQ.data?.guild ?? {}, inGuild: !!groupId, rate, rateError,
   };
 }
 export type BisState = ReturnType<typeof useBis>;
-
-/* ---------- Bandeau du toucher ---------- */
-
-export function BisBar({ bis, onPropose, onWeights }: { bis: BisState; onPropose: () => void; onWeights: () => void }) {
-  const id = useId();
-  const total = bis.baseHit + bis.objHit;
-  const miss = Math.max(0, bis.cap - total);
-  const pct = (x: number) => `${Math.max(0, Math.min(100, (x / bis.cap) * 100))}%`;
-  const talentsLabel = bis.whatIf != null ? t("Et si : {p} %", { p: fmt(bis.whatIf) }) : bis.talentPart.label || (bis.raceHit ? t("Race · {p} %", { p: fmt(bis.raceHit) }) : "");
-  const modeLabel = bis.mode === "me" ? t("Poids : les miens") : bis.mode === "group" ? t("Poids : la guilde") : t("Poids : défaut");
-  return (
-    <div className="bis-bar" role="group" aria-label={t("BiS : toucher et réglages")}>
-      <div className="bis-top">
-        <span>{bis.prefs.target === "raid" ? t("Toucher contre un boss de raid") : t("Toucher contre un boss de donjon")}</span>
-        <b className="bis-big num">{fmt(total)} % / {bis.cap} %</b>
-        <span className={miss > 0 ? "t-warn" : "t-ok"}>{miss > 0
-          ? t("● il manque {p} % : les objets avec du toucher passent devant", { p: fmt(miss) })
-          : t("● cap atteint : le toucher en plus ne compte plus")}</span>
-        <span className="grow1" />
-        <button type="button" className="btn" onClick={onWeights}>{modeLabel} <span aria-hidden="true">▾</span></button>
-        <button type="button" className="btn primary" onClick={onPropose} disabled={!bis.ready}>{t("Proposer la BiS")}</button>
-      </div>
-      <div className="bis-hbar" aria-hidden="true">
-        {bis.baseHit > 0 && <i className="b-tal" style={{ width: pct(bis.baseHit) }}>{talentsLabel}</i>}
-        {bis.objHit > 0 && <i className="b-gear" style={{ width: pct(Math.min(bis.objHit, bis.cap - bis.baseHit)) }}>{t("Objectif BiS · {p} %", { p: fmt(bis.objHit) })}</i>}
-        {miss > 0 && <i className="b-miss">{fmt(miss)} %</i>}
-      </div>
-      <div className="bis-top bis-opts">
-        <label htmlFor={`${id}-wi`}>{t("Et si… (talents, race, buffs)")}</label>
-        <input id={`${id}-wi`} type="range" min={0} max={bis.cap} step={0.5} value={bis.baseHit} onChange={e => bis.setWhatIf(Number(e.target.value))} />
-        <span className="num">{fmt(bis.baseHit)} %</span>
-        {bis.whatIf != null && <button type="button" className="link" onClick={() => bis.setWhatIf(null)}>{t("Revenir à mes talents")}</button>}
-        <span className="bis-gap" />
-        <span id={`${id}-tg`}>{t("Cible")}</span>
-        <div className="seg eq" role="group" aria-labelledby={`${id}-tg`}>
-          {(["raid", "dungeon"] as HitTarget[]).map(k => (
-            <button key={k} type="button" className={bis.prefs.target === k ? "on" : ""} aria-pressed={bis.prefs.target === k} onClick={() => bis.setPrefs({ target: k })}>
-              {k === "raid" ? t("Boss de raid · {p} %", { p: HIT_TARGETS.raid }) : t("Donjon · {p} %", { p: HIT_TARGETS.dungeon })}</button>
-          ))}
-        </div>
-        <span className="bis-gap" />
-        <label className="sr-only" htmlFor={`${id}-pvp`}>{t("Objets JcJ")}</label>
-        <select id={`${id}-pvp`} value={String(bis.prefs.pvp)} onChange={e => bis.setPrefs({ pvp: e.target.value === "all" || e.target.value === "none" ? e.target.value : Number(e.target.value) })}>
-          <option value="all">{t("JcJ : tous les rangs")}</option>
-          <option value="none">{t("JcJ : aucun")}</option>
-          {[6, 8, 10, 12, 13, 14].map(r => <option key={r} value={r}>{t("JcJ : jusqu'au rang {n}", { n: r })}</option>)}
-        </select>
-        <label className="bis-check"><input type="checkbox" checked={bis.prefs.boe} onChange={e => bis.setPrefs({ boe: e.target.checked })} /> {t("Objets BoE")}</label>
-        {bis.filters.faction && <span className="bis-chip">{bis.filters.faction === "Horde" ? t("Horde") : t("Alliance")}</span>}
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Chaque emplacement de la fiche (lot 3, 25/11) ---------- */
-
-const KIND_GLYPH: Record<BisSource["kind"], string> = { drop: "☠", raid: "☠", world: "☠", vendor: "◈", craft: "⚒", quest: "⚑", reputation: "✪", pvp: "⚔", other: "•" };
-
-/**
- * Texte d'un emplacement de la vue Objectif BiS : nom et score ; emplacement, niveau, toucher et « provenance inconnue » ;
- * puis les pastilles. `empty` : pas d'objectif, l'objet affiché est celui que tu portes.
- */
-export function BisSlotText({ bis, slot, g, name, quality, level, slotName, empty }: {
-  bis: BisState; slot: GearSlot; g: GearEntry; name: string | null; quality: number | null; level: number | null; slotName: string; empty: boolean;
-}) {
-  const en = getLang() === "en";
-  const it = !empty && g.bisId ? bis.byId.get(g.bisId) : undefined;
-  const worn = g.curId ? bis.byId.get(g.curId) : undefined;
-  const sc = empty ? bis.slotScore(slot, worn) : bis.slotScore(slot, it);
-  const wornSc = !empty && worn && worn.id !== it?.id ? bis.slotScore(slot, worn) : null;
-  const got = !!g.got || (!!it && g.curId === it.id);
-  // Gain seulement face à un objet porté (face à un emplacement vide, il répéterait le score)
-  const gain = it && sc && !sc.effect && !got && worn && wornSc ? Math.round(sc.total - (wornSc.effect ? wornSc.base : wornSc.total)) : 0;
-  const hit = it ? gearHit([it]) : 0;
-  const src = it ? sourceOf(it) : null;
-  const known = src && !(src.tone === "warn" && !it?.source);
-  const pr = it?.details.set ? bis.objSets.progress.find(x => x.id === it.details.set!.id) : undefined;
-  const e = !empty ? bis.enchants[slot] : undefined;
-  const note = webNote(it);
-  return (
-    <span className="gtxt">
-      <span className="bis-l1">
-        <span className={`gname${quality != null && !empty ? ` q${quality}` : ""}`}>{name ?? t("Vide")}{got && <span className="tag ok gbis">{t("BiS")}</span>}</span>
-        {sc && <span className="bis-sc num">{sc.effect ? t("effet") : fmt(sc.total)}</span>}
-      </span>
-      <span className="gmeta">
-        <span>{slotName}</span>
-        {level != null && <span className="num">{t("niv. {n}", { n: level })}</span>}
-        {hit > 0 && <span className="bis-hit num">{t("+{p} % toucher", { p: fmt(hit) })}</span>}
-        {empty ? <><b className="t-warn">{t("pas d'objectif")}</b>{name && <span>{t("tu portes cet objet")}</span>}</>
-          : it && !known ? <span className="t-warn">{src?.text === t("pas encore vu en jeu") ? src.text : t("provenance inconnue")}</span> : null}
-        {it && !isObtainable(it) && it.unobtainable && <span className="t-bad">{t("marqué non obtenable")}</span>}
-      </span>
-      {!empty && (known || note || pr || e || gain > 0 || got) && (
-        <span className="bis-chips">
-          {known && src && it && <span className={`bis-ch src t-${src.tone === "bad" ? "bad" : "ink"}`} title={src.text}>
-            <span aria-hidden="true">{isPvp(it) ? KIND_GLYPH.pvp : KIND_GLYPH[it.source?.kind ?? "other"]} </span>{src.text}</span>}
-          {note && <span className="bis-ch web" title={note}><span aria-hidden="true">⚠ </span>{t("à confirmer")}</span>}
-          {pr && <span className="bis-ch set">◆ {t("{set} {have}/{total}", { set: pr.name.replace(/ (Raiment|Armor|Garb|Battlegear|Regalia|Vestments)$/, ""), have: pr.have, total: pr.total })}</span>}
-          {e && <span className="bis-ch ench" title={en ? e.best.en : e.best.fr}>✦ {en ? e.best.en : e.best.fr}</span>}
-          {gain > 0 && <span className="bis-ch up">▲ {t("+{n} sur ton objet", { n: gain })}</span>}
-          {got && <span className="bis-ch">✓ {t("obtenu")}</span>}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** Sous un emplacement sans objectif : en faire l'objectif (l'objet porté) ou en choisir un autre. */
-export function BisEmptyActions({ g, onAdopt, onChoose }: { g: GearEntry; onAdopt: () => void; onChoose: () => void }) {
-  return (
-    <div className="bis-acts">
-      {g.cur?.trim() && <button type="button" className="link" onClick={onAdopt}>{t("En faire l'objectif")}</button>}
-      <button type="button" className="link" onClick={onChoose}>{g.cur?.trim() ? t("Choisir un autre objet") : t("Choisir un objet")}</button>
-    </div>
-  );
-}
-
-/** Milieu de la fiche : ton équipement chiffré, le gain, l'avancement des sets bonus par bonus, les provenances manquantes. */
-export function BisMidPanel({ bis }: { bis: BisState }) {
-  const loc = getLang() === "en" ? "en-US" : "fr-FR";
-  const diff = Math.round(bis.objScore - bis.curScore);
-  // Le pourcentage n'a de sens que si tu portes déjà l'essentiel de ton équipement
-  const pct = bis.curScore > 0 ? Math.round((bis.objScore / bis.curScore - 1) * 100) : null;
-  return (
-    <>
-      <div className="pstat"><span>{t("Ton équipement actuel")}</span><b className="num">{Math.round(bis.curScore).toLocaleString(loc)}</b></div>
-      {diff > 0 && <div className="pstat"><span>{t("À gagner")}</span><b className="num t-ok">+{diff.toLocaleString(loc)}{pct != null && pct <= 100 ? ` (+${pct} %)` : ""}</b></div>}
-      {bis.objSets.progress.map(st => {
-        const all = setBonusesOf(bis, st.id);
-        return (
-          <div key={st.id} className="bis-setp">
-            <div className="bis-setn"><b>{st.name}</b><span className="bis-pips" aria-hidden="true">{Array.from({ length: st.total }, (_, i) => <i key={i} className={i < st.have ? "on" : ""} />)}</span><b className="num">{st.have}/{st.total}</b></div>
-            <ul>
-              {all.map((b, i) => {
-                const on = b.n <= st.have;
-                return (
-                  <li key={i} className={on ? "on" : "next"}><span className="num">({b.n})</span>
-                    <span><span className="bis-btext" title={b.text}>{b.text}</span>{!on && <small>{tn(b.n - st.have, "encore {n} pièce", "encore {n} pièces")}</small>}</span>
-                    <span className="num">{bonusLabel(b.stats, bis.weights)}</span></li>
-                );
-              })}
-            </ul>
-          </div>
-        );
-      })}
-      {bis.unknownSources > 0 && <p className="bis-unk">● {tn(bis.unknownSources, "{n} objet visé n'a pas encore de provenance connue : elle est recherchée chaque semaine.", "{n} objets visés n'ont pas encore de provenance connue : elle est recherchée chaque semaine.")}</p>}
-    </>
-  );
-}
-/** Ce que vaut un bonus de set avec tes poids : points, toucher, ou « effet » (non chiffré). */
-function bonusLabel(stats: Partial<Record<WeightKey, number>> | null, w: Weights) {
-  if (!stats) return t("effet");
-  if (stats.hit) return t("+{p} % toucher", { p: fmt(stats.hit) });
-  const v = Object.entries(stats).reduce((n, [k, x]) => n + (w[k as WeightKey] ?? 0) * x, 0);
-  return v > 0 ? `+${fmt(v)}` : "0";
-}
-function setBonusesOf(bis: BisState, setId: number) {
-  const it = bis.objItems.find(o => o?.details.set?.id === setId);
-  return it ? setBonuses(it.details.set) : [];
-}
-
-/* ---------- Section « Objets à effet » (lot 3, 25/11) ---------- */
-
-const TRIGGER_FR: Record<number, string> = { 0: "Utiliser :", 1: "Équipé :", 2: "Chances quand vous touchez :" };
-
-export function BisEffects({ bis, onAim }: { bis: BisState; onAim: (slot: GearSlot, it: BisItem) => void }) {
-  const id = useId();
-  const groups = bis.effectGroups();
-  const [more, setMore] = useState<Record<string, boolean>>({});
-  const tab = bis.prefs.fxTab;
-  const count = (useful: boolean) => groups.reduce((n, g) => n + g.items.filter(x => x.useful === useful).length, 0);
-  const shown = groups.map(g => ({ ...g, items: g.items.filter(x => x.useful === (tab === "useful")) })).filter(g => g.items.length);
-  const spec = bis.profile?.focus === "tank" ? t("Utiles au tank") : t("Utiles au Félin");
-  return (
-    <section className="bis-fx" aria-labelledby={`${id}-h`}>
-      <div className="bis-fx-head">
-        <h4 id={`${id}-h`}>{t("Objets à effet")}</h4>
-        <div className="seg eq" role="group" aria-label={t("Effets")}>
-          <button type="button" className={tab === "useful" ? "on" : ""} aria-pressed={tab === "useful"} onClick={() => bis.setPrefs({ fxTab: "useful" })}>{spec} · {count(true)}</button>
-          <button type="button" className={tab === "other" ? "on" : ""} aria-pressed={tab === "other"} onClick={() => bis.setPrefs({ fxTab: "other" })}>{t("Autres")} · {count(false)}</button>
-        </div>
-        <span className="grow1" />
-        <label className="bis-check"><input type="checkbox" checked={bis.prefs.fxSeen} onChange={e => bis.setPrefs({ fxSeen: e.target.checked })} /> {t("Vus en jeu seulement")}</label>
-      </div>
-      <p className="hint">{t("Leur effet se déclenche ou s'utilise : il ne compte pas dans le score. Le chiffre est celui de l'objet sans son effet.")}</p>
-      {!shown.length ? <p className="hint">{t("Aucun objet à effet ici pour l'instant.")}</p> : shown.map(gr => {
-        const open = more[gr.slot];
-        const list = open ? gr.items : gr.items.slice(0, 5);
-        const pair = gr.slot === "Finger 1" ? (["Finger 1", "Finger 2"] as GearSlot[]) : gr.slot === "Trinket 1" ? (["Trinket 1", "Trinket 2"] as GearSlot[]) : [gr.slot];
-        return (
-          <div key={gr.slot} className="bis-fx-grp">
-            <p className="eyebrow">{gr.slot === "Finger 1" ? t("Doigts") : gr.slot === "Trinket 1" ? t("Bijoux") : slotLabel(gr.slot)}</p>
-            <ul>
-              {list.map(x => <BisEffectRow key={x.item.id} x={x} pair={pair} onAim={onAim} />)}
-            </ul>
-            {gr.items.length > 5 && <button type="button" className="link" onClick={() => setMore(m => ({ ...m, [gr.slot]: !open }))}>
-              {open ? t("Voir moins") : tn(gr.items.length - 5, "Voir {n} autre objet", "Voir les {n} autres objets")}</button>}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-function BisEffectRow({ x, pair, onAim }: { x: EffectOption; pair: GearSlot[]; onAim: (slot: GearSlot, it: BisItem) => void }) {
-  const src = sourceOf(x.item);
-  const en = getLang() === "en";
-  return (
-    <li className="bis-fx-row">
-      <ItemIcon item={x.item} size={36} />
-      <span className="bis-fx-txt">
-        <span><span className={`bis-fx-n q${x.item.quality}`}>{x.item.name}</span> <span className="num">{t("niv. {n}", { n: x.item.itemLevel })}</span></span>
-        {x.effects.map((e, i) => <span key={i} className="bis-fx-e"><b>{en ? ["Use:", "Equip:", "Chance on hit:"][e.trigger] ?? "" : TRIGGER_FR[e.trigger] ?? ""}</b> {e.text}</span>)}
-      </span>
-      <span className="bis-fx-s"><small>{t("sans l'effet")}</small><b className="num">{fmt(x.score.total)}</b></span>
-      <span className={`bis-fx-src t-${src?.tone === "ok" ? "ink" : src?.tone ?? "ink"}`}>{src?.text}</span>
-      <span className="bis-fx-act">
-        {pair.map(s => <button key={s} type="button" className="btn sm" onClick={() => onAim(s, x.item)}>{pair.length > 1 ? slotLabel(s) : t("Viser")}</button>)}
-      </span>
-    </li>
-  );
-}
 
 /* ---------- Proposer la BiS : aperçu puis valider ---------- */
 
@@ -403,7 +226,7 @@ export function BisProposalDialog({ bis, c, onApply, onClose }: {
             <li key={r.slot} className={r.same ? "same" : ""}>
               <label>
                 <input type="checkbox" disabled={r.same} checked={!r.same && !off[r.slot]} onChange={e => setOff(o => ({ ...o, [r.slot]: !e.target.checked }))} />
-                <span className="bis-pslot">{slotLabel(r.slot)}</span>
+                <span className="bis-pslot">{slotName(r.slot)}</span>
                 <ItemIcon item={r.item} size={32} />
                 <span className="bis-pname"><span className={`q${r.item.quality}`}>{r.item.name}</span>
                   <small>{r.same ? t("déjà ton objectif") : r.curName ? t("remplace {name}", { name: r.curName }) : t("emplacement vide")}{r.score.hit > 0 ? ` · ${t("+{p} % toucher", { p: fmt(r.score.hit) })}` : ""}</small></span>
@@ -421,7 +244,7 @@ export function BisProposalDialog({ bis, c, onApply, onClose }: {
           ))}
         </div>
       )}
-      <p className="hint">{t("Les objectifs déjà obtenus restent en place ; les objets à effet sont à choisir toi-même, dans la section « Objets à effet ».")}</p>
+      <p className="hint">{t("Les objectifs déjà obtenus restent en place. Un objet à effet n'est proposé que si tu l'as jugé « Utile » ou « Très utile ».")}</p>
       <div className="row end">
         <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
         <button type="button" className="btn primary" disabled={!changes.length} onClick={apply}>
@@ -430,13 +253,6 @@ export function BisProposalDialog({ bis, c, onApply, onClose }: {
     </Modal>
   );
 }
-
-const SLOT_LABEL_FR: Record<GearSlot, string> = {
-  Head: "Tête", Neck: "Cou", Shoulder: "Épaules", Back: "Dos", Chest: "Torse", Wrist: "Poignets", Hands: "Mains", Waist: "Taille", Legs: "Jambes",
-  Feet: "Pieds", "Finger 1": "Doigt 1", "Finger 2": "Doigt 2", "Trinket 1": "Bijou 1", "Trinket 2": "Bijou 2", "Main Hand": "Main droite",
-  "Off Hand": "Main gauche", "Ranged / Relic": "Relique",
-};
-const slotLabel = (s: GearSlot) => (getLang() === "en" ? s : SLOT_LABEL_FR[s]);
 
 /* ---------- Poids ---------- */
 
@@ -532,64 +348,6 @@ export function BisWeightsDialog({ bis, c, onClose }: { bis: BisState; c: Charac
         <button type="button" className="btn primary sm" disabled={busy || !p} onClick={() => p && save(p)}>{tab === "me" ? t("Enregistrer mes poids") : t("Enregistrer pour la guilde")}</button>
       </div>
     </Modal>
-  );
-}
-
-/* ---------- Récapitulatif des enchantements et liste de courses ---------- */
-
-export function BisEnchants({ bis, c }: { bis: BisState; c: Character }) {
-  const en = getLang() === "en";
-  const [copied, setCopied] = useState(false);
-  const rows = GEAR_SLOTS.flatMap(s => {
-    const e = bis.enchants[s];
-    if (!e) return [];
-    // Seulement les emplacements de l'objectif qui sont remplis (tête et jambes partagent l'arcanum)
-    if (!c.gear[s]?.bis?.trim()) return [];
-    return [{ slot: s, e }];
-  });
-  const shopping = useMemo(() => {
-    const m = new Map<number, { n: number; item: EnchantView["reagents"][number]["item"] }>();
-    for (const r of rows) {
-      const best = r.e.best;
-      if (best.recipe) for (const g of best.reagents) { const cur = m.get(g.item.id); m.set(g.item.id, { n: (cur?.n ?? 0) + g.n, item: g.item }); }
-      else if (best.item) { const cur = m.get(best.item.id); m.set(best.item.id, { n: (cur?.n ?? 0) + 1, item: best.item }); }
-    }
-    return [...m.values()].sort((a, b) => b.n - a.n || a.item.name.localeCompare(b.item.name));
-  }, [rows]);
-  if (!rows.length) return null;
-  const copy = async () => {
-    const text = shopping.map(s => `${s.n} × ${s.item.name}`).join("\n");
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { /* presse-papiers refusé */ }
-  };
-  return (
-    <div className="bis-recap">
-      <div className="bis-card">
-        <p className="eyebrow">{t("Enchantements de la BiS")}</p>
-        <ul className="bis-elist">
-          {rows.map(({ slot, e }) => (
-            <li key={slot}>
-              <span className="bis-eslot">{slotLabel(slot)}</span>
-              <ItemIcon item={e.best.item ?? { quality: 1, inventoryType: 0, details: {} }} size={28} />
-              <span>{en ? e.best.en : e.best.fr}
-                {e.cheaper && <small> · {t("moins cher : {name}", { name: en ? e.cheaper.en : e.cheaper.fr })}</small>}
-                {!e.best.recipe && !e.best.item && <small> · {t("recette pas encore dans la base")}</small>}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="bis-card">
-        <p className="eyebrow">{t("Liste de courses")}</p>
-        {!shopping.length ? <p className="hint">{t("Les recettes de ces enchantements ne sont pas encore dans la base.")}</p> : (
-          <ul className="bis-elist">
-            {shopping.map(s => (
-              <li key={s.item.id}><span className="num bis-qty">{s.n}</span><ItemIcon item={s.item} size={28} /><span className={`q${s.item.quality}`}>{s.item.name}</span></li>
-            ))}
-          </ul>
-        )}
-        <p className="hint">{t("Composants tirés des recettes d'Enchantement de la base, pour un enchantement par emplacement.")}</p>
-        {!!shopping.length && <button type="button" className="btn sm" onClick={copy}>{copied ? t("✓ Copié") : t("Copier la liste")}</button>}
-      </div>
-    </div>
   );
 }
 

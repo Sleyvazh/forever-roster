@@ -15,6 +15,7 @@ import { ClassIcon } from "./Icons";
 import { t, tn, tx } from "../i18n";
 import { addonTextError } from "../i18n/game";
 import { ClassDot } from "./Outings";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Bouton « Synchro » de la barre du haut et son panneau (refonte du 09/11, lot 1, maquette maquette-synchro.png).
@@ -187,10 +188,10 @@ export function SyncPanel() {
       <aside className="sy-panel" role="dialog" aria-modal="true" aria-labelledby="sy-t">
         <div className="sy-head">
           <h2 id="sy-t">{t("Synchro")}</h2>
-          <button type="button" className="sy-x" aria-label={t("Fermer la synchro")} onClick={requestClose}>✕</button>
+          <button type="button" className="sy-x" aria-label={t("Fermer la synchro")} onClick={requestClose}><UiIcon name="close" /></button>
         </div>
         {showWays && (
-          <div className="seg sy-ways" role="group" aria-label={t("Sens de la synchro")}>
+          <div className="seg vw sy-ways" role="group" aria-label={t("Sens de la synchro")}>
             <button type="button" className={way === "site" ? "on" : ""} aria-pressed={way === "site"} onClick={() => setWay("site")}>{t("Vers le site")}</button>
             <button type="button" className={way === "game" ? "on" : ""} aria-pressed={way === "game"} onClick={() => setWay("game")}>{t("Vers le jeu")}</button>
           </div>

@@ -173,7 +173,7 @@ function Bank({ groupId, bank, objects, lastMoney, requests }: {
       </div>
       <input type="search" placeholder={t("Chercher un objet dans tous les onglets…")} aria-label={t("Chercher un objet dans la banque")} value={query} onChange={e => setQuery(e.target.value)} />
       <div className="bk-tabs">
-        <div className="seg" role="group" aria-label={t("Onglets de la banque")}>
+        <div className="seg vw" role="group" aria-label={t("Onglets de la banque")}>
           <button type="button" className={searching || cur === "all" ? "on" : ""} aria-pressed={searching || cur === "all"} onClick={() => choose("all")}>{t("Tout")} <small>{tabs.reduce((s, tt) => s + tt.slots.length, 0)}</small></button>
           {tabs.map(tt => {
             const on = !searching && cur === tt.tab;
@@ -474,7 +474,7 @@ function Journal({ groupId, tabs, objects, lastMoney }: { groupId: string; tabs:
     <section className="bk-journal stack" aria-labelledby="bk-j-t">
       <h4 className="gm-sec" id="bk-j-t">{t("Journal")}</h4>
       <div className="row between">
-        <div className="seg" role="group" aria-label={t("Journal de la banque")}>
+        <div className="seg vw" role="group" aria-label={t("Journal de la banque")}>
           <button type="button" className={kind === "items" ? "on" : ""} aria-pressed={kind === "items"} onClick={() => setKind("items")}>{t("Objets")}</button>
           <button type="button" className={kind === "money" ? "on" : ""} aria-pressed={kind === "money"} onClick={() => setKind("money")}>{t("Or")}</button>
         </div>
