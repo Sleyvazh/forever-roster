@@ -20,6 +20,7 @@ import { useGameText } from "../gameText";
 import { openSync, syncState } from "../syncPanel";
 import { useAutosave } from "../autosave";
 import { N, t, tx } from "../i18n";
+import { UiIcon } from "../components/UiIcon";
 
 /**
  * Mes persos de Forever (refonte du 23/10) : la liste, puis la fiche. Au bureau, la fiche du perso choisi s'ouvre à droite ;
@@ -250,7 +251,7 @@ function CharSheet({ c, groups, tab, onTab, onChange, status, onPortrait, onDele
               <span className={`sy-age ${age.tone}`}>● {age.tone === "ok" ? t("À jour") : age.ago ? t("{age} sans synchro", { age: age.label }) : t("Jamais synchronisé")}</span>
               {c.addonSyncedAt && age.tone === "ok" && <span className="fi-src">{tx("relevé par l'addon {ago}", { ago: age.ago })}</span>}
               {age.tone === "warn" && <button type="button" className="btn sm" onClick={openSync}>{t("Ouvrir la synchro")}</button>}
-              <button type="button" className="btn fi-edit" onClick={() => onEditing(true)}>{t("✎ Modifier le profil")}</button>
+              <button type="button" className="btn fi-edit" onClick={() => onEditing(true)}><UiIcon name="edit" />{t("Modifier le profil")}</button>
             </>}
           {saveText && <span className={status.kind === "error" || status.kind === "held" ? "warnmsg" : undefined} role="status">{saveText}</span>}
         </div>
@@ -271,7 +272,7 @@ function CharSheet({ c, groups, tab, onTab, onChange, status, onPortrait, onDele
       <div className={`pane${editing ? " fi-off" : ""}`} inert={editing || undefined}>
         {tab === "metiers" && <Professions c={c} onChange={onChange} />}
         {tab === "stuff" && <>
-          <Paperdoll c={c} onChange={onChange} editable fiche />
+          <Paperdoll key={c.id} c={c} onChange={onChange} editable />
           {/* Le conseil sur le niveau seulement si le joueur le change lui-même : une fois relevé en jeu, il suit le jeu */}
           {c.cls && <TalentsBlock key={c.id} c={c} onChange={onChange} canEdit levelHint={!c.addonSyncedAt && !c.levelLock ? "profile" : undefined} />}
         </>}

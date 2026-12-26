@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { ApiError, del, get, post, put } from "../api";
 import { useGameText } from "../gameText";
 import { N, t, tn, tx } from "../i18n";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Onglet « Soins » de la page du raid (plan des soins, addon 1.8.0, maquette site v4) : plan de base et plans propres aux
@@ -398,7 +399,7 @@ function Templates({ d, groupId, raidId, dirty, apply, onError }: {
   });
   return (
     <details className="hs-menu">
-      <summary className="btn sm">{t("Modèles")} ▾</summary>
+      <summary className="btn sm">{t("Modèles")} <UiIcon name="down" size={14} /></summary>
       <div className="hs-pop">
         <h4>{t("Appliquer un modèle")}</h4>
         {d.templates.length === 0 && <p className="hint">{t("Aucun modèle pour l'instant.")}</p>}
@@ -432,7 +433,7 @@ function CopyTo({ bosses, current, onCopy }: { bosses: string[]; current: string
   const choices = [...(current !== null ? [{ key: "", label: t("Plan de base") }] : []), ...bosses.filter(b => b !== current).map(b => ({ key: b, label: b }))];
   return (
     <details className="hs-menu">
-      <summary className="btn sm">{t("Copier vers…")} ▾</summary>
+      <summary className="btn sm">{t("Copier vers…")} <UiIcon name="down" size={14} /></summary>
       <div className="hs-pop">
         {choices.map(c => (
           <label key={c.key} className="hs-check">

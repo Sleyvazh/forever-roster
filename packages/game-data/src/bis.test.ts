@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { BIS_SOURCE_SEED } from "./bis-sources";
 import { BIS_SOURCE_BY_NAME } from "./bis-sources-web";
 import {
-  bisProfile, effectOptions, effectUseful, gearHit, itemEffects, HIT_TARGETS, setBonuses, itemFaction, sourceLabel, hasEffect, isObtainable, itemStats, mergeWeights, parseWeightsImport, proposeBis, rankSlot, scoreItem, talentHit, usable,
-  type BisItem,
+  bisProfile, effectPoints, gearHit, itemEffects, HIT_TARGETS, setBonuses, itemFaction, sourceLabel, hasEffect, isObtainable, itemStats, mergeWeights, parseWeightsImport, proposeBis, rankAll, rankSlot, scoreItem, scoreSelection, talentHit, usable,
+  type BisItem, type EffectRatings,
 } from "./bis";
 
 // Objets réels de Forever (stats de la base du 24/11), réduits à ce qui compte pour le classement.
@@ -233,7 +233,6 @@ describe("effets des objets (25/11)", () => {
   const hoj = item({ id: 11815, name: "Hand of Justice", inventoryType: 12, subclassId: 0, details: { stats: [[38, 12]], effects: [{ trigger: 1, text: "% chance on Melee hit to gain 1 extra attack." }] } });
   const mace = item({ id: 21407, name: "Mace of Unending Life", quality: 4, classId: 2, subclassId: 4, inventoryType: 21, details: { stats: [[4, 9]], dmg: { min: 50, max: 90, speed: 2, dps: 35 }, effects: [{ trigger: 1, text: "+140 Attack Power in Cat, Bear, and Dire Bear forms only." }] } });
   const lodestone = item({ id: 18537, name: "Counterattack Lodestone", inventoryType: 12, subclassId: 0, details: { effects: [{ trigger: 1, text: "+30 Attack Power, doubled against Mechanical units." }, { trigger: 0, text: "Energize the lodestone for 10 s." }] } });
-  const sprint = item({ id: 5, name: "Sprinter's Boots", inventoryType: 8, details: { stats: [[3, 10]], effects: [{ trigger: 1, text: "Increases the duration of your Sprint ability by 3 sec." }] } });
 
   it("les « Équipé » exacts comptent, les déclenchements restent à part", () => {
     expect(hasEffect(painweaver)).toBe(false);
@@ -247,17 +246,32 @@ describe("effets des objets (25/11)", () => {
     expect(scoreItem(mace, { ap: 1 }, 0).base).toBe(0);
   });
 
-  it("section à part : groupée par emplacement, effets utiles au Félin repérés", () => {
-    const g = effectOptions([painweaver, hoj, lodestone, sprint, mace, idol], cat, w, 2);
-    expect(g.map(x => x.slot)).toEqual(["Feet", "Trinket 1", "Ranged / Relic"]);
-    const trinkets = g.find(x => x.slot === "Trinket 1")!.items;
-    expect(trinkets.map(x => x.item.name)).toEqual(["Counterattack Lodestone", "Hand of Justice"]);
-    expect(trinkets.find(x => x.item.name === "Hand of Justice")!.useful).toBe(true);
-    expect(g.find(x => x.slot === "Feet")!.items[0]!.useful).toBe(false);
-    expect(effectUseful("Increases the duration of Rip by 2 sec.", cat)).toBe(true);
-    expect(effectUseful("Deals 7 Fire damage to anyone who strikes you with a melee attack.", cat)).toBe(false);
-    expect(effectOptions([{ ...hoj, seen: false, source: { kind: "drop", from: "seed" } }], cat, w, 2)).toEqual([]);
-    expect(effectOptions([{ ...hoj, seen: false, source: { kind: "drop", from: "seed" } }], cat, w, 2, {}, false)).toHaveLength(1);
+  // Avis du joueur sur un effet (24/12) : Ignorer, Utile (+20), Très utile (+40)
+  it("l'avis du joueur ajoute ses points, seulement à un objet à effet", () => {
+    expect(scoreItem(hoj, w, 0)).toMatchObject({ total: 12, fx: 0, effect: true });
+    expect(scoreItem(hoj, w, 0, { 11815: 0 })).toMatchObject({ total: 12, fx: 0 });
+    expect(scoreItem(hoj, w, 0, { 11815: 1 })).toMatchObject({ total: 32, fx: 20 });
+    expect(scoreItem(hoj, w, 0, { 11815: 2 })).toMatchObject({ total: 52, fx: 40, effect: true });
+    expect(effectPoints(painweaver, { 13098: 2 })).toBe(0);
+    expect(scoreItem(painweaver, w, 0, { 13098: 2 }).total).toBe(scoreItem(painweaver, w, 0).total);
+    expect(scoreSelection([hoj, painweaver], w, 0, { 11815: 1 }).total).toBe(scoreSelection([hoj, painweaver], w, 0).total + 20);
+  });
+
+  it("une seule liste : les objets à effet à leur place, l'avis change le rang", () => {
+    const names = (r?: EffectRatings) => rankAll([hoj, lodestone, painweaver], "Trinket 1", cat, w, 0, {}, [], r).map(x => x.item.name);
+    expect(names()).toEqual(["Counterattack Lodestone", "Hand of Justice"]);
+    expect(names({ 11815: 1 })).toEqual(["Hand of Justice", "Counterattack Lodestone"]);
+    expect(rankAll([force, blackfury], "Main Hand", cat, w, 0).map(x => x.item.name)).toEqual(["Blackfury", "The Unstoppable Force"]);
+  });
+
+  it("proposé seulement si le joueur l'a jugé utile, une seule fois, relique comprise", () => {
+    const go = (ratings?: EffectRatings) => proposeBis([hoj, lodestone, idol, painweaver], cat, w, { hitHave: 8, ratings });
+    expect(go().slots).not.toHaveProperty("Trinket 1");
+    expect(go({ 11815: 0, 220606: 0 }).slots).toEqual(go().slots);
+    const p = go({ 11815: 1, 220606: 2 });
+    expect([p.slots["Trinket 1"]?.item.name, p.slots["Trinket 2"]?.item.name]).toEqual(["Hand of Justice", undefined]);
+    expect(p.slots["Ranged / Relic"]).toMatchObject({ item: { name: "Idol of the Dream" }, score: { total: 40, fx: 40 } });
+    expect(p.total).toBeCloseTo(go().total + 32 + 40);
   });
 
   it("provenances croisées par nom : quêtes de donjon, Pix Xizzix, Tier 0.5", () => {

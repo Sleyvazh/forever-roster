@@ -1,4 +1,4 @@
-import type { BisSource, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, EffectRating, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -1612,6 +1612,22 @@ export const bisWeights = pgTable("bis_weights", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.scope, t.scopeId, t.profile] })]);
+
+/**
+ * Avis d'un joueur sur l'effet d'un objet (24/12/2026) : 0 « Ignorer », 1 « Utile », 2 « Très utile ». Il compte dans son
+ * score à lui, pour cette spé ; la guilde n'en voit que le nombre. Sans avis : pas de ligne.
+ */
+export const bisEffectRatings = pgTable("bis_effect_ratings", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** Clé du profil (BIS_PROFILES, ex. druid-feral-cat). */
+  profile: text("profile").notNull(),
+  itemId: integer("item_id").notNull(),
+  rating: smallint("rating").$type<EffectRating>().notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.profile, t.itemId] }),
+  check("bis_effect_ratings_rating_chk", sql`${t.rating} IN (0, 1, 2)`),
+]);
 
 /* ---------- Sondages (26/11/2026) ---------- */
 

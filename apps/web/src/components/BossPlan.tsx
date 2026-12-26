@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { ApiError, del, get, post, put } from "../api";
 import { N, t, tn } from "../i18n";
 import { MARKERS, MarkerIcon, markerName, PlanBackground } from "./PlanMarker";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Onglet « Plan » de la fiche d'un boss des trois raids du Journal (maquette 5) : à gauche le plan de la salle et les
@@ -329,7 +330,7 @@ function Templates({ groupId, officer, positions, apply, onError }: {
   });
   return (
     <details className="hs-menu">
-      <summary className="btn sm">{t("Modèles")} ▾</summary>
+      <summary className="btn sm">{t("Modèles")} <UiIcon name="down" size={14} /></summary>
       <div className="hs-pop">
         <h4>{t("Appliquer un modèle")}</h4>
         {list.length === 0 && <p className="hint">{t("Aucun modèle pour l'instant.")}</p>}
@@ -362,7 +363,7 @@ function CopyTo({ bosses, onCopy }: { bosses: { key: string; name: string }[]; o
   if (!bosses.length) return null;
   return (
     <details className="hs-menu">
-      <summary className="btn sm">{t("Copier vers…")} ▾</summary>
+      <summary className="btn sm">{t("Copier vers…")} <UiIcon name="down" size={14} /></summary>
       <div className="hs-pop">
         {bosses.map(b => (
           <label key={b.key} className="hs-check">

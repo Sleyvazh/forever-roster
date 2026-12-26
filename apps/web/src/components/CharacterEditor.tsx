@@ -1,157 +1,24 @@
-import { legacyTreeDesc, professionTierText, talentLinkError } from "../i18n/game";
-import { NumberField } from "./NumberField";
 import {
-  CLASSES, LEGACY_TREES, PRIMARY_PROFESSIONS, RACE_NAMES, RACES,
-  SECONDARY_PROFESSIONS, CLASS_SPECS, isValidCombo, parseTalentLink, roleOf, specDef, talentPointsAt, type ClassName, type Role, type SpecDef,
+  CLASSES, CLASS_SPECS, LEGACY_TREES, parseTalentLink, specDef, talentPointsAt, type ClassName, type Role, type SpecDef,
 } from "@forever/game-data";
 import { useState } from "react";
-import type { Character, Prof } from "../api";
-import { CRAFTING, RecipeCard } from "./GameData";
-import { ExternalLink } from "./ExternalLink";
-import { ClassIcon, SpecIcon } from "./Icons";
-import { ImageUpload, Portrait } from "./ImageUpload";
-import { del, uploadImage } from "../api";
-import { Paperdoll } from "./Paperdoll";
-import { ranksFrom, TalentTrees, useTalentData, type Talent, type TreeView } from "./TalentTrees";
+import type { Character } from "../api";
+import { isMany, t, tn, tx } from "../i18n";
+import { legacyTreeDesc, talentLinkError } from "../i18n/game";
 import { useViewPref } from "../prefs";
-import { syncAge } from "../addonImport";
-import { openSync } from "../syncPanel";
+import { ExternalLink } from "./ExternalLink";
+import { SpecIcon } from "./Icons";
+import { NumberField } from "./NumberField";
 import { RoleIcon } from "./RoleIcon";
-import { isMany, N, t, tn, tx } from "../i18n";
+import { ranksFrom, TalentTrees, useTalentData, type Talent, type TreeView } from "./TalentTrees";
 
 type Tab = "profil" | "metiers" | "stuff" | "legacy";
 export type EditorTab = Tab;
 /** Onglets de la fiche dans l'adresse (/persos/:id/:onglet). */
 export const EDITOR_TAB_SLUG: Record<Tab, string> = { profil: "profil", metiers: "metiers", stuff: "equipement", legacy: "notes" };
 export const editorTabFromSlug = (slug?: string): Tab => (Object.entries(EDITOR_TAB_SLUG).find(([, s]) => s === slug)?.[0] as Tab | undefined) ?? "profil";
-const TABS: [Tab, string][] = [["profil", N("Profil & talents")], ["metiers", N("Métiers")], ["stuff", N("Équipement")], ["legacy", N("Legacy & notes")]];
-
-export interface EditorProps {
-  character: Character;
-  editable: boolean;
-  /** Reçoit uniquement les champs modifiés. */
-  onChange: (patch: Partial<Character>) => void;
-  footer?: React.ReactNode;
-  /** Portrait changé (envoyé directement, hors sauvegarde automatique). */
-  onPortrait?: (id: string | null) => void;
-  /** Onglet piloté par l'appelant (adresse de la page) ; sinon gardé le temps de la session. */
-  tab?: Tab;
-  onTab?: (tt: Tab) => void;
-  /** Bandeau sous l'en-tête (Mes persos : groupe et main / alt). */
-  subhead?: React.ReactNode;
-}
-
-const Bar = ({ pct, color }: { pct: number; color?: string }) => (
-  <div className="bar"><i style={{ width: `${Math.max(0, Math.min(100, pct))}%`, ...(color ? { background: color } : {}) }} /></div>
-);
-
-export function CharacterEditor({ character: c, editable, onChange, footer, onPortrait, tab: tabProp, onTab, subhead }: EditorProps) {
-  const [tabState, setTab] = useState<Tab>(() => (sessionStorage.getItem("fr-tab") as Tab) || "profil");
-  const tab = tabProp ?? tabState;
-  const cl = CLASSES[c.cls as ClassName];
-  const race = RACES[c.race];
-  const roles = [...new Set([roleOf(c.spec1), roleOf(c.spec2)].filter(Boolean))];
-  const pick = (tt: Tab) => { if (onTab) { onTab(tt); return; } setTab(tt); sessionStorage.setItem("fr-tab", tt); };
-  const [portraitOpen, setPortraitOpen] = useState(false);
-  const canPortrait = editable && !!onPortrait;
-  const face = <Portrait id={c.portraitId} size={64} className="round" fallback={c.cls ? (c.spec1 ? <SpecIcon cls={c.cls} spec={c.spec1} size={44} /> : <ClassIcon cls={c.cls} size={44} />) : null} />;
-
-  return (
-    <section className="panel lift" style={{ minWidth: 0 }} aria-label={t("Fiche de {name}", { name: c.name })}>
-      <div className="dhead" style={{ ["--cc" as string]: cl?.color ?? "var(--line-2)" }}>
-        <div>
-          <h2 className="with-icon">
-            {canPortrait ? (
-              <button type="button" className="hportrait" aria-expanded={portraitOpen} aria-controls="portrait-panel"
-                aria-label={t("Changer le portrait de {name}", { name: c.name })} title={t("Changer le portrait")} onClick={() => setPortraitOpen(o => !o)}>
-                {face}
-                <span className="hp-cam" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
-                </span>
-              </button>
-            ) : <span className="hportrait static">{face}</span>}
-            <span>{c.name}</span>
-          </h2>
-          <div className="line">
-            {tx("Niv. {n}", { n: <span className="num">{c.level}</span> })} · <span className="cls">{c.cls || t("Classe ?")}</span> · {c.race || t("Race ?")}
-            {race && ` · ${race.faction}`}{c.owner && ` · ${t("Joueur : {name}", { name: c.owner })}`}
-          </div>
-          {editable && <SyncLine at={c.addonSyncedAt} />}
-        </div>
-        <div className="row">
-          {!editable && <span className="tag warn">{t("Lecture seule")}</span>}
-          {roles.map(r => <RoleIcon key={r} role={r} />)}
-        </div>
-      </div>
-      {canPortrait && portraitOpen && (
-        <div className="portrait-panel" id="portrait-panel">
-          <ImageUpload title={t("Portrait du perso")} hint={t("Une capture de la tête de ton perso en jeu (PNG, JPEG ou WebP), recadrée en 200 × 200. Visible par les membres de tes guildes.")}
-            currentId={c.portraitId} round
-            onUpload={async blob => { const r = await uploadImage<{ portraitId: string }>(`/characters/${c.id}/portrait`, blob); onPortrait!(r.portraitId); setPortraitOpen(false); }}
-            onRemove={async () => { await del(`/characters/${c.id}/portrait`); onPortrait!(null); }} />
-          <button type="button" className="btn sm ghost" onClick={() => setPortraitOpen(false)}>{t("Fermer")}</button>
-        </div>
-      )}
-      {subhead}
-      <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => pick(k)}>{t(l)}{k === "legacy" && <span className="tag gold tab-tag">{t("Aperçu")}</span>}</button>)}
-      </div>
-      <fieldset disabled={!editable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-        <div className="pane">
-          {tab === "profil" && <Profil c={c} onChange={onChange} editable={editable} />}
-          {tab === "metiers" && <Metiers c={c} onChange={onChange} editable={editable} />}
-          {tab === "stuff" && <Paperdoll c={c} onChange={onChange} editable={editable} />}
-          {tab === "legacy" && <LegacyTab c={c} onChange={onChange} />}
-        </div>
-      </fieldset>
-      {footer && <div className="foot">{footer}</div>}
-    </section>
-  );
-}
-
-export type SubProps = { c: Character; onChange: EditorProps["onChange"]; editable?: boolean; onPortrait?: EditorProps["onPortrait"] };
-
-function Profil({ c, onChange, editable }: SubProps) {
-  const race = RACES[c.race];
-  const classes = race ? race.classes : (Object.keys(CLASSES) as ClassName[]);
-  const bad = !!(c.race && c.cls && !isValidCombo(c.race, c.cls));
-  const setClass = (cls: string) => {
-    const sp: readonly string[] = CLASSES[cls as ClassName]?.specs ?? [];
-    onChange({ cls, spec1: sp.includes(c.spec1) ? c.spec1 : "", spec2: sp.includes(c.spec2) ? c.spec2 : "" });
-  };
-  const setRace = (r: string) => {
-    const ok = !c.cls || isValidCombo(r, c.cls);
-    onChange(ok ? { race: r } : { race: r, cls: "", spec1: "", spec2: "" });
-  };
-
-  return (
-    <>
-      <div className="sec">
-        <h3>{t("Identité")}</h3>
-        <div className="grid">
-          <div className="fld"><label htmlFor="f-name">{t("Nom")}</label><input id="f-name" type="text" maxLength={40} value={c.name} onChange={e => onChange({ name: e.target.value })} /></div>
-          <div className="fld"><label htmlFor="f-level">{t("Niveau")}</label><NumberField id="f-level" min={1} max={60} value={c.level} onChange={level => onChange({ level })} /></div>
-          <div className="fld"><label htmlFor="f-race">{t("Race")}</label>
-            <select id="f-race" value={c.race} onChange={e => setRace(e.target.value)}>
-              <option value="">{t("Choisir…")}</option>
-              {RACE_NAMES.map(r => <option key={r} value={r}>{r} ({RACES[r]!.faction})</option>)}
-            </select>
-          </div>
-          <div className="fld"><label htmlFor="f-cls">{t("Classe")}</label>
-            <select id="f-cls" value={c.cls} onChange={e => setClass(e.target.value)}>
-              <option value="">{t("Choisir…")}</option>
-              {classes.map(k => <option key={k} value={k}>{k}</option>)}
-            </select>
-          </div>
-        </div>
-        {bad && <div className="warnmsg">{tx("{race} ne peut pas être {cls} dans WoW Forever.", { race: c.race, cls: c.cls })}</div>}
-        {race && <div className="bonus"><span className="lbl">{t("Raciaux {race}", { race: c.race })}</span><br />{race.racials}</div>}
-      </div>
-
-      <TalentsSection c={c} onChange={onChange} editable={editable} levelHint={editable ? "identity" : undefined} />
-    </>
-  );
-}
+/** Morceaux de fiche partagés (Mes persos, fiche vue depuis la guilde) ; `onChange` ne reçoit que les champs modifiés. */
+export type SubProps = { c: Character; onChange: (patch: Partial<Character>) => void; editable?: boolean };
 
 /**
  * Talents : répartition, lien du calculateur et arbres, pour la spé principale et l'off-spec. `folded` (Mes persos de Forever) :
@@ -324,60 +191,6 @@ function BuildImport({ cls, avail, onApply }: { cls: string; avail: number; onAp
   );
 }
 
-/** Un métier principal. Les bonus des métiers et le message de paire ne sont plus affichés (refonte du 09/11 : effets réels inconnus). */
-function ProfCard({ k, p, onSet, characterId, editable }: { k: string; p: Prof; other: string; onSet: (p: Prof) => void; characterId: string; editable: boolean }) {
-  return (
-    <div className="prof">
-      <div className="two">
-        <div className="fld"><label htmlFor={`${k}-n`}>{t("Métier principal")}</label>
-          <select id={`${k}-n`} value={p.name} onChange={e => onSet({ ...p, name: e.target.value })}><option value="">—</option>{Object.keys(PRIMARY_PROFESSIONS).map(n => <option key={n}>{n}</option>)}</select>
-        </div>
-        <div className="fld"><label htmlFor={`${k}-s`}>{t("Compétence")}</label>
-          <NumberField id={`${k}-s`} min={0} max={300} step={5} value={p.skill} onChange={skill => onSet({ ...p, skill })} />
-        </div>
-      </div>
-      <div className="stack" style={{ gap: 4 }}>
-        <div style={{ ["--cc" as string]: "var(--gold)" }}><Bar pct={p.skill / 3} /></div>
-        <div className="row between small"><span className="tier">{professionTierText(p.skill)}</span><span className="num muted">{p.skill}/300</span></div>
-      </div>
-      {CRAFTING.has(p.name) && <RecipeCard key={p.name} characterId={characterId} profession={p.name} skill={p.skill} editable={editable} />}
-    </div>
-  );
-}
-
-export function Metiers({ c, onChange, editable = false }: SubProps) {
-  const pr = c.professions;
-  const set = (patch: Partial<Character["professions"]>) => onChange({ professions: { ...pr, ...patch } });
-  return (
-    <>
-      <div className="sec">
-        <h3>{t("Métiers principaux")}</h3>
-        <div className="profs">
-          <ProfCard k="p1" p={pr.prof1} other={pr.prof2.name} onSet={p => set({ prof1: p })} characterId={c.id} editable={editable} />
-          <ProfCard k="p2" p={pr.prof2} other={pr.prof1.name} onSet={p => set({ prof2: p })} characterId={c.id} editable={editable} />
-        </div>
-      </div>
-      <div className="sec">
-        <h3>{t("Métiers secondaires")}</h3>
-        <div className="profs">
-          {(Object.keys(SECONDARY_PROFESSIONS) as (keyof typeof SECONDARY_PROFESSIONS)[]).map(k => (
-            <div className="prof" key={k}>
-              <div className="two">
-                <div className="fld"><span className="lbl">{SECONDARY_PROFESSIONS[k].name}</span><span className="tier">{professionTierText(pr[k])}</span></div>
-                <div className="fld"><label htmlFor={`sec-${k}`}>{t("Compétence")}</label>
-                  <NumberField id={`sec-${k}`} min={0} max={300} step={5} value={pr[k]} onChange={v => set({ [k]: v })} />
-                </div>
-              </div>
-              <div style={{ ["--cc" as string]: "var(--gold)" }}><Bar pct={pr[k] / 3} /></div>
-              {CRAFTING.has(SECONDARY_PROFESSIONS[k].name) && <RecipeCard characterId={c.id} profession={SECONDARY_PROFESSIONS[k].name} skill={pr[k]} editable={editable} />}
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
-  );
-}
-
 export function LegacyTab({ c, onChange }: SubProps) {
   const setTree = (k: string, list: { name: string; rank: number; max: number }[]) => onChange({ legacy: { ...c.legacy, [k]: list } });
   return (
@@ -410,18 +223,5 @@ export function LegacyTab({ c, onChange }: SubProps) {
         <textarea aria-label={t("Notes")} maxLength={5000} placeholder={t("Objectifs, route de leveling, rôle en raid…")} value={c.notes} onChange={e => onChange({ notes: e.target.value })} />
       </div>
     </>
-  );
-}
-
-/**
- * Dernière synchro de l'addon (lot F) : la mise à jour se fait par Ctrl+V sur n'importe quelle page,
- * la fiche rappelle seulement comment et depuis quand.
- */
-function SyncLine({ at }: { at?: string | null }) {
-  const age = syncAge(at);
-  return (
-    <div className={`ce-sync${age.stale ? " stale" : ""}`}>
-      <b>{t("Addon")}</b> · {at ? age.text : t("jamais synchronisé")} · <button type="button" className="link" onClick={openSync}>{t("Ouvrir la synchro")}</button>
-    </div>
   );
 }

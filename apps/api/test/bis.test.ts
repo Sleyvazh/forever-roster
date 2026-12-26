@@ -242,6 +242,46 @@ describe("poids", () => {
   });
 });
 
+describe("avis sur les effets des objets", () => {
+  const IDOL = 220606, url = "/api/bis/druid-feral-cat/effects";
+  it("chacun le sien, par spé ; la guilde n'en voit que le nombre", async () => {
+    const gm = await signedIn(env, "ChefEffets"), member = await signedIn(env, "MembreEffets"), gone = await signedIn(env, "PartiEffets");
+    const g = (await gm.c.post("/api/groups", { name: "Effets" })).json().group;
+    await env.app.ctx.db.insert(groupMembers).values([{ groupId: g.id, userId: member.user.id, role: "member" }, { groupId: g.id, userId: gone.user.id, role: "member" }]);
+    expect((await gm.c.get(`${url}?groupId=${g.id}`)).json()).toEqual({ profile: "druid-feral-cat", me: {}, guild: {} });
+
+    expect((await gm.c.put(`${url}/${IDOL}`, { rating: 2 })).statusCode).toBe(200);
+    expect((await member.c.put(`${url}/${IDOL}`, { rating: 0 })).statusCode).toBe(200);
+    expect((await gone.c.put(`${url}/${IDOL}`, { rating: 1 })).statusCode).toBe(200);
+    const seen = await member.c.get(`${url}?groupId=${g.id}`);
+    expect(seen.json()).toEqual({ profile: "druid-feral-cat", me: { [IDOL]: 0 }, guild: { [IDOL]: { useful: 2, total: 3 } } });
+    expect(seen.body).not.toContain(gm.user.id);
+    // Une autre spé a ses propres avis
+    expect((await gm.c.get(`/api/bis/druid-feral-bear/effects?groupId=${g.id}`)).json()).toMatchObject({ me: {}, guild: {} });
+
+    // Parti de la guilde : son avis ne compte plus
+    await env.app.ctx.db.delete(groupMembers).where(eq(groupMembers.userId, gone.user.id));
+    expect((await gm.c.get(`${url}?groupId=${g.id}`)).json().guild).toEqual({ [IDOL]: { useful: 1, total: 2 } });
+    expect((await gone.c.get(`${url}?groupId=${g.id}`)).statusCode).toBe(404);
+    expect((await gone.c.get(url)).json()).toMatchObject({ me: { [IDOL]: 1 }, guild: {} });
+
+    // Changer d'avis, puis le retirer
+    await gm.c.put(`${url}/${IDOL}`, { rating: 1 });
+    expect((await gm.c.get(url)).json().me).toEqual({ [IDOL]: 1 });
+    await gm.c.put(`${url}/${IDOL}`, { rating: null });
+    expect((await gm.c.get(url)).json().me).toEqual({});
+  });
+
+  it("avis inconnu, objet inconnu ou visiteur sans compte : refusés ; objet « à confirmer » accepté", async () => {
+    const { c } = await signedIn(env, "AvisRefus");
+    expect((await c.put(`${url}/${IDOL}`, { rating: 3 })).statusCode).toBe(400);
+    expect((await c.put(`${url}/${IDOL}`, {})).statusCode).toBe(400);
+    expect((await c.put(`${url}/999999999`, { rating: 1 })).statusCode).toBe(404);
+    expect((await c.put(`${url}/${RAID_ITEMS_WEB[0]!.id}`, { rating: 1 })).statusCode).toBe(200);
+    expect((await env.app.inject({ method: "GET", url })).statusCode).toBe(401);
+  });
+});
+
 describe("corrections d'un admin du site", () => {
   it("non obtenable, faction et provenance ; réservé aux admins", async () => {
     const admin = await signedIn(env, "AdminBis");

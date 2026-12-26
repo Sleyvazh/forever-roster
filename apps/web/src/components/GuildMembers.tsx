@@ -42,12 +42,12 @@ const MODE_VALUES: readonly CharsMode[] = ["jeu", "fiches"];
 function MembersBar({ by, onBy, mode, onMode }: { by: GuildBy; onBy: (b: GuildBy) => void; mode?: CharsMode; onMode: (m: CharsMode) => void }) {
   return (
     <div className="gm-bar">
-      <div className="seg eq gm-by" role="group" aria-label={t("Par perso ou par joueur")}>
+      <div className="seg vw" role="group" aria-label={t("Par perso ou par joueur")}>
         <button type="button" className={by === "persos" ? "on" : ""} aria-pressed={by === "persos"} onClick={() => onBy("persos")}>{t("Par perso")}</button>
         <button type="button" className={by === "joueurs" ? "on" : ""} aria-pressed={by === "joueurs"} onClick={() => onBy("joueurs")}>{t("Par joueur")}</button>
       </div>
       {mode && (
-        <div className="seg" role="group" aria-label={t("Persos : liste du jeu ou fiches du site")}>
+        <div className="seg vw" role="group" aria-label={t("Persos : liste du jeu ou fiches du site")}>
           <button type="button" className={mode === "jeu" ? "on" : ""} aria-pressed={mode === "jeu"} onClick={() => onMode("jeu")}>{t("Liste du jeu")}</button>
           <button type="button" className={mode === "fiches" ? "on" : ""} aria-pressed={mode === "fiches"} onClick={() => onMode("fiches")}>{t("Fiches du site")}</button>
         </div>

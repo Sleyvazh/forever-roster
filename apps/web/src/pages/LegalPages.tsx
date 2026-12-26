@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "16 décembre 2026";
+const UPDATED = "24 décembre 2026";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
@@ -165,11 +165,11 @@ const ROWS: Row[] = [
   },
   {
     title: "Tes persos",
-    data: "Nom, royaume, race, classe, spés, niveau, talents, équipement et objectifs, métiers et patrons, consommables comptés par l'addon (seulement avec ton accord : voir « Suivi des consommables »), notes, portrait. Ce qu'envoient l'addon et Roster Companion : ces informations, tes inscriptions faites en jeu et la version de l'addon ; GUID du perso en jeu et nom complet (envoyés par l'addon). Sur Forever, le niveau d'une fiche rangée dans une guilde liée au jeu suit la liste de guilde ; pour un perso que la liste ne connaît pas, l'officier qui a fixé son niveau, et quand ; pour une fiche créée par un officier ou donnée par un autre membre, qui l'a fait et quand (jusqu'à ce que tu la modifies ou la synchronises).",
+    data: "Nom, royaume, race, classe, spés, niveau, talents, équipement et objectifs, métiers et patrons, consommables comptés par l'addon (seulement avec ton accord : voir « Suivi des consommables »), notes, portrait. Tes avis sur les effets des objets (Ignorer, Utile, Très utile), par spé. Ce qu'envoient l'addon et Roster Companion : ces informations, tes inscriptions faites en jeu et la version de l'addon ; GUID du perso en jeu et nom complet (envoyés par l'addon). Sur Forever, le niveau d'une fiche rangée dans une guilde liée au jeu suit la liste de guilde ; pour un perso que la liste ne connaît pas, l'officier qui a fixé son niveau, et quand ; pour une fiche créée par un officier ou donnée par un autre membre, qui l'a fait et quand (jusqu'à ce que tu la modifies ou la synchronises).",
     why: "Tenir ta fiche à jour et préparer les raids ; un niveau juste pour les sorties et la guilde.",
     basis: "Contrat",
-    keep: "Tant que le perso existe (tu peux le supprimer), et au plus tant que le compte existe.",
-    who: "Toi, et les membres des guildes que tu partages avec eux : fiche complète, notes comprises.",
+    keep: "Tant que le perso existe (tu peux le supprimer), et au plus tant que le compte existe. Tes avis sur les effets : jusqu'à ce que tu les retires, et au plus tant que le compte existe.",
+    who: "Toi, et les membres des guildes que tu partages avec eux : fiche complète, notes comprises. De tes avis sur les effets, ils ne voient qu'un total de la guilde, sans nom.",
   },
   {
     title: "Guildes",

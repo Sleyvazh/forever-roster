@@ -12,6 +12,7 @@ import { RoleIcon } from "./RoleIcon";
 import { useGameText } from "../gameText";
 import { syncState } from "../syncPanel";
 import { N, t, tx } from "../i18n";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Fiche d'un perso en lecture (12/11, maquette-fiche-guilde.png) : celle de Mes persos, sans rien à saisir. Elle s'ouvre
@@ -60,8 +61,8 @@ export function CharacterSheet({ c, groupName, mine, actions, onClose }: {
         <div className="fi-state">
           <span className={`sy-age ${age.tone}`}>● {age.tone === "ok" ? t("À jour") : age.ago ? t("{age} sans synchro", { age: age.label }) : t("Jamais synchronisé")}</span>
           {c.addonSyncedAt && age.tone === "ok" && <span className="fi-src">{tx("relevé par l'addon {ago}", { ago: age.ago })}</span>}
-          {mine && <Link className="btn fi-edit" to={`/persos/${c.id}`}>{t("✎ Modifier dans Mes persos")}</Link>}
-          <button type="button" className="btn sm fi-close" aria-label={t("Fermer la fiche de {name}", { name: c.name })} onClick={onClose}>{t("Fermer")} <span aria-hidden="true">✕</span></button>
+          {mine && <Link className="btn fi-edit" to={`/persos/${c.id}`}><UiIcon name="edit" />{t("Modifier dans Mes persos")}</Link>}
+          <button type="button" className="btn sm fi-close" aria-label={t("Fermer la fiche de {name}", { name: c.name })} onClick={onClose}>{t("Fermer")} <UiIcon name="close" size={14} /></button>
         </div>
       </div>
       {actions}
@@ -70,7 +71,7 @@ export function CharacterSheet({ c, groupName, mine, actions, onClose }: {
       </div>
       <div className="pane">
         {tab === "stuff" && <>
-          <Paperdoll c={c} onChange={noop} editable={false} fiche />
+          <Paperdoll c={c} onChange={noop} editable={false} />
           {c.cls && <TalentsBlock c={c} onChange={noop} canEdit={false} />}
         </>}
         {tab === "metiers" && <Professions c={c} onChange={noop} readOnly />}

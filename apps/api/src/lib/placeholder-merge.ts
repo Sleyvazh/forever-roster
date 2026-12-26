@@ -53,6 +53,8 @@ export const MERGE_PLAN: Record<string, MergeRule> = {
   // leave
   "addon_ignored.user_id": "leave",
   "bank_requests.handled_by": "leave",
+  // Avis sur les effets (24/12/2026) : donnés connecté, un compte sans connexion n'en a pas
+  "bis_effect_ratings.user_id": "leave",
   "bis_weights.updated_by": "leave",
   "characters.level_fixed_by": "leave",
   "characters.origin_by": "leave",

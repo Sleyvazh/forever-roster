@@ -65,7 +65,7 @@ export function GroupRaids({ groupId, canEdit, canCreate = canEdit, guard, when:
   return (
     <div className="stack">
       {(!controlled || canEdit || templates.length > 0) && <div className="gr-bar">
-        {!controlled && <div className="seg" role="group" aria-label={t("Raids affichés")}>
+        {!controlled && <div className="seg vw" role="group" aria-label={t("Raids affichés")}>
           <button type="button" className={when === "next" ? "on" : ""} aria-pressed={when === "next"} onClick={() => setWhen("next")}>{t("À venir ({n})", { n: next.length })}</button>
           <button type="button" className={when === "past" ? "on" : ""} aria-pressed={when === "past"} onClick={() => setWhen("past")}>{t("Passés ({n})", { n: past.length })}</button>
         </div>}

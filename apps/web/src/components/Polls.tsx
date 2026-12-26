@@ -287,7 +287,7 @@ function BigChoices({ poll: p, mine, busy, onChoose }: { poll: Poll; mine: numbe
     <div className="stack" style={{ gap: 8 }}>
       <div className="pl-big-bar">
         <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t("Chercher un choix…")} aria-label={t("Chercher un choix")} />
-        <div className="seg" role="group" aria-label={t("Afficher")}>
+        <div className="seg vw" role="group" aria-label={t("Afficher")}>
           <button type="button" className={!onlyMine ? "on" : ""} aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>{t("Tous · {n}", { n: p.options.length })}</button>
           <button type="button" className={onlyMine ? "on" : ""} aria-pressed={onlyMine} onClick={() => setOnlyMine(true)}>{t("Mes choix · {n}", { n: mine.length })}</button>
         </div>
@@ -542,7 +542,7 @@ function PollDialog({ groupId, discord, onClose, onCreated }: { groupId: string;
                 <NumberField value={max} min={2} max={25} onChange={setMax} label={t("Nombre de choix au plus")} />{t("choix")}</label>}
             </div>
             <div className="stack" style={{ gap: 6 }}><b className="pl-lb">{t("Résultats")}</b>
-              <div className="seg" role="group" aria-label={t("Résultats")}>
+              <div className="seg vw" role="group" aria-label={t("Résultats")}>
                 <button type="button" className={results === "live" ? "on" : ""} aria-pressed={results === "live"} onClick={() => setResults("live")}>{t("En direct")}</button>
                 <button type="button" className={results === "end" ? "on" : ""} aria-pressed={results === "end"} onClick={() => setResults("end")}>{t("À la fin")}</button>
               </div>

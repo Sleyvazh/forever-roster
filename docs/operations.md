@@ -368,8 +368,15 @@ caractéristiques ; le toucher ne compte que jusqu'au cap (8 % contre un boss de
   avant. La tâche planifiée du lundi le complète par patch.
 - **Effets** (lot BiS-3) : un effet « Équipé » qui est une caractéristique exacte (« +N Attack Power », « +N Attack Power in
   Cat, Bear, and Dire Bear forms only » → poids `fap`, toucher et critique en %) compte dans le score ; les autres effets
-  (déclenchement, « Utiliser ») rendent l'objet « à effet » : il n'entre pas dans « Proposer la BiS » et s'affiche dans la
-  section « Objets à effet », avec le score de l'objet sans son effet.
+  (déclenchement, « Utiliser ») rendent l'objet « à effet ». Depuis le 24/12, chaque joueur juge ces effets pour sa spé
+  (**Ignorer / Utile / Très utile**, table `bis_effect_ratings`, migration 0068) : son avis ajoute 0, 20 ou 40 points au
+  score de l'objet (`EFFECT_POINTS` dans `packages/game-data/src/bis.ts`, valeurs de départ, pas issues d'une
+  simulation), et un objet n'entre dans « Proposer la BiS » que jugé Utile ou Très utile. La guilde ne voit que des
+  nombres (`GET /api/bis/:profile/effects?groupId=`), jamais qui a donné quel avis.
+- **Fiche** (24/12, Nouveauté n°104) : `apps/web/src/components/Paperdoll.tsx` (cadre commun aux vues Équipé et Objectif
+  BiS), `GearDetail.tsx` (détail d'un emplacement), `BisPanels.tsx` (bandeau, réglages, set, Où aller, enchantements),
+  `Bis.tsx` (données et calculs, proposition, poids). Un e2e vérifie que le cadre a la même place et la même taille dans
+  les deux vues : une ligne ajoutée au-dessus de la poupée doit exister dans les deux.
 
 ### Butin des nouveaux raids (11/12/2026, Nouveauté n°91)
 

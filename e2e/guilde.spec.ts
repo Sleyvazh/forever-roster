@@ -329,7 +329,7 @@ test("guilde : relevé collé, Membres, rattacher, Historique, Accueil", async (
     await expect(sheet.locator("fieldset[disabled]")).toHaveCount(1);
     // Le perso du propriétaire, vu par une officière : rien à gérer, pas de lien vers Mes persos
     await expect(sheet.locator(".gm-act")).toHaveCount(0);
-    await expect(sheet.getByRole("link", { name: "✎ Modifier dans Mes persos" })).toHaveCount(0);
+    await expect(sheet.getByRole("link", { name: "Modifier dans Mes persos" })).toHaveCount(0);
     // « Fermer » la replie ; un clic sur une autre ligne ouvre sa fiche sous cette ligne
     await sheet.getByRole("button", { name: "Fermer la fiche de Kaeldra Brisevent" }).click();
     await expect(sheet).toHaveCount(0);
@@ -359,7 +359,7 @@ test("guilde : relevé collé, Membres, rattacher, Historique, Accueil", async (
     await page.getByRole("button", { name: "Liste", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(page.locator(".grow[aria-expanded=true] + .gsheet")).toHaveCount(1);
-    await sheet.getByRole("link", { name: "✎ Modifier dans Mes persos" }).click();
+    await sheet.getByRole("link", { name: "Modifier dans Mes persos" }).click();
     await expect(page).toHaveURL(new RegExp(`/persos/${brindilleId}`));
     await expect(page.locator(".fi-head h2")).toHaveText("Brindille Feuillevive");
     // Dans Mes persos, un perso dont je règle moi-même le niveau (jamais relevé en jeu) : le conseil cite « Modifier le

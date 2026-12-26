@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "December 16, 2026";
+const UPDATED = "December 24, 2026";
 
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
 
@@ -139,11 +139,11 @@ const ROWS: Row[] = [
   },
   {
     title: "Your characters",
-    data: "Name, realm, race, class, specs, level, talents, gear and goals, professions and recipes, consumables counted by the addon (only with your consent: see \"Consumables tracking\"), notes, portrait. What the addon and Roster Companion send: this information, your in-game signups and the addon version; the character's in-game GUID and full name (sent by the addon). On Forever, the level of a character sheet placed in a guild linked to the game follows the guild roster; for a character the roster doesn't know, the officer who set its level, and when; for a sheet created by an officer or given by another member, who did it and when (until you edit or sync it).",
+    data: "Name, realm, race, class, specs, level, talents, gear and goals, professions and recipes, consumables counted by the addon (only with your consent: see \"Consumables tracking\"), notes, portrait. Your ratings of item effects (Ignore, Useful, Very useful), per spec. What the addon and Roster Companion send: this information, your in-game signups and the addon version; the character's in-game GUID and full name (sent by the addon). On Forever, the level of a character sheet placed in a guild linked to the game follows the guild roster; for a character the roster doesn't know, the officer who set its level, and when; for a sheet created by an officer or given by another member, who did it and when (until you edit or sync it).",
     why: "Keeping your character sheet up to date and preparing raids; an accurate level for runs and the guild.",
     basis: "Contract",
-    keep: "As long as the character exists (you can delete it), and at most as long as the account exists.",
-    who: "You, and the members of the guilds you share with them: the full sheet, notes included.",
+    keep: "As long as the character exists (you can delete it), and at most as long as the account exists. Your ratings of effects: until you remove them, and at most as long as the account exists.",
+    who: "You, and the members of the guilds you share with them: the full sheet, notes included. Of your ratings of effects, they only see a guild total, without names.",
   },
   {
     title: "Guilds",

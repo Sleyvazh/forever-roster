@@ -5,6 +5,7 @@ import { ApiError, get, post, uploadImage, type Report, type ReportArea, type Re
 import { useMe } from "../auth";
 import { useSite } from "../site";
 import { dateLocale, N, t, tx } from "../i18n";
+import { UiIcon } from "./UiIcon";
 
 /**
  * « Signaler un bug ou une idée » : formulaire en fenêtre (menu du compte), capture d'écran jointe
@@ -138,7 +139,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
         <form className="stack" onSubmit={e => void submit(e)}>
           <div className="row between sg-head">
             <h2 id="sg-title">{t("Signaler un bug ou une idée")}</h2>
-            <button type="button" className="btn ghost sm" aria-label={t("Fermer")} onClick={() => ref.current?.close()}>✕</button>
+            <button type="button" className="btn ghost sm" aria-label={t("Fermer")} onClick={() => ref.current?.close()}><UiIcon name="close" size={16} /></button>
           </div>
           <div className="sg-two">
             <div className="fld">
