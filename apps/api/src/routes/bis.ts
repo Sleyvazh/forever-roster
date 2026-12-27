@@ -1,5 +1,5 @@
 import {
-  BIS_PROFILES, BIS_SOURCE_BY_NAME, itemFaction, RAID_ITEMS_WEB, SKILL_LINE_NAMES, WEIGHT_KEYS,
+  BIS_PROFILES, BIS_SOURCE_BY_NAME, classBit, itemFaction, RAID_ITEMS_WEB, SKILL_LINE_NAMES, WEIGHT_KEYS,
   type BisEnchantRef, type BisItem, type BisProfile, type BisSource, type EffectRating, type EffectRatings, type ItemDetails, type Weights,
 } from "@forever/game-data";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
@@ -80,6 +80,8 @@ export async function bisRoutes(app: FastifyInstance) {
       unobtainable: itemOverrides.unobtainable, factionOverride: itemOverrides.faction, sourceOverride: itemOverrides.source,
     }).from(gameItems).leftJoin(itemOverrides, eq(itemOverrides.itemId, gameItems.id))
       .where(and(or(armor, relic, weapons), gte(gameItems.quality, 2),
+        // Réservé à d'autres classes (sets, récompenses de classe)
+        sql`coalesce((${gameItems.details}->>'classes')::int, ${classBit(p.cls)}) & ${classBit(p.cls)} <> 0`,
         // Niveau requis 40 à 60, ou plus bas (récompenses de quête et sets de donjon de Forever : aucun niveau requis, ou 1
         // comme Beastslayer's Trident) avec un niveau d'objet de fin de jeu
         or(and(gte(gameItems.reqLevel, 40), lte(gameItems.reqLevel, 60)), and(lt(gameItems.reqLevel, 40), gte(gameItems.itemLevel, 50)))));
@@ -164,7 +166,7 @@ export async function bisRoutes(app: FastifyInstance) {
     }
     const [m] = await db.select({ w: bisWeights.weights }).from(bisWeights)
       .where(and(eq(bisWeights.scope, "user"), eq(bisWeights.scopeId, u.id), eq(bisWeights.profile, p.key)));
-    return { profile: p.key, defaults: p.weights, hitCap: p.hitCap, group, me: m?.w ?? null, canEditGroup };
+    return { profile: p.key, defaults: p.weights, group, me: m?.w ?? null, canEditGroup };
   });
 
   async function saveWeights(scope: "group" | "user", scopeId: string, profile: string, weights: Weights | null, by: string) {

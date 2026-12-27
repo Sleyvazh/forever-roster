@@ -1,4 +1,4 @@
-import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, catalogPlace, itemFaction, RAID_ITEMS_WEB, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, catalogPlace, classBit, itemFaction, RAID_ITEMS_WEB, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
 import { inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { lootCatalog } from "../db/schema";
@@ -53,12 +53,12 @@ export async function catalogSources(db: Db, itemIds: number[]): Promise<Map<num
  * relique de son type, armes de ses types ; qualité Inhabituel et plus ; niveau requis 40 à 60, ou plus bas avec un
  * niveau d'objet de 50 et plus).
  */
-export function profileMatches(p: BisProfile, it: Pick<BisItem, "classId" | "subclassId" | "inventoryType" | "quality" | "reqLevel" | "itemLevel">): boolean {
+export function profileMatches(p: BisProfile, it: Pick<BisItem, "classId" | "subclassId" | "inventoryType" | "quality" | "reqLevel" | "itemLevel"> & { details?: BisItem["details"] }): boolean {
   const armor = it.classId === 4 && it.inventoryType !== 28 && p.armor.includes(it.subclassId);
   const relic = p.relic !== undefined && it.classId === 4 && it.inventoryType === 28 && it.subclassId === p.relic;
   const weapon = it.classId === 2 && p.weapons.includes(it.subclassId);
   const level = (it.reqLevel >= 40 && it.reqLevel <= 60) || (it.reqLevel < 40 && it.itemLevel >= 50);
-  return (armor || relic || weapon) && it.quality >= 2 && level;
+  return (armor || relic || weapon) && it.quality >= 2 && level && !(it.details?.classes && !(it.details.classes & classBit(p.cls)));
 }
 
 /**

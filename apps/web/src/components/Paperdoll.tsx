@@ -190,7 +190,8 @@ export function Paperdoll({ c, onChange, editable }: { c: Character; onChange: (
     : view === "bis" ? [[t("Score de la BiS"), n(bis.objScore)], [t("Ton équipement"), n(bis.curScore)],
       [t("À gagner"), bis.ready && bis.objScore > bis.curScore ? `+${n(bis.objScore - bis.curScore)}` : n(0), true], gotRow]
     : [[t("Ton équipement"), n(bis.curScore)], [t("Score de la BiS"), n(bis.objScore)], [t("Niveau d'objet moyen"), avg], gotRow];
-  const strip: StripData = goals ? hitStrip(bis!)
+  // Soigneur : le toucher ne compte pas, le bandeau garde l'avancement
+  const strip: StripData = goals && bis!.cap > 0 ? hitStrip(bis!)
     : { label: t("BiS obtenus"), value: `${got} / ${GEAR_SLOTS.length}`, parts: [{ pct: (got / GEAR_SLOTS.length) * 100 }], note: t("Niveau d'objet moyen {n}", { n: avg }) };
 
   const detail = (slot: GearSlot) => {

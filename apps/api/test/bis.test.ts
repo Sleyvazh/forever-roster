@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { BIS_PROFILES, RAID_ITEMS_WEB } from "@forever/game-data";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { webItemsFor } from "../src/lib/bis-sources";
@@ -89,6 +89,33 @@ describe("objets candidats", () => {
     expect(bone.find(i => i.id === 280420).source).toBeNull();
     expect(by["Feralheart Bands"].source).toMatchObject({ kind: "quest", npc: "An Earnest Proposition", from: "seed" });
     expect((await c.get("/api/bis/inconnu/items")).statusCode).toBe(404);
+  });
+
+  it("toutes les spés : armes, main gauche et classes autorisées (27/12)", async () => {
+    const db = env.app.ctx.db;
+    const base = { quality: 4, itemLevel: 65, reqLevel: 60, kind: "", origin: "forever" as const, details: {} };
+    await db.insert(gameItems).values([
+      { ...base, id: 910001, name: "Test Bow", classId: 2, subclassId: 2, inventoryType: 15 },
+      { ...base, id: 910002, name: "Test Wand", classId: 2, subclassId: 19, inventoryType: 26 },
+      { ...base, id: 910003, name: "Test Shield", classId: 4, subclassId: 6, inventoryType: 14 },
+      { ...base, id: 910004, name: "Test Rogue Cowl", classId: 4, subclassId: 2, inventoryType: 1, details: { classes: 8 } },
+      { ...base, id: 910005, name: "Test Leather Trio", classId: 4, subclassId: 2, inventoryType: 1, details: { classes: 8 | 1024 } },
+      { ...base, id: 910006, name: "Test Totem", classId: 4, subclassId: 9, inventoryType: 28 },
+    ]);
+    const { c } = await signedIn(env, "Polyvalent");
+    const names = async (key: string) => ((await c.get(`/api/bis/${key}/items`)).json().items as any[]).map(i => i.name as string).filter(n => n.startsWith("Test ")).sort();
+    expect(await names("hunter-marksmanship")).toEqual(["Test Bow"]);
+    expect(await names("mage-frostfire")).toEqual(["Test Wand"]);
+    expect(await names("warrior-protection")).toEqual(["Test Bow", "Test Shield"]);
+    expect(await names("rogue-combat")).toEqual(["Test Bow", "Test Leather Trio", "Test Rogue Cowl"]);
+    expect(await names("druid-feral-cat")).toEqual(["Test Leather Trio"]);
+    expect(await names("shaman-restoration")).toEqual(["Test Shield", "Test Totem"]);
+    for (const p of BIS_PROFILES) {
+      const w = (await c.get(`/api/bis/${p.key}/weights`)).json();
+      expect(w, p.key).toMatchObject({ profile: p.key, defaults: p.weights });
+    }
+    expect((await c.put("/api/bis/mage-fire/weights/me", { weights: { fire: 1, spen: 2.4, rdps: 0.1 } })).statusCode).toBe(200);
+    await db.delete(gameItems).where(inArray(gameItems.id, [910001, 910002, 910003, 910004, 910005, 910006]));
   });
 
   it("connexion requise", async () => {
@@ -218,8 +245,8 @@ describe("poids", () => {
     await env.app.ctx.db.insert(groupMembers).values({ groupId: g.id, userId: member.user.id, role: "member" });
 
     const first = (await member.c.get(`/api/bis/druid-feral-cat/weights?groupId=${g.id}`)).json();
-    expect(first).toMatchObject({ profile: "druid-feral-cat", hitCap: 8, group: null, me: null, canEditGroup: false });
-    expect(first.defaults).toMatchObject({ str: 2, agi: 2.1, hit: 20 });
+    expect(first).toMatchObject({ profile: "druid-feral-cat", group: null, me: null, canEditGroup: false });
+    expect(first.defaults).toMatchObject({ ap: 1, str: 2.442, hit: 23.493 });
 
     // Un membre ne règle pas les poids de la guilde
     expect((await member.c.put(`/api/bis/druid-feral-cat/weights/group/${g.id}`, { weights: { hit: 15 } })).statusCode).toBe(403);

@@ -1,4 +1,4 @@
-import { GEAR_SLOTS, HIT_TARGETS, isPvp, setBonusPoints, sourceLabel, type BisItem, type GearSlot, type HitTarget, type SetProgress } from "@forever/game-data";
+import { GEAR_SLOTS, hitCap, isPvp, setBonusPoints, sourceLabel, type BisItem, type GearSlot, type HitTarget, type SetProgress } from "@forever/game-data";
 import { useId, useMemo, useState } from "react";
 import type { Character } from "../api";
 import { slotName } from "../gearSlots";
@@ -34,7 +34,8 @@ export function hitStrip(bis: BisState): StripData {
     label: bis.prefs.target === "raid" ? t("Toucher, boss de raid") : t("Toucher, boss de donjon"),
     value: t("{a} / {b} %", { a: fmt(total), b: bis.cap }),
     parts: [{ pct: (bis.baseHit / bis.cap) * 100 }, { pct: (Math.min(bis.objHit, Math.max(0, bis.cap - bis.baseHit)) / bis.cap) * 100, tone: "alt" }],
-    note: [miss > 0 ? t("il manque {p} %", { p: fmt(miss) }) : t("cap atteint : le toucher en plus ne compte plus"), from].filter(Boolean).join(" · "),
+    note: [miss > 0 ? t("il manque {p} %", { p: fmt(miss) })
+      : bis.weights.hit2 ? t("cap atteint : le toucher en plus ne compte que pour les coups blancs") : t("cap atteint : le toucher en plus ne compte plus"), from].filter(Boolean).join(" · "),
     tone: miss > 0 ? "warn" : "ok",
   };
 }
@@ -46,13 +47,13 @@ export function BisSettings({ bis, onWeights }: { bis: BisState; onWeights: () =
   const modeLabel = bis.mode === "me" ? t("Poids : les miens") : bis.mode === "group" ? t("Poids : la guilde") : t("Poids : défaut");
   return (
     <div className="gs-set" role="group" aria-label={t("Réglages de la BiS")}>
-      <span className="gs-opt"><span id={`${id}-tg`}>{t("Cible")}</span>
+      {bis.cap > 0 && <span className="gs-opt"><span id={`${id}-tg`}>{t("Cible")}</span>
         <span className="seg eq" role="group" aria-labelledby={`${id}-tg`}>
           {(["raid", "dungeon"] as HitTarget[]).map(k => (
             <button key={k} type="button" className={bis.prefs.target === k ? "on" : ""} aria-pressed={bis.prefs.target === k} onClick={() => bis.setPrefs({ target: k })}>
-              {k === "raid" ? t("Boss de raid · {p} %", { p: HIT_TARGETS.raid }) : t("Donjon · {p} %", { p: HIT_TARGETS.dungeon })}</button>
+              {k === "raid" ? t("Boss de raid · {p} %", { p: hitCap(bis.profile!, k) }) : t("Donjon · {p} %", { p: hitCap(bis.profile!, k) })}</button>
           ))}
-        </span></span>
+        </span></span>}
       <span className="gs-opt"><label htmlFor={`${id}-pvp`}>{t("Objets JcJ")}</label>
         <select id={`${id}-pvp`} value={String(bis.prefs.pvp)} onChange={e => bis.setPrefs({ pvp: e.target.value === "all" || e.target.value === "none" ? e.target.value : Number(e.target.value) })}>
           <option value="all">{t("Tous les rangs")}</option>
@@ -60,10 +61,10 @@ export function BisSettings({ bis, onWeights }: { bis: BisState; onWeights: () =
           {[6, 8, 10, 12, 13, 14].map(r => <option key={r} value={r}>{t("Jusqu'au rang {n}", { n: r })}</option>)}
         </select></span>
       <label className="gs-opt"><input type="checkbox" checked={bis.prefs.boe} onChange={e => bis.setPrefs({ boe: e.target.checked })} /> {t("Objets BoE")}</label>
-      <span className="gs-opt"><label htmlFor={`${id}-wi`}>{t("Et si… (talents, race, buffs)")}</label>
+      {bis.cap > 0 && <span className="gs-opt"><label htmlFor={`${id}-wi`}>{t("Et si… (talents, race, buffs)")}</label>
         <input id={`${id}-wi`} type="range" min={0} max={bis.cap} step={0.5} value={bis.baseHit} onChange={e => bis.setWhatIf(Number(e.target.value))} />
         <span className="num">{fmt(bis.baseHit)} %</span>
-        {bis.whatIf != null && <button type="button" className="link" onClick={() => bis.setWhatIf(null)}>{t("Revenir à mes talents")}</button>}</span>
+        {bis.whatIf != null && <button type="button" className="link" onClick={() => bis.setWhatIf(null)}>{t("Revenir à mes talents")}</button>}</span>}
       <button type="button" className="btn" onClick={onWeights}>{modeLabel}</button>
       {bis.filters.faction && <span className="gs-opt">{t("Objets de la faction : {f}", { f: bis.filters.faction })}</span>}
     </div>
