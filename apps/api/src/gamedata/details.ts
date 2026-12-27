@@ -1,4 +1,4 @@
-import type { ItemDetails } from "@forever/game-data";
+import { CLASS_ID, type ItemDetails } from "@forever/game-data";
 import type { DetailTables, ItemRow } from "./extract";
 
 /**
@@ -21,6 +21,8 @@ export interface RawItem {
   stats: [number, number][];
   /** Module BiS : rang JcJ requis (valeur du jeu : rang + 4), réputation requise, masque des races (-1 : toutes). */
   pvpRank?: number; minFaction?: number; minReputation?: number; races?: number;
+  /** Masque des classes (-1 : toutes) et drapeaux d'arme de lanceur (ItemSparse.Flags_4). */
+  classes?: number; flags4?: number;
 }
 
 export function rawFromSparse(s: Row): Omit<RawItem, "classId" | "subclassId" | "inventoryType"> & { inventoryType: number } {
@@ -35,6 +37,7 @@ export function rawFromSparse(s: Row): Omit<RawItem, "classId" | "subclassId" | 
     itemSet: I(s.ItemSet), stats,
     pvpRank: I(s.RequiredPVPRank), minFaction: I(s.MinFactionID), minReputation: I(s.MinReputation),
     races: s.AllowableRace_0 === undefined || s.AllowableRace_0 === "" ? -1 : I(s.AllowableRace_0),
+    classes: s.AllowableClass === undefined || s.AllowableClass === "" ? -1 : I(s.AllowableClass), flags4: I(s.Flags_4),
   };
 }
 
@@ -42,15 +45,21 @@ export function rawFromSparse(s: Row): Omit<RawItem, "classId" | "subclassId" | 
 export interface Scales {
   budget: Map<number, Row>; armorTotal: Map<number, Row>; armorQuality: Map<number, Row>; armorLocation: Map<number, Row>;
   shield: Map<number, Row>; oneHand: Map<number, Row>; twoHand: Map<number, Row>;
+  /** Armes à distance : arcs, arbalètes et fusils ; armes de jet ; baguettes. */
+  ranged: Map<number, Row>; thrown: Map<number, Row>; wand: Map<number, Row>;
 }
-export function buildScales(t: { RandPropPoints?: Row[]; ItemArmorTotal?: Row[]; ItemArmorQuality?: Row[]; ArmorLocation?: Row[]; ItemArmorShield?: Row[]; ItemDamageOneHand?: Row[]; ItemDamageTwoHand?: Row[] }): Scales {
+export function buildScales(t: { RandPropPoints?: Row[]; ItemArmorTotal?: Row[]; ItemArmorQuality?: Row[]; ArmorLocation?: Row[]; ItemArmorShield?: Row[]; ItemDamageOneHand?: Row[]; ItemDamageTwoHand?: Row[]; ItemDamageRanged?: Row[]; ItemDamageThrown?: Row[]; ItemDamageWand?: Row[] }): Scales {
   const by = (rows: Row[] | undefined, key: string) => new Map((rows ?? []).map(r => [I(r[key]), r]));
   return {
     budget: by(t.RandPropPoints, "ID"), armorTotal: by(t.ItemArmorTotal, "ItemLevel"), armorQuality: by(t.ItemArmorQuality, "ID"),
     armorLocation: by(t.ArmorLocation, "ID"), shield: by(t.ItemArmorShield, "ItemLevel"),
     oneHand: by(t.ItemDamageOneHand, "ItemLevel"), twoHand: by(t.ItemDamageTwoHand, "ItemLevel"),
+    ranged: by(t.ItemDamageRanged, "ItemLevel"), thrown: by(t.ItemDamageThrown, "ItemLevel"), wand: by(t.ItemDamageWand, "ItemLevel"),
   };
 }
+
+/** Masque de toutes les classes de Forever : un objet permis à toutes n'est pas restreint. */
+const ALL_CLASSES = Object.values(CLASS_ID).reduce((m, id) => m | (1 << (id - 1)), 0);
 
 /** Colonne du budget selon l'emplacement (0 : tête, torse, jambes, deux mains ; 1 : épaules, taille, pieds, mains, bijou ; …). */
 const BUDGET_SLOT: Record<number, number> = {
@@ -60,6 +69,17 @@ const BUDGET_SLOT: Record<number, number> = {
 const budgetColumn = (q: number) => (q >= 4 ? "EpicF" : q === 3 ? "SuperiorF" : "GoodF");
 const ARMOR_COLUMN: Record<number, [string, string]> = { 1: ["Cloth", "Clothmodifier"], 2: ["Leather", "Leathermodifier"], 3: ["Mail", "Chainmodifier"], 4: ["Plate", "Platemodifier"] };
 const ARMOR = 4, WEAPON = 2, SHIELD = 6;
+/**
+ * Armes de lanceur (drapeaux d'ItemSparse.Flags_4, relevés par WowSims Forever) : le jeu leur ajoute une puissance des sorts, ou
+ * des soins et un tiers en dégâts, qu'aucune ligne de caractéristique n'écrit, et baisse leurs dégâts.
+ */
+const REDUCED_CASTER_DPS = 0x100, CASTER_SPELL_POWER = 0x200, CASTER_HEALING_POWER = 0x400;
+const CASTER_DPS_SHARE = { oneHand: 2 / 3, twoHand: 29 / 39 };
+const SPELL_POWER = 45, HEALING = 41, SPELL_DAMAGE = 42;
+/** Barème de dégâts d'une arme : par emplacement, et par type pour les armes à distance. */
+const RANGED_TABLE: Record<number, "ranged" | "thrown" | "wand"> = { 2: "ranged", 3: "ranged", 18: "ranged", 16: "thrown", 19: "wand" };
+const weaponTable = (inv: number, subclassId: number) =>
+  inv === 17 ? "twoHand" as const : [13, 21, 22].includes(inv) ? "oneHand" as const : [15, 25, 26].includes(inv) ? RANGED_TABLE[subclassId] ?? null : null;
 
 export function computeDetails(raw: RawItem, sc: Scales): ItemDetails {
   const d: ItemDetails = {};
@@ -70,6 +90,7 @@ export function computeDetails(raw: RawItem, sc: Scales): ItemDetails {
   if ((raw.pvpRank ?? 0) > 4) d.pvpRank = Math.min(14, raw.pvpRank! - 4);
   if ((raw.minFaction ?? 0) > 0) d.rep = { factionId: raw.minFaction!, standing: Math.max(0, Math.min(7, raw.minReputation ?? 0)) };
   if (raw.races !== undefined && raw.races !== -1 && raw.races !== 0) d.races = raw.races;
+  if (raw.classes !== undefined && raw.classes > 0 && (raw.classes & ALL_CLASSES) !== ALL_CLASSES) d.classes = raw.classes & ALL_CLASSES;
   const q = Math.min(raw.quality, 6);
   const inv = raw.inventoryType === 20 ? 5 : raw.inventoryType; // robe = torse
 
@@ -80,6 +101,16 @@ export function computeDetails(raw: RawItem, sc: Scales): ItemDetails {
     const points = F(b[`${budgetColumn(q)}_${slot}`]);
     const stats = raw.stats.map(([t, a]) => [t, Math.round((a * points) / 10000)] as [number, number]).filter(([, v]) => v !== 0);
     if (stats.length) d.stats = stats;
+  }
+  const flags = raw.classId === WEAPON ? raw.flags4 ?? 0 : 0;
+  if (b && flags & (CASTER_SPELL_POWER | CASTER_HEALING_POWER)) {
+    const budget = F(b[`${budgetColumn(q)}_0`]);
+    const add = (type: number, v: number) => {
+      const stats = d.stats ??= [], cur = stats.find(([t]) => t === type);
+      if (cur) cur[1] += v; else stats.push([type, v]);
+    };
+    if (flags & CASTER_HEALING_POWER) { const heal = Math.floor(budget * 3.76); add(HEALING, heal); add(SPELL_DAMAGE, Math.floor(heal / 3)); }
+    else add(SPELL_POWER, Math.floor(budget * 2));
   }
 
   // Armure
@@ -97,10 +128,11 @@ export function computeDetails(raw: RawItem, sc: Scales): ItemDetails {
     if (armor > 0) d.armor = armor;
   }
 
-  // Armes de mêlée (les armes à distance utilisent un autre barème, pas encore identifié)
+  // Armes
   if (raw.classId === WEAPON && raw.delay > 0) {
-    const table = inv === 17 ? sc.twoHand : [13, 21, 22].includes(inv) ? sc.oneHand : null;
-    const dps = F(table?.get(raw.itemLevel)?.[`Quality_${q}`]);
+    const table = weaponTable(inv, raw.subclassId);
+    const share = flags & REDUCED_CASTER_DPS && (table === "oneHand" || table === "twoHand") ? CASTER_DPS_SHARE[table] : 1;
+    const dps = table ? F(sc[table].get(raw.itemLevel)?.[`Quality_${q}`]) * share : 0;
     const speed = raw.delay / 1000;
     if (dps > 0) {
       const v = raw.variance;

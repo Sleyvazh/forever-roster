@@ -30,6 +30,8 @@ export interface ItemDetails {
   rep?: { factionId: number; name?: string; standing: number };
   /** Masque des races autorisées, quand il est restreint (sert à trouver la faction de l'objet). */
   races?: number;
+  /** Masque des classes autorisées, quand il est restreint (bit numéro de classe - 1, CLASS_ID). */
+  classes?: number;
 }
 
 export const BOND_LABEL: Record<number, string> = {
@@ -84,6 +86,25 @@ const EQUIP: Record<number, (v: number) => string> = {
   48: v => `Augmente la valeur de blocage de votre bouclier de ${v}.`,
   50: v => `+${v} à l'armure.`,
 };
+/**
+ * Caractéristiques propres à Forever (numéros 83 et plus, lus dans les fichiers du jeu par WowSims) : dégâts d'une école, et
+ * compétence d'arme.
+ */
+const SCHOOL: Record<number, [string, string]> = {
+  84: ["du Sacré", "Holy"], 85: ["de Feu", "Fire"], 86: ["de Nature", "Nature"], 87: ["de Givre", "Frost"], 88: ["d'Ombre", "Shadow"], 89: ["des Arcanes", "Arcane"],
+};
+const SKILL: Record<number, [string, string]> = {
+  90: ["Haches à deux mains", "Two-Handed Axes"], 91: ["Masses à deux mains", "Two-Handed Maces"], 92: ["Épées à deux mains", "Two-Handed Swords"],
+  93: ["Haches", "Axes"], 94: ["Arcs", "Bows"], 96: ["Dagues", "Daggers"], 98: ["Armes de pugilat", "Fist Weapons"], 100: ["Masses", "Maces"],
+  101: ["Armes d'hast", "Polearms"], 103: ["Épées", "Swords"],
+};
+function foreverStat(type: number, v: number, lang: ItemLang): string | null {
+  const en = lang === "en", i = en ? 1 : 0;
+  if (type === 44) return en ? `+${v} Armor Penetration.` : `+${v} à la pénétration d'armure.`;
+  if (SCHOOL[type]) return en ? `Increases damage done by ${SCHOOL[type][1]} spells and effects by up to ${v}.` : `Augmente les dégâts ${SCHOOL[type][0]} des sorts de ${v} au maximum.`;
+  if (SKILL[type]) return en ? `Increased ${SKILL[type][i]} +${v}.` : `${SKILL[type][i]} augmentées de ${v}.`;
+  return null;
+}
 const PRIMARY_EN: Record<number, string> = {
   3: "Agility", 4: "Strength", 5: "Intellect", 6: "Spirit", 7: "Stamina",
   51: "Fire Resistance", 52: "Frost Resistance", 53: "Holy Resistance", 54: "Shadow Resistance",
@@ -122,7 +143,7 @@ export function statLine(type: number, value: number, lang: ItemLang = "fr"): St
     return { kind: "equip", text: en ? `${PERCENT_EN[type]} ${p}%.` : `${pct[1]} ${String(p).replace(".", ",")} %.`, type, value };
   }
   const f = (en ? EQUIP_EN : EQUIP)[type];
-  return { kind: "equip", text: f ? f(value) : en ? `Stat #${type}: ${sign}${value}.` : `Caractéristique n° ${type} : ${sign}${value}.`, type, value };
+  return { kind: "equip", text: f ? f(value) : foreverStat(type, value, lang) ?? (en ? `Stat #${type}: ${sign}${value}.` : `Caractéristique n° ${type} : ${sign}${value}.`), type, value };
 }
 
 /**
@@ -201,6 +222,9 @@ export function matchesSearch(text: string, query: string) {
 
 /** Nom court d'une caractéristique, pour la comparaison. */
 export function statName(type: number, lang: ItemLang = "fr") {
+  if (SCHOOL[type]) return lang === "en" ? `${SCHOOL[type][1]} Damage` : `Dégâts ${SCHOOL[type][0]}`;
+  if (SKILL[type]) return SKILL[type][lang === "en" ? 1 : 0];
+  if (type === 44) return lang === "en" ? "Armor Penetration" : "Pénétration d'armure";
   if (lang === "en") {
     if (PRIMARY_EN[type]) return PRIMARY_EN[type]!;
     return ({ 31: "Hit", 32: "Crit", 12: "Defense", 13: "Dodge", 14: "Parry", 15: "Block", 38: "Attack Power",
