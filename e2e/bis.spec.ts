@@ -36,7 +36,7 @@ const shot = async (page: Page, name: string, el?: string) => {
 };
 
 /** Compte, session, objets réels et Druide Feral Félin Tauren (Nature's Reach 2/2) ; renvoie l'identifiant du perso. */
-async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean; guild?: boolean; spec?: string } = {}): Promise<string> {
+async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean; guild?: boolean; spec?: string; head?: string } = {}): Promise<string> {
   // Compte et session créés en base : la suite entière ne dépasse pas la limite de 20 connexions par quart d'heure
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
@@ -60,7 +60,7 @@ async function feralCat(context: BrowserContext, opts: { siteAdmin?: boolean; gu
     ON CONFLICT DO NOTHING`);
   const char = (await db.query(`INSERT INTO characters (user_id, name, race, cls, spec1, spec2, level, professions, gear, talent_nodes)
     VALUES ($1, 'Tournicoti', 'Tauren', 'Druid', $5, 'Feral Bear', 60, $2, $3, $4) RETURNING id`,
-  [me, PROFS, JSON.stringify({ Head: { cur: "Mask of the Unforgiven", curId: 13404, q: 3 }, "Trinket 2": { cur: "Hand of Justice", curId: 11815, q: 3 } }),
+  [me, PROFS, JSON.stringify({ Head: { cur: "Mask of the Unforgiven", curId: 13404, q: 3, ...(opts.head ? { bis: opts.head, bisId: items.find(i => i.name === opts.head).id, bisQ: 4 } : {}) }, "Trinket 2": { cur: "Hand of Justice", curId: 11815, q: 3 } }),
     JSON.stringify([{ id: 990001, rank: 2, max: 2, x: 0, y: 0, spell: 16819, sub: 0, tree: 0 }]), opts.spec ?? "Feral Cat"])).rows[0].id as string;
   if (opts.guild) {
     // Guilde avec un deuxième membre, qui juge Hand of Justice utile au Félin
@@ -106,7 +106,7 @@ test("fiche : le même cadre dans les deux vues, au pixel près", async ({ page,
 });
 
 test("BiS du Félin : toucher, proposition, détail, où aller, classement et poids", async ({ page, context }) => {
-  const char = await feralCat(context);
+  const char = await feralCat(context, { head: "Feralheart Cap" });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/persos/${char}/equipement`);
   // Vue Équipé : l'objet porté et, au centre, les scores
@@ -123,17 +123,20 @@ test("BiS du Félin : toucher, proposition, détail, où aller, classement et po
   // Rien de visé : l'objet porté en pointillés
   await expect(slot(page, "Trinket 2")).toHaveClass(/nogoal/);
   await expect(slot(page, "Trinket 2")).toContainText("Pas d'objectif : à choisir");
-  await expect(page.getByRole("region", { name: "Où aller et enchantements" })).toContainText("Choisis d'abord un objectif");
 
   // Proposer la BiS : aperçu, puis Appliquer. Sans avis, aucun objet à effet
   await page.getByRole("button", { name: "Proposer la BiS" }).click();
   const dlg = page.getByRole("dialog", { name: "Proposer la BiS" });
-  await expect(dlg).toContainText("Feralheart Cap");
   await expect(dlg).toContainText("Timbermaw Tunic");
+  // Expertise écrite en toutes lettres par un site externe (« Reduces chance to be Dodged or Parried… ») : chiffrée, donc proposée
+  const head = dlg.getByRole("listitem").filter({ hasText: "Thaloruun, Crown of the Wild King" });
+  await expect(head).toContainText("remplace Feralheart Cap");
   await expect(dlg).not.toContainText("Guise of the Devourer"); // jamais vu, sans provenance
   await expect(dlg).not.toContainText("Marshal's Leather Leggings"); // Alliance
   await expect(dlg).not.toContainText("Hand of Justice"); // effet pas encore jugé
   await shot(page, "bis-proposer.png", "dialog");
+  // Garder mon objectif : la ligne se décoche
+  await head.getByRole("checkbox").uncheck();
   await dlg.getByRole("button", { name: /^Appliquer \d+ changements$/ }).click();
   await expect(dlg).toHaveCount(0);
 
@@ -206,6 +209,7 @@ test("BiS du Félin : toucher, proposition, détail, où aller, classement et po
   await shot(page, "fiche-reglages.png");
   await set.getByRole("button", { name: "Poids : défaut" }).click();
   const wd = page.getByRole("dialog", { name: /Poids/ });
+  await expect(wd).toContainText("Poids par défaut : WowSims Forever, Félin");
   await wd.getByLabel("Importer depuis un site de simulation").fill('( Pawn: v1: "Feral sim": Class=Druid, Strength=2.2, Agility=2.1, HitPercent=19.5 )');
   await wd.getByRole("button", { name: "Importer" }).click();
   await expect(wd.getByRole("status")).toContainText("3 caractéristiques reconnues");
@@ -310,8 +314,69 @@ test("vue Objectif BiS en anglais, et objectif saisi à la main dans « Où alle
   await shot(page, "fiche-anglais.png");
 });
 
-test("spé sans profil BiS : même cadre, sans toucher ni gain", async ({ page, context }) => {
+test("autre spé : cap des sorts, origine des poids ; un soigneur n'a pas de toucher", async ({ page, context }) => {
   const char = await feralCat(context, { spec: "Balance" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/persos/${char}/equipement`);
+  await goBis(page);
+  const strip = page.locator(".gs-strip");
+  await expect(strip).toContainText("4 / 17 %");
+  await expect(page.getByRole("region", { name: "Où aller et enchantements" })).toContainText("Choisis d'abord un objectif");
+  await expect(strip).toContainText("Nature's Reach 2/2");
+  await page.getByRole("button", { name: "Réglages" }).click();
+  const set = page.getByRole("group", { name: "Réglages de la BiS" });
+  await expect(set.getByRole("button", { name: "Boss de raid · 17 %" })).toBeVisible();
+  await expect(set.getByRole("button", { name: "Donjon · 6 %" })).toBeVisible();
+  // Poids : d'où ils viennent, ceux qui comptent pour la spé, les autres à la demande
+  await set.getByRole("button", { name: "Poids : défaut" }).click();
+  const wd = page.getByRole("dialog", { name: /Poids/ });
+  await expect(wd).toContainText("Poids par défaut : WowSims Forever, Équilibre, avant raid (27 décembre 2026).");
+  await expect(wd.getByRole("row", { name: /Dégâts des Arcanes/ })).toContainText("0,62");
+  await expect(wd.getByRole("row", { name: /^Armure/ })).toHaveCount(0);
+  await shot(page, "bis-poids-equilibre.png", "dialog");
+  await wd.getByRole("button", { name: "Voir toutes les caractéristiques" }).click();
+  await expect(wd.getByRole("row", { name: /^Armure/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Montage : d'autres poids, et le cap de donjon imposé à plusieurs cibles ; gardé au rechargement
+  const build = set.getByLabel("Montage");
+  await expect(build).toHaveValue("default");
+  await build.selectOption({ label: "Plusieurs cibles (donjon)" });
+  await expect(strip).toContainText("4 / 6 %");
+  await expect(set.getByRole("button", { name: "Boss de raid · 17 %" })).toBeDisabled();
+  await shot(page, "fiche-montage.png");
+  await page.reload();
+  await goBis(page);
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await expect(build).toHaveValue("aoe");
+  await set.getByRole("button", { name: "Poids : défaut" }).click();
+  await expect(wd).toContainText("GearSetImprover-Forever, 4 cibles de niveau 62");
+  await expect(wd.getByRole("row", { name: /Dégâts des Arcanes/ })).toContainText("0,26");
+  await page.keyboard.press("Escape");
+  await build.selectOption({ label: "Une cible" });
+  await expect(strip).toContainText("4 / 17 %");
+
+  // Soigneur : ni bandeau du toucher, ni cible
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  await db.query("UPDATE characters SET spec1 = 'Restoration' WHERE id = $1", [char]);
+  await db.end();
+  await page.reload();
+  await expect(slot(page, "Head")).toContainText("Mask of the Unforgiven");
+  const cur = await boxes(page);
+  await goBis(page);
+  await expect(strip).toContainText("BiS obtenus");
+  expect(await boxes(page)).toEqual(cur);
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await expect(set).not.toContainText("Boss de raid");
+  await expect(set).not.toContainText("Et si…");
+  await expect(set.getByLabel("Montage").locator("option")).toHaveText(["Équilibré", "À court de mana", "Mana à volonté"]);
+  await expect(set.getByRole("button", { name: "Poids : défaut" })).toBeVisible();
+  await page.getByRole("button", { name: "Proposer la BiS" }).click();
+  await expect(page.getByRole("dialog", { name: "Proposer la BiS" })).toBeVisible();
+});
+
+test("perso sans spé : même cadre, sans toucher ni gain", async ({ page, context }) => {
+  const char = await feralCat(context, { spec: "" });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/persos/${char}/equipement`);
   await expect(slot(page, "Head")).toContainText("Mask of the Unforgiven");

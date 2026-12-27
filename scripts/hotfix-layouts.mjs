@@ -23,6 +23,7 @@ const TABLES = [
   "ItemSparse", "Item", "ItemClass", "ItemSubClass", "ItemEffect", "ItemXItemEffect", "SpellName", "SpellEffect", "SpellReagents",
   "SpellItemEnchantment", "SkillLineAbility", "TradeSkillCategory",
   "RandPropPoints", "ItemArmorTotal", "ItemArmorQuality", "ArmorLocation", "ItemArmorShield", "ItemDamageOneHand", "ItemDamageTwoHand",
+  "ItemDamageRanged", "ItemDamageThrown", "ItemDamageWand",
   "Spell", "ItemSet", "ItemSetSpell", "SpellMisc", "SpellDuration", "ItemModifiedAppearance", "ItemAppearance",
   "TraitNode", "TraitNodeEntry", "TraitDefinition", "TraitNodeXTraitNodeEntry", "TraitEdge",
 ];

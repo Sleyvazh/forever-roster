@@ -22,6 +22,7 @@ export * from "./fiche-level";
 export * from "./seal";
 export * from "./addon-errors";
 export * from "./bis";
+export * from "./bis-profiles";
 export * from "./wcl";
 export * from "./bis-sources";
 export * from "./bis-sources-web";

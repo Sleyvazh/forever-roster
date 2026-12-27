@@ -331,6 +331,10 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
     await expectEnglish(page, "le détail d'un emplacement");
     await page.getByRole("button", { name: "Pick a goal" }).click();
     const list = page.getByRole("dialog", { name: "Head" });
+    // Classement BiS de la spé d'abord (toutes les classes depuis le 27/12), puis tous les objets
+    await expect(list.locator(".ic-scope")).toContainText("Obtainable items for your spec, strongest first");
+    await expectEnglish(page, "le classement BiS d'un emplacement");
+    await list.getByRole("button", { name: "All items" }).click();
     await expect(list.locator(".ic-scope")).toHaveText("Plate · all levels · green and up · 1 item");
     await list.getByRole("button", { name: "Filters", exact: true }).click();
     await expect(list.getByRole("checkbox", { name: "Leather" })).not.toBeChecked();

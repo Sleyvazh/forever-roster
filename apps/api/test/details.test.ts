@@ -12,11 +12,13 @@ const raw = { bonding: 0, maxCount: 0, sellPrice: 0, delay: 0, variance: 0, item
 describe("calcul des infobulles", () => {
   // Barèmes réels du client (niveau d'objet 23 et 63) : les résultats doivent coller aux infobulles du jeu
   const sc = buildScales({
-    RandPropPoints: [{ ID: "23", SuperiorF_1: "9" }, { ID: "63", SuperiorF_0: "36" }],
+    RandPropPoints: [{ ID: "23", SuperiorF_1: "9" }, { ID: "63", SuperiorF_0: "36" }, { ID: "70", EpicF_0: "49" }],
     ItemArmorTotal: [{ ItemLevel: "23", Leather: "514.65997314453" }],
     ItemArmorQuality: [{ ID: "23", Qualitymod_3: "1.10000002384" }],
     ArmorLocation: [{ ID: "3", Leathermodifier: "0.11999999732" }],
-    ItemDamageTwoHand: [{ ItemLevel: "63", Quality_3: "53.9" }],
+    ItemDamageTwoHand: [{ ItemLevel: "63", Quality_3: "53.9" }, { ItemLevel: "70", Quality_4: "67.13" }],
+    ItemDamageRanged: [{ ItemLevel: "70", Quality_4: "40.27787" }],
+    ItemDamageWand: [{ ItemLevel: "70", Quality_4: "85.693184" }],
   });
 
   it("Serpent's Shoulders : 68 armure, +5 Agilité (comme en jeu)", () => {
@@ -28,6 +30,29 @@ describe("calcul des infobulles", () => {
     const d = computeDetails({ ...raw, itemLevel: 63, quality: 3, inventoryType: 17, classId: 2, subclassId: 1, delay: 3800, variance: 0.5, stats: [[7, 3611], [38, 17222]] }, sc);
     expect(d.dmg).toEqual({ min: 153, max: 256, speed: 3.8, dps: 53.9 });
     expect(d.stats).toEqual([[7, 13], [38, 62]]);
+  });
+
+  it("armes à distance : arc et baguette, chacun son barème (Crystalstring Hornbow, Wand of Forgotten Wails)", () => {
+    const bow = computeDetails({ ...raw, itemLevel: 70, quality: 4, inventoryType: 15, classId: 2, subclassId: 2, delay: 2700, variance: 0.6 }, sc);
+    expect(bow.dmg).toEqual({ min: 76, max: 141, speed: 2.7, dps: 40.3 });
+    const wand = computeDetails({ ...raw, itemLevel: 70, quality: 4, inventoryType: 26, classId: 2, subclassId: 19, delay: 2000, variance: 0.6 }, sc);
+    expect(wand.dmg).toMatchObject({ min: 119, max: 223, dps: 85.7 });
+  });
+
+  it("arme de lanceur : puissance des sorts ou soins ajoutés par le jeu, dégâts réduits (Soulrip Staff : 98, 49,9 DPS)", () => {
+    const staff = { ...raw, itemLevel: 70, quality: 4, inventoryType: 17, classId: 2, subclassId: 10, delay: 3100, variance: 0.4 };
+    const spell = computeDetails({ ...staff, flags4: 0x100 | 0x200 }, sc);
+    expect(spell.stats).toEqual([[45, 98]]);
+    expect(spell.dmg?.dps).toBe(49.9);
+    // 37 600 pour 10 000 du budget en soins, un tiers en dégâts ; s'ajoute à ce que l'arme écrit déjà
+    const heal = computeDetails({ ...staff, flags4: 0x400, stats: [] }, sc);
+    expect(heal.stats).toEqual([[41, 184], [42, 61]]);
+    expect(computeDetails(staff, sc)).toMatchObject({ dmg: { dps: 67.1 } });
+  });
+
+  it("classes autorisées : gardées seulement quand elles sont restreintes", () => {
+    const of = (classes?: number) => computeDetails({ ...raw, itemLevel: 23, quality: 3, inventoryType: 3, classId: 4, subclassId: 2, classes }, sc).classes;
+    expect([of(8), of(-1), of(0), of(undefined), of(1535), of(32767)]).toEqual([8, undefined, undefined, undefined, undefined, undefined]);
   });
 
   it("textes des sorts : valeurs, expressions, durées, et rien d'inconnu qui traîne", () => {
