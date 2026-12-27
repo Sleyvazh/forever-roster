@@ -1,4 +1,4 @@
-import { GEAR_SLOTS, hitCap, isPvp, setBonusPoints, sourceLabel, type BisItem, type GearSlot, type HitTarget, type SetProgress } from "@forever/game-data";
+import { buildChoices, DEFAULT_BUILD, GEAR_SLOTS, hitCap, isPvp, setBonusPoints, sourceLabel, type BisItem, type GearSlot, type HitTarget, type SetProgress } from "@forever/game-data";
 import { useId, useMemo, useState } from "react";
 import type { Character } from "../api";
 import { slotName } from "../gearSlots";
@@ -31,7 +31,7 @@ export function hitStrip(bis: BisState): StripData {
   const from = bis.whatIf != null ? t("et si : {p} %", { p: fmt(bis.whatIf) })
     : [bis.talentPart.label, bis.raceHit > 0 && t("Race {p} %", { p: fmt(bis.raceHit) })].filter(Boolean).join(", ");
   return {
-    label: bis.prefs.target === "raid" ? t("Toucher, boss de raid") : t("Toucher, boss de donjon"),
+    label: bis.target === "raid" ? t("Toucher, boss de raid") : t("Toucher, boss de donjon"),
     value: t("{a} / {b} %", { a: fmt(total), b: bis.cap }),
     parts: [{ pct: (bis.baseHit / bis.cap) * 100 }, { pct: (Math.min(bis.objHit, Math.max(0, bis.cap - bis.baseHit)) / bis.cap) * 100, tone: "alt" }],
     note: [miss > 0 ? t("il manque {p} %", { p: fmt(miss) })
@@ -44,16 +44,23 @@ export function hitStrip(bis: BisState): StripData {
 
 export function BisSettings({ bis, onWeights }: { bis: BisState; onWeights: () => void }) {
   const id = useId();
+  const builds = buildChoices(bis.profile!);
   const modeLabel = bis.mode === "me" ? t("Poids : les miens") : bis.mode === "group" ? t("Poids : la guilde") : t("Poids : défaut");
   return (
     <div className="gs-set" role="group" aria-label={t("Réglages de la BiS")}>
       {bis.cap > 0 && <span className="gs-opt"><span id={`${id}-tg`}>{t("Cible")}</span>
         <span className="seg eq" role="group" aria-labelledby={`${id}-tg`}>
           {(["raid", "dungeon"] as HitTarget[]).map(k => (
-            <button key={k} type="button" className={bis.prefs.target === k ? "on" : ""} aria-pressed={bis.prefs.target === k} onClick={() => bis.setPrefs({ target: k })}>
+            <button key={k} type="button" className={bis.target === k ? "on" : ""} aria-pressed={bis.target === k} disabled={!!bis.profile!.target && bis.target !== k} onClick={() => bis.setPrefs({ target: k })}>
               {k === "raid" ? t("Boss de raid · {p} %", { p: hitCap(bis.profile!, k) }) : t("Donjon · {p} %", { p: hitCap(bis.profile!, k) })}</button>
           ))}
         </span></span>}
+      {builds.length > 0 && <span className="gs-opt"><label htmlFor={`${id}-bd`}>{t("Montage")}</label>
+        {/* Un montage choisi s'applique tout de suite : on repasse aux poids par défaut, les miens et ceux de la guilde restent enregistrés */}
+        <select id={`${id}-bd`} value={builds.some(b => b.key === bis.prefs.build) ? bis.prefs.build! : DEFAULT_BUILD}
+          onChange={e => bis.setPrefs({ build: e.target.value === DEFAULT_BUILD ? null : e.target.value, mode: "default" })}>
+          {builds.map(b => <option key={b.key} value={b.key}>{b.name[getLang() === "en" ? "en" : "fr"]}</option>)}
+        </select></span>}
       <span className="gs-opt"><label htmlFor={`${id}-pvp`}>{t("Objets JcJ")}</label>
         <select id={`${id}-pvp`} value={String(bis.prefs.pvp)} onChange={e => bis.setPrefs({ pvp: e.target.value === "all" || e.target.value === "none" ? e.target.value : Number(e.target.value) })}>
           <option value="all">{t("Tous les rangs")}</option>

@@ -3,7 +3,7 @@ import { BIS_SOURCE_SEED } from "./bis-sources";
 import { BIS_SOURCE_BY_NAME } from "./bis-sources-web";
 import { BIS_PROFILES, bisProfile } from "./bis-profiles";
 import { CLASS_SPECS } from "./core";
-import {
+import { buildChoices, withBuild,
   effectPoints, effectValues, gearHit, itemEffects, hitCap, hitTalents, setBonuses, slotAccepts, WEIGHT_KEYS, itemFaction, sourceLabel, hasEffect, isObtainable, itemStats, mergeWeights, parseWeightsImport, proposeBis, rankAll, rankSlot, scoreItem, scoreSelection, talentHit, usable,
   type BisItem, type EffectRatings, type Weights,
 } from "./bis";
@@ -324,6 +324,44 @@ describe("toutes les spés (27/12)", () => {
       if (p.hitKind === "none") expect([p.weights.heal, p.weights.hit], p.key).toEqual([1, undefined]);
       else expect(p.weights.hit, p.key).toBeGreaterThan(0);
     }
+  });
+
+  it("montages au choix : 25 spés, chaque classe en a au moins une ; mêmes contrôles que les poids par défaut", () => {
+    const multi = BIS_PROFILES.filter(p => p.builds?.length);
+    expect(multi.length).toBe(25);
+    expect(new Set(multi.map(p => p.cls)).size).toBe(Object.keys(CLASS_SPECS).length);
+    for (const p of multi) {
+      const list = buildChoices(p);
+      expect(list[0]!.key, p.key).toBe("default");
+      expect(new Set(list.map(b => b.key)).size, p.key).toBe(list.length);
+      for (const b of p.builds!) {
+        const q = withBuild(p, b.key), at = `${p.key} ${b.key}`;
+        expect(b.name.fr && b.name.en && b.source.what.fr && b.source.what.en, at).toBeTruthy();
+        expect([q.key, q.weights, q.source], at).toEqual([p.key, b.weights, b.source]);
+        expect(b.weights, at).not.toEqual(p.weights);
+        for (const [k, v] of Object.entries(b.weights)) {
+          expect(WEIGHT_KEYS, `${at} ${k}`).toContain(k);
+          expect(v >= 0 && v < 100, `${at} ${k} = ${v}`).toBe(true);
+        }
+        if (p.hitKind === "none") expect(b.weights.heal, at).toBe(1); else expect(b.weights.hit, at).toBeGreaterThan(0);
+        // L'API ne donne que les objets du profil : un montage ne peut pas en ajouter
+        for (const w of b.weapons ?? []) expect(p.weapons, at).toContain(w);
+        expect(q.target, at).toBe(b.key === "aoe" ? "dungeon" : undefined);
+      }
+    }
+  });
+
+  it("montage choisi : ses poids et ses armes ; inconnu ou par défaut : le profil", () => {
+    const surv = P("Hunter", "Survival"), axe = weapon(1, "Axe", 13, 0, 50), great = weapon(4, "Greataxe", 17, 1, 70);
+    const hands = (b: string | null) => [axe, great].map(w => slotAccepts("Main Hand", w, withBuild(surv, b)));
+    expect([hands(null), hands("weave"), hands("ranged")]).toEqual([[true, false], [false, true], [true, true]]);
+    expect(slotAccepts("Off Hand", axe, withBuild(surv, "weave"))).toBe(false);
+    expect(withBuild(surv, "aoe")).toBe(surv);
+    expect(usable(axe, withBuild(P("Rogue", "Combat"), "daggers"))).toBe(false);
+    expect(withBuild(P("Warrior", "Protection"), "offensive").weights).toMatchObject({ sta: 1.15, bv: 1.1, hit: 6.8 });
+    expect(withBuild(P("Druid", "Restoration"), "mana").weights).toMatchObject({ heal: 1, spi: 3.19, haste: 0.183 });
+    expect(withBuild(P("Druid", "Feral Bear"), "hybrid").weights).toMatchObject({ sta: 0.51, armor: 0.101, hit: 6.705 });
+    expect(buildChoices(P("Mage", "Frostfire"))).toEqual([]);
   });
 
   it("poids de WowSims recopiés : par 1 % pour le toucher et le critique, à l'unité de la puissance d'attaque", () => {

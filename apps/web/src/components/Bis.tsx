@@ -1,6 +1,6 @@
 import {
   bisProfile, effectValues, GEAR_SLOTS, gearHit, hasEffect, hitCap, hitTalents, isPvp, mergeWeights, parseTalentLink, parseWeightsImport, proposeBis,
-  RACE_HIT, RACES, rankAll, scoreItem, scoreSelection, sourceLabel, WEIGHT_KEYS,
+  RACE_HIT, RACES, rankAll, scoreItem, scoreSelection, sourceLabel, WEIGHT_KEYS, withBuild,
   type BisFilters, type BisItem, type BisProposal, type EffectRating, type GearSlot, type HitTarget, type ItemDetails, type WeightKey, type Weights, type WeightsSource,
 } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,10 +22,10 @@ import { ranksFrom, useTalentData } from "./TalentTrees";
 
 type Mode = "default" | "group" | "me";
 type PvpChoice = "all" | "none" | number;
-interface Prefs { target: HitTarget; pvp: PvpChoice; boe: boolean; mode: Mode | null }
+interface Prefs { target: HitTarget; pvp: PvpChoice; boe: boolean; mode: Mode | null; build: string | null }
 
 const PREFS_KEY = (p: string) => `fr-bis-${p}`;
-const DEFAULT_PREFS: Prefs = { target: "raid", pvp: "all", boe: true, mode: null };
+const DEFAULT_PREFS: Prefs = { target: "raid", pvp: "all", boe: true, mode: null, build: null };
 function loadPrefs(p: string): Prefs {
   try { const v = JSON.parse(localStorage.getItem(PREFS_KEY(p)) ?? "null"); if (v && typeof v === "object") return { ...DEFAULT_PREFS, ...v }; } catch { /* stockage indisponible */ }
   return DEFAULT_PREFS;
@@ -74,9 +74,9 @@ const NO_RATINGS: EffectOpinions["me"] = {};
 
 /** Tout ce dont la vue « Objectif BiS » a besoin, pour un perso dont la spé a un profil BiS (null sinon). */
 export function useBis(c: Character, on: boolean, items: Record<number, GameItem>) {
-  const profile = bisProfile(c.cls, c.spec1);
-  const key = profile?.key ?? "";
-  const enabled = on && !!profile;
+  const base = bisProfile(c.cls, c.spec1);
+  const key = base?.key ?? "";
+  const enabled = on && !!base;
   const groupId = c.group?.id;
   const itemsQ = useQuery({ queryKey: ["bis-items", key], enabled, staleTime: 5 * 60_000, queryFn: () => get<{ items: BisItem[] }>(`/bis/${key}/items`) });
   const weightsQ = useQuery({ queryKey: ["bis-weights", key, groupId ?? ""], enabled, staleTime: 60_000,
@@ -85,6 +85,8 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   const talentsQ = useTalentData(c.cls, enabled);
   const [prefs, setPrefsState] = useState<Prefs>(() => loadPrefs(key));
   const setPrefs = (p: Partial<Prefs>) => setPrefsState(old => { const v = { ...old, ...p }; savePrefs(key, v); return v; });
+  /** Le profil avec les poids et les armes du montage choisi dans les réglages. */
+  const profile = useMemo(() => (base ? withBuild(base, prefs.build) : null), [base, prefs.build]);
   // Avis sur les effets : les miens (dans mon score) et le total de ma guilde
   const qc = useQueryClient();
   const fxKey = ["bis-effects", key, groupId ?? ""];
@@ -129,11 +131,12 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
   }, [talentsQ.data, c.talentLink, c.talentNodes, c.cls, c.spec1]);
   const raceHit = RACE_HIT[c.race] ?? 0;
   const baseHit = whatIf ?? talentPart.hit + raceHit;
-  const cap = profile ? hitCap(profile, prefs.target) : 0;
+  const target = profile?.target ?? prefs.target;
+  const cap = profile ? hitCap(profile, target) : 0;
 
   const w = weightsQ.data;
   const mode: Mode = prefs.mode ?? (w?.me ? "me" : w?.group ? "group" : "default");
-  const weights = useMemo(() => w ? mergeWeights(w.defaults, mode !== "default" ? w.group : null, mode === "me" ? w.me : null) : profile?.weights ?? {}, [w, mode, profile]);
+  const weights = useMemo(() => w && profile ? mergeWeights(profile.weights, mode !== "default" ? w.group : null, mode === "me" ? w.me : null) : profile?.weights ?? {}, [w, mode, profile]);
   const faction = RACES[c.race]?.faction ?? null;
   const filters: BisFilters = { faction, level: 60, pvp: prefs.pvp, noBoe: !prefs.boe };
   const all = itemsQ.data?.items ?? NO_ITEMS;
@@ -184,7 +187,7 @@ export function useBis(c: Character, on: boolean, items: Record<number, GameItem
     return { item, got, score, from, blind, unjudged, gain: score && !got && !blind && !unjudged ? Math.round(score.total - from) : 0 };
   };
   return {
-    objScore, profile, ready: enabled && itemsQ.isSuccess, loading: enabled && itemsQ.isPending, all, byId, weights, weightsData: w, mode, prefs, setPrefs,
+    objScore, profile, ready: enabled && itemsQ.isSuccess, loading: enabled && itemsQ.isPending, all, byId, weights, weightsData: w, mode, prefs, setPrefs, target,
     filters, cap, baseHit, talentPart, raceHit, whatIf, setWhatIf, objHit, roomFor, enchants: enchQ.data?.slots ?? {},
     /** Toutes les options d'un emplacement, de la plus forte à la moins forte (effets jugés compris). */
     rank: (slot: GearSlot) => (profile ? rankAll(all, slot, profile, weights, roomFor(slot), filters, others(slot, objItems), fx) : []),
@@ -295,7 +298,7 @@ function WeightsOrigin({ s }: { s: WeightsSource }) {
 export function BisWeightsDialog({ bis, c, onClose }: { bis: BisState; c: Character; onClose: () => void }) {
   const id = useId();
   const qc = useQueryClient();
-  const w = bis.weightsData;
+  const w = bis.weightsData, defaults = bis.profile!.weights;
   const [tab, setTab] = useState<"me" | "group">("me");
   const base = tab === "me" ? w?.me : w?.group;
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(base ?? {}).map(([k, v]) => [k, String(v).replace(".", ",")])));
@@ -304,7 +307,7 @@ export function BisWeightsDialog({ bis, c, onClose }: { bis: BisState; c: Charac
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
   // Les caractéristiques qui comptent pour la spé, celles déjà réglées ou importées ; les autres à la demande
-  const keys = WEIGHT_KEYS.filter(k => all || w?.defaults[k] !== undefined || w?.group?.[k] !== undefined || w?.me?.[k] !== undefined || draft[k] !== undefined);
+  const keys = WEIGHT_KEYS.filter(k => all || defaults[k] !== undefined || w?.group?.[k] !== undefined || w?.me?.[k] !== undefined || draft[k] !== undefined);
   const switchTab = (k: "me" | "group") => {
     setTab(k); setMsg(null);
     const src = k === "me" ? w?.me : w?.group;
@@ -364,7 +367,7 @@ export function BisWeightsDialog({ bis, c, onClose }: { bis: BisState; c: Charac
           {keys.map(k => (
             <tr key={k}>
               <td>{t(WEIGHT_LABELS[k])}</td>
-              <td className="num">{w?.defaults[k] !== undefined ? fmtWeight(w.defaults[k]!) : "—"}</td>
+              <td className="num">{defaults[k] !== undefined ? fmtWeight(defaults[k]!) : "—"}</td>
               <td className="num">{w?.group?.[k] !== undefined ? fmtWeight(w.group[k]!) : "—"}</td>
               <td><input aria-label={t(WEIGHT_LABELS[k])} inputMode="decimal" value={draft[k] ?? ""} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))} /></td>
             </tr>

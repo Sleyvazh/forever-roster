@@ -337,6 +337,23 @@ test("autre spé : cap des sorts, origine des poids ; un soigneur n'a pas de tou
   await wd.getByRole("button", { name: "Voir toutes les caractéristiques" }).click();
   await expect(wd.getByRole("row", { name: /^Armure/ })).toBeVisible();
   await page.keyboard.press("Escape");
+  // Montage : d'autres poids, et le cap de donjon imposé à plusieurs cibles ; gardé au rechargement
+  const build = set.getByLabel("Montage");
+  await expect(build).toHaveValue("default");
+  await build.selectOption({ label: "Plusieurs cibles (donjon)" });
+  await expect(strip).toContainText("4 / 6 %");
+  await expect(set.getByRole("button", { name: "Boss de raid · 17 %" })).toBeDisabled();
+  await shot(page, "fiche-montage.png");
+  await page.reload();
+  await goBis(page);
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await expect(build).toHaveValue("aoe");
+  await set.getByRole("button", { name: "Poids : défaut" }).click();
+  await expect(wd).toContainText("GearSetImprover-Forever, 4 cibles de niveau 62");
+  await expect(wd.getByRole("row", { name: /Dégâts des Arcanes/ })).toContainText("0,26");
+  await page.keyboard.press("Escape");
+  await build.selectOption({ label: "Une cible" });
+  await expect(strip).toContainText("4 / 17 %");
 
   // Soigneur : ni bandeau du toucher, ni cible
   const db = new pg.Client({ connectionString: DB });
@@ -352,6 +369,7 @@ test("autre spé : cap des sorts, origine des poids ; un soigneur n'a pas de tou
   await page.getByRole("button", { name: "Réglages" }).click();
   await expect(set).not.toContainText("Boss de raid");
   await expect(set).not.toContainText("Et si…");
+  await expect(set.getByLabel("Montage").locator("option")).toHaveText(["Équilibré", "À court de mana", "Mana à volonté"]);
   await expect(set.getByRole("button", { name: "Poids : défaut" })).toBeVisible();
   await page.getByRole("button", { name: "Proposer la BiS" }).click();
   await expect(page.getByRole("dialog", { name: "Proposer la BiS" })).toBeVisible();

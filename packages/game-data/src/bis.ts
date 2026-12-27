@@ -130,6 +130,16 @@ export interface WeightsSource {
   url: string; date: string;
 }
 
+export interface BisText { fr: string; en: string }
+/**
+ * Un montage de la spé (façon de jouer ou situation) : ses poids et, s'il le faut, ses armes. Les armes restent parmi celles
+ * du profil : l'API ne propose que ces objets-là.
+ */
+export interface BisBuild extends Partial<Pick<BisProfile, "weapons" | "offHand" | "hands">> {
+  key: string; name: BisText; weights: Weights; source: WeightsSource;
+  /** Mesuré contre des ennemis de niveau 62 : le cap de toucher est celui des donjons, quelle que soit la cible choisie. */
+  target?: HitTarget;
+}
 export interface BisProfile {
   key: string;
   cls: ClassName;
@@ -153,6 +163,11 @@ export interface BisProfile {
   source: WeightsSource;
   /** Ce que vaut un point d'avis sur un effet dans l'unité de ces poids (1 : équivalent puissance d'attaque). */
   fxScale?: number;
+  /** Nom du montage par défaut, et les autres montages au choix du joueur (« Réglages ») ; absents : un seul montage connu. */
+  buildName?: BisText;
+  builds?: BisBuild[];
+  /** Cible imposée par le montage choisi (withBuild). */
+  target?: HitTarget;
   /** Enchantements conseillés par emplacement (lot BiS-2) ; absent : aucun conseil pour cet emplacement. */
   enchants?: Partial<Record<GearSlot, BisEnchantPick>>;
 }
@@ -171,6 +186,18 @@ export const HIT_CAPS: Record<BisProfile["hitKind"], Record<HitTarget, number>> 
   melee: { raid: 8, dungeon: 6 }, spell: { raid: 17, dungeon: 6 }, none: { raid: 0, dungeon: 0 },
 };
 export const hitCap = (p: Pick<BisProfile, "hitKind">, target: HitTarget = "raid") => HIT_CAPS[p.hitKind][target];
+/** Clé du montage par défaut d'une spé. */
+export const DEFAULT_BUILD = "default";
+/** Montages au choix, celui par défaut en tête ; vide quand la spé n'en a qu'un. */
+export const buildChoices = (p: Pick<BisProfile, "buildName" | "builds">): { key: string; name: BisText }[] =>
+  p.builds?.length && p.buildName ? [{ key: DEFAULT_BUILD, name: p.buildName }, ...p.builds.map(({ key, name }) => ({ key, name }))] : [];
+/** Le profil avec les poids et les armes du montage choisi ; montage inconnu (ou celui par défaut) : le profil tel quel. */
+export function withBuild(p: BisProfile, key: string | null | undefined): BisProfile {
+  const b = p.builds?.find(x => x.key === key);
+  if (!b) return p;
+  const { key: _, name: __, ...rest } = b;
+  return { ...p, ...rest };
+}
 /** Expertise utile (score) : 6,5 % d'esquive d'un boss de raid ; au-delà, plus rien (cap de WowSims Forever). */
 export const EXPERTISE_CAP = 65;
 /** Deux armes : les coups blancs ratent encore 19 % de plus que les attaques spéciales ; au-delà, plus rien. */
