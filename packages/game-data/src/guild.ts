@@ -404,7 +404,7 @@ export interface GuildHistoryResponse {
 /** Accueil d'une guilde (Forever) : aujourd'hui et demain, mouvements de la semaine. */
 export type HomeAgendaItem =
   | {
-    kind: "raid"; id: string; name: string; at: string; size: number;
+    kind: "raid"; id: string; name: string; at: string; size: number; comps: number;
     counts: { coming: number; tank: number; heal: number; dps: number; tentative: number };
     /** Mon inscription : statut, perso et spé (gardés quand je change seulement de statut). */
     mine: { status: string; characterName: string | null; characterId: string | null; spec: string } | null;

@@ -1,15 +1,16 @@
-import { ATTENDED, GEAR_SLOTS, gearStats, LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, lootHeld, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
+import { ATTENDED, compOfGroup, gameName, GEAR_SLOTS, gearStats, LOOT_HELD, LOOT_METHODS, LOOT_RESPONSES, lootHeld, lootSkipReason, type AttendanceStatus, type Game, type SignupStatus } from "@forever/game-data";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, raidLogs, raids, raidSignups, users, type Gear } from "../db/schema";
+import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, raidLogs, raids, raidSignups, users, type Gear, type RaidSlot } from "../db/schema";
 import { filterCall } from "../lib/consumables";
+import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
 import { membership } from "../lib/groups";
 import { learnLoot } from "../lib/loot";
 import { groupLootCounts, isExcluded, raidExclusions } from "../lib/loot-count";
-import { bookStatus, isOf, itemNames, raidBooks, receiverIn } from "../lib/raid-books";
+import { bookStatus, isOf, itemNames, raidBooks, receiverIn, type RaidBook } from "../lib/raid-books";
 import { sheetAbsences } from "./absences";
 import { badRequest, forbidden, notFound, parse } from "../lib/http";
 import { charKey, groupGame, logKey, nameIndex } from "../lib/log-names";
@@ -62,10 +63,22 @@ async function groupCharacters(db: Db, groupId: string) {
   return { rows, find: nameIndex(game, rows), game };
 }
 
-/** Bilan d'un raid pour sa page : présence (avec les inscrits jamais vus) et butin. */
-export async function raidLogView(db: Db, raid: { id: string; groupId: string; scheduledAt: Date | null }, now = new Date()) {
-  const [log] = await raidBooks(db, { raidIds: [raid.id] });
-  if (!log) return null;
+type LogRaid = { id: string; groupId: string; size: number; comps: number; slots: RaidSlot[] };
+/** Bilan pour la page du raid : `log`, celui du raid (à deux compos : le premier reçu) ; `logs` : un par compo, null sans rien. */
+export async function raidLogViews(db: Db, raid: LogRaid, now = new Date()) {
+  const [book] = await raidBooks(db, { raidIds: [raid.id] });
+  if (!book) return { log: null, logs: Array.from({ length: raid.comps }, () => null) };
+  if (raid.comps === 1) { const log = await raidLogView(db, raid, book, null, now); return { log, logs: [log] }; }
+  const logs = [];
+  for (let c = 1; c <= raid.comps; c++) logs.push(book.parts.some(p => p.comp === c) ? await raidLogView(db, raid, book, c, now) : null);
+  return { log: logs.find(l => l?.addon) ?? logs.find(l => l) ?? null, logs };
+}
+
+/** Bilan d'un raid, ou d'une de ses compos (`comp`) : présence (avec les inscrits jamais vus) et butin. */
+async function raidLogView(db: Db, raid: LogRaid, book: RaidBook, comp: number | null, now: Date) {
+  const log = comp === null ? book : { ...book.parts.find(p => p.comp === comp)!, scheduledAt: book.scheduledAt, unknown: new Set<string>() };
+  // Une compo : ses absents sont ceux qui y étaient placés
+  const inComp = comp === null ? null : new Set(raid.slots.flatMap(s => (s.characterId && compOfGroup(s.group, raid) === comp ? [s.characterId] : [])));
   const { rows } = await groupCharacters(db, raid.groupId);
   const signups = await db.select({ characterId: raidSignups.characterId, status: raidSignups.status }).from(raidSignups).where(eq(raidSignups.raidId, raid.id));
   const signupOf = new Map(signups.filter(s => s.characterId).map(s => [s.characterId!, s.status]));
@@ -80,8 +93,8 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
     attendance.push({ name: c?.name ?? a.name, characterId: c?.id ?? null, cls: c?.cls ?? "", owner: c?.owner ?? null, status, first: log.addon ? a.first : null, last: log.addon ? a.last : null });
   }
   for (const c of rows) {
-    if (seen.has(c.id)) continue;
-    const status = bookStatus(log, null, signupOf.get(c.id) ?? null);
+    if (seen.has(c.id) || (inComp && !inComp.has(c.id))) continue;
+    const status = bookStatus(log, null, signupOf.get(c.id) ?? null, [c.id]);
     if (status) attendance.push({ name: c.name, characterId: c.id, cls: c.cls, owner: c.owner, status, first: null, last: null });
   }
   const ORDER: AttendanceStatus[] = ["present", "late", "left", "bench", "absent"];
@@ -89,7 +102,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
 
   const nowSec = Math.floor(now.getTime() / 1000);
   const itemOf = await itemNames(db, log.loot.map(l => l.itemId));
-  const excluded = await raidExclusions(db, [log]);
+  const excluded = await raidExclusions(db, [book]);
   const loot = log.loot.map(l => {
     const c = receiverIn(l, rows, signed);
     const it = itemOf.get(l.itemId);
@@ -108,7 +121,32 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
   });
   // Persos de la guilde, pour « Changer le receveur » (ceux du raid d'abord côté site)
   const guildCharacters = rows.map(c => ({ id: c.id, name: c.name, cls: c.cls, inRaid: seen.has(c.id) }));
-  return { addon: log.addon, presence: log.presence, hasPresence: log.hasPresence, recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot, guildCharacters };
+  return { comp: comp ?? 1, addon: log.addon, presence: log.presence, hasPresence: log.hasPresence, recorder: log.recorder, startedAt: log.startedAt, endedAt: log.endedAt, updatedAt: log.updatedAt, attendance, loot, guildCharacters };
+}
+
+/**
+ * Compo d'un relevé (raid « 2 × 10 ») : l'addon ne la connaît pas, les joueurs vus la disent. D'abord la compo dont le bilan
+ * déjà reçu montre les mêmes joueurs (nouvel envoi, autre addon du même raid : le choix d'un officier tient) ; sinon, parmi
+ * les compos sans bilan (toutes, s'il n'en reste pas), celle qui a le plus de ses joueurs placés.
+ */
+async function compOfLog(db: Db, raid: LogRaid, attendees: readonly { name: string }[]): Promise<number> {
+  if (raid.comps === 1) return 1;
+  const first = (n: string) => gameName(n).toLowerCase();
+  const here = new Set(attendees.map(a => first(a.name)));
+  const common = (names: readonly string[]) => new Set(names.map(first).filter(n => here.has(n))).size;
+  const logs = await db.select({ comp: raidLogs.comp, attendees: raidLogs.attendees }).from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+  const same = logs.map(l => ({ comp: l.comp, n: common(l.attendees.map(a => a.name)), of: Math.min(here.size, l.attendees.length) }))
+    .filter(l => l.n > 0 && l.n * 2 >= l.of).sort((a, b) => b.n - a.n)[0];
+  if (same) return same.comp;
+  const ids = raid.slots.flatMap(s => (s.characterId ? [s.characterId] : [])), guests = raid.slots.flatMap(s => (s.signupId ? [s.signupId] : []));
+  const nameOf = new Map([
+    ...(ids.length ? await db.select({ id: characters.id, name: characters.name }).from(characters).where(inArray(characters.id, ids)) : []),
+    ...(guests.length ? await db.select({ id: raidSignups.id, name: raidSignups.displayName }).from(raidSignups).where(inArray(raidSignups.id, guests)) : []),
+  ].map(x => [x.id, x.name]));
+  const all = Array.from({ length: raid.comps }, (_, i) => i + 1), free = all.filter(c => !logs.some(l => l.comp === c));
+  return (free.length ? free : all)
+    .map(c => ({ c, n: common(raid.slots.filter(s => compOfGroup(s.group, raid) === c).map(s => nameOf.get((s.characterId ?? s.signupId)!) ?? "")) }))
+    .sort((a, b) => b.n - a.n || a.c - b.c)[0]!.c;
 }
 
 /**
@@ -118,7 +156,7 @@ export async function raidLogView(db: Db, raid: { id: string; groupId: string; s
  * game : jeu du site où le bilan est collé ; un bilan d'un raid de l'autre jeu est refusé.
  */
 export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, opts: { auto?: boolean; game?: Game } = {}) {
-  const [raid] = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, createdBy: raids.createdBy, game: groups.game })
+  const [raid] = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, createdBy: raids.createdBy, size: raids.size, comps: raids.comps, slots: raids.slots, game: groups.game })
     .from(raids).innerJoin(groups, eq(groups.id, raids.groupId)).where(eq(raids.id, body.raidId));
   if (!raid) throw notFound("Raid introuvable (supprimé du site ?).");
   const role = await membership(db, raid.groupId, userId);
@@ -126,7 +164,8 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   if (body.end < body.start) throw badRequest("Heures du bilan incohérentes.");
 
   // Catalogue de butin appris (instance réelle, sinon le nom du raid) ; un nouveau collage ne recompte pas
-  const [before] = await db.select({ loot: raidLogs.loot, lead: raidLogs.lead }).from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+  const comp = await compOfLog(db, raid, body.attendees);
+  const [before] = await db.select({ loot: raidLogs.loot, lead: raidLogs.lead }).from(raidLogs).where(and(eq(raidLogs.raidId, raid.id), eq(raidLogs.comp, comp)));
   if (opts.auto && before?.lead && !body.lead) {
     return { status: "kept" as const, raid: { id: raid.id, groupId: raid.groupId, name: raid.name }, attendees: body.attendees.length, loot: body.loot.length, bis: 0, unknown: [] as string[] };
   }
@@ -139,7 +178,7 @@ export async function saveRaidLog(db: Db, userId: string, body: RaidLogInput, op
   };
   // Catalogue de butin (soft reserve, objets de la base de Forever)
   await learnLoot(db, body.instance || raid.name, body.loot, before?.loot ?? []);
-  await db.insert(raidLogs).values({ raidId: raid.id, ...values }).onConflictDoUpdate({ target: raidLogs.raidId, set: values });
+  await db.insert(raidLogs).values({ raidId: raid.id, comp, ...values }).onConflictDoUpdate({ target: [raidLogs.raidId, raidLogs.comp], set: values });
 
   // Objectifs BiS reçus pendant le raid : cochés « obtenu » sur la fiche du perso
   const { find, rows } = await groupCharacters(db, raid.groupId);
@@ -167,6 +206,24 @@ export async function raidLogRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
   app.addHook("preHandler", requireAuth);
 
+  /** Officiers : le site s'est trompé de compo ; les relevés de l'addon changent de place (échangés s'il y en a deux). */
+  app.post("/groups/:id/raids/:raidId/swap-logs", async (req) => {
+    const u = currentUser(req);
+    const p = parse(z.object({ id: z.uuid(), raidId: z.uuid() }), req.params);
+    if (await membership(db, p.id, u.id) === "member") throw forbidden("Réservé aux officiers de la guilde.");
+    const [raid] = await db.select({ comps: raids.comps }).from(raids).where(and(eq(raids.id, p.raidId), eq(raids.groupId, p.id)));
+    if (!raid) throw notFound("Raid introuvable.");
+    if (raid.comps < 2) throw badRequest("Ce raid n'a qu'une compo.");
+    await db.transaction(async tx => {
+      // Par un numéro de passage : la clé (raid, compo) est unique à tout moment
+      const move = (from: number, to: number) => tx.update(raidLogs).set({ comp: to }).where(and(eq(raidLogs.raidId, p.raidId), eq(raidLogs.comp, from)));
+      await move(1, 3); await move(2, 1); await move(3, 2);
+    });
+    await audit(db, req, "raid_logs_swapped", { userId: u.id, groupId: p.id, meta: { raidId: p.raidId } });
+    bus.group({ t: "raid", g: p.id, r: p.raidId });
+    return { ok: true };
+  });
+
   app.post("/raid-logs", async (req) => {
     const u = currentUser(req);
     const r = await saveRaidLog(db, u.id, parse(logInput, req.body));
@@ -191,7 +248,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
     const itemOf = await itemNames(db, logs.flatMap(l => l.loot.map(x => x.itemId)));
 
     const out = rows.filter(c => c.cls).map(c => {
-      const cells = recent.map(l => bookStatus(l, l.attendees.find(x => isOf(x, c)) ?? null, signupOf.get(`${l.raidId}:${c.id}`) ?? null));
+      const cells = recent.map(l => bookStatus(l, l.attendees.find(x => isOf(x, c)) ?? null, signupOf.get(`${l.raidId}:${c.id}`) ?? null, [c.id]));
       // Objets relevés (et dernier objet) : pas ceux que le maître du butin garde encore (en attente, à remettre, gardé)
       const got = logs.flatMap(l => l.loot.filter(x => !x.state && isOf(x, c)).map(x => ({ ...x, raidName: l.name }))).sort((a, b) => b.at - a.at);
       const last = got[0];
@@ -242,7 +299,7 @@ export async function raidLogRoutes(app: FastifyInstance) {
     const cells = recent.map(l => {
       const seen = l.attendees.filter(isMine)
         .map(a => bookStatus(l, a, signupOf.get(l.raidId) ?? null)).filter((x): x is AttendanceStatus => !!x);
-      const status = seen.length ? seen.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0]! : bookStatus(l, null, signupOf.get(l.raidId) ?? null);
+      const status = seen.length ? seen.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0]! : bookStatus(l, null, signupOf.get(l.raidId) ?? null, mine.map(r => r.c.id));
       return { raidId: l.raidId, name: l.name, scheduledAt: l.scheduledAt ?? l.startedAt, status };
     });
     const got = logs.flatMap(l => l.loot.filter(isMine).map(x => ({ ...x, raidName: l.name, raidId: l.raidId }))).sort((a, b) => b.at - a.at).slice(0, 12);

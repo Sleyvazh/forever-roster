@@ -174,6 +174,9 @@ export async function lootRoutes(app: FastifyInstance) {
     return reply.code(body.apply && created ? 201 : 200).send({ label: prefix, rows, created, ignored: h.ignored });
   });
 
+  /** Butin relevé par l'addon, compos réunies (dans le même ordre que lib/raid-books.ts). */
+  const loggedLoot = async (raidId: string) => (await db.select({ loot: raidLogs.loot }).from(raidLogs).where(eq(raidLogs.raidId, raidId)).orderBy(asc(raidLogs.comp))).flatMap(l => l.loot);
+
   /** Officiers : sortir un objet du bilan du compte (ou l'y remettre). Repéré par objet, receveur et heure. */
   app.put("/:id/raids/:raidId/loot-exclusions", async (req) => {
     const u = currentUser(req);
@@ -181,10 +184,10 @@ export async function lootRoutes(app: FastifyInstance) {
     await requireRole(db, p.id, u.id, "officer");
     const body = parse(z.object({ itemId: z.int().min(1), name: z.string().trim().min(1).max(64), at: z.int().min(0), excluded: z.boolean() }), req.body);
     const r = await loadRaid(p.id, p.raidId);
-    const [log] = await db.select({ loot: raidLogs.loot }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
+    const logged = await loggedLoot(r.id);
     // L'exclusion suit l'objet (heure à 2 s près) ; le prénom ne sert qu'à départager deux exemplaires.
     // Le site envoie le nom du bilan ; le nom affiché passe aussi.
-    const loot = log?.loot ?? [];
+    const loot = logged;
     const i = findDrop(loot, body.itemId, body.at, body.name);
     if (i < 0) throw notFound("Objet introuvable dans le bilan de ce raid.");
     const drop = loot[i]!;
@@ -214,15 +217,15 @@ export async function lootRoutes(app: FastifyInstance) {
     await requireRole(db, p.id, u.id, "officer");
     const body = parse(z.object({ itemId: z.int().min(1), at: z.int().min(0), name: z.string().trim().min(1).max(64), characterId: z.uuid().nullable() }), req.body);
     const r = await loadRaid(p.id, p.raidId);
-    const [log] = await db.select({ loot: raidLogs.loot }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
-    const i = findDrop(log?.loot ?? [], body.itemId, body.at, body.name);
+    const logged = await loggedLoot(r.id);
+    const i = findDrop(logged, body.itemId, body.at, body.name);
     if (i < 0) throw notFound("Objet introuvable dans le bilan de ce raid.");
     // Le receveur est noté par l'heure et le prénom que le bilan porte pour cet objet ; les lignes déjà posées sur cet objet
     // (retrouvées comme le bilan les lit, même après un nouvel envoi) sont remplacées ou annulées, jamais doublées
-    const drop = log!.loot[i]!;
+    const drop = logged[i]!;
     const at = drop.at, recipient = gameName(drop.name).toLowerCase();
     const old = await db.select().from(lootReceivers).where(and(eq(lootReceivers.raidId, r.id), eq(lootReceivers.itemId, drop.itemId)));
-    const where = matchDrops(log!.loot, old.map(o => ({ itemId: o.itemId, at: o.at, name: o.recipient })));
+    const where = matchDrops(logged, old.map(o => ({ itemId: o.itemId, at: o.at, name: o.recipient })));
     const dropOld = async () => {
       for (const [n, o] of old.entries()) {
         if (where[n] !== i) continue;

@@ -1,5 +1,5 @@
-import { gameName, howToLoot, RAID_ITEMS_WEB, RAID_TOKENS, attendanceStatus, type AttendanceStatus, type LootHow, type RaidLogAttendee, type RaidLogLoot, type SignupStatus } from "@forever/game-data";
-import { and, asc, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { compOfGroup, gameName, howToLoot, RAID_ITEMS_WEB, RAID_TOKENS, attendanceStatus, type AttendanceStatus, type LootHow, type RaidLogAttendee, type RaidLogLoot, type SignupStatus } from "@forever/game-data";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { characters, gameItems, groupCharacters, manualLoot, manualPresence, raidLogs, raids } from "../db/schema";
 import { effectiveLoot, raidReceivers, type EffectiveLoot } from "./loot-receivers";
@@ -19,7 +19,13 @@ export interface BookLoot extends EffectiveLoot {
   /** Nom relevé par l'addon quand la saisie l'a remplacé (repère de l'objet pour les exclusions). */
   raw?: string;
 }
-export type BookAttendee = RaidLogAttendee & { characterId?: string };
+/** `span` : début et fin du relevé où ce joueur a été vu (raid à deux compos, deux relevés). */
+export type BookAttendee = RaidLogAttendee & { characterId?: string; span?: { start: number; end: number } };
+/** Ce qu'on sait d'une compo (ou du raid entier, à une compo). */
+export interface BookPart {
+  comp: number; startedAt: Date; endedAt: Date; updatedAt: Date;
+  addon: boolean; recorder: string; attendees: BookAttendee[]; hasPresence: boolean; presence: { by: string; at: Date } | null; loot: BookLoot[];
+}
 export interface RaidBook {
   raidId: string; name: string; scheduledAt: Date | null; startedAt: Date; endedAt: Date; updatedAt: Date;
   /** Bilan de l'addon reçu, et son auteur. */
@@ -32,6 +38,10 @@ export interface RaidBook {
   loot: BookLoot[];
   /** Butin de l'addon tel que relevé (repère des exclusions). */
   rawLoot: RaidLogLoot[];
+  /** Raid « 2 × 10 » : ce livre réunit les compos (la soirée compte pour un raid) ; `parts` : chacune, si on en sait quelque chose. */
+  parts: BookPart[];
+  /** Persos placés dans une compo dont la présence n'est pas connue : ni présents ni absents. */
+  unknown: ReadonlySet<string>;
 }
 
 const key = (name: string) => gameName(name).toLowerCase();
@@ -75,23 +85,37 @@ export function mergeManual(addon: readonly EffectiveLoot[], manual: readonly Ma
   return [...out, ...added];
 }
 
-/** Bilans d'une guilde (ou de raids précis), du plus récent au plus ancien. `since` : raids depuis cette date. */
+/** Deux relevés réunis : un joueur vu dans les deux ne compte qu'une fois, là où il est resté le plus longtemps. */
+function mergeAttendees(parts: readonly BookPart[]): BookAttendee[] {
+  if (parts.length === 1) return parts[0]!.attendees;
+  const best = new Map<string, BookAttendee>();
+  for (const p of parts) for (const a of p.attendees) {
+    const k = a.characterId ?? key(a.name), cur = best.get(k);
+    if (!cur || a.last - a.first > cur.last - cur.first) best.set(k, { ...a, span: { start: sec(p.startedAt), end: sec(p.endedAt) } });
+  }
+  return [...best.values()];
+}
+
+/**
+ * Bilans d'une guilde (ou de raids précis), du plus récent au plus ancien. `since` : raids depuis cette date. Un livre par
+ * raid, même à deux compos (« 2 × 10 ») : chaque compo a son relevé et ses saisies (`parts`), la soirée compte une fois.
+ */
 export async function raidBooks(db: Db, q: { groupId: string; since?: Date | null; limit?: number } | { raidIds: string[] }): Promise<RaidBook[]> {
   if ("raidIds" in q && !q.raidIds.length) return [];
-  const when = sql`coalesce(${raids.scheduledAt}, ${raidLogs.startedAt}, ${raids.createdAt})`;
-  const rows = await db.select({
-    raidId: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, createdAt: raids.createdAt,
-    addon: sql<boolean>`${raidLogs.raidId} IS NOT NULL`, recorder: raidLogs.recorder, startedAt: raidLogs.startedAt, endedAt: raidLogs.endedAt, updatedAt: raidLogs.updatedAt,
-    attendees: raidLogs.attendees, loot: raidLogs.loot,
-  }).from(raids).leftJoin(raidLogs, eq(raidLogs.raidId, raids.id)).where(and(
-    "raidIds" in q ? inArray(raids.id, q.raidIds) : eq(raids.groupId, q.groupId),
-    or(isNotNull(raidLogs.raidId), sql`EXISTS (SELECT 1 FROM ${manualLoot} WHERE ${manualLoot.raidId} = ${raids.id})`, sql`EXISTS (SELECT 1 FROM ${manualPresence} WHERE ${manualPresence.raidId} = ${raids.id})`),
-    ...("groupId" in q && q.since ? [gte(when, q.since)] : []),
-  )).orderBy(desc(when), desc(raids.id)).limit("groupId" in q ? q.limit ?? 500 : q.raidIds.length);
+  const when = sql`coalesce(${raids.scheduledAt}, (SELECT min(${raidLogs.startedAt}) FROM ${raidLogs} WHERE ${raidLogs.raidId} = ${raids.id}), ${raids.createdAt})`;
+  const has = (t: typeof raidLogs | typeof manualLoot | typeof manualPresence) => sql`EXISTS (SELECT 1 FROM ${t} WHERE ${t.raidId} = ${raids.id})`;
+  const rows = await db.select({ raidId: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, createdAt: raids.createdAt, size: raids.size, comps: raids.comps, slots: raids.slots })
+    .from(raids).where(and(
+      "raidIds" in q ? inArray(raids.id, q.raidIds) : eq(raids.groupId, q.groupId),
+      or(has(raidLogs), has(manualLoot), has(manualPresence)),
+      ...("groupId" in q && q.since ? [gte(when, q.since)] : []),
+    )).orderBy(desc(when), desc(raids.id)).limit("groupId" in q ? q.limit ?? 500 : q.raidIds.length);
   const ids = rows.map(r => r.raidId);
   if (!ids.length) return [];
+  const logs = await db.select({ raidId: raidLogs.raidId, comp: raidLogs.comp, recorder: raidLogs.recorder, startedAt: raidLogs.startedAt, endedAt: raidLogs.endedAt, updatedAt: raidLogs.updatedAt,
+    attendees: raidLogs.attendees, loot: raidLogs.loot }).from(raidLogs).where(inArray(raidLogs.raidId, ids)).orderBy(asc(raidLogs.comp));
   const receivers = await raidReceivers(db, ids);
-  const loot = await db.select({ id: manualLoot.id, raidId: manualLoot.raidId, itemId: manualLoot.itemId, characterId: manualLoot.characterId, noted: manualLoot.name, name: characters.name,
+  const loot = await db.select({ id: manualLoot.id, raidId: manualLoot.raidId, comp: manualLoot.comp, itemId: manualLoot.itemId, characterId: manualLoot.characterId, noted: manualLoot.name, name: characters.name,
     boss: manualLoot.boss, how: manualLoot.how, by: manualLoot.createdByName, at: manualLoot.createdAt })
     .from(manualLoot).leftJoin(characters, eq(characters.id, manualLoot.characterId)).where(inArray(manualLoot.raidId, ids)).orderBy(asc(manualLoot.createdAt), asc(manualLoot.id));
   // Prénoms de la guilde, seulement s'il y a un joueur de passage à en distinguer
@@ -99,32 +123,51 @@ export async function raidBooks(db: Db, q: { groupId: string; since?: Date | nul
   const guestGroups = [...new Set(rows.filter(r => guestRaids.has(r.raidId)).map(r => r.groupId))];
   const members = new Set((guestGroups.length ? await db.select({ groupId: groupCharacters.groupId, name: characters.name }).from(groupCharacters)
     .innerJoin(characters, eq(characters.id, groupCharacters.characterId)).where(inArray(groupCharacters.groupId, guestGroups)) : []).map(c => `${c.groupId}:${key(c.name)}`));
-  const came = await db.select({ raidId: manualPresence.raidId, characterId: manualPresence.characterId, name: characters.name, by: manualPresence.createdByName, at: manualPresence.createdAt })
+  const came = await db.select({ raidId: manualPresence.raidId, comp: manualPresence.comp, characterId: manualPresence.characterId, name: characters.name, by: manualPresence.createdByName, at: manualPresence.createdAt })
     .from(manualPresence).innerJoin(characters, eq(characters.id, manualPresence.characterId)).where(inArray(manualPresence.raidId, ids));
 
   return rows.map(r => {
-    const mine = loot.filter(l => l.raidId === r.raidId), present = r.addon ? [] : came.filter(c => c.raidId === r.raidId);
-    const start = r.startedAt ?? r.scheduledAt ?? r.createdAt, end = r.endedAt ?? start;
-    const rawLoot = r.loot ?? [];
-    const stamps = [r.updatedAt, ...mine.map(l => l.at), ...present.map(c => c.at)].filter((d): d is Date => !!d);
+    const inGuild = (n: string) => members.has(`${r.groupId}:${key(n)}`);
+    const mine = { logs: logs.filter(l => l.raidId === r.raidId), loot: loot.filter(l => l.raidId === r.raidId), came: came.filter(c => c.raidId === r.raidId) };
+    // Receveurs changés : retrouvés une fois dans le butin des deux compos réunies, puis rendus à chaque relevé
+    const rawLoot = mine.logs.flatMap(l => l.loot), settled = effectiveLoot(rawLoot, receivers.get(r.raidId) ?? []);
+    let from = 0;
+    const lootOf = new Map(mine.logs.map(l => [l.comp, settled.slice(from, (from += l.loot.length))]));
+    const comps = [...new Set([...mine.logs, ...mine.loot, ...mine.came].map(x => x.comp))].sort((a, b) => a - b);
+    const parts = comps.map((comp): BookPart => {
+      const log = mine.logs.find(l => l.comp === comp), items = mine.loot.filter(l => l.comp === comp), present = log ? [] : mine.came.filter(c => c.comp === comp);
+      const start = log?.startedAt ?? r.scheduledAt ?? r.createdAt, end = log?.endedAt ?? start;
+      const stamps = [log?.updatedAt, ...items.map(l => l.at), ...mine.came.filter(c => c.comp === comp).map(c => c.at)].filter((d): d is Date => !!d);
+      return {
+        comp, startedAt: start, endedAt: end, updatedAt: new Date(Math.max(...stamps.map(d => d.getTime()))), addon: !!log, recorder: log?.recorder ?? "",
+        attendees: log ? log.attendees : present.map(c => ({ name: c.name, characterId: c.characterId, first: sec(start), last: sec(end), samples: 0 })),
+        hasPresence: !!log || present.length > 0, presence: present.length ? { by: present[0]!.by, at: present[0]!.at } : null,
+        loot: mergeManual(lootOf.get(comp) ?? [], items.map(l => ({ ...l, name: l.name ?? l.noted })), sec(r.scheduledAt ?? start), inGuild),
+      };
+    });
+    const seen = parts.filter(p => p.hasPresence), one = seen.length ? seen : parts;
+    const blind = new Set(Array.from({ length: r.comps }, (_, i) => i + 1).filter(c => r.comps > 1 && !seen.some(p => p.comp === c)));
     return {
-      raidId: r.raidId, name: r.name, scheduledAt: r.scheduledAt, startedAt: start, endedAt: end,
-      updatedAt: new Date(Math.max(...stamps.map(d => d.getTime()))),
-      addon: r.addon, recorder: r.recorder ?? "",
-      attendees: r.addon ? r.attendees ?? [] : present.map(c => ({ name: c.name, characterId: c.characterId, first: sec(start), last: sec(end), samples: 0 })),
-      hasPresence: r.addon || present.length > 0,
-      presence: present.length ? { by: present[0]!.by, at: present[0]!.at } : null,
-      loot: mergeManual(effectiveLoot(rawLoot, receivers.get(r.raidId) ?? []), mine.map(l => ({ ...l, name: l.name ?? l.noted })), sec(r.scheduledAt ?? start), n => members.has(`${r.groupId}:${key(n)}`)),
-      rawLoot,
+      raidId: r.raidId, name: r.name, scheduledAt: r.scheduledAt,
+      startedAt: new Date(Math.min(...one.map(p => p.startedAt.getTime()))), endedAt: new Date(Math.max(...one.map(p => p.endedAt.getTime()))),
+      updatedAt: new Date(Math.max(...parts.map(p => p.updatedAt.getTime()))),
+      addon: parts.some(p => p.addon), recorder: [...new Set(parts.map(p => p.recorder).filter(Boolean))].join(", "),
+      attendees: mergeAttendees(seen.length ? seen : parts), hasPresence: seen.length > 0, presence: seen.find(p => p.presence)?.presence ?? null,
+      loot: parts.flatMap(p => p.loot), rawLoot, parts,
+      unknown: new Set(blind.size ? r.slots.flatMap(s => (s.characterId && blind.has(compOfGroup(s.group, r)) ? [s.characterId] : [])) : []),
     };
   });
 }
 
-/** Statut d'un perso dans ce raid. Noté présent à la main : présent, même inscrit au banc. */
-export function bookStatus(b: RaidBook, a: BookAttendee | null, signup: SignupStatus | null): AttendanceStatus | null {
+/**
+ * Statut d'un perso dans ce raid. Noté présent à la main : présent, même inscrit au banc. `ids` : le perso (ou ceux du
+ * joueur) ; placé dans une compo dont on ne sait pas la présence, il n'est pas dit absent.
+ */
+export function bookStatus(b: Pick<RaidBook, "hasPresence" | "startedAt" | "endedAt" | "scheduledAt" | "unknown">, a: BookAttendee | null, signup: SignupStatus | null, ids: readonly string[] = []): AttendanceStatus | null {
   if (!b.hasPresence) return null;
   if (a?.characterId) return "present";
-  return attendanceStatus(a, { start: sec(b.startedAt), end: sec(b.endedAt) }, b.scheduledAt ? sec(b.scheduledAt) : null, signup);
+  if (!a && signup !== "bench" && ids.some(id => b.unknown.has(id))) return null;
+  return attendanceStatus(a, a?.span ?? { start: sec(b.startedAt), end: sec(b.endedAt) }, b.scheduledAt ? sec(b.scheduledAt) : null, signup);
 }
 
 /** Cette ligne (objet ou présence) est-elle à ce perso ? Un perso choisi sur le site l'emporte sur le prénom relevé en jeu. */

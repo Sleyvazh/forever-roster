@@ -1,5 +1,5 @@
 import { bossKey, CONSUMABLE_TARGETS, gameName, knownBosses, PREP_LIMITS, RAID_INSTANCES, sheetHasContent, specDef, stampSheetVersions, type RaidPrep } from "@forever/game-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { characters, gameItems, groupCharacters, groupMembers, raidLogs, raids, raidSignups, users } from "../db/schema";
@@ -68,7 +68,7 @@ export async function prepRoutes(app: FastifyInstance) {
       name: characters.name, counts: characters.consumables, countedAt: characters.consumablesAt, syncedAt: characters.addonSyncedAt,
     }).from(raidSignups).leftJoin(characters, eq(characters.id, raidSignups.characterId))
       .where(and(eq(raidSignups.raidId, r.id), inArray(raidSignups.status, [...COMING])));
-    const [log] = await db.select({ call: raidLogs.consumableCall }).from(raidLogs).where(eq(raidLogs.raidId, r.id));
+    const [log] = await db.select({ call: raidLogs.consumableCall }).from(raidLogs).where(eq(raidLogs.raidId, r.id)).orderBy(sql`(${raidLogs.consumableCall} is null)`, desc(raidLogs.updatedAt)).limit(1);
     const call = tracking ? log?.call ?? null : null;
     const callOf = new Map((call?.counts ?? []).map(c => [c.name.toLowerCase(), c.items]));
     const roster = signups.map(s => {

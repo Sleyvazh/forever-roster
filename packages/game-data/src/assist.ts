@@ -17,6 +17,27 @@ export const DEFAULT_TARGETS: Record<RaidSize, RoleTargets> = {
 };
 
 export const groupsFor = (size: number) => Math.max(1, Math.ceil(size / 5));
+
+/**
+ * Raid « 2 × 10 » (28/12/2026) : deux raids de 10 qui partagent la même page d'inscription. Un seul raid sur le site, deux
+ * compos : les groupes 1 et 2 sont à la compo 1, les groupes 3 et 4 à la compo 2. `size` reste 10 (le raid en jeu).
+ */
+export interface RaidFormat { size: number; comps: number }
+export const RAID_FORMATS: readonly { size: RaidSize; comps: 1 | 2; label: string }[] = [
+  { size: 10, comps: 1, label: "10" }, { size: 10, comps: 2, label: "2 × 10" }, { size: 20, comps: 1, label: "20" }, { size: 40, comps: 1, label: "40" },
+];
+/** Place libre réservée : ce qu'on y cherche (classe, spé) et/ou une note de 60 caractères. */
+export interface SeatHold { group: number; pos: number; cls?: string; spec?: string; note?: string }
+export const HOLD_NOTE_MAX = 60;
+export const canSplit = (size: number) => size === 10;
+export const formatLabel = (f: RaidFormat) => (f.comps > 1 ? `${f.comps} × ${f.size}` : String(f.size));
+/** Places et groupes en tout, compos réunies. */
+export const seatsOf = (f: RaidFormat) => f.size * f.comps;
+export const raidGroupsOf = (f: RaidFormat) => groupsFor(f.size) * f.comps;
+/** Compo d'un groupe du site (1 pour un raid à une compo), et son numéro dans cette compo (celui du jeu). */
+export const compOfGroup = (group: number, f: RaidFormat) => (f.comps > 1 ? Math.min(f.comps, Math.ceil(group / groupsFor(f.size))) : 1);
+export const groupInComp = (group: number, f: RaidFormat) => (f.comps > 1 ? group - (compOfGroup(group, f) - 1) * groupsFor(f.size) : group);
+export const compGroups = (comp: number, f: RaidFormat) => Array.from({ length: groupsFor(f.size) }, (_, i) => (comp - 1) * groupsFor(f.size) + i + 1);
 export const isRaidSize = (n: number): n is RaidSize => (RAID_SIZES as readonly number[]).includes(n);
 
 const ROLE_KEY: Record<Role, keyof RoleTargets> = { Tank: "tank", Heal: "heal", DPS: "dps" };

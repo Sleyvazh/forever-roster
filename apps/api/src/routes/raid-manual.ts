@@ -1,5 +1,5 @@
-import { closestName, gameName, instanceKey, instanceKeys, LOOT_HOWS, parseLootLines, RAID_ITEMS_WEB, RAID_LOOT, RAID_TOKENS, type LootHow } from "@forever/game-data";
-import { and, asc, count, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
+import { closestName, compOfGroup, gameName, instanceKey, instanceKeys, LOOT_HOWS, parseLootLines, RAID_ITEMS_WEB, RAID_LOOT, RAID_TOKENS, type LootHow } from "@forever/game-data";
+import { and, asc, count, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
@@ -25,6 +25,8 @@ const itemInput = z.object({
   characterId: z.uuid().optional(), name: z.string().trim().min(1).max(40).optional(),
 }).refine(x => !!x.characterId !== !!x.name, N("Choisis un perso de la guilde ou écris le nom d'un joueur de passage."));
 type ItemInput = z.infer<typeof itemInput>;
+/** Compo du bilan rempli (raid « 2 × 10 ») ; 1 pour les autres raids. */
+const compInput = z.coerce.number().int().min(1).max(2).default(1);
 type Member = { id: string; name: string; cls: string };
 
 const guildCharacters = (db: Db, groupId: string): Promise<Member[]> => db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters)
@@ -71,6 +73,11 @@ export async function raidManualRoutes(app: FastifyInstance) {
     if (past && raid.scheduledAt && raid.scheduledAt.getTime() > Date.now()) throw badRequest(N("Ce raid n'a pas encore commencé."));
     return { u, raid, groupId: p.id };
   }
+  const compFor = (raid: { comps: number }, input: unknown) => {
+    const { comp } = parse(z.object({ comp: compInput }), input ?? {});
+    if (comp > raid.comps) throw badRequest("Ce raid n'a qu'une compo.");
+    return comp;
+  };
   const nameOf = async (userId: string) => (await db.select({ name: users.displayName }).from(users).where(eq(users.id, userId)))[0]?.name ?? "?";
   /** Objets connus et persos de la guilde ; renvoie le nom à garder pour chaque ligne. */
   async function checked(groupId: string, items: ItemInput[]) {
@@ -87,13 +94,16 @@ export async function raidManualRoutes(app: FastifyInstance) {
   /** De quoi remplir les fenêtres : persos (et leur inscription), présence déjà notée (null : aucune), butin connu par boss. */
   app.get("/:id/raids/:raidId/manual", async (req) => {
     const { raid, groupId } = await open(req, false);
+    const comp = compFor(raid, req.query);
     const signups = new Map((await db.select({ id: raidSignups.characterId, status: raidSignups.status }).from(raidSignups).where(eq(raidSignups.raidId, raid.id))).flatMap(s => (s.id ? [[s.id, s.status] as const] : [])));
-    const present = (await db.select({ id: manualPresence.characterId }).from(manualPresence).where(eq(manualPresence.raidId, raid.id))).map(p => p.id);
+    const present = (await db.select({ id: manualPresence.characterId }).from(manualPresence).where(and(eq(manualPresence.raidId, raid.id), eq(manualPresence.comp, comp)))).map(p => p.id);
     // Un perso noté présent puis sorti de la guilde reste montré, pour pouvoir le décocher
     const guild = await guildCharacters(db, groupId), here = new Set(guild.map(c => c.id)), gone = present.filter(id => !here.has(id));
     const left = gone.length ? await db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters).where(inArray(characters.id, gone)) : [];
     return {
       characters: [...guild.map(c => ({ ...c, left: false })), ...left.map(c => ({ ...c, left: true }))].map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
+      // Raid à deux compos : ceux placés dans celle-ci (cochés d'avance), sinon les inscrits
+      placed: raid.comps > 1 ? raid.slots.flatMap(s => (s.characterId && compOfGroup(s.group, raid) === comp ? [s.characterId] : [])) : null,
       present: present.length ? present : null, bosses: await raidTable(db, raid.name),
     };
   });
@@ -111,12 +121,13 @@ export async function raidManualRoutes(app: FastifyInstance) {
   app.post("/:id/raids/:raidId/manual-loot", async (req, reply) => {
     const { u, raid, groupId } = await open(req);
     const { items } = parse(z.object({ items: z.array(itemInput).min(1).max(MAX_ITEMS) }), req.body);
+    const comp = compFor(raid, req.body);
     const rows = await checked(groupId, items);
     const [n] = await db.select({ n: count() }).from(manualLoot).where(eq(manualLoot.raidId, raid.id));
     if ((n?.n ?? 0) + rows.length > MAX_ITEMS) throw badRequest(N("200 objets au plus par raid."));
     const by = await nameOf(u.id), now = Date.now();
     // Une milliseconde d'écart : l'ordre de saisie est gardé
-    const ids = (await db.insert(manualLoot).values(rows.map((r, i) => ({ ...r, raidId: raid.id, createdBy: u.id, createdByName: by, createdAt: new Date(now + i) }))).returning({ id: manualLoot.id })).map(r => r.id);
+    const ids = (await db.insert(manualLoot).values(rows.map((r, i) => ({ ...r, raidId: raid.id, comp, createdBy: u.id, createdByName: by, createdAt: new Date(now + i) }))).returning({ id: manualLoot.id })).map(r => r.id);
     const bis = await tickBis(db, items);
     await audit(db, req, "manual_loot_added", { userId: u.id, groupId, meta: { raidId: raid.id, items: rows.length } });
     bus.group({ t: "raid", g: groupId, r: raid.id });
@@ -153,15 +164,17 @@ export async function raidManualRoutes(app: FastifyInstance) {
   app.put("/:id/raids/:raidId/manual-presence", async (req) => {
     const { u, raid, groupId } = await open(req);
     const ids = [...new Set(parse(z.object({ characterIds: z.array(z.uuid()).max(80) }), req.body).characterIds)];
-    const [log] = await db.select({ id: raidLogs.raidId }).from(raidLogs).where(eq(raidLogs.raidId, raid.id));
+    const comp = compFor(raid, req.body);
+    const [log] = await db.select({ id: raidLogs.raidId }).from(raidLogs).where(and(eq(raidLogs.raidId, raid.id), eq(raidLogs.comp, comp)));
     if (log) throw new HttpError(409, N("L'addon a relevé la présence de ce raid : elle ne se modifie pas."));
     // Les persos déjà notés restent permis, même sortis de la guilde depuis
     const mine = new Set([...(await guildCharacters(db, groupId)).map(c => c.id), ...(await db.select({ id: manualPresence.characterId }).from(manualPresence).where(eq(manualPresence.raidId, raid.id))).map(c => c.id)]);
     if (ids.some(id => !mine.has(id))) throw badRequest("Ce perso n'est pas dans la guilde.");
     const by = await nameOf(u.id);
     await db.transaction(async tx => {
-      await tx.delete(manualPresence).where(eq(manualPresence.raidId, raid.id));
-      if (ids.length) await tx.insert(manualPresence).values(ids.map(characterId => ({ raidId: raid.id, characterId, createdBy: u.id, createdByName: by }))).onConflictDoNothing();
+      // Un perso n'est venu que dans une compo : noté ici, il quitte l'autre
+      await tx.delete(manualPresence).where(and(eq(manualPresence.raidId, raid.id), ids.length ? or(eq(manualPresence.comp, comp), inArray(manualPresence.characterId, ids)) : eq(manualPresence.comp, comp)));
+      if (ids.length) await tx.insert(manualPresence).values(ids.map(characterId => ({ raidId: raid.id, comp, characterId, createdBy: u.id, createdByName: by }))).onConflictDoNothing();
     });
     await audit(db, req, "manual_presence_set", { userId: u.id, groupId, meta: { raidId: raid.id, present: ids.length } });
     bus.group({ t: "raid", g: groupId, r: raid.id });

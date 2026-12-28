@@ -57,12 +57,12 @@ export async function clearCounts(db: Tx, groupId: string, userId?: string) {
   }
   const names = new Set(chars.map(c => logKey("forever", c.name)));
   if (!names.size) return;
-  const logs = await db.select({ raidId: raidLogs.raidId, call: raidLogs.consumableCall }).from(raidLogs)
+  const logs = await db.select({ raidId: raidLogs.raidId, comp: raidLogs.comp, call: raidLogs.consumableCall }).from(raidLogs)
     .where(and(inArray(raidLogs.raidId, raidIds), isNotNull(raidLogs.consumableCall)));
   for (const l of logs) {
     const counts = l.call!.counts.filter(c => !names.has(logKey("forever", c.name)));
     if (counts.length !== l.call!.counts.length) {
-      await db.update(raidLogs).set({ consumableCall: { ...l.call!, counts } }).where(eq(raidLogs.raidId, l.raidId));
+      await db.update(raidLogs).set({ consumableCall: { ...l.call!, counts } }).where(and(eq(raidLogs.raidId, l.raidId), eq(raidLogs.comp, l.comp)));
     }
   }
 }

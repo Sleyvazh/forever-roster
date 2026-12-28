@@ -141,7 +141,7 @@ export async function buildInternalApp(ctx: AppContext, logger: boolean | object
     const view = {
       raid: {
         id: raid.id, name: raid.name, description: raid.description, scheduledAt: raid.scheduledAt,
-        url: `${siteForGame(cfg, group.game).origin}/groups/${group.id}/raids/${raid.id}`, changedAt: raid.discordChangedAt, size: raid.size,
+        url: `${siteForGame(cfg, group.game).origin}/groups/${group.id}/raids/${raid.id}`, changedAt: raid.discordChangedAt, size: raid.size, comps: raid.comps,
         leader: leader?.name ?? null, lootMode: raid.lootMode,
       },
       group: { id: group.id, name: group.name, game: group.game, lang: group.lang },

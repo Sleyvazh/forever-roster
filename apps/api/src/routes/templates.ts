@@ -20,6 +20,7 @@ const editable = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, N("Heure au format HH:MM")),
   leadDays: z.int().min(1).max(28),
   size: z.int().min(5).max(40).optional(),
+  comps: z.int().min(1).max(2).optional(),
   lootMode: z.enum(LOOT_MODES),
   srHidden: z.boolean(),
   active: z.boolean(),
@@ -33,7 +34,7 @@ const gid = z.object({ id: z.uuid() });
 const tid = gid.extend({ templateId: z.uuid() });
 const view = (t: typeof raidTemplates.$inferSelect) => ({
   id: t.id, name: t.name, description: t.description, weekday: t.weekday, time: t.time, leadDays: t.leadDays, active: t.active, generatedUntil: t.generatedUntil,
-  lootMode: t.lootMode, srHidden: t.srHidden, size: t.size,
+  lootMode: t.lootMode, srHidden: t.srHidden, size: t.size, comps: t.comps,
 });
 
 export async function templateRoutes(app: FastifyInstance) {
@@ -55,7 +56,7 @@ export async function templateRoutes(app: FastifyInstance) {
     await requireRole(db, id, u.id, "officer");
     const raw = parse(fields, req.body);
     const game = await groupGame(id);
-    const body = { ...raw, ...formatFor(game, raw.name, raw.size) };
+    const body = { ...raw, ...formatFor(game, raw.name, raw.size, raw.comps) };
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(raidTemplates).where(eq(raidTemplates.groupId, id));
     if (n >= MAX_TEMPLATES_PER_GROUP) throw badRequest("Limite de {v} raids récurrents atteinte.", { v: MAX_TEMPLATES_PER_GROUP });
     const [t] = await db.insert(raidTemplates).values({ ...body, groupId: id, createdBy: u.id }).returning();
@@ -73,7 +74,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const [cur] = await db.select().from(raidTemplates).where(and(eq(raidTemplates.id, p.templateId), eq(raidTemplates.groupId, p.id)));
     if (!cur) throw notFound("Raid récurrent introuvable.");
     const game = await groupGame(p.id);
-    const body = { ...raw, ...formatFor(game, raw.name ?? cur.name, raw.size ?? cur.size) };
+    const body = { ...raw, ...formatFor(game, raw.name ?? cur.name, raw.size ?? cur.size, raw.comps ?? (raw.size !== undefined && raw.size !== cur.size ? 1 : cur.comps)) };
     const [t] = await db.update(raidTemplates).set({ ...body, updatedAt: new Date() })
       .where(and(eq(raidTemplates.id, p.templateId), eq(raidTemplates.groupId, p.id))).returning();
     if (!t) throw notFound("Raid récurrent introuvable.");

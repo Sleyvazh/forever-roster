@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { benchSuggestion, DEFAULT_TARGETS, groupsFor, roleGaps, type BenchCandidate } from "./assist";
+import { benchSuggestion, compGroups, compOfGroup, DEFAULT_TARGETS, formatLabel, groupInComp, groupsFor, raidGroupsOf, RAID_FORMATS, roleGaps, seatsOf, type BenchCandidate } from "./assist";
 
 const c = (key: string, role: BenchCandidate["role"], benched = 0, lastBenched = false, signedAt = "2026-10-01T10:00:00Z"): BenchCandidate => ({ key, role, benched, lastBenched, signedAt });
 
@@ -24,5 +24,19 @@ describe("format du raid et aide à la compo", () => {
     expect(benchSuggestion([c("a", "DPS", 0, true), c("b", "DPS", 1, true)], { tank: 0, heal: 0, dps: 1 }, 1)).toEqual(["a"]);
     // Rôles à la cible : on prend quand même les moins souvent sur le banc
     expect(benchSuggestion([c("t", "Tank", 3), c("h", "Heal", 0)], { tank: 1, heal: 1, dps: 0 }, 1)).toEqual(["h"]);
+  });
+});
+
+describe("raid à deux compos", () => {
+  const two = { size: 10, comps: 2 }, one = { size: 20, comps: 1 };
+  it("2 × 10 : quatre groupes, les deux premiers à la compo 1", () => {
+    expect([seatsOf(two), raidGroupsOf(two), formatLabel(two)]).toEqual([20, 4, "2 × 10"]);
+    expect([1, 2, 3, 4].map(g => [compOfGroup(g, two), groupInComp(g, two)])).toEqual([[1, 1], [1, 2], [2, 1], [2, 2]]);
+    expect([compGroups(1, two), compGroups(2, two)]).toEqual([[1, 2], [3, 4]]);
+  });
+  it("une seule compo : rien ne change", () => {
+    expect([seatsOf(one), raidGroupsOf(one), formatLabel(one)]).toEqual([20, 4, "20"]);
+    expect([1, 4].map(g => [compOfGroup(g, one), groupInComp(g, one)])).toEqual([[1, 1], [1, 4]]);
+    expect(RAID_FORMATS.map(f => f.label)).toEqual(["10", "2 × 10", "20", "40"]);
   });
 });

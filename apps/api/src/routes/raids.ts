@@ -1,6 +1,6 @@
 import {
-  computeCoverage, DEFAULT_TARGETS, effectsOf, zonedParts, GROUP_SIZE, groupsFor, isRaidSize, isValidSpecFor, LOOT_MODES, RAID_GROUPS,
-  type Game, type RaidSize,
+  computeCoverage, DEFAULT_TARGETS, effectsOf, zonedParts, GROUP_SIZE, canSplit, CLASS_NAMES, compOfGroup, formatLabel, groupInComp, HOLD_NOTE_MAX, raidGroupsOf, isRaidSize, isValidSpecFor, LOOT_MODES, RAID_GROUPS,
+  type Game, type RaidFormat, type RaidSize,
 } from "@forever/game-data";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -19,7 +19,7 @@ import { inheritPrep } from "../lib/prep";
 import { applyAbsencesToRaid } from "../lib/absences";
 import { mergeSlots, slotKey } from "../lib/compo";
 import { bus } from "../lib/events";
-import { raidLogView } from "./raidlogs";
+import { raidLogViews } from "./raidlogs";
 import { N, reqLang, tr } from "../lib/i18n";
 
 const raidParams = z.object({ id: z.uuid(), raidId: z.uuid() });
@@ -32,17 +32,20 @@ const raidFields = z.object({
   srHidden: z.boolean().optional(),
   /** Format du raid : 10, 20 ou 40 joueurs. */
   size: z.int().min(5).max(40).optional(),
+  /** Compos sur la même page d'inscription : 2 pour un raid « 2 × 10 ». */
+  comps: z.int().min(1).max(2).optional(),
 });
 const targetsInput = z.object({ tank: z.int().min(0).max(40), heal: z.int().min(0).max(40), dps: z.int().min(0).max(40) });
 /** Rôles visés d'un raid : les siens, sinon ceux de son format. */
 export const targetsOf = (r: { size: number; targets: { tank: number; heal: number; dps: number } | null }, _game: Game = "forever") =>
   r.targets ?? DEFAULT_TARGETS[(isRaidSize(r.size) ? r.size : 40) as RaidSize];
 
-/** Format d'un raid : 10, 20 ou 40 joueurs (40 par défaut). */
-export function formatFor(_game: Game, _name: string, size?: number): { size: number } {
+/** Format d'un raid : 10, 20 ou 40 joueurs (40 par défaut), ou deux raids de 10 sur la même page (« 2 × 10 »). */
+export function formatFor(_game: Game, _name: string, size?: number, comps = 1): { size: number; comps: number } {
   const s = size ?? 40;
   if (!isRaidSize(s)) throw badRequest("Un raid de WoW Forever se joue à 10, 20 ou 40.");
-  return { size: s };
+  if (comps > 1 && !canSplit(s)) throw badRequest("Deux compos sur la même page : seulement pour un raid à 10.");
+  return { size: s, comps };
 }
 const slot = z.object({
   group: z.int().min(1).max(RAID_GROUPS), pos: z.int().min(1).max(GROUP_SIZE),
@@ -89,24 +92,26 @@ export async function raidRoutes(app: FastifyInstance) {
       .where(and(eq(raidSignups.raidId, raidId), inArray(raidSignups.id, ids), isNull(raidSignups.userId)));
   }
 
-  function withCoverage(game: Game, slots: RaidSlot[], chars: Awaited<ReturnType<typeof slotCharacters>>, guests: Awaited<ReturnType<typeof slotGuests>>, specs = new Map<string, string>()) {
+  /** Places encore valides et couverture : une par compo (`coverages`), celle de la première en `coverage`. */
+  function withCoverage(game: Game, format: RaidFormat, slots: RaidSlot[], chars: Awaited<ReturnType<typeof slotCharacters>>, guests: Awaited<ReturnType<typeof slotGuests>>, specs = new Map<string, string>()) {
     const byId = new Map(chars.map(c => [c.id, c]));
     const guestById = new Map(guests.map(g => [g.id, g]));
     // Un perso dont le joueur a quitté le groupe, ou un inscrit sans compte désinscrit, disparaît de la composition.
     const live = slots.filter(s => (s.characterId ? byId.has(s.characterId) : guestById.has(s.signupId!)));
-    const coverage = computeCoverage(live.map(s => {
-      if (s.signupId) { const g = guestById.get(s.signupId)!; return { characterId: `s:${g.id}`, cls: g.cls, spec: g.spec || null, group: s.group }; }
+    const coverages = Array.from({ length: format.comps }, (_, i) => computeCoverage(live.filter(s => compOfGroup(s.group, format) === i + 1).map(s => {
+      const group = groupInComp(s.group, format);
+      if (s.signupId) { const g = guestById.get(s.signupId)!; return { characterId: `s:${g.id}`, cls: g.cls, spec: g.spec || null, group }; }
       const c = byId.get(s.characterId!)!;
-      return { characterId: c.id, cls: c.cls, spec: specs.get(c.id) || c.spec1 || null, group: s.group };
-    }), effectsOf(game));
-    return { slots: live, characters: chars, coverage: coverage.map(c => ({ id: c.effect.id, covered: c.covered, sources: c.sources, missingGroups: c.missingGroups })) };
+      return { characterId: c.id, cls: c.cls, spec: specs.get(c.id) || c.spec1 || null, group };
+    }), effectsOf(game)).map(c => ({ id: c.effect.id, covered: c.covered, sources: c.sources, missingGroups: c.missingGroups })));
+    return { slots: live, characters: chars, coverage: coverages[0]!, coverages };
   }
 
   app.get("/:id/raids", async (req) => {
     const u = currentUser(req);
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     await membership(db, id, u.id);
-    const rows = await db.select({ id: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, slots: raids.slots, updatedAt: raids.updatedAt, templateId: raids.templateId, size: raids.size, lootMode: raids.lootMode })
+    const rows = await db.select({ id: raids.id, name: raids.name, scheduledAt: raids.scheduledAt, slots: raids.slots, updatedAt: raids.updatedAt, templateId: raids.templateId, size: raids.size, comps: raids.comps, lootMode: raids.lootMode })
       .from(raids).where(eq(raids.groupId, id)).orderBy(desc(raids.scheduledAt), asc(raids.name));
     const summary = await signupSummary(db, rows.map(r => r.id), u.id);
     // Mon inscription (perso et spé) : répondre depuis la carte garde le perso et la spé choisis (refonte du 09/11)
@@ -114,7 +119,7 @@ export async function raidRoutes(app: FastifyInstance) {
       .from(raidSignups).where(and(inArray(raidSignups.raidId, rows.map(r => r.id)), eq(raidSignups.userId, u.id))) : [];
     const mine = new Map(mineRows.map(m => [m.raidId, { status: m.status, characterId: m.characterId, spec: m.spec || null }]));
     return { raids: rows.map(r => ({
-      id: r.id, name: r.name, scheduledAt: r.scheduledAt, filled: r.slots.length, size: r.size, updatedAt: r.updatedAt, recurring: !!r.templateId, lootMode: r.lootMode,
+      id: r.id, name: r.name, scheduledAt: r.scheduledAt, filled: r.slots.length, size: r.size, comps: r.comps, updatedAt: r.updatedAt, recurring: !!r.templateId, lootMode: r.lootMode,
       signups: summary.get(r.id)?.counts ?? {}, mySignup: summary.get(r.id)?.mine ?? null, mine: mine.get(r.id) ?? null, roles: summary.get(r.id)?.roles ?? { Tank: 0, Heal: 0, DPS: 0 },
     })) };
   });
@@ -136,7 +141,7 @@ export async function raidRoutes(app: FastifyInstance) {
       if (await db.$count(raidTemplates, eq(raidTemplates.groupId, id)) >= MAX_TEMPLATES_PER_GROUP) throw badRequest("Limite de {v} raids récurrents atteinte.", { v: MAX_TEMPLATES_PER_GROUP });
     }
     const game = await groupGame(id);
-    const format = formatFor(game, body.name, body.size);
+    const format = formatFor(game, body.name, body.size, body.comps);
     const [r] = await db.insert(raids).values({
       groupId: id, name: body.name, scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null, description: body.description ?? "", createdBy: u.id,
       lootMode: body.lootMode ?? "journal", srHidden: body.srHidden ?? false, ...format,
@@ -150,7 +155,7 @@ export async function raidRoutes(app: FastifyInstance) {
       const time = `${String(z.hour).padStart(2, "0")}:${String(z.minute).padStart(2, "0")}`;
       const [t] = await db.insert(raidTemplates).values({
         groupId: id, name: r!.name, description: r!.description, weekday: z.weekday, time, leadDays: body.weekly.leadDays,
-        size: r!.size, lootMode: r!.lootMode, srHidden: r!.srHidden, createdBy: u.id, generatedUntil: r!.scheduledAt,
+        size: r!.size, comps: r!.comps, lootMode: r!.lootMode, srHidden: r!.srHidden, createdBy: u.id, generatedUntil: r!.scheduledAt,
       }).returning();
       await db.update(raids).set({ templateId: t!.id }).where(eq(raids.id, r!.id));
       await ensureRecurringRaids(db, new Date(), t!.id);
@@ -171,11 +176,11 @@ export async function raidRoutes(app: FastifyInstance) {
     const signups = await listSignups(db, r.id);
     return {
       raid: { id: r.id, name: r.name, scheduledAt: r.scheduledAt, description: r.description, updatedAt: r.updatedAt, rosterPublished: !!r.rosterPublishedAt, lootMode: r.lootMode, srHidden: r.srHidden,
-        size: r.size, targets: targetsOf(r, r.game), customTargets: !!r.targets },
+        size: r.size, comps: r.comps, targets: targetsOf(r, r.game), customTargets: !!r.targets, holds: r.holds.filter(h => h.group <= raidGroupsOf(r)) },
       version: r.updatedAt.toISOString(),
-      canEdit: role !== "member", ...withCoverage(r.game, r.slots, chars, await slotGuests(r.id, r.slots), await signupSpecs(r.id)),
+      canEdit: role !== "member", ...withCoverage(r.game, r, r.slots, chars, await slotGuests(r.id, r.slots), await signupSpecs(r.id)),
       signups: signups.map(x => ({ ...x, mine: x.userId === u.id })),
-      log: await raidLogView(db, r),
+      ...(await raidLogViews(db, r)),
     };
   });
 
@@ -217,7 +222,7 @@ export async function raidRoutes(app: FastifyInstance) {
       merged = true;
     }
 
-    if (slots.some(s => s.group > groupsFor(current.size))) throw badRequest("Ce raid est à {size} : {groupsFor} groupes au plus.", { size: current.size, groupsFor: groupsFor(current.size) });
+    if (slots.some(s => s.group > raidGroupsOf(current))) throw badRequest("Ce raid est à {size} : {groupsFor} groupes au plus.", { size: formatLabel(current), groupsFor: raidGroupsOf(current) });
     const seatKeys = new Set(slots.map(s => `${s.group}:${s.pos}`));
     if (seatKeys.size !== slots.length) throw badRequest("Deux personnages occupent la même place.");
     if (new Set(slots.map(slotKey)).size !== slots.length) throw badRequest("Un personnage ne peut occuper qu'une place.");
@@ -243,7 +248,7 @@ export async function raidRoutes(app: FastifyInstance) {
     if (name !== current.name && !current.prep.consumables.length && !current.prep.bosses.length) await inheritPrep(db, [p.raidId]);
     bus.group({ t: "raid", g: p.id, r: p.raidId, by: u.id, byName: u.displayName });
     return {
-      ...withCoverage(current.game, slots, chars, guests, await signupSpecs(p.raidId)),
+      ...withCoverage(current.game, current, slots, chars, guests, await signupSpecs(p.raidId)),
       version: updatedAt.toISOString(), merged,
       raid: { name, scheduledAt: scheduledAt?.toISOString() ?? null, description: description ?? current.description, lootMode: body.lootMode ?? current.lootMode, srHidden: body.srHidden ?? current.srHidden },
     };
@@ -294,23 +299,55 @@ export async function raidRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** Officiers : format du raid (10, 20, 40) et rôles visés (null : ceux du format). */
+  /** Officiers : format du raid (10, 2 × 10, 20, 40) et rôles visés d'une compo (null : ceux du format). */
   app.patch("/:id/raids/:raidId/format", async (req) => {
     const u = currentUser(req);
     const p = parse(raidParams, req.params);
     await requireRole(db, p.id, u.id, "officer");
     const r = await loadRaid(p.id, p.raidId);
-    const body = parse(z.object({ size: raidFields.shape.size, targets: targetsInput.nullable().optional() }), req.body);
-    const { size } = formatFor(r.game, r.name, body.size ?? r.size);
-    const beyond = [...new Set(r.slots.filter(s => s.group > groupsFor(size)).map(s => s.group))];
+    const body = parse(z.object({ size: raidFields.shape.size, comps: raidFields.shape.comps, targets: targetsInput.nullable().optional() }), req.body);
+    const format = formatFor(r.game, r.name, body.size ?? r.size, body.comps ?? (body.size !== undefined && body.size !== r.size ? 1 : r.comps));
+    const { size, comps } = format;
+    const beyond = [...new Set(r.slots.filter(s => s.group > raidGroupsOf(format)).map(s => s.group))];
     if (beyond.length) {
+      if (r.comps > 1) throw badRequest("Des persos sont placés dans la compo 2 : retire-les avant de passer à {size}.", { size: formatLabel(format) });
       throw badRequest(beyond.length > 1 ? "Des persos sont placés dans les groupes {groups} : retire-les avant de passer à {size}." : "Des persos sont placés dans le groupe {groups} : retire-les avant de passer à {size}.",
-        { groups: beyond.join(", "), size });
+        { groups: beyond.join(", "), size: formatLabel(format) });
     }
-    const targets = body.targets === undefined ? r.targets : body.targets;
-    await db.update(raids).set({ size, targets, discordChangedAt: new Date() }).where(eq(raids.id, r.id));
+    // Une compo de plus ou de moins : les rôles visés choisis pour tout le raid ne valent plus rien, ceux du format reviennent
+    const targets = body.targets !== undefined ? body.targets : comps !== r.comps ? null : r.targets;
+    await db.update(raids).set({ size, comps, targets, discordChangedAt: new Date() }).where(eq(raids.id, r.id));
     bus.group({ t: "raid", g: p.id, r: r.id });
-    return { size, targets: targetsOf({ size, targets }, r.game), customTargets: !!targets };
+    return { size, comps, targets: targetsOf({ size, targets }, r.game), customTargets: !!targets };
+  });
+
+  /**
+   * Officiers : réserver une place libre (classe, spé et/ou note), ou effacer la réservation (tout vide). Une place à la fois,
+   * à part de la compo : ni conflit avec un déplacement en cours, ni nouvelle version à fusionner. Pas dans l'annonce Discord.
+   */
+  app.put("/:id/raids/:raidId/holds", async (req) => {
+    const u = currentUser(req);
+    const p = parse(raidParams, req.params);
+    await requireRole(db, p.id, u.id, "officer");
+    const r = await loadRaid(p.id, p.raidId);
+    const b = parse(z.object({
+      group: z.int().min(1).max(RAID_GROUPS), pos: z.int().min(1).max(GROUP_SIZE),
+      cls: z.string().trim().max(20).default(""), spec: z.string().trim().max(20).default(""), note: z.string().trim().max(HOLD_NOTE_MAX).default(""),
+    }), req.body);
+    if (b.group > raidGroupsOf(r)) throw badRequest("Ce raid est à {size} : {groupsFor} groupes au plus.", { size: formatLabel(r), groupsFor: raidGroupsOf(r) });
+    if (b.cls && !(CLASS_NAMES as readonly string[]).includes(b.cls)) throw badRequest("Classe inconnue.");
+    if (b.spec && (!b.cls || !isValidSpecFor(r.game, b.cls, b.spec))) throw badRequest("La spé « {spec} » n'existe pas pour {cls}.", { spec: b.spec, cls: b.cls || "?" });
+    const hold = { group: b.group, pos: b.pos, ...(b.cls && { cls: b.cls }), ...(b.spec && { spec: b.spec }), ...(b.note && { note: b.note }) };
+    const holds = await db.transaction(async tx => {
+      const [cur] = await tx.select({ holds: raids.holds }).from(raids).where(eq(raids.id, r.id)).for("update");
+      if (!cur) throw notFound("Raid introuvable.");
+      const next = cur.holds.filter(h => !(h.group === b.group && h.pos === b.pos));
+      if (b.cls || b.note) next.push(hold);
+      await tx.update(raids).set({ holds: next }).where(eq(raids.id, r.id));
+      return next;
+    });
+    bus.group({ t: "raid", g: p.id, r: r.id });
+    return { holds };
   });
 
   /**

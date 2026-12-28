@@ -1,4 +1,4 @@
-import type { BisSource, EffectRating, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, Weights } from "@forever/game-data";
+import type { BisSource, EffectRating, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, SeatHold, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -379,6 +379,10 @@ export const raids = pgTable("raids", {
   plans: jsonb("plans").$type<RaidPlans>().notNull().default({ bosses: [], updatedAt: null }),
   /** Format (10, 20 ou 40 joueurs) et rôles visés pour la compo (null : ceux du format). */
   size: smallint("size").notNull().default(40),
+  /** Raid « 2 × 10 » : deux compos de `size` joueurs sur la même page d'inscription (groupes 1-2, puis 3-4). */
+  comps: smallint("comps").notNull().default(1),
+  /** Places libres réservées par un officier : une classe, une spé et/ou une note. Ne compte pas comme un joueur ; cachée tant que quelqu'un occupe la place. */
+  holds: jsonb("holds").$type<SeatHold[]>().notNull().default([]),
   targets: jsonb("targets").$type<RoleTargets | null>(),
   /** Raid créé automatiquement à partir d'un modèle récurrent. */
   templateId: uuid("template_id").references((): AnyPgColumn => raidTemplates.id, { onDelete: "set null" }),
@@ -388,6 +392,7 @@ export const raids = pgTable("raids", {
 }, t => [
   index("raids_group_idx").on(t.groupId),
   check("raids_size_chk", sql`${t.size} between 5 and 40`),
+  check("raids_comps_chk", sql`${t.comps} = 1 or (${t.comps} = 2 and ${t.size} = 10)`),
   uniqueIndex("raids_template_occurrence_uq").on(t.templateId, t.scheduledAt),
 ]);
 
@@ -598,6 +603,7 @@ export const raidTemplates = pgTable("raid_templates", {
   time: text("time").notNull(),
   leadDays: smallint("lead_days").notNull().default(7),
   size: smallint("size").notNull().default(40),
+  comps: smallint("comps").notNull().default(1),
   lootMode: text("loot_mode").$type<LootMode>().notNull().default("journal"),
   srHidden: boolean("sr_hidden").notNull().default(false),
   active: boolean("active").notNull().default(true),
@@ -858,8 +864,8 @@ export const raidSignups = pgTable("raid_signups", {
 
 /**
  * Bilan d'un raid relevé par l'addon (bloc FRB collé sur le site ou envoyé par Roster Companion) : présence (qui était
- * dans le groupe de raid, de quand à quand) et butin noté pendant la soirée. Un bilan par raid ; un nouveau collage le
- * remplace.
+ * dans le groupe de raid, de quand à quand) et butin noté pendant la soirée. Un bilan par raid (par compo pour un raid
+ * « 2 × 10 ») ; un nouveau collage le remplace.
  */
 export interface RaidLogAttendee { name: string; first: number; last: number; samples: number }
 export type RaidLogKill = { boss: string; at: number; tries: number };
@@ -871,7 +877,9 @@ export interface RaidLogLoot {
   state?: LootHeld; want?: string; from?: string;
 }
 export const raidLogs = pgTable("raid_logs", {
-  raidId: uuid("raid_id").primaryKey().references(() => raids.id, { onDelete: "cascade" }),
+  raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
+  /** Compo relevée (raid « 2 × 10 ») ; 1 pour les autres raids. */
+  comp: smallint("comp").notNull().default(1),
   recordedBy: uuid("recorded_by").references(() => users.id, { onDelete: "set null" }),
   /** Perso en jeu qui a fait le relevé. */
   recorder: text("recorder").notNull().default(""),
@@ -886,7 +894,7 @@ export const raidLogs = pgTable("raid_logs", {
   /** Journal de raid (addon 1.12.0) : boss vaincus pendant le relevé (nom du jeu, heure, essais). */
   kills: jsonb("kills").$type<RaidLogKill[]>().notNull().default([]),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-});
+}, t => [primaryKey({ columns: [t.raidId, t.comp] })]);
 
 /* ---------- Sorties donjon (Forever) ---------- */
 
@@ -1499,15 +1507,18 @@ export const manualLoot = pgTable("manual_loot", {
   name: text("name").notNull(),
   boss: text("boss").notNull().default(""),
   how: text("how").$type<LootHow>().notNull(),
+  /** Compo où l'objet est tombé (raid « 2 × 10 »). */
+  comp: smallint("comp").notNull().default(1),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdByName: text("created_by_name").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, t => [index("manual_loot_raid_idx").on(t.raidId)]);
 
-/** Présence notée à la main (persos venus) ; ne sert que tant que le raid n'a pas de bilan de l'addon. */
+/** Présence notée à la main (persos venus) ; ne sert que tant que le raid (ou la compo) n'a pas de bilan de l'addon. */
 export const manualPresence = pgTable("manual_presence", {
   raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
   characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  comp: smallint("comp").notNull().default(1),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdByName: text("created_by_name").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),

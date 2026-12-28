@@ -350,7 +350,7 @@ async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string
   const agenda: (HomeAgendaItem & { sort: number })[] = [];
 
   // Raids
-  const raidRows = await db.select({ id: raids.id, name: raids.name, at: raids.scheduledAt, size: raids.size }).from(raids)
+  const raidRows = await db.select({ id: raids.id, name: raids.name, at: raids.scheduledAt, size: raids.size, comps: raids.comps }).from(raids)
     .where(and(eq(raids.groupId, id), isNotNull(raids.scheduledAt), gt(raids.scheduledAt, new Date(t.getTime() - RECENT_MS)), lt(raids.scheduledAt, endOfDay(tomorrow))))
     .orderBy(asc(raids.scheduledAt));
   const signups = raidRows.length ? await db.select({ raidId: raidSignups.raidId, userId: raidSignups.userId, status: raidSignups.status, spec: raidSignups.spec, characterId: raidSignups.characterId, characterName: characters.name })
@@ -363,7 +363,7 @@ async function homeView(db: Db, id: string, me: string, t: Date, ctx: (g: string
     const role = (x: string) => coming.filter(s => s.spec && roleOf(s.spec) === x).length;
     const mine = rows.find(s => s.userId === me);
     agenda.push({
-      kind: "raid", id: r.id, name: r.name, at: r.at!.toISOString(), size: r.size,
+      kind: "raid", id: r.id, name: r.name, at: r.at!.toISOString(), size: r.size, comps: r.comps,
       counts: { coming: coming.length, tank: role("Tank"), heal: role("Heal"), dps: coming.filter(s => !s.spec || roleOf(s.spec) === "DPS").length, tentative: rows.filter(s => s.status === "tentative").length },
       mine: mine ? { status: mine.status, characterName: mine.characterName, characterId: mine.characterId, spec: mine.spec } : null, mainId: main?.id ?? null, sort: r.at!.getTime(),
     });

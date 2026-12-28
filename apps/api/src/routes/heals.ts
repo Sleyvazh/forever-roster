@@ -1,4 +1,4 @@
-import { bossKey, DISPELS, groupsFor, HEAL_LIMITS, knownBosses, lineKey, RAID_INSTANCES, sanitizeHeals, specDef, stampVersions, type HealPerson, type RaidHeals } from "@forever/game-data";
+import { bossKey, DISPELS, HEAL_LIMITS, knownBosses, lineKey, RAID_INSTANCES, raidGroupsOf, sanitizeHeals, specDef, stampVersions, type HealPerson, type RaidHeals } from "@forever/game-data";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -44,7 +44,7 @@ export async function healRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
 
   async function loadRaid(groupId: string, raidId: string) {
-    const [r] = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, size: raids.size, prep: raids.prep, heals: raids.heals, slots: raids.slots, createdBy: raids.createdBy })
+    const [r] = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, size: raids.size, comps: raids.comps, prep: raids.prep, heals: raids.heals, slots: raids.slots, createdBy: raids.createdBy })
       .from(raids).where(and(eq(raids.id, raidId), eq(raids.groupId, groupId)));
     if (!r) throw notFound("Raid introuvable.");
     return r;
@@ -84,7 +84,7 @@ export async function healRoutes(app: FastifyInstance) {
       .where(eq(healTemplates.groupId, p.id)).orderBy(asc(healTemplates.name));
     return {
       heals, canEdit: canEditHeals(role, r, u.id), officer: role !== "member",
-      people, others, tanks, groups: groupsFor(r.size),
+      people, others, tanks, groups: raidGroupsOf(r), comps: r.comps, size: r.size,
       instance: RAID_INSTANCES.find(i => i.key === r.prep.instance)?.name ?? null, bosses: names,
       templates: templates.map(t => ({ id: t.id, name: t.name, updatedAt: t.updatedAt.toISOString() })),
     };
