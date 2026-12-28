@@ -25,7 +25,8 @@ const key = (name: string) => gameName(name).toLowerCase();
 function receivedBy(loot: readonly BookLoot[]) {
   const got = new Set<string>();
   for (const l of loot) {
-    if (l.state || l.outsider) continue;
+    if (l.state) continue;
+    if (l.outsider) { got.add(`guest:${key(l.name)}:${l.itemId}`); continue; } // joueur de passage noté à la main : pas un membre du même prénom
     got.add(l.characterId ? `id:${l.characterId}:${l.itemId}` : `name:${key(l.name)}:${l.itemId}`);
   }
   return got;
@@ -59,11 +60,14 @@ export async function raidReserves(db: Db, groupId: string, raidIds: readonly st
       listed: softresEntries.name, cls: softresEntries.cls, note: softresEntries.note, char: characters.name, charCls: characters.cls, userId: characters.userId, owner: users.displayName, isMain: groupCharacters.isMain })
       .from(softresEntries).leftJoin(characters, eq(characters.id, softresEntries.characterId)).leftJoin(users, eq(users.id, characters.userId))
       .leftJoin(groupCharacters, inGroup).where(inArray(softresEntries.raidId, [...listed])).orderBy(asc(softresEntries.name), asc(softresEntries.itemId)))
-      out.get(r.raidId)!.push({ raidId: r.raidId, itemId: r.itemId, name: r.char ?? gameName(r.listed), cls: r.charCls ?? r.cls, characterId: r.characterId, userId: r.userId, owner: r.owner ?? "", isMain: !!r.isMain,
+      out.get(r.raidId)!.push({ raidId: r.raidId, itemId: r.itemId, name: r.char ?? properName(r.listed), cls: r.charCls ?? r.cls, characterId: r.characterId, userId: r.userId, owner: r.owner ?? "", isMain: !!r.isMain,
         entryId: r.entryId, itemName: r.itemName, note: r.note });
   }
   return out;
 }
+
+/** Prénom d'un joueur de passage tel que le jeu l'écrit : l'addon compare les noms à la lettre près. */
+const properName = (s: string) => { const n = gameName(s); return n.charAt(0).toLocaleUpperCase("fr") + n.slice(1).toLocaleLowerCase("fr"); };
 
 /** Qui réserve : le perso de la guilde, sinon le prénom (joueur de passage). */
 const whoOf = (r: Pick<Reserve, "characterId" | "name">) => (r.characterId ? `id:${r.characterId}` : `name:${key(r.name)}`);
@@ -82,12 +86,16 @@ export async function srBonuses(db: Db, raid: { id: string; groupId: string; nam
     .filter(r => instanceKey(r.name) === instanceKey(raid.name)).slice(0, 10);
   if (!prev.length) return out;
   const ids = prev.map(r => r.id);
-  const reserved = new Map([...await raidReserves(db, raid.groupId, ids)].map(([id, list]) => [id, new Set(list.map(reserveKey))]));
+  // Joueur de passage un soir, membre un autre (ou l'inverse) : retrouvé par son prénom
+  const reserved = new Map([...await raidReserves(db, raid.groupId, ids)].map(([id, list]) => [id, new Set(list.flatMap(x => [reserveKey(x), ...(x.characterId ? [`was:${key(x.name)}:${x.itemId}`] : [])]))]));
   const logs = new Map((await raidBooks(db, { raidIds: ids })).map(b => [b.raidId, receivedBy(b.loot)]));
   for (const r of reserves) {
     const history = prev.map(p => {
-      const got = logs.get(p.id);
-      return { reserved: reserved.get(p.id)!.has(reserveKey(r)), received: !!got && (got.has(reserveKey(r)) || got.has(`name:${key(r.name)}:${r.itemId}`)) };
+      const got = logs.get(p.id), had = reserved.get(p.id)!, first = `${key(r.name)}:${r.itemId}`;
+      return {
+        reserved: had.has(reserveKey(r)) || had.has(`${r.characterId ? "name" : "was"}:${first}`),
+        received: !!got && (got.has(reserveKey(r)) || got.has(`name:${first}`) || (!r.characterId && got.has(`guest:${first}`))),
+      };
     });
     out.set(reserveKey(r), srPlusBonus(history, s.srPlusStep));
   }

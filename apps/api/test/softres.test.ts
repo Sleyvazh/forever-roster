@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { gameItems, raids } from "../src/db/schema";
+import { gameItems, groupCharacters, raids } from "../src/db/schema";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
 /** Liste de Softres.it collée par un officier (28/12/2026) : joueurs reconnus ou de passage, export pour l'addon, SR+. */
@@ -63,6 +63,27 @@ describe("liste de Softres.it", () => {
     const frg = (await t.gm.c.get("/api/addon/export")).body as string;
     const line = frg.split(/\\n|\n/).find(l => l.startsWith(`S;${r.id};${A};`));
     expect(line!.split(";")[3]!.split(",").sort()).toEqual(["Tournicoti:0", "Zog:0"]);
+  });
+
+  it("prénom en minuscules écrit comme en jeu ; même prénom, autre classe : à vérifier", async () => {
+    const t = await guild(), r = await t.raid(1);
+    const text = csv([A, "zog", "Rogue"], [A, "Greta", "Priest"]);
+    expect((await t.gm.c.post(`${r.url}/softres`, { text })).json().players.map((p: { how: string }) => p.how)).toEqual(["none", "class"]);
+    const v = (await t.gm.c.post(`${r.url}/softres`, { text, apply: true, links: { Greta: null } })).json().view;
+    expect(v.items[0].reservers.map((x: { name: string; characterId: string | null }) => [x.name, x.characterId]).sort()).toEqual([["Greta", null], ["Zog", null]]);
+  });
+
+  it("SR+ : objet donné à la main à un joueur de passage ; joueur de passage devenu membre", async () => {
+    const t = await guild(), old = await t.raid(1), next = await t.raid(8);
+    await t.gm.c.post(`${old.url}/softres`, { text: csv([A, "Zog"], [B, "Zog"], [A, "Mira"]), apply: true });
+    await env.app.ctx.db.update(raids).set({ scheduledAt: new Date(Date.now() - 86400e3) }).where(eq(raids.id, old.id));
+    expect((await t.gm.c.post(`${old.url}/manual-loot`, { items: [{ itemId: B, name: "Zog", how: "sr" }] })).statusCode).toBe(201);
+    const mira = (await t.gm.c.post("/api/characters", { name: "Mira", race: "Undead", cls: "Priest", spec1: "Holy" })).json().character;
+    await env.app.ctx.db.insert(groupCharacters).values({ groupId: t.g.id, characterId: mira.id, userId: t.gm.user.id, isMain: false }).onConflictDoNothing();
+    await t.gm.c.post(`${next.url}/softres`, { text: csv([A, "Zog"], [B, "Zog"], [A, "Mira"]), apply: true });
+    const v = (await t.gm.c.get(`${next.url}/soft-reserves`)).json();
+    expect(v.items.flatMap((i: { item: { id: number }; reservers: { name: string; bonus: number; characterId: string | null }[] }) => i.reservers.map(x => [i.item.id, x.name, !!x.characterId, x.bonus])).sort())
+      .toEqual([[A, "Mira", true, 10], [A, "Zog", false, 10], [B, "Zog", false, 0]]);
   });
 
   it("remplacer, ajouter une seconde feuille, retirer une ligne, retirer la liste : les réservations du site reviennent", async () => {

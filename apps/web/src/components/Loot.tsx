@@ -191,8 +191,8 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
 
 /* ---------- Importer de Softres.it (28/12/2026) : coller, vérifier les noms, enregistrer ---------- */
 
-interface SoftresPlayer { name: string; cls: string; characterId: string | null; how: "exact" | "several" | "near" | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }
-interface SoftresCheck { players: SoftresPlayer[]; reserves: number; duplicates: number; ignored: string[]; characters: { id: string; name: string; cls: string }[] }
+interface SoftresPlayer { name: string; cls: string; characterId: string | null; how: "exact" | "several" | "near" | "class" | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }
+interface SoftresCheck { players: SoftresPlayer[]; reserves: number; duplicates: number; dropped: number; ignored: string[]; characters: { id: string; name: string; cls: string }[] }
 
 function SoftresDialog({ groupId, raidId, more, onSaved, onClose }: { groupId: string; raidId: string; /** Réservations déjà dans la liste. */ more: number; onSaved: (v: SoftResView) => void; onClose: () => void }) {
   const [text, setText] = useState("");
@@ -207,32 +207,36 @@ function SoftresDialog({ groupId, raidId, more, onSaved, onClose }: { groupId: s
     setFound(r); setLinks(Object.fromEntries(r.players.map(p => [p.name, p.characterId]))); setAll(false); setBusy(false);
   });
   const save = (mode: "replace" | "add") => go(async () => { onSaved((await post<{ view: SoftResView }>(url, { text, links, mode, apply: true })).view); onClose(); });
-  const doubt = (p: SoftresPlayer) => p.how === "near" || p.how === "several" || p.how === "none";
+  const doubt = (p: SoftresPlayer) => p.how === "near" || p.how === "several" || p.how === "class" || p.how === "none";
   const sure = found?.players.filter(p => !doubt(p)) ?? [], toCheck = found?.players.filter(doubt) ?? [];
   const guests = found?.players.filter(p => !links[p.name]).length ?? 0;
   const items = (p: SoftresPlayer) => p.items.map((i, k) => <span key={i.id}>{k > 0 && ", "}<span className={i.known ? `q${i.quality}` : ""}>{i.name}</span></span>);
+  const twins = new Set(found?.characters.filter((c, i, l) => l.some((o, k) => k !== i && o.name === c.name)).map(c => c.id));
+  const why = (p: SoftresPlayer) => p.how === "near" ? t("nom approchant") : p.how === "several" ? t("plusieurs persos portent ce prénom") : p.how === "class" ? t("autre classe que dans la guilde ({cls})", { cls: p.cls }) : null;
+  const line = (p: SoftresPlayer) => (
+    <li key={p.name}><span className="t"><b style={{ color: clsColor(p.cls) }}>{p.name}</b><small>{items(p)}</small>{why(p) && <small className="warn">{why(p)}</small>}</span>
+      <select aria-label={t("Perso de {name}", { name: p.name })} value={links[p.name] ?? ""} onChange={e => setLinks({ ...links, [p.name]: e.target.value || null })}>
+        <option value="">{t("Joueur de passage")}</option>
+        {found?.characters.map(c => <option key={c.id} value={c.id}>{twins.has(c.id) ? `${c.name} · ${c.cls}` : c.name}</option>)}
+      </select></li>);
   return (
     <Modal label="sx-t" onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={e => { e.preventDefault(); void (found ? save("replace") : check()); }}>
         <DialogHead id="sx-t" title={t("Importer de Softres.it")} onClose={onClose} sub={t("Sur Softres.it, ouvre l'export de ta feuille, choisis CSV, copie tout et colle-le ici.")} />
-        <textarea rows={found ? 3 : 7} aria-label={t("Export CSV de Softres.it")} value={text} spellCheck={false} style={{ fontFamily: "var(--f-mono)", fontSize: 12.5 }} placeholder={"Item,ItemId,From,Name,Class,Spec,Note,Plus,Date"} onChange={e => { setText(e.target.value); setFound(null); }} />
+        <textarea rows={found ? 3 : 7} aria-label={t("Export CSV de Softres.it")} value={text} readOnly={busy} spellCheck={false} style={{ fontFamily: "var(--f-mono)", fontSize: 12.5 }} placeholder={"Item,ItemId,From,Name,Class,Spec,Note,Plus,Date"} onChange={e => { setText(e.target.value); setFound(null); }} />
         {found && <>
           <p style={{ margin: 0 }} role="status"><b>{tn(found.reserves, "{n} réservation", "{n} réservations")} · {tn(found.players.length, "{n} joueur", "{n} joueurs")}</b><span className="hint"> · {tn(found.players.length - guests, "{n} dans la guilde", "{n} dans la guilde")} · {tn(guests, "{n} de passage", "{n} de passage")}{found.duplicates > 0 && <> · {tn(found.duplicates, "{n} doublon écarté", "{n} doublons écartés")}</>}</span></p>
           {toCheck.length > 0 && <div className="stack" style={{ gap: 6 }}>
             <p className="lbl" style={{ margin: 0 }}>{t("À vérifier")}</p>
             <p className="hint" style={{ margin: 0 }}>{t("En jeu, le /roll est reconnu au prénom : un nom mal écrit sur Softres.it doit être relié au bon perso.")}</p>
-            <ul className="srx" aria-label={t("À vérifier")}>{toCheck.map(p => (
-              <li key={p.name}><span className="t"><b style={{ color: clsColor(p.cls) }}>{p.name}</b><small>{items(p)}</small></span>
-                <select aria-label={t("Perso de {name}", { name: p.name })} value={links[p.name] ?? ""} onChange={e => setLinks({ ...links, [p.name]: e.target.value || null })}>
-                  <option value="">{t("Joueur de passage")}</option>
-                  {found.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></li>))}</ul>
+            <ul className="srx" aria-label={t("À vérifier")}>{toCheck.map(line)}</ul>
           </div>}
           {sure.length > 0 && <div className="stack" style={{ gap: 6 }}>
             <button type="button" className="link" style={{ justifySelf: "start" }} aria-expanded={all} onClick={() => setAll(!all)}>{tn(sure.length, "{n} joueur reconnu", "{n} joueurs reconnus")}</button>
-            {all && <ul className="srx" aria-label={t("Joueurs reconnus")}>{sure.map(p => <li key={p.name}><span className="t"><b style={{ color: clsColor(p.cls) }}>{p.name}</b><small>{items(p)}</small></span></li>)}</ul>}
+            {all && <ul className="srx" aria-label={t("Joueurs reconnus")}>{sure.map(line)}</ul>}
           </div>}
           {found.ignored.length > 0 && <p className="hint" style={{ margin: 0 }}>{t("Lignes ignorées : {list}", { list: found.ignored.slice(0, 3).join(" · ") + (found.ignored.length > 3 ? "…" : "") })}</p>}
+          {found.dropped > 0 && <div className="alert info">{tn(found.dropped, "Liste trop longue : {n} réservation n'est pas gardée.", "Liste trop longue : {n} réservations ne sont pas gardées.")}</div>}
           {!more && <p className="hint" style={{ margin: 0 }}>{t("Cette liste remplace les réservations faites sur le site pour ce raid. Elles reviennent si tu la retires.")}</p>}
         </>}
         {err && <div className="alert error" role="alert">{err}</div>}

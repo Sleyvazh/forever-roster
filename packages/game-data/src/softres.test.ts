@@ -6,7 +6,7 @@ const HEAD = "Item,ItemId,From,Name,Class,Spec,Note,Plus,Date";
 describe("liste de Softres.it", () => {
   it("export CSV : une réservation par ligne, colonnes lues par leur nom", () => {
     const l = parseSoftres(`${HEAD}\r\n"Onslaught Girdle","19137","Ragnaros","Greta","Warrior","Protection","","0","2026-12-28 20:01:02"\r\n"Band of Accuria","19138","Ragnaros","Vex Dunmore","rogue","Combat","si ""Zog"", passe","0","2026-12-28"\r\n`);
-    expect(l).toEqual({ duplicates: 0, ignored: [], problem: null, rows: [
+    expect(l).toEqual({ duplicates: 0, dropped: 0, ignored: [], problem: null, rows: [
       { itemId: 19137, item: "Onslaught Girdle", name: "Greta", cls: "Warrior", spec: "Protection", note: "" },
       { itemId: 19138, item: "Band of Accuria", name: "Vex Dunmore", cls: "Rogue", spec: "Combat", note: 'si "Zog", passe' },
     ] });
@@ -25,7 +25,7 @@ describe("liste de Softres.it", () => {
   it("rien qui casse l'export pour l'addon dans un nom ; nombre de lignes limité", () => {
     expect(parseSoftres(`${HEAD}\na,1,,"Gre;ta:9|x",,,,,`).rows[0]!.name).toBe("Gre ta 9 x");
     expect(parseSoftres(`${HEAD}\na,1,,Greta-Kelthuzad,,,,,`).rows[0]!.name).toBe("Greta");
-    expect(parseSoftres([HEAD, ...Array.from({ length: 900 }, (_, i) => `a,${i + 1},,Greta,,,,,`)].join("\n")).rows).toHaveLength(SOFTRES_MAX_ROWS);
+    expect(parseSoftres([HEAD, ...Array.from({ length: 900 }, (_, i) => `a,${i + 1},,Greta,,,,,`)].join("\n"))).toMatchObject({ rows: { length: SOFTRES_MAX_ROWS }, dropped: 300 });
   });
 
   it("code pour Gargul, ou autre chose : dit pourquoi", () => {

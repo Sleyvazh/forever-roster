@@ -356,7 +356,7 @@ export async function lootRoutes(app: FastifyInstance) {
     const find = personFinder(chars, new Set((await db.select({ id: raidSignups.characterId }).from(raidSignups).where(eq(raidSignups.raidId, r.id))).map(s => s.id)));
     if (Object.values(body.links).some(id => id && !byId.has(id))) throw badRequest("Ce perso n'est pas dans la guilde.");
     const names = await itemNames(db, list.rows.map(x => x.itemId));
-    const players = new Map<string, { name: string; cls: string; characterId: string | null; how: FoundHow | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }>();
+    const players = new Map<string, { name: string; cls: string; characterId: string | null; how: FoundHow | "class" | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }>();
     for (const x of list.rows) {
       const k = x.name.toLowerCase();
       if (!players.has(k)) {
@@ -366,11 +366,13 @@ export async function lootRoutes(app: FastifyInstance) {
         if ((!hit || hit.how === "near") && x.name.includes(" ")) { const f = find(gameName(x.name), x.cls); if (f && f.how !== "near") hit = f.c.name.includes(" ") ? { ...f, how: "near" } : f; }
         // Nom seulement approchant et autre classe : quelqu'un d'autre
         if (hit?.how === "near" && x.cls && hit.c.cls !== x.cls) hit = null;
-        players.set(k, chosen !== undefined ? { name: x.name, cls: x.cls, characterId: chosen, how: "chosen", items: [] } : { name: x.name, cls: x.cls, characterId: hit?.c.id ?? null, how: hit?.how ?? "none", items: [] });
+        // Prénom exact mais autre classe : peut-être un homonyme de passage
+        const how = hit?.how === "exact" && x.cls && hit.c.cls !== x.cls ? "class" as const : hit?.how ?? "none" as const;
+        players.set(k, chosen !== undefined ? { name: x.name, cls: x.cls, characterId: chosen, how: "chosen", items: [] } : { name: x.name, cls: x.cls, characterId: hit?.c.id ?? null, how, items: [] });
       }
       players.get(k)!.items.push({ id: x.itemId, ...(names.get(x.itemId) ?? { name: x.item || `Objet ${x.itemId}`, quality: 1 }), known: names.has(x.itemId) });
     }
-    if (!body.apply) return { players: [...players.values()], reserves: list.rows.length, duplicates: list.duplicates, ignored: list.ignored, characters: chars };
+    if (!body.apply) return { players: [...players.values()], reserves: list.rows.length, duplicates: list.duplicates, dropped: list.dropped, ignored: list.ignored, characters: chars };
 
     const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, u.id));
     await db.transaction(async tx => {
@@ -395,12 +397,13 @@ export async function lootRoutes(app: FastifyInstance) {
   app.delete("/:id/raids/:raidId/softres", async (req) => {
     const { u, r } = await softresRaid(req);
     const { entryId } = parse(z.object({ entryId: z.uuid().optional() }), req.query);
-    const gone = await db.delete(softresEntries).where(and(eq(softresEntries.raidId, r.id), ...(entryId ? [eq(softresEntries.id, entryId)] : []))).returning({ id: softresEntries.id });
-    if (entryId && !gone.length) throw notFound("Réservation introuvable.");
-    if (!entryId) {
-      await db.update(raids).set({ softres: null }).where(eq(raids.id, r.id));
-      await audit(db, req, "softres_removed", { userId: u.id, groupId: r.groupId, meta: { raidId: r.id } });
-    }
+    await db.transaction(async tx => {
+      await tx.select({ id: raids.id }).from(raids).where(eq(raids.id, r.id)).for("update"); // pas pendant un import
+      const gone = await tx.delete(softresEntries).where(and(eq(softresEntries.raidId, r.id), ...(entryId ? [eq(softresEntries.id, entryId)] : []))).returning({ id: softresEntries.id });
+      if (entryId && !gone.length) throw notFound("Réservation introuvable.");
+      if (!entryId) await tx.update(raids).set({ softres: null }).where(eq(raids.id, r.id));
+    });
+    if (!entryId) await audit(db, req, "softres_removed", { userId: u.id, groupId: r.groupId, meta: { raidId: r.id } });
     bus.group({ t: "raid", g: r.groupId, r: r.id });
     return softReserveView(db, r, { id: u.id, officer: true });
   });

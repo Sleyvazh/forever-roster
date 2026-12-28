@@ -10,6 +10,8 @@ export interface SoftresList {
   rows: SoftresRow[];
   /** Même joueur et même objet écrits plusieurs fois : gardés une fois. */
   duplicates: number;
+  /** Lignes au-delà de SOFTRES_MAX_ROWS, pas gardées. */
+  dropped: number;
   /** Lignes sans joueur ou sans numéro d'objet (10 au plus). */
   ignored: string[];
   /** Pourquoi rien n'est lisible : code destiné à Gargul ou à une WeakAura, ou texte qui n'est pas cet export. */
@@ -46,7 +48,7 @@ function csv(text: string): string[][] {
 }
 
 export function parseSoftres(input: string): SoftresList {
-  const out: SoftresList = { rows: [], duplicates: 0, ignored: [], problem: null };
+  const out: SoftresList = { rows: [], duplicates: 0, dropped: 0, ignored: [], problem: null };
   const text = input.replace(/^\uFEFF/, "").trim();
   if (!text) return out;
   const [head = [], ...lines] = csv(text);
@@ -60,7 +62,7 @@ export function parseSoftres(input: string): SoftresList {
     const key = `${name.toLowerCase()}:${itemId}`;
     if (seen.has(key)) { out.duplicates++; continue; }
     seen.add(key);
-    if (out.rows.length >= SOFTRES_MAX_ROWS) break;
+    if (out.rows.length >= SOFTRES_MAX_ROWS) { out.dropped++; continue; }
     out.rows.push({ itemId, item: (l[at.item] ?? "").trim().slice(0, 120), name, cls: CLASS_OF.get((l[at.cls] ?? "").trim().toLowerCase()) ?? "", spec: tidy(l[at.spec], 40), note: (l[at.note] ?? "").replace(/\s+/g, " ").trim().slice(0, 120) });
   }
   return out;

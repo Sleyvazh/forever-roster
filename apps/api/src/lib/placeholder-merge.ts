@@ -296,6 +296,8 @@ async function foldFiche(tx: DbTx, fromId: string, to: { id: string; name: strin
   await tx.execute(sql`DELETE FROM soft_reserves s WHERE s.character_id = ${fromId}::uuid
     AND EXISTS (SELECT 1 FROM soft_reserves o WHERE o.raid_id = s.raid_id AND o.item_id = s.item_id AND o.character_id = ${to.id}::uuid)`);
   await tx.update(softReserves).set({ characterId: to.id }).where(eq(softReserves.characterId, fromId));
+  await tx.execute(sql`DELETE FROM softres_entries s WHERE s.character_id = ${fromId}::uuid
+    AND EXISTS (SELECT 1 FROM softres_entries o WHERE o.raid_id = s.raid_id AND o.item_id = s.item_id AND o.character_id = ${to.id}::uuid)`);
   await tx.update(softresEntries).set({ characterId: to.id }).where(eq(softresEntries.characterId, fromId));
   await tx.execute(sql`DELETE FROM raid_asks a WHERE a.character_id = ${fromId}::uuid
     AND EXISTS (SELECT 1 FROM raid_asks o WHERE o.raid_id = a.raid_id AND o.character_id = ${to.id}::uuid)`);
