@@ -1,4 +1,4 @@
-import { bossKey, EMPTY_HEALS, knownBosses, specDef, type GroupExportHeals, type HealPerson, type RaidHeals, type RaidPrep } from "@forever/game-data";
+import { bossKey, EMPTY_HEALS, groupInComp, knownBosses, specDef, type GroupExportHeals, type HealPerson, type RaidHeals, type RaidPrep } from "@forever/game-data";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { characters, groupCharacters, raidSignups, type RaidSlot } from "../db/schema";
@@ -58,8 +58,8 @@ const isEmpty = (h: RaidHeals) => !h.base.lines.length && !h.bosses.some(b => b.
 export const HEAL_EXPORT_BEFORE_MS = 12 * 3600e3;
 export const HEAL_EXPORT_AFTER_MS = 24 * 3600e3;
 
-/** Plans des soins à envoyer à l'addon (prénoms en jeu), par raid ; seulement les raids de la fenêtre et non vides. */
-export async function exportHeals(db: Db, groupId: string, rows: { id: string; scheduledAt: Date | null; heals: RaidHeals; prep: RaidPrep }[], now: Date): Promise<Map<string, GroupExportHeals>> {
+/** Plans des soins à envoyer à l'addon (prénoms en jeu, groupes aux numéros du jeu), par raid ; seulement les raids de la fenêtre et non vides. */
+export async function exportHeals(db: Db, groupId: string, rows: { id: string; scheduledAt: Date | null; size: number; comps: number; heals: RaidHeals; prep: RaidPrep }[], now: Date): Promise<Map<string, GroupExportHeals>> {
   const out = new Map<string, GroupExportHeals>();
   const inWindow = rows.filter(r => r.scheduledAt && r.scheduledAt.getTime() >= now.getTime() - HEAL_EXPORT_BEFORE_MS
     && r.scheduledAt.getTime() <= now.getTime() + HEAL_EXPORT_AFTER_MS && !isEmpty(r.heals ?? EMPTY_HEALS));
@@ -73,7 +73,7 @@ export async function exportHeals(db: Db, groupId: string, rows: { id: string; s
       const sheet = boss ? sheets.find(s => bossKey(s.name) === bossKey(boss)) : undefined;
       return {
         n, boss, encounterId: sheet?.encounterId ?? null, npcIds: sheet?.npcIds ?? [], version: p.version,
-        lines: p.lines.map(l => ({ name: l.characterId ? byId.get(l.characterId) ?? "" : l.guest ?? "", tanks: l.tanks.map(nameOf).filter(Boolean), groups: l.groups, dispels: l.dispels, dispelOnly: l.dispelOnly, note: l.note }))
+        lines: p.lines.map(l => ({ name: l.characterId ? byId.get(l.characterId) ?? "" : l.guest ?? "", tanks: l.tanks.map(nameOf).filter(Boolean), groups: [...new Set(l.groups.map(g => groupInComp(g, r)))], dispels: l.dispels, dispelOnly: l.dispelOnly, note: l.note }))
           .filter(l => l.name),
       };
     };

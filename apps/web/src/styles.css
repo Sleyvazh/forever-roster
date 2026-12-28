@@ -196,11 +196,6 @@ table.gear { min-width: 720px; }
 .empty { padding: 40px 20px; text-align: center; color: var(--ink-2); display: grid; gap: 12px; justify-items: center; }
 
 /* Raid */
-.raid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-@media (max-width: 1000px) { .raid { grid-template-columns: 1fr; } }
-.rgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
-.rgroup { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 10px; display: grid; gap: 6px; }
-.rgroup h4 { font-size: 14px; display: flex; justify-content: space-between; color: var(--ink-2); }
 .slot { --cc: var(--line-2); min-height: 38px; border: 1px dashed var(--line-2); border-radius: 5px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--panel-2); cursor: pointer; text-align: left; width: 100%; color: var(--ink); }
 .slot.filled { border-style: solid; border-left: 4px solid var(--cc); }
 .slot.target { border-color: var(--gold); background: var(--gold-soft); }
@@ -1143,13 +1138,6 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .ch-sech.none { color: var(--ink-3); }
 .ch-sech small { margin-left: auto; font: 500 12px var(--f-body); color: var(--ink-3); }
 .ch-sec:first-child .ch-sech { padding-top: 0; }
-.ra-sum { display: flex; flex-wrap: wrap; gap: 8px; }
-.ra-sumr { flex: 1 1 170px; display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
-.ra-sumr:hover { border-color: var(--gold); }
-.ra-sumr.low { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); } .ra-sumr.low small { color: var(--warn); }
-.ra-sumr.ok small { color: var(--ok); }
-.ra-sumr b { font-size: 15px; } .ra-sumr small { font-size: 12.5px; color: var(--ink-3); }
-.ra-sumr .role { padding: 2px 5px; font-size: 9.5px; }
 
 /* Page du raid en onglets (lot E, rp-) */
 .rp-head h1 { margin: 2px 0 6px; }
@@ -1159,8 +1147,6 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .rp-covsum { display: grid; gap: 6px; font-size: 13.5px; }
 .rp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: var(--line-2); }
 .rp-dot.ok { background: var(--ok); } .rp-dot.warn { background: var(--warn); }
-.rp-covd > summary { cursor: pointer; color: var(--gold); font-size: 13.5px; }
-.rp-covd[open] > summary { margin-bottom: 8px; }
 .rp-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 16px; align-items: start; }
 .rp-set .rp-wide { grid-column: 1 / -1; }
 @media (max-width: 640px) { .rp-set { grid-template-columns: 1fr; } }
@@ -2657,27 +2643,72 @@ p.rp-meta { margin: 0; color: var(--ink); }
 .ans > .ans-note { margin-left: auto; }
 .ans-edit, .ans > .alert { flex-basis: 100%; }
 
-/* Compo : groupes compacts, glisser-déposer, banc collant à droite */
-.raid:not(.editing) { grid-template-columns: minmax(0, 1fr); }
-.rgroup { padding: 8px; gap: 4px; }
-.rgroup h4 { justify-content: flex-start; align-items: center; gap: 6px; font-family: var(--f-disp); font-weight: 400; color: var(--gold); }
-.rg-n { margin-left: auto; font: 600 12.5px var(--f-mono); color: var(--ink); }
-.rslot { display: flex; gap: 4px; align-items: stretch; }
-.rgroup .slot { min-height: 34px; padding: 3px 8px; }
-.slot .who.free { font-size: 13px; }
+/* Compo (refonte du 28/12, maquette-deux-compos-v3) : titre et filet doré, un trait par joueur visé, groupes deux par deux,
+   cases à la taille des noms teintées à la couleur de la classe ; deux compos côte à côte, banc à droite */
+.raid { --seat: 206px; display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.cb-list { display: flex; flex-wrap: wrap; gap: 30px 28px; min-width: 0; }
+.cb { width: calc(2 * var(--seat) + 10px); max-width: 100%; }
+.cb.wide { width: calc(4 * var(--seat) + 30px); }
+.cb-head { position: relative; display: flex; align-items: center; gap: 12px; padding-bottom: 8px; background: linear-gradient(90deg, var(--gold), var(--frame) 30%, transparent) left bottom / 100% 1px no-repeat; }
+.cb-head::after { content: ""; position: absolute; left: 0; bottom: -3.5px; width: 8px; height: 8px; background: var(--gold); transform: rotate(45deg); }
+.cb-head h3 { font-size: 23px; line-height: 1.1; color: var(--gold); white-space: nowrap; }
+.cb-roles { margin-left: auto; display: flex; gap: 11px; }
+.cb-pips { display: inline-flex; align-items: center; gap: 3px; }
+.cb-pips > .ricon, .cb-pips > .role { margin-right: 2px; }
+.cb-pips i { width: 5px; height: 14px; border-radius: 2px; background: var(--alli); }
+.cb-pips i.Heal { background: color-mix(in srgb, var(--ok) 72%, var(--panel)); } .cb-pips i.DPS { background: color-mix(in srgb, var(--bad) 74%, var(--panel)); }
+.cb-pips i.off { background: none; box-shadow: inset 0 0 0 1.5px var(--gold); }
+.cb-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0 12px; font-size: 12.5px; }
+.cb-sub .link { color: var(--ink); font-size: 12.5px; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.cb-sub .link:hover, .cb-sub .link[aria-expanded="true"] { color: var(--gold); text-decoration-color: var(--gold); }
+.cb-need { color: var(--warn); font-weight: 600; } .cb-full { color: var(--ok); font-weight: 600; }
+.cb-cov { margin-left: auto; }
+.cb-groups { display: grid; grid-template-columns: repeat(2, minmax(0, var(--seat))); gap: 16px 10px; }
+.cb.wide .cb-groups { grid-template-columns: repeat(4, minmax(0, var(--seat))); }
+.rgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-content: start; min-width: 0; }
+.rgroup h4 { display: flex; align-items: baseline; gap: 7px; margin-bottom: 3px; font-size: 15px; white-space: nowrap; }
+.rgroup h4 small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 500 11.5px var(--f-body); letter-spacing: 0; color: var(--warn); }
+.rg-n { margin-left: auto; font: 600 12px var(--f-mono); }
+.rslot { position: relative; display: flex; min-width: 0; }
+.raid .slot { min-width: 0; height: 33px; min-height: 0; gap: 7px; padding: 0 7px 0 9px; border: 0; border-radius: 4px; background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.raid .slot:disabled { color: var(--ink); cursor: default; }
+.raid .slot.filled { background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 26%, var(--panel-2)), color-mix(in srgb, var(--cc) 5%, var(--panel-2)) 62%); box-shadow: inset 3px 0 0 var(--cc); }
+.raid .slot.held { background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 10%, transparent), transparent 70%); box-shadow: none; outline: 1px dashed color-mix(in srgb, var(--cc) 55%, var(--line-2)); outline-offset: -1px; }
+.raid .slot.held > img { opacity: .65; }
+.raid .slot .who { flex: 1; min-width: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raid .slot .who small { display: inline; margin-left: 6px; font-size: 11.5px; opacity: .8; }
+.raid .slot .who.free { color: color-mix(in srgb, var(--ink) 72%, var(--panel)); font-size: 13px; }
+.raid .slot .who.note { font-style: italic; }
+.raid .slot .who.drop { color: var(--gold); font-weight: 600; font-size: 13px; }
+.raid .slot.target { box-shadow: inset 0 0 0 1px var(--gold); } .raid .slot.target:not(.filled) { background: var(--gold-soft); }
+.raid .slot.selected { outline: 2px solid var(--gold); }
+.raid .slot.over { outline: 2px dashed var(--gold); outline-offset: -2px; background: var(--gold-soft); }
+.raid .slot:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .slot[draggable="true"] { cursor: grab; }
-.slot.over { border: 2px dashed var(--gold); background: var(--gold-soft); }
-.slot .who.drop { color: var(--gold); font-weight: 600; font-size: 13px; }
 .slot.moving, .rp-bi.moving { opacity: .45; }
-.raid.editing > .rp-bench { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; }
-.rp-bench h3 { margin: 0; }
-.rp-bench .bench { max-height: none; overflow: visible; }
-.rp-bi { display: flex; gap: 4px; align-items: stretch; }
-.rp-bi .slot .grip { font-size: 12px; letter-spacing: -2px; opacity: .7; cursor: grab; }
-.btn.rp-add { flex: none; width: 44px; min-height: 44px; padding: 0; font-size: 18px; justify-content: center; }
+/* Croix : au survol, par-dessus l'icône de rôle ; toujours là sans souris */
+.raid .rslot .x { position: absolute; right: 3px; top: 3px; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--panel-2) 88%, transparent); color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; }
+.raid .rslot:hover .x, .raid .rslot .x:focus-visible { opacity: 1; } .raid .rslot .x:hover { color: var(--bad); }
+@media (hover: none) { .raid .rslot .x { position: static; flex: none; width: 34px; height: 33px; background: none; opacity: 1; } }
+.rp-bench { flex: 1 1 var(--seat); min-width: 0; display: grid; gap: 10px; align-content: start; }
+.rp-bench h3 { margin: 0; display: flex; align-items: baseline; justify-content: space-between; font-size: 17px; color: var(--gold); } .rp-bench h3 .num { font-size: 13px; color: var(--ink); }
+.rp-bench input { width: 100%; max-width: 320px; }
+.rp-bench .link { justify-self: start; white-space: normal; text-align: left; }
+.rp-bench .bench { max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--seat)), 236px)); gap: 3px 8px; }
+.rp-bi { display: flex; gap: 3px; align-items: stretch; min-width: 0; }
+.btn.rp-add { flex: none; width: 30px; min-height: 0; height: 33px; padding: 0; font-size: 16px; justify-content: center; }
+@media (min-width: 1190px) {
+  .raid.editing > .rp-bench { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; padding: 0 2px 2px 17px; border-left: 1px solid var(--line); margin-left: -9px; }
+}
+.rp-tabbar { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-right: 12px; }
+.rp-tabbar > .tabs { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+.rp-pub { flex: none; }
 .rp-foot .rp-status { font-weight: 600; }
-.rp-covd > summary { cursor: pointer; font-weight: 600; color: var(--gold); }
-.rp-covd[open] > summary { margin-bottom: 10px; }
+.cb-covl { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 14px 24px; align-items: start; }
+.cb-classes { display: flex; flex-wrap: wrap; gap: 6px; }
+.cb-classes button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 10px 4px 8px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel-2); color: var(--ink); font-size: 13.5px; cursor: pointer; }
+.cb-classes button:hover { border-color: var(--cc); }
+.cb-classes button.on { border-color: var(--cc); background: color-mix(in srgb, var(--cc) 24%, var(--panel-2)); box-shadow: inset 3px 0 0 var(--cc); font-weight: 600; }
 
 /* Téléphone : « Placer X dans… » */
 .rp-sheet { display: grid; gap: 12px; }
@@ -2695,9 +2726,15 @@ p.rp-meta { margin: 0; color: var(--ink); }
   .rp-tabs .tab { flex: 1 1 0; min-width: 0; text-align: center; padding: 10px 2px 8px; white-space: normal; line-height: 1.2; font-size: 13.5px; }
   .ans-main { flex-basis: 100%; max-width: none; }
   .ans > .ans-note { margin-left: 0; }
-  .raid.editing > .rp-bench { order: -1; position: static; max-height: none; overflow: visible; }
-  .rp-bench .bench { max-height: 340px; overflow-y: auto; }
-  .rgroups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .raid { gap: 22px; } .cb-list, .cb { width: 100%; }
+  .raid.editing > .rp-bench { order: -1; flex-basis: 100%; }
+  .rp-bench .bench { max-height: 340px; overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
+  .rp-bench input { max-width: none; }
+  .cb-groups, .cb.wide .cb-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; }
+  .raid .slot, .raid .rslot .x, .btn.rp-add { height: 40px; } .btn.rp-add { width: 44px; }
+  .rgroup .slot .ricon:last-child { display: none; }
+  .rgroup h4 small { display: none; } /* tronqué ici ; le détail est dans la couverture */
+  .rp-tabbar { flex-wrap: wrap; padding-right: 0; } .rp-tabbar > .tabs { flex-basis: 100%; } .rp-pub { margin: 10px 16px; flex: 1 1 auto; justify-content: center; min-height: 44px; }
   dialog.sg-dialog:has(.rp-sheet) { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; }
 }
 

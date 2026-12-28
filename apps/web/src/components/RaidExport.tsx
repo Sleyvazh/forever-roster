@@ -1,4 +1,4 @@
-import { addonExport, inviteMacros, roleOf, type ExportMember } from "@forever/game-data";
+import { addonExport, compOfGroup, groupInComp, inviteMacros, roleOf, type ExportMember, type RaidFormat } from "@forever/game-data";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { Character, RaidSignup, RaidSlot } from "../api";
@@ -7,17 +7,23 @@ import { t, tx } from "../i18n";
 /**
  * Export du raid pour l'addon (format FRR v1, voir docs/addon-format.md) et macros « /inv ».
  * Calculé dans le navigateur à partir de la compo affichée (y compris les changements non encore enregistrés).
+ * Raid « 2 × 10 » : un texte par compo, groupes aux numéros du jeu ; « Inviter » n'appelle alors que ses joueurs.
  */
-export function RaidExport({ raid, slots, chars, signups }: {
+export function RaidExport({ raid, format, slots, chars, signups }: {
+  format: RaidFormat;
   raid: { id: string; name: string; scheduledAt: string | null };
   slots: RaidSlot[]; chars: Map<string, Character>; signups: RaidSignup[];
 }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [comp, setComp] = useState(1);
   const byChar = new Map(signups.filter(s => s.characterId).map(s => [s.characterId!, s]));
   const members: ExportMember[] = [];
   const byId = new Map(signups.map(s => [s.id, s]));
   const placedSignups = new Set<string>();
-  for (const s of slots) {
+  // L'autre compo n'est ni placée ni « inscrits non placés » dans ce texte
+  for (const s of slots.filter(x => compOfGroup(x.group, format) !== comp)) { const su = s.signupId ? byId.get(s.signupId) : byChar.get(s.characterId!); if (su) placedSignups.add(su.id); }
+  for (const s0 of slots.filter(x => compOfGroup(x.group, format) === comp)) {
+    const s = { ...s0, group: groupInComp(s0.group, format) };
     if (s.signupId) {
       // Inscrit sans compte placé dans la compo
       const su = byId.get(s.signupId);
@@ -40,7 +46,7 @@ export function RaidExport({ raid, slots, chars, signups }: {
       source: su.userId ? "site" : "discord",
     });
   }
-  const text = addonExport(raid, members);
+  const text = addonExport(format.comps > 1 ? { ...raid, name: t("{name} · compo {n}", { name: raid.name, n: comp }) } : raid, members);
   // Invitations : persos placés du site seulement (le pseudo Discord d'un inscrit sans compte n'est pas un nom de perso)
   const placed = members.filter(m => m.group > 0 && m.source === "site").sort((a, b) => a.group - b.group || a.pos - b.pos);
   const macros = inviteMacros(placed.map(m => m.name));
@@ -54,6 +60,8 @@ export function RaidExport({ raid, slots, chars, signups }: {
     <details className="panel pad export">
       <summary><h3 style={{ display: "inline", margin: 0 }}>{t("Export pour le jeu")}</h3> <span className="muted small">{t("addon et macros d'invitation")}</span></summary>
       <div className="stack" style={{ marginTop: 12 }}>
+        {format.comps > 1 && <><div className="seg" style={{ justifySelf: "start" }} role="group" aria-label={t("Compo")}>{[1, 2].map(n => <button key={n} type="button" className={comp === n ? "on" : ""} aria-pressed={comp === n} onClick={() => setComp(n)}>{t("Compo {n}", { n })}</button>)}</div>
+          <p className="hint" style={{ margin: 0 }}>{t("Chaque chef de raid colle le texte de sa compo : « Inviter » et « Placer les groupes » ne touchent que ses joueurs.")}</p></>}
         <div className="fld">
           <div className="row between"><label htmlFor="ex-addon">{t("Texte pour l'addon Forever Roster (format FRR v1)")}</label>
             <button className="btn sm" type="button" onClick={() => copy("addon", text)}>{copied === "addon" ? t("Copié") : t("Copier")}</button></div>

@@ -74,7 +74,7 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
   if (!g) throw notFound("Guilde introuvable.");
 
   const now = Date.now();
-  const raidRows = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, lootMode: raids.lootMode, srHidden: raids.srHidden, prep: raids.prep, council: raids.council, heals: raids.heals }).from(raids)
+  const raidRows = await db.select({ id: raids.id, groupId: raids.groupId, name: raids.name, scheduledAt: raids.scheduledAt, lootMode: raids.lootMode, srHidden: raids.srHidden, prep: raids.prep, council: raids.council, size: raids.size, comps: raids.comps, heals: raids.heals }).from(raids)
     .where(and(eq(raids.groupId, groupId), or(gte(raids.scheduledAt, new Date(now - RECENT_MS)), isNull(raids.scheduledAt))))
     .orderBy(asc(raids.scheduledAt), asc(raids.name)).limit(MAX_RAIDS);
   const mine = raidRows.length ? await db.select({ raidId: raidSignups.raidId, status: raidSignups.status, character: characters.name })

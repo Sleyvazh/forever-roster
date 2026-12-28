@@ -1,6 +1,6 @@
-import { RaidLogPanel, type RaidLogView } from "../components/RaidLog";
+import { RaidLogPanel, RaidLogTabs, type RaidLogView } from "../components/RaidLog";
 import { RaidSummaryPanel } from "../components/RaidSummary";
-import { effectsOf, computeCoverage, exclusiveBudget, GROUP_SIZE, RAID_EFFECTS, RAID_GROUPS, roleCounts, roleOf, type EffectKind } from "@forever/game-data";
+import { effectsOf, computeCoverage, exclusiveBudget, GROUP_SIZE, RAID_EFFECTS, roleCounts, roleOf, type EffectKind } from "@forever/game-data";
 import { useGameText } from "../gameText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,8 +11,9 @@ import { useLiveListener, type LiveEvent } from "../live";
 import { useMe } from "../auth";
 import { MyAnswer, RaidSignups } from "../components/RaidSignups";
 import { LootModePicker, SoftReservePanel } from "../components/Loot";
-import { DEFAULT_TARGETS, groupsFor, lootModeHint, lootModeLabel, RAID_SIZES, type LootMode, type RaidSize, type RoleTargets } from "@forever/game-data";
-import { RaidAssist, type BenchHistory } from "../components/RaidAssist";
+import { compGroups, compOfGroup, formatLabel, groupInComp, raidGroupsOf, RAID_FORMATS, seatsOf, type LootMode, type RaidFormat, type RaidSize, type RoleTargets, type SeatHold } from "@forever/game-data";
+import { CompoBoard, HoldDialog, seatName, type Seated, type SeatView } from "../components/CompoBoard";
+import { benchList, RaidAssist, type AssistEntry, type BenchHistory } from "../components/RaidAssist";
 import { CouncilPicker, RaidPrepPanel } from "../components/RaidPrep";
 import { RaidHealsPanel } from "../components/RaidHeals";
 import { RaidReach, type Reach } from "../components/RaidReach";
@@ -53,7 +54,7 @@ function PlayerCard({ e, c }: { e: Entry; c?: Character }) {
   );
 }
 
-interface RaidResponse { raid: { id: string; name: string; scheduledAt: string | null; description: string; rosterPublished: boolean; lootMode: LootMode; srHidden: boolean; size: RaidSize; targets: RoleTargets; customTargets: boolean }; version: string; canEdit: boolean; slots: RaidSlot[]; characters: RaidChar[]; signups: RaidSignup[]; log: RaidLogView | null }
+interface RaidResponse { raid: { id: string; name: string; scheduledAt: string | null; description: string; rosterPublished: boolean; lootMode: LootMode; srHidden: boolean; size: RaidSize; comps: number; targets: RoleTargets; customTargets: boolean; holds: SeatHold[] }; version: string; canEdit: boolean; slots: RaidSlot[]; characters: RaidChar[]; signups: RaidSignup[]; log: RaidLogView | null; /** Un bilan par compo (raid « 2 × 10 »). */ logs: (RaidLogView | null)[] }
 interface SaveResponse { slots: RaidSlot[]; version: string; merged: boolean; raid: { name: string; scheduledAt: string | null; description: string } }
 /** Dernier état connu du serveur : base de la fusion quand deux officiers modifient la compo en même temps. */
 interface ServerState { version: string; slots: RaidSlot[]; name: string; scheduledAt: string | null; description: string }
@@ -94,6 +95,11 @@ export function RaidPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [filter, setFilter] = useState("");
+  // Panneaux sous les compos : qui peut venir, couverture (numéro de la compo) ; place libre à réserver ; persos non inscrits
+  const [assistOf, setAssistOf] = useState<number | null>(null);
+  const [coverOf, setCoverOf] = useState<number | null>(null);
+  const [holdAt, setHoldAt] = useState<{ g: number; p: number } | null>(null);
+  const [showOthers, setShowOthers] = useState<boolean | null>(null);
   const historyQ = useQuery({ queryKey: ["bench-history", raidId], queryFn: () => get<BenchHistory>(`/groups/${groupId}/raids/${raidId}/bench-history`) });
   const [notice, setNotice] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -166,9 +172,17 @@ export function RaidPage() {
   const benchSigned = free.filter(available).sort((a, b) => order(a) - order(b));
   const benchOthers = free.filter(e => !e.guest && !e.signup);
   const bench = [...benchSigned, ...benchOthers];
-  const members = slots.flatMap(s => { const e = entryAt(s); return e ? [{ characterId: e.key, cls: e.cls, spec: e.spec || null, group: s.group }] : []; });
-  const coverage = computeCoverage(members, effectsOf(gt.game));
-  const budget = exclusiveBudget(members, effectsOf(gt.game)).filter(b => b.available > 0 || members.length);
+  const size = raidQ.data?.raid.size ?? 40, comps = raidQ.data?.raid.comps ?? 1;
+  const format: RaidFormat = { size, comps };
+  // Chaque compo comptée de son côté : places, couverture, sources limitées (raid « 2 × 10 » : groupes aux numéros du jeu)
+  const boards = Array.from({ length: comps }, (_, i) => i + 1).map(comp => {
+    const mine = slots.flatMap(s => { const e = compOfGroup(s.group, format) === comp ? entryAt(s) : undefined; return e ? [{ s, e }] : []; });
+    const members = mine.map(({ s, e }) => ({ characterId: e.key, cls: e.cls, spec: e.spec || null, group: groupInComp(s.group, format) }));
+    return {
+      comp, seats: new Map<string, Seated>(mine.map(({ s, e }) => [`${s.group}:${s.pos}`, e])), keys: new Set(mine.map(({ e }) => e.key)),
+      coverage: computeCoverage(members, effectsOf(gt.game)), budget: exclusiveBudget(members, effectsOf(gt.game)).filter(b => b.available > 0 || members.length),
+    };
+  });
 
   const persist = (next: RaidSlot[], meta = { name, when, desc }) => {
     setSlots(next);
@@ -229,6 +243,7 @@ export function RaidPage() {
       setPick(null); return;
     }
     if (at(g, p)) setPick({ kind: "slot", group: g, pos: p });
+    else setHoldAt({ g, p }); // place libre : la réserver (classe, spé, note)
   };
   const endDrag = () => { setDrag(null); setDropOn(null); };
   /** Une place accepte un dépôt (glisser-déposer à la souris) ; le clic-clic reste pour le clavier et le tactile. */
@@ -245,23 +260,18 @@ export function RaidPage() {
   const dragged = drag ? (drag.kind === "bench" ? entries.get(drag.key) : (() => { const s = at(drag.group, drag.pos); return s ? entryAt(s) : undefined; })()) : undefined;
   /** Téléphone : un perso du banc ouvre « Placer X dans… » ; ordinateur : il est choisi, puis la place. */
   const phone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
-  const size = raidQ.data?.raid.size ?? 40;
-  // Groupes du format (2 à 10, 4 à 20, 8 à 40), plus ceux encore occupés
-  const nGroups = Math.min(RAID_GROUPS, Math.max(groupsFor(size), ...slots.map(s => s.group)));
-  const firstFree = (only?: number) => {
-    for (let g = only ?? 1; g <= (only ?? groupsFor(size)); g++) for (let p = 1; p <= GROUP_SIZE; p++) if (!at(g, p)) return { g, p };
+  const firstFree = (groups: readonly number[]) => {
+    for (const g of groups) for (let p = 1; p <= GROUP_SIZE; p++) if (!at(g, p)) return { g, p };
     return null;
   };
-  const addToRaid = (e: Entry, group?: number) => { const f = firstFree(group); if (f) persist([...slots, { group: f.g, pos: f.p, ...e.ref }]); };
+  const allGroups = Array.from({ length: raidGroupsOf(format) }, (_, i) => i + 1);
+  const addToRaid = (e: Entry, groups: readonly number[] = allGroups) => { const f = firstFree(groups); if (f) persist([...slots, { group: f.g, pos: f.p, ...e.ref }]); };
   const removeFrom = (g: number, p: number) => { setPick(null); persist(slots.filter(s => !(s.group === g && s.pos === p))); };
 
   if (raidQ.isLoading || charsQ.isLoading) return <p className="muted">{t("Chargement…")}</p>;
   if (!raidQ.data) return <div className="panel empty"><h2>{t("Raid introuvable")}</h2><Link to={`/groups/${groupId}`}>{t("Retour à la guilde")}</Link></div>;
 
-  const byKind = (k: EffectKind) => coverage.filter(c => c.effect.kind === k);
   const r = raidQ.data.raid;
-  const covOn = coverage.filter(c => c.covered).length;
-  const covPart = coverage.filter(c => c.effect.scope === "party" && c.sources > 0 && !c.covered);
   const forever = gt.game === "forever";
   // Inscrits qui viennent (présent, en retard), par rôle : pour tout le monde (refonte du 09/11) ; placés / visés : Compo › Besoins
   const comingSignups = raidQ.data.signups.filter(x => x.status === "present" || x.status === "late");
@@ -269,7 +279,8 @@ export function RaidPage() {
   const answered = raidQ.data.signups.filter(x => x.status !== "absent").length;
   // Onglets selon le moment (refonte du 09/11) : avant le raid, les inscriptions d'abord ; après (bilan reçu, ou 3 h après
   // l'heure), le bilan d'abord. Butin : seulement en soft reserve ou en conseil ; le mode de butin se règle dans Réglages.
-  const after = !!raidQ.data.log?.addon || (!!when && Date.now() > Date.parse(when) + 3 * 3600e3);
+  // Raid « 2 × 10 » : le bilan d'abord quand les deux compos ont fini (l'autre joue peut-être encore)
+  const after = (raidQ.data.logs.length > 0 && raidQ.data.logs.every(l => l?.addon)) || (!!when && Date.now() > Date.parse(when) + 3 * 3600e3);
   // Rempli à la main (22/12/2026) : un officier a l'onglet dès l'heure du raid, tous dès qu'il y a une saisie ; pendant les 3 h,
   // les onglets d'avant le raid restent (Soins, Préparation). Raid sans date : pas d'onglet tant qu'il n'a pas de bilan
   const past = !when || Date.parse(when) <= Date.now();
@@ -280,7 +291,7 @@ export function RaidPage() {
     // Plan des soins (addon 1.8.0) : juste après la compo, comme la Préparation (Forever, avant le raid)
     ...(!after && forever ? [["soins", t("Soins")], ["preparation", t("Préparation")]] as [RaidTab, string][] : []),
     ...(lootTab ? [["butin", t("Butin")]] as [RaidTab, string][] : []),
-    ...(!after && (raidQ.data.log || (!!when && past && canEdit)) ? [["bilan", t("Bilan")]] as [RaidTab, string][] : []),
+    ...(!after && (raidQ.data.logs.some(l => l) || (!!when && past && canEdit)) ? [["bilan", t("Bilan")]] as [RaidTab, string][] : []),
     ...(canEdit ? [["reglages", t("Réglages")]] as [RaidTab, string][] : []),
   ];
   const tab: RaidTab = tabs.some(([k]) => k === tabParam) ? tabParam as RaidTab : tabs[0]![0];
@@ -293,6 +304,39 @@ export function RaidPage() {
     } catch (e) { setError(e instanceof ApiError ? e.message : t("Action impossible.")); }
   })();
   const sheetEntry = sheet ? entries.get(sheet) : undefined;
+  const seatView = (g: number, p: number, c: Seated | undefined): SeatView => {
+    const e = c ? entries.get(c.key) : undefined;
+    const sel = pick?.kind === "slot" && pick.group === g && pick.pos === p, over = dropOn === `${g}:${p}`, moving = drag?.kind === "slot" && drag.group === g && drag.pos === p;
+    return {
+      cls: `${(pick || drag) && !sel && !moving ? " target" : ""}${sel ? " selected" : ""}${over ? " over" : ""}${moving ? " moving" : ""}`,
+      dropName: over && dragged ? dragged.name : null, disabled: !canEdit && !c,
+      props: { onClick: () => clickSlot(g, p), ...(e && !drag ? hoverProps(e) : {}), ...dropProps(g, p), ...(e ? dragProps({ kind: "slot", group: g, pos: p }, e.name) : {}) },
+    };
+  };
+  const assistEntries = (comp: number): AssistEntry[] => [...entries.values()].map(e => ({ key: e.key, name: e.name, cls: e.cls, spec: e.spec, owner: e.owner, signup: e.signup,
+    characterId: "characterId" in e.ref ? e.ref.characterId : null, placed: boards[comp - 1]!.keys.has(e.key), elsewhere: placed.has(e.key) && !boards[comp - 1]!.keys.has(e.key) }));
+  const seats = seatsOf(format);
+  const benchItem = (c: Entry) => {
+    const on = pick?.kind === "bench" && pick.key === c.key, su = c.signup, role = roleOf(c.spec);
+    return (
+      <div key={c.key} className={`rp-bi${drag?.kind === "bench" && drag.key === c.key ? " moving" : ""}`}>
+        <button type="button" className={`slot filled${on ? " selected" : ""}`} style={{ ["--cc" as string]: gt.color(c.cls) ?? "var(--line-2)" }}
+          onClick={() => { if (phone()) { setPick(null); setSheet(c.key); } else setPick(on ? null : { kind: "bench", key: c.key }); }}
+          {...(drag ? {} : hoverProps(c))} {...dragProps({ kind: "bench", key: c.key }, c.name)}>
+          <ClassIcon cls={c.cls} size={20} />
+          <span className="who">{c.name}{c.guest && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")}> ✱</span>}
+            {(!su || su.status !== "present") && <small>{su ? signupLabel(su.status) : c.owner}</small>}</span>
+          {!c.guest && "characterId" in c.ref && chars.get(c.ref.characterId) && !chars.get(c.ref.characterId)!.addonSyncedAt && <span className="rp-nosync" title={t("Jamais synchronisé avec l'addon")}>⚠</span>}
+          {role && <RoleIcon role={role} size={18} pill={{ padding: "3px 4px", fontSize: 9 }} />}
+        </button>
+        <button type="button" className="btn rp-add" title={t("Placer à la première place libre")} aria-label={t("Ajouter {name} au raid", { name: c.name })} onClick={() => addToRaid(c)}>+</button>
+      </div>
+    );
+  };
+  const toBench = benchList({ seats, comps, targets: r.targets, entries: assistEntries(1), groupChars: allChars, history: historyQ.data });
+  const compName = (comp: number) => (comps > 1 ? t("Compo {n}", { n: comp }) : t("Compo"));
+  const shownCover = coverOf !== null ? boards[coverOf - 1] : undefined;
+  const others = showOthers ?? (benchSigned.length === 0 || !!filter);
   const lootPicker = canEdit && (
     <section className="stack" aria-labelledby="rp-loot"><h3 id="rp-loot" style={{ margin: 0 }}>{t("Mode de butin")}</h3>
       <LootModePicker mode={r.lootMode} hidden={r.srHidden} idPrefix="rp"
@@ -309,7 +353,7 @@ export function RaidPage() {
           <h1>{name || t("Raid")}</h1>
           <p className="rp-meta">
             <span>{longDate(partsOf(when))}</span>
-            <span aria-hidden="true">·</span><span>{t("{n} joueurs", { n: size })}</span>
+            <span aria-hidden="true">·</span><span>{comps > 1 ? t("{format} joueurs", { format: formatLabel(format) }) : t("{n} joueurs", { n: size })}</span>
             <span aria-hidden="true">·</span><span>{lootModeName(r.lootMode, gt.game)}</span>
             {r.rosterPublished && <span className="tag ok" title={t("L'annonce Discord affiche la compo")}>{t("Compo publiée")}</span>}
           </p>
@@ -331,137 +375,71 @@ export function RaidPage() {
       )}
 
       <div className="panel lift">
+        <div className="rp-tabbar">
         <div className="tabs rp-tabs" role="tablist" style={{ ["--n" as string]: tabs.length } as React.CSSProperties}>
           {tabs.map(([k, l]) => <button key={k} type="button" role="tab" className={`tab${k === "reglages" ? " rp-settab" : ""}`} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         </div>
+        {tab === "compo" && canEdit && <button type="button" className={`btn sm${r.rosterPublished ? "" : " primary"} rp-pub`} onClick={publish}
+          title={r.rosterPublished ? t("L'annonce Discord revient aux colonnes par rôle") : t("L'annonce Discord affichera les groupes, mis à jour à chaque changement")}>
+          {r.rosterPublished ? t("Retirer de Discord") : comps > 1 ? t("Publier les compos") : t("Publier la compo")}</button>}
+        </div>
         <div className="pane stack">
           {tab === "compo" && <>
-            {canEdit && (
-        <RaidAssist size={size} targets={raidQ.data.raid.targets} groupChars={allChars} signups={raidQ.data.signups} history={historyQ.data} reach={reachQ.data}
-        published={r.rosterPublished} onPublish={publish}
-        onAsk={(characterId, spec) => void post(`/groups/${groupId}/raids/${raidId}/asks`, { characterId, spec })
-          .then(() => qc.invalidateQueries({ queryKey: ["reach", raidId] })).catch(e => setError(e instanceof ApiError ? e.message : t("Demande impossible.")))}
-        entries={[...entries.values()].map(e => ({ key: e.key, name: e.name, cls: e.cls, spec: e.spec, owner: e.owner, signup: e.signup,
-          characterId: "characterId" in e.ref ? e.ref.characterId : null, placed: placed.has(e.key) }))}
-        onPlace={key => { const e = entries.get(key); if (e) addToRaid(e); }}
-        onSpec={(signupId, spec) => void patch(`/groups/${groupId}/raids/${raidId}/signups/${signupId}`, { spec })
-          .then(() => qc.invalidateQueries({ queryKey: ["raid", raidId] })).catch(e => setError(e instanceof ApiError ? e.message : t("Changement impossible.")))}
-        onBench={ids => void (async () => {
-          try {
-            for (const id of ids) await patch(`/groups/${groupId}/raids/${raidId}/signups/${id}`, { status: "bench" });
-            // Les persos mis sur le banc quittent la compo
-            const benched = new Set([...entries.values()].filter(e => e.signup && ids.includes(e.signup.id)).map(e => e.key));
-            if (slots.some(s => benched.has(slotKey(s)))) persist(slots.filter(s => !benched.has(slotKey(s))));
-            await qc.invalidateQueries({ queryKey: ["raid", raidId] });
-          } catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
-        })()} />
-            )}
       <div className={`raid${canEdit ? " editing" : ""}`}>
-        <div className="rgroups">
-          {Array.from({ length: nGroups }, (_, gi) => gi + 1).map(g => {
-            const missing = coverage.filter(c => c.effect.scope === "party" && c.effect.kind === "aura" && c.missingGroups.includes(g) && c.sources > 0).map(c => c.effect.name);
-            const filled = slots.filter(s => s.group === g).length;
-            return (
-              <div className="rgroup" key={g}>
-                <h4><span>{t("Groupe {n}", { n: g })}</span>{missing.length > 0 && <span className="tag warn" title={t("Manque : {list}", { list: missing.join(", ") })}>{tn(missing.length, "{n} aura", "{n} auras")}</span>}<span className="num rg-n">{filled}/{GROUP_SIZE}</span></h4>
-                {Array.from({ length: GROUP_SIZE }, (_, pi) => pi + 1).map(p => {
-                  const s = at(g, p);
-                  const c = s ? entryAt(s) : undefined;
-                  const cl = c ? { color: gt.color(c.cls) } : undefined;
-                  const sel = pick?.kind === "slot" && pick.group === g && pick.pos === p;
-                  const over = dropOn === `${g}:${p}`;
-                  const moving = drag?.kind === "slot" && drag.group === g && drag.pos === p;
-                  return (
-                    <div key={p} className="rslot">
-                      <button type="button" className={`slot${c ? " filled" : ""}${(pick || drag) && !sel && !moving ? " target" : ""}${sel ? " selected" : ""}${over ? " over" : ""}${moving ? " moving" : ""}`}
-                        style={{ ["--cc" as string]: cl?.color ?? "var(--line-2)" }} onClick={() => clickSlot(g, p)} disabled={!canEdit && !c}
-                        {...(c && !drag ? hoverProps(c) : {})} {...dropProps(g, p)} {...(c ? dragProps({ kind: "slot", group: g, pos: p }, c.name) : {})}
-                        aria-label={c ? t("Groupe {g}, place {p} : {name}", { g, p, name: c.name }) : t("Groupe {g}, place {p} : libre", { g, p })}>
-                        {over && dragged ? <span className="who drop">{t("Déposer {name} ici", { name: dragged.name })}</span>
-                          : c ? <span className="who"><ClassIcon cls={c.cls} size={14} className="inline" />{c.name}{c.guest && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")}> ✱</span>}</span>
-                          : <span className="who free">{t("Libre")}</span>}
-                        {c && !over && <RoleIcon role={roleOf(c.spec)} size={14} pill={{ padding: "3px 5px", fontSize: 9 }} />}
-                      </button>
-                      {c && canEdit && <button type="button" className="x" aria-label={t("Retirer {name}", { name: c.name })} onClick={() => removeFrom(g, p)}>×</button>}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+        <div className="cb-list">
+          {boards.map(b => (
+            <CompoBoard key={b.comp} format={format} comp={b.comp} targets={r.targets} seats={b.seats} coverage={b.coverage} holds={r.holds} canEdit={canEdit} seat={seatView} onRemove={removeFrom}
+              assist={canEdit ? { open: assistOf === b.comp, toggle: () => setAssistOf(assistOf === b.comp ? null : b.comp) } : undefined}
+              cover={{ open: coverOf === b.comp, toggle: () => setCoverOf(coverOf === b.comp ? null : b.comp) }} />
+          ))}
         </div>
 
         {canEdit && (
-          <aside className="rp-bench panel pad stack" aria-label={t("Banc")}
+          <aside className="rp-bench" aria-label={t("Banc")}
             onDragOver={ev => { if (drag?.kind === "slot") { ev.preventDefault(); ev.dataTransfer.dropEffect = "move"; } }}
             onDrop={ev => { if (drag?.kind === "slot") { ev.preventDefault(); removeFrom(drag.group, drag.pos); } endDrag(); }}>
-            <h3 className="row between">{t("Banc")} <span className="num">{bench.length}</span></h3>
-            <input type="text" aria-label={t("Filtrer le banc")} placeholder={t("Filtrer : nom, joueur, classe…")} value={filter} onChange={e => setFilter(e.target.value)} />
-            <div className="bench">
-              {bench.length === 0 ? <p className="small" style={{ margin: 0 }}>{t("Tous les persos de la guilde sont placés.")}</p> : bench.map((c, i) => {
-                const cl = { color: gt.color(c.cls) };
-                const on = pick?.kind === "bench" && pick.key === c.key;
-                const su = c.signup;
-                return (
-                  <div key={c.key} className="stack" style={{ gap: 4 }}>
-                  {i === 0 && benchSigned.length > 0 && <div className="lbl">{t("Inscrits")}</div>}
-                  {i === benchSigned.length && benchOthers.length > 0 && <div className="lbl">{t("Autres persos de la guilde (non inscrits)")}</div>}
-                  <div className={`rp-bi${drag?.kind === "bench" && drag.key === c.key ? " moving" : ""}`}>
-                    <button type="button" className={`slot filled${on ? " selected" : ""}`} style={{ ["--cc" as string]: cl?.color ?? "var(--line-2)" }}
-                      onClick={() => { if (phone()) { setPick(null); setSheet(c.key); } else setPick(on ? null : { kind: "bench", key: c.key }); }}
-                      {...(drag ? {} : hoverProps(c))} {...dragProps({ kind: "bench", key: c.key }, c.name)}>
-                      <span className="grip" aria-hidden="true">⋮⋮</span>
-                      <span className="who"><ClassIcon cls={c.cls} size={14} className="inline" />{c.name}{c.guest && <span className="su-guest" title={t("Inscrit depuis Discord, sans compte sur le site")}> ✱</span>}<small>{[c.level ? t("Niv. {n}", { n: c.level }) : null, (c.cls && gt.specOrClass(c.cls, c.spec)) || "?", c.guest ? t("Discord, sans compte") : c.owner].filter(Boolean).join(" · ")}</small></span>
-                      {su && su.status !== "present" && <span className="tag">{signupLabel(su.status)}</span>}
-                      {!c.guest && "characterId" in c.ref && chars.get(c.ref.characterId) && !chars.get(c.ref.characterId)!.addonSyncedAt && <span className="rp-nosync" title={t("Jamais synchronisé avec l'addon")}>⚠</span>}
-                    </button>
-                    <button type="button" className="btn rp-add" title={t("Placer à la première place libre")} aria-label={t("Ajouter {name} au raid", { name: c.name })} onClick={() => addToRaid(c)}>+</button>
-                  </div>
-                  </div>
-                );
-              })}
-            </div>
+            <h3>{t("Banc")} <span className="num">{benchSigned.length}</span></h3>
+            <input type="text" aria-label={t("Filtrer le banc")} placeholder={t("Filtrer : nom, classe…")} value={filter} onChange={e => setFilter(e.target.value)} />
+            {toBench.keys.length > 0 && <button type="button" className="link" onClick={() => setAssistOf(assistOf ?? 1)}>{tn(toBench.keys.length, "{n} inscrit de trop : qui mettre au banc ?", "{n} inscrits de trop : qui mettre au banc ?")}</button>}
+            {bench.length === 0 && <p className="small" style={{ margin: 0 }}>{t("Tous les persos de la guilde sont placés.")}</p>}
+            {benchSigned.length > 0 && <><div className="lbl">{t("Inscrits")}</div><div className="bench">{benchSigned.map(benchItem)}</div></>}
+            {benchOthers.length > 0 && <button type="button" className="link" aria-expanded={others} onClick={() => setShowOthers(!others)}>{t("Autres persos de la guilde · {n}", { n: benchOthers.length })}</button>}
+            {others && benchOthers.length > 0 && <div className="bench">{benchOthers.map(benchItem)}</div>}
           </aside>
         )}
       </div>
+            {canEdit && assistOf !== null && boards[assistOf - 1] && (
+              <RaidAssist key={assistOf} title={comps > 1 ? t("Qui peut venir · {compo}", { compo: compName(assistOf) }) : t("Qui peut venir")} seats={seats} targets={r.targets} bench={toBench} onClose={() => setAssistOf(null)}
+                groupChars={allChars} signups={raidQ.data.signups} history={historyQ.data} reach={reachQ.data} entries={assistEntries(assistOf)}
+                onAsk={(characterId, spec) => void post(`/groups/${groupId}/raids/${raidId}/asks`, { characterId, spec })
+                  .then(() => qc.invalidateQueries({ queryKey: ["reach", raidId] })).catch(e => setError(e instanceof ApiError ? e.message : t("Demande impossible.")))}
+                onPlace={key => { const e = entries.get(key); if (e) addToRaid(e, comps > 1 ? compGroups(assistOf, format) : allGroups); }}
+                onSpec={(signupId, spec) => void patch(`/groups/${groupId}/raids/${raidId}/signups/${signupId}`, { spec })
+                  .then(() => qc.invalidateQueries({ queryKey: ["raid", raidId] })).catch(e => setError(e instanceof ApiError ? e.message : t("Changement impossible.")))}
+                onBench={ids => void (async () => {
+                  try {
+                    for (const id of ids) await patch(`/groups/${groupId}/raids/${raidId}/signups/${id}`, { status: "bench" });
+                    // Les persos mis sur le banc quittent la compo
+                    const benched = new Set([...entries.values()].filter(e => e.signup && ids.includes(e.signup.id)).map(e => e.key));
+                    if (slots.some(s => benched.has(slotKey(s)))) persist(slots.filter(s => !benched.has(slotKey(s))));
+                    await qc.invalidateQueries({ queryKey: ["raid", raidId] });
+                  } catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
+                })()} />
+            )}
+            {shownCover && <CoverPanel title={comps > 1 ? t("Couverture · {compo}", { compo: compName(shownCover.comp) }) : t("Couverture")} coverage={shownCover.coverage} budget={shownCover.budget} onClose={() => setCoverOf(null)} />}
             <p className="hint rp-foot" style={{ margin: 0 }}>
-              {canEdit ? (pick ? t("Choisis maintenant une place (clique à nouveau pour annuler).") : t("Glisse un perso du banc vers une place, ou clique le perso puis la place. Clique un perso placé pour le déplacer ou l'échanger.")) : t("Compo préparée par les officiers.")}
+              {canEdit ? (pick ? t("Choisis maintenant une place (clique à nouveau pour annuler).") : t("Glisse un perso du banc vers une place, ou clique le perso puis la place. Clique un perso placé pour le déplacer ou l'échanger, une place libre pour la réserver.")) : t("Compo préparée par les officiers.")}
               {canEdit && <span className="rp-status" role="status"> {status}</span>}
             </p>
-            <details className="rp-covd panel pad">
-              <summary>{tn(covOn, "Couverture · {n} effet sur {total}", "Couverture · {n} effets sur {total}", { total: coverage.length })}{covPart.length > 0 ? t(" · partiels : {list}", { list: covPart.map(c => `${gt.effect(c.effect)} (G${c.missingGroups.join(", G")})`).join(", ") }) : ""}</summary>
-            <div className="cov">
-              {(["buff", "aura", "debuff", "utility"] as EffectKind[]).map(k => (
-                <div key={k} className="stack" style={{ gap: 4 }}>
-                  <h4>{t(KIND_LABEL[k])}</h4>
-                  {byKind(k).map(c => {
-                    const partial = c.effect.scope === "party" && c.sources > 0 && !c.covered;
-                    return (
-                      <div key={c.effect.id} className={`it ${c.covered ? "on" : partial ? "part" : "off"}`} title={c.effect.note ?? ""}>
-                        <span className="dot" aria-hidden="true" />
-                        <span title={"effect" in c.effect ? (c.effect as { effect: Record<string, string> }).effect[gt.lang] : undefined}>{gt.effect(c.effect)}{partial && <span className="small">{t(" · manque G{list}", { list: c.missingGroups.join(", G") })}</span>}</span>
-                        <span className="num small">{c.sources || ""}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-              {budget.some(b => b.available < b.wanted && b.available > 0) && (
-                <div className="stack" style={{ gap: 4 }}>
-                  <h4>{t("Sources limitées")}</h4>
-                  {budget.filter(b => b.available > 0 && b.available < b.wanted).map(b => (
-                    <div key={b.group} className="small">{tx("{label} : {available} pour {wanted} effets", { label: EXCL_LABEL[b.group] ? t(EXCL_LABEL[b.group]!) : b.group, available: <span className="num">{b.available}</span>, wanted: b.wanted })}</div>
-                  ))}
-                </div>
-              )}
-              <p className="hint" style={{ margin: "8px 0 0" }}>{t("Règles de WoW Classic ({n} effets), à ajuster selon les changements de Forever. Spé choisie à l'inscription, sinon spé principale.", { n: RAID_EFFECTS.length })}</p>
-            </div>
-            </details>
-            <RaidExport raid={{ id: raidId, name: name || raidQ.data.raid.name, scheduledAt: when }} slots={slots} chars={chars} signups={raidQ.data.signups} />
+            <RaidExport raid={{ id: raidId, name: name || raidQ.data.raid.name, scheduledAt: when }} format={format} slots={slots} chars={chars} signups={raidQ.data.signups} />
             {sheetEntry && (
-              <PlaceSheet name={sheetEntry.name} groups={Array.from({ length: groupsFor(size) }, (_, i) => ({ g: i + 1, filled: slots.filter(x => x.group === i + 1).length }))}
-                onPick={g => { addToRaid(sheetEntry, g); setSheet(null); }} onFirst={() => { addToRaid(sheetEntry); setSheet(null); }} onClose={() => setSheet(null)} />
+              <PlaceSheet name={sheetEntry.name} groups={allGroups.map(g => ({ g, filled: slots.filter(x => x.group === g).length,
+                label: comps > 1 ? t("Compo {comp} · groupe {n}", { comp: compOfGroup(g, format), n: groupInComp(g, format) }) : t("Groupe {n}", { n: g }) }))}
+                onPick={g => { addToRaid(sheetEntry, [g]); setSheet(null); }} onFirst={() => { addToRaid(sheetEntry); setSheet(null); }} onClose={() => setSheet(null)} />
             )}
+            {holdAt && <HoldDialog groupId={groupId} raidId={raidId} group={holdAt.g} pos={holdAt.p} where={seatName(holdAt.g, holdAt.p, compOfGroup(holdAt.g, format), format)}
+              hold={r.holds.find(h => h.group === holdAt.g && h.pos === holdAt.p)} onClose={() => setHoldAt(null)}
+              onSaved={holds => qc.setQueryData<RaidResponse>(["raid", raidId], d => d && { ...d, raid: { ...d.raid, holds } })} />}
           </>}
 
           {tab === "inscriptions" && <>
@@ -475,10 +453,13 @@ export function RaidPage() {
             {r.lootMode === "council" && <CouncilPicker groupId={groupId} raidId={raidId} />}
           </>}
 
+          {comps > 1 && (tab === "soins" || tab === "preparation") && <p className="alert info" style={{ margin: 0 }}>{t("Pour l'instant, les soins et la préparation sont communs aux deux compos.")}</p>}
           {tab === "soins" && <RaidHealsPanel groupId={groupId} raidId={raidId} />}
           {tab === "preparation" && <RaidPrepPanel groupId={groupId} raidId={raidId} />}
 
-          {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} /><RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} past={past} /></>}
+          {tab === "bilan" && <><RaidSummaryPanel groupId={groupId} raidId={raidId} />{comps > 1
+            ? <RaidLogTabs logs={raidQ.data.logs} groupId={groupId} raidId={raidId} officer={canEdit} past={past} />
+            : <RaidLogPanel log={raidQ.data.log} groupId={groupId} raidId={raidId} officer={canEdit} past={past} />}</>}
 
           {tab === "reglages" && canEdit && (
             <div className="rp-set">
@@ -489,7 +470,7 @@ export function RaidPage() {
                 <textarea id="rd" maxLength={1000} style={{ minHeight: 70 }} placeholder={t("Ex. Pull à 21 h, flasques obligatoires, loot council.")} value={desc} onChange={e => { setDesc(e.target.value); persist(slots, { name, when, desc: e.target.value }); }} />
               </div>
               <div className="rp-wide">
-                <RaidFormat size={size} targets={r.targets} custom={r.customTargets}
+                <FormatPicker size={size} comps={comps} targets={r.targets} custom={r.customTargets}
                   onChange={body => void patch(`/groups/${groupId}/raids/${raidId}/format`, body).then(() => qc.invalidateQueries({ queryKey: ["raid", raidId] }))
                     .catch(e => setError(e instanceof ApiError ? e.message : t("Changement impossible.")))} />
               </div>
@@ -512,7 +493,7 @@ export function RaidPage() {
  * Téléphone : « Placer X dans… » (refonte du 09/11) : les groupes du format avec leur remplissage, un groupe plein est
  * désactivé, « Premier groupe libre » en tête.
  */
-function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; groups: { g: number; filled: number }[]; onPick: (g: number) => void; onFirst: () => void; onClose: () => void }) {
+function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; groups: { g: number; label: string; filled: number }[]; onPick: (g: number) => void; onFirst: () => void; onClose: () => void }) {
   const full = groups.every(x => x.filled >= GROUP_SIZE);
   return (
     <Modal label="ps-t" onClose={onClose}>
@@ -522,8 +503,8 @@ function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; 
         <div className="ps-groups">
           {groups.map(x => (
             <button key={x.g} type="button" className="btn" disabled={x.filled >= GROUP_SIZE} onClick={() => onPick(x.g)}
-              aria-label={x.filled >= GROUP_SIZE ? t("Groupe {g}, {filled} sur {size}, plein", { g: x.g, filled: x.filled, size: GROUP_SIZE }) : t("Groupe {g}, {filled} sur {size}", { g: x.g, filled: x.filled, size: GROUP_SIZE })}>
-              <b>{t("Groupe {n}", { n: x.g })}</b><span className="num">{x.filled}/{GROUP_SIZE}</span>
+              aria-label={x.filled >= GROUP_SIZE ? t("{label}, {filled} sur {size}, plein", { label: x.label, filled: x.filled, size: GROUP_SIZE }) : t("{label}, {filled} sur {size}", { label: x.label, filled: x.filled, size: GROUP_SIZE })}>
+              <b>{x.label}</b><span className="num">{x.filled}/{GROUP_SIZE}</span>
             </button>
           ))}
         </div>
@@ -532,10 +513,46 @@ function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; 
   );
 }
 
-/** Format du raid (10, 20, 40) et rôles visés ; « par défaut » reprend ceux du format. */
-function RaidFormat({ size, targets, custom, onChange }: {
-  size: number; targets: RoleTargets; custom: boolean;
-  onChange: (b: { size?: number; targets?: RoleTargets | null }) => void;
+/** Couverture d'une compo : chaque effet, ses sources, les groupes sans aura ; puis les sources limitées. */
+function CoverPanel({ title, coverage, budget, onClose }: { title: string; coverage: ReturnType<typeof computeCoverage>; budget: ReturnType<typeof exclusiveBudget>; onClose: () => void }) {
+  const gt = useGameText();
+  return (
+    <section className="panel pad stack" aria-label={title}>
+      <div className="row between"><h3 style={{ margin: 0 }}>{title}</h3><button type="button" className="btn ghost sm" onClick={onClose}>{t("Fermer")}</button></div>
+      <div className="cov cb-covl">
+        {(["buff", "aura", "debuff", "utility"] as EffectKind[]).map(k => (
+          <div key={k} className="stack" style={{ gap: 4 }}>
+            <h4>{t(KIND_LABEL[k])}</h4>
+            {coverage.filter(c => c.effect.kind === k).map(c => {
+              const partial = c.effect.scope === "party" && c.sources > 0 && !c.covered;
+              return (
+                <div key={c.effect.id} className={`it ${c.covered ? "on" : partial ? "part" : "off"}`} title={c.effect.note ?? ""}>
+                  <span className="dot" aria-hidden="true" />
+                  <span title={"effect" in c.effect ? (c.effect as { effect: Record<string, string> }).effect[gt.lang] : undefined}>{gt.effect(c.effect)}{partial && <span className="small">{t(" · manque G{list}", { list: c.missingGroups.join(", G") })}</span>}</span>
+                  <span className="num small">{c.sources || ""}</span>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {budget.some(b => b.available < b.wanted && b.available > 0) && (
+          <div className="stack" style={{ gap: 4 }}>
+            <h4>{t("Sources limitées")}</h4>
+            {budget.filter(b => b.available > 0 && b.available < b.wanted).map(b => (
+              <div key={b.group} className="small">{tx("{label} : {available} pour {wanted} effets", { label: EXCL_LABEL[b.group] ? t(EXCL_LABEL[b.group]!) : b.group, available: <span className="num">{b.available}</span>, wanted: b.wanted })}</div>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="hint" style={{ margin: 0 }}>{t("Règles de WoW Classic ({n} effets), à ajuster selon les changements de Forever. Spé choisie à l'inscription, sinon spé principale.", { n: RAID_EFFECTS.length })}</p>
+    </section>
+  );
+}
+
+/** Format du raid (10, 2 × 10, 20, 40) et rôles visés d'une compo ; « par défaut » reprend ceux du format. */
+function FormatPicker({ size, comps, targets, custom, onChange }: {
+  size: number; comps: number; targets: RoleTargets; custom: boolean;
+  onChange: (b: { size?: number; comps?: number; targets?: RoleTargets | null }) => void;
 }) {
   const [tg, setTg] = useState(targets);
   useEffect(() => setTg(targets), [targets.tank, targets.heal, targets.dps]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -549,13 +566,14 @@ function RaidFormat({ size, targets, custom, onChange }: {
       <span className="lbl">{t("Format et rôles visés")}</span>
       <div className="row" style={{ alignItems: "center" }}>
         <div className="seg" role="group" aria-label={t("Format du raid")}>
-          {RAID_SIZES.map(n => <button key={n} type="button" className={size === n ? "on" : ""} aria-pressed={size === n} onClick={() => size !== n && onChange({ size: n })}>{n}</button>)}
+          {RAID_FORMATS.map(f => { const on = size === f.size && comps === f.comps; return <button key={f.label} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => !on && onChange({ size: f.size, comps: f.comps })}>{f.label}</button>; })}
         </div>
         {field("tank", "Tank", t("Tanks"))}{field("heal", "Heal", t("Heals"))}{field("dps", "DPS", "DPS")}
         {custom
           ? <button type="button" className="btn ghost sm" onClick={() => onChange({ targets: null })}>{t("Par défaut")}</button>
           : <span className="hint">{t("par défaut pour un raid à {n}", { n: size })}</span>}
       </div>
+      <p className="hint" style={{ margin: 0 }}>{comps > 1 ? t("Deux raids de 10 avec la même page d'inscription : rôles visés dans chaque compo.") : t("2 × 10 : deux raids de 10 avec la même page d'inscription. D'un raid à 20, les groupes 1 et 2 deviennent la compo 1, les groupes 3 et 4 la compo 2.")}</p>
     </div>
   );
 }

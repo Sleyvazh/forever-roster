@@ -130,8 +130,8 @@ test("aperçus des lots D1 et D2", async ({ page }) => {
 
   // 1. Page du raid : besoins, propositions, banc
   await page.goto(`/groups/${group}/raids/${raid}/compo`);
-  await expect(page.locator(".ra")).toContainText("raid à 10");
-  await page.locator(".ra").getByRole("button", { name: "Voir les propositions" }).click();
+  await expect(page.locator(".cb-need")).toContainText("Il manque");
+  await page.getByRole("button", { name: "Voir qui peut venir" }).click();
   await page.evaluate(() => { const r = document.querySelector(".ra")!.getBoundingClientRect(); window.scrollTo(0, r.top + window.scrollY - 90); });
   await page.setViewportSize({ width: 1360, height: 1200 });
   await page.screenshot({ path: `${OUT}/apercu-compo-assistee.png` });

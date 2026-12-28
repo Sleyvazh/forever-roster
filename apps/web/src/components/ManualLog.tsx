@@ -17,10 +17,11 @@ export const howLabel = (h: LootHow) => t(HOW[h]);
 
 interface Item { id: number; name: string; quality: number }
 interface GuildChar { id: string; name: string; cls: string; signup: SignupStatus | null; /** Noté présent puis sorti de la guilde : à décocher, jamais à choisir. */ left: boolean }
-interface ManualData { characters: GuildChar[]; present: string[] | null; bosses: { boss: string; items: Item[] }[] }
-interface Ids { groupId: string; raidId: string }
+interface ManualData { characters: GuildChar[]; /** Raid à deux compos : placés dans celle-ci. */ placed: string[] | null; present: string[] | null; bosses: { boss: string; items: Item[] }[] }
+/** `comp` : compo du bilan rempli (raid « 2 × 10 »), 1 sinon. */
+interface Ids { groupId: string; raidId: string; comp?: number }
 const base = (x: Ids) => `/groups/${x.groupId}/raids/${x.raidId}`;
-const useManual = (x: Ids) => useQuery({ queryKey: ["manual-log", x.raidId], queryFn: () => get<ManualData>(`${base(x)}/manual`), staleTime: 0 });
+const useManual = (x: Ids) => useQuery({ queryKey: ["manual-log", x.raidId, x.comp ?? 1], queryFn: () => get<ManualData>(`${base(x)}/manual?comp=${x.comp ?? 1}`), staleTime: 0 });
 const errorOf = (e: unknown) => (e instanceof ApiError ? e.message : t("Action impossible."));
 const low = (s: string) => s.trim().toLocaleLowerCase();
 const coming = (c: GuildChar) => c.signup === "present" || c.signup === "late";
@@ -30,8 +31,8 @@ const bossName = (b: string) => b || t("Trash et divers");
 export interface ManualEntry { id: string; itemId: number; itemName: string; quality: number; boss: string; how: LootHow; characterId: string | null; name: string }
 
 /** « Ajouter un objet » (la fenêtre reste ouverte pour la suite) ou « Modifier l'objet ». */
-export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }: Ids & { edit?: ManualEntry; onSaved: () => void; onPaste?: () => void; onClose: () => void }) {
-  const ids = { groupId, raidId };
+export function LootDialog({ groupId, raidId, comp = 1, edit, onSaved, onPaste, onClose }: Ids & { edit?: ManualEntry; onSaved: () => void; onPaste?: () => void; onClose: () => void }) {
+  const ids = { groupId, raidId, comp };
   const { data, error } = useManual(ids);
   const [boss, setBoss] = useState(edit?.boss ?? "");
   const [q, setQ] = useState("");
@@ -70,7 +71,7 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
     const body = { itemId: item.id, boss, how, ...(to.characterId ? { characterId: to.characterId } : { name: to.name }) };
     try {
       if (edit) { await patch(`${base(ids)}/manual-loot/${edit.id}`, body); onSaved(); onClose(); return; }
-      await post(`${base(ids)}/manual-loot`, { items: [body] });
+      await post(`${base(ids)}/manual-loot`, { comp, items: [body] });
       onSaved();
       setDone({ item, name: to.name }); setItem(null); setTo(null); setQ(""); setWho(""); setHow("none"); // le boss reste ; la façon se redonne à chaque objet
     } catch (e) { setErr(errorOf(e)); }
@@ -124,8 +125,8 @@ export function LootDialog({ groupId, raidId, edit, onSaved, onPaste, onClose }:
 interface Row { line: string; status: "ok" | "outsider" | "noitem" | "format"; characterId: string | null; name: string; cls: string; itemId: number | null; itemName: string; quality: number; boss: string; how: LootHow; fixed: boolean; dup: boolean; who: "exact" | "several" | "near" | null; rest: string }
 
 /** « Coller une liste » : le site montre ce qu'il a compris ; rien n'est enregistré avant « Ajouter ». */
-export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { onSaved: () => void; onClose: () => void }) {
-  const ids = { groupId, raidId };
+export function PasteLootDialog({ groupId, raidId, comp = 1, onSaved, onClose }: Ids & { onSaved: () => void; onClose: () => void }) {
+  const ids = { groupId, raidId, comp };
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [on, setOn] = useState<ReadonlySet<number>>(new Set());
@@ -145,7 +146,7 @@ export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { o
   const save = async () => {
     const items = (rows ?? []).filter((r, i) => on.has(i) && usable(r)).map(r => ({ itemId: r.itemId!, boss: r.boss, how: r.how, ...(r.characterId ? { characterId: r.characterId } : { name: r.name }) }));
     setBusy(true); setErr(null);
-    try { await post(`${base(ids)}/manual-loot`, { items }); onSaved(); onClose(); }
+    try { await post(`${base(ids)}/manual-loot`, { comp, items }); onSaved(); onClose(); }
     catch (e) { setErr(errorOf(e)); setBusy(false); }
   };
   const toggle = (i: number) => setOn(s => { const n = new Set(s); if (!n.delete(i)) n.add(i); return n; });
@@ -185,15 +186,16 @@ export function PasteLootDialog({ groupId, raidId, onSaved, onClose }: Ids & { o
 }
 
 /** « Noter la présence » : les inscrits (présents et en retard cochés d'avance), puis ceux venus sans s'inscrire. */
-export function PresenceDialog({ groupId, raidId, onSaved, onClose }: Ids & { onSaved: () => void; onClose: () => void }) {
-  const ids = { groupId, raidId };
+export function PresenceDialog({ groupId, raidId, comp = 1, onSaved, onClose }: Ids & { onSaved: () => void; onClose: () => void }) {
+  const ids = { groupId, raidId, comp };
   const { data, error } = useManual(ids);
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const chars = data?.characters ?? [];
-  const on = picked ?? new Set(data?.present ?? chars.filter(coming).map(c => c.id));
+  // Cochés d'avance : ceux de la compo, s'il y en a de placés ; sinon les inscrits qui venaient
+  const on = picked ?? new Set(data?.present ?? (data?.placed?.length ? data.placed : chars.filter(coming).map(c => c.id)));
   const signed = chars.filter(c => c.signup && c.signup !== "absent").sort((a, b) => Number(coming(b)) - Number(coming(a)) || a.name.localeCompare(b.name));
   const isSigned = new Set(signed.map(c => c.id));
   const needle = low(q);
@@ -201,7 +203,7 @@ export function PresenceDialog({ groupId, raidId, onSaved, onClose }: Ids & { on
   const toggle = (id: string) => { const n = new Set(on); if (!n.delete(id)) n.add(id); setPicked(n); };
   const save = async () => {
     setBusy(true); setErr(null);
-    try { await put(`${base(ids)}/manual-presence`, { characterIds: [...on] }); onSaved(); onClose(); }
+    try { await put(`${base(ids)}/manual-presence`, { comp, characterIds: [...on] }); onSaved(); onClose(); }
     catch (e) { setErr(errorOf(e)); setBusy(false); }
   };
   const box = (c: GuildChar) => <li key={c.id}><label className="gd-opt ml-opt"><input type="checkbox" checked={on.has(c.id)} onChange={() => toggle(c.id)} />
@@ -209,7 +211,7 @@ export function PresenceDialog({ groupId, raidId, onSaved, onClose }: Ids & { on
   return (
     <Modal label="mr-t" onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={e => { e.preventDefault(); void save(); }}>
-        <DialogHead id="mr-t" title={data?.present ? t("Modifier la présence") : t("Noter la présence")} onClose={onClose} sub={t("Les inscrits présents ou en retard sont cochés d'avance. Décoche ceux qui ne sont pas venus.")} />
+        <DialogHead id="mr-t" title={data?.present ? t("Modifier la présence") : t("Noter la présence")} onClose={onClose} sub={data?.placed?.length ? t("Les joueurs placés dans la compo {n} sont cochés d'avance. Décoche ceux qui ne sont pas venus.", { n: comp }) : t("Les inscrits présents ou en retard sont cochés d'avance. Décoche ceux qui ne sont pas venus.")} />
         {error && <div className="alert error" role="alert">{errorOf(error)}</div>}
         <div className="stack" style={{ gap: 6 }}>
           <p className="lbl" style={{ margin: 0 }}>{t("Inscrits · {n} sur {total}", { n: signed.filter(c => on.has(c.id)).length, total: signed.length })}</p>

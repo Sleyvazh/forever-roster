@@ -507,10 +507,11 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     if (process.env.SHOTS) await page.screenshot({ path: "test-results/shots/softres.png", fullPage: true });
     // Format du raid : 10 joueurs, 2 groupes ; besoins de la compo
     await page.getByRole("tab", { name: "Réglages" }).click();
-    await page.getByRole("group", { name: "Format du raid" }).getByRole("button", { name: "10" }).click();
+    await page.getByRole("group", { name: "Format du raid" }).getByRole("button", { name: "10", exact: true }).click();
     await page.getByRole("tab", { name: "Compo" }).click();
     await expect(page.locator(".rgroup")).toHaveCount(2);
-    await expect(page.locator(".ra")).toContainText("raid à 10");
+    await expect(page.locator(".cb-head")).toContainText("Compo");
+    await expect(page.locator(".cb-need")).toContainText("Il manque");
     // Ma réponse, en haut de la page : le perso et la spé se changent d'un clic, puis trois statuts
     const answer = page.getByRole("region", { name: "Ta réponse" });
     await answer.getByRole("button", { name: "Changer de perso ou de spé" }).click();
@@ -545,13 +546,13 @@ test("inscription, fiche, portrait, patrons, équipement, groupe", async ({ page
     await page.getByRole("button", { name: /Groupe 2, place 1 : Chamy/ }).dragTo(page.getByRole("button", { name: "Groupe 1, place 2 : libre" }));
     // Place compacte (refonte du 09/11) : le ✱ marque un inscrit sans compte
     await expect(page.getByRole("button", { name: /Groupe 1, place 2 : Chamy/ }).locator(".su-guest")).toHaveCount(1);
-    await page.locator(".rp-covd summary").click();
+    await page.getByRole("button", { name: /^Couverture/ }).click();
     await expect(page.locator(".cov .it.on").filter({ hasText: "Windfury Totem" })).toBeVisible();
 
     // Compo publiée sur Discord, puis export pour le jeu
-    // « Publier la compo » à côté des besoins (refonte du 09/11) ; l'en-tête dit les inscrits qui viennent
+    // « Publier la compo » en bout de ligne des onglets (refonte du 28/12) ; l'en-tête dit les inscrits qui viennent
     await expect(page.locator(".rp-coming")).toContainText("2 viennent");
-    await page.locator(".ra").getByRole("button", { name: "Publier la compo" }).click();
+    await page.getByRole("button", { name: "Publier la compo" }).click();
     await expect(page.locator(".rp-meta")).toContainText("Compo publiée");
     await page.getByText("Export pour le jeu").click();
     await expect(page.locator("#ex-addon")).toHaveValue(/^FRR;1;[0-9a-f-]{36};0;Molten Core\nM;Tournicoti;DRUID;Tank;Feral Bear;1;1;present;site\nM;Chamy;SHAMAN;DPS;Enhancement DPS;1;2;present;discord\nEND;2$/);

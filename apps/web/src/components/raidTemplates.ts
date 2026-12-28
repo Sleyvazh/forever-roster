@@ -4,7 +4,7 @@ import { get } from "../api";
 
 /** Raid récurrent du groupe (onglet Raids, « ↻ Récurrents »). */
 export interface RaidTemplate {
-  id: string; name: string; description: string; weekday: number; time: string; leadDays: number; active: boolean; lootMode: LootMode; srHidden: boolean; size: number;
+  id: string; name: string; description: string; weekday: number; time: string; leadDays: number; active: boolean; lootMode: LootMode; srHidden: boolean; size: number; comps: number;
 }
 
 /** Raids récurrents du groupe (les événements en direct rafraîchissent la requête). */

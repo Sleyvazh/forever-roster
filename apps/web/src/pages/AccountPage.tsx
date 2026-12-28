@@ -37,7 +37,7 @@ const EVENT: Record<string, [string, "ok" | "warn" | "bad" | ""]> = {
   character_created_for: [N("Fiche créée pour un joueur"), ""], character_given: [N("Fiche donnée à un autre joueur"), ""],
   // Bug du journal (refonte du 09/11) : actions de guilde sans libellé, qui s'affichaient en code (« loot_count_corrected »)
   loot_count_corrected: [N("Compte d'objets reçus corrigé"), ""], loot_receiver_changed: [N("Receveur d'un objet du bilan changé"), ""],
-  manual_loot_added: [N("Butin ajouté à la main au bilan d'un raid"), ""], manual_loot_changed: [N("Butin noté à la main modifié"), ""], manual_loot_removed: [N("Butin noté à la main supprimé"), ""], manual_presence_set: [N("Présence d'un raid notée à la main"), ""], group_loot_settings: [N("Réglages du butin d'une guilde changés"), ""],
+  manual_loot_added: [N("Butin ajouté à la main au bilan d'un raid"), ""], manual_loot_changed: [N("Butin noté à la main modifié"), ""], manual_loot_removed: [N("Butin noté à la main supprimé"), ""], manual_presence_set: [N("Présence d'un raid notée à la main"), ""], raid_logs_swapped: [N("Bilans des deux compos d'un raid échangés"), ""], group_loot_settings: [N("Réglages du butin d'une guilde changés"), ""],
   raid_council: [N("Conseil du butin d'un raid changé"), ""], group_orders_linked: [N("Salon des commandes lié"), ""], group_orders_unlinked: [N("Salon des commandes délié"), ""],
   // Cache du jeu (17/11) : nommé ou retiré par un admin du site
   // Module BiS (24/11)

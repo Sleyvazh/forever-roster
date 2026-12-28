@@ -1,4 +1,4 @@
-import {
+import { compOfGroup, groupInComp,
   canDispel, coverage, DISPELS, DISPELS_BY_CLASS, fillFromCompo, lineKey, planFor,
   type Dispel, type HealLine, type HealPerson, type RaidHeals,
 } from "@forever/game-data";
@@ -19,6 +19,8 @@ import { UiIcon } from "./UiIcon";
 export interface HealsData {
   heals: RaidHeals; canEdit: boolean; officer: boolean;
   people: HealPerson[]; others: HealPerson[]; tanks: string[]; groups: number;
+  /** Raid « 2 × 10 » : plan commun aux deux compos (groupes 1-2, puis 3-4). */
+  size: number; comps: number;
   instance: string | null; bosses: string[]; templates: { id: string; name: string; updatedAt: string }[];
 }
 type Col = { kind: "tank"; key: string } | { kind: "group"; n: number } | { kind: "dispel"; d: Dispel };
@@ -101,7 +103,7 @@ export function RaidHealsPanel({ groupId, raidId }: { groupId: string; raidId: s
   const tankKeys = [...d.tanks, ...[...new Set(plan.lines.flatMap(l => l.tanks))].filter(k => !d.tanks.includes(k))];
   const cols: Col[] = [...tankKeys.map(key => ({ kind: "tank" as const, key })), ...Array.from({ length: d.groups }, (_, i) => ({ kind: "group" as const, n: i + 1 })),
     ...DISPELS.map(dd => ({ kind: "dispel" as const, d: dd }))];
-  const colLabel = (c: Col) => (c.kind === "tank" ? nameOf(c.key) : c.kind === "group" ? t("Groupe {n}", { n: c.n }) : dispelName(c.d));
+  const colLabel = (c: Col) => (c.kind === "tank" ? nameOf(c.key) : c.kind === "group" ? (d.comps > 1 ? t("Compo {comp} · groupe {n}", { comp: compOfGroup(c.n, d), n: groupInComp(c.n, d) }) : t("Groupe {n}", { n: c.n })) : dispelName(c.d));
   const cover = coverage(plan, present, tankKeys, d.groups);
   const coverOf = (c: Col) => (c.kind === "tank" ? cover.tanks[c.key] : c.kind === "group" ? cover.groups[c.n] : cover.dispels[c.d]) ?? { n: 0, absent: false };
 

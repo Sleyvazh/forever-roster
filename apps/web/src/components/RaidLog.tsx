@@ -2,7 +2,7 @@ import { gameName, itemLinks, type AttendanceStatus, type LootCategoryCounts, ty
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, del, get, put } from "../api";
+import { ApiError, del, get, post, put } from "../api";
 import { useGameText } from "../gameText";
 import { CharName } from "./CharName";
 import { DialogHead, Modal } from "./Dialog";
@@ -15,6 +15,8 @@ import { attendanceLabel, lootMethodLabel, lootResponseLabel } from "../i18n/gam
 /* ---------- Bilan d'un raid (page du raid) ---------- */
 
 export interface RaidLogView {
+  /** Compo de ce bilan (raid « 2 × 10 »), 1 sinon. */
+  comp: number;
   /** Bilan de l'addon reçu ; sinon, rempli à la main (22/12/2026). `presence` : qui a noté la présence à la main. */
   addon: boolean; hasPresence: boolean; presence: { by: string; at: string } | null;
   recorder: string; startedAt: string; endedAt: string; updatedAt: string;
@@ -44,7 +46,32 @@ const TONE: Record<AttendanceStatus, string> = { present: "ok", late: "warn", le
 
 export const AttendanceChip = ({ s }: { s: AttendanceStatus }) => <span className={`rl-chip ${TONE[s]}`}>{attendanceLabel(s)}</span>;
 
-export function RaidLogPanel({ log, groupId, raidId, officer, past }: { log: RaidLogView | null | undefined; groupId: string; raidId: string; officer: boolean; past: boolean }) {
+/** Bilan d'un raid « 2 × 10 » : un par compo, avec la correction quand le site s'est trompé de compo. */
+export function RaidLogTabs({ logs, groupId, raidId, officer, past }: { logs: (RaidLogView | null)[]; groupId: string; raidId: string; officer: boolean; past: boolean }) {
+  const qc = useQueryClient();
+  // D'abord une compo qui a quelque chose ; le choix du joueur tient ensuite
+  const [pick, setPick] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const comp = pick ?? (Math.max(0, logs.findIndex(l => l)) + 1);
+  const log = logs[comp - 1] ?? null;
+  const swap = async () => {
+    setError(null);
+    try { await post(`/groups/${groupId}/raids/${raidId}/swap-logs`); setPick(3 - comp); await qc.invalidateQueries({ queryKey: ["raid", raidId] }); }
+    catch (e) { setError(e instanceof ApiError ? e.message : t("Changement impossible.")); }
+  };
+  return (
+    <div className="stack">
+      <div className="row" style={{ alignItems: "center" }}>
+        <div className="seg" role="group" aria-label={t("Compo")}>{logs.map((l, i) => <button key={i} type="button" className={comp === i + 1 ? "on" : ""} aria-pressed={comp === i + 1} onClick={() => setPick(i + 1)}>{t("Compo {n}", { n: i + 1 })}{!l && ` · ${t("sans bilan")}`}</button>)}</div>
+        {officer && log?.addon && <span className="hint">{t("Reconnue d'après les joueurs présents.")} <button type="button" className="link" onClick={() => void swap()}>{logs.every(l => l?.addon) ? t("Échanger les deux bilans") : t("C'est le bilan de la compo {n}", { n: 3 - comp })}</button></span>}
+      </div>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <RaidLogPanel key={comp} log={log} comp={comp} groupId={groupId} raidId={raidId} officer={officer} past={past} />
+    </div>
+  );
+}
+
+export function RaidLogPanel({ log, comp = 1, groupId, raidId, officer, past }: { log: RaidLogView | null | undefined; comp?: number; groupId: string; raidId: string; officer: boolean; past: boolean }) {
   const qc = useQueryClient();
   const gt = useGameText();
   const clsColor = (cls: string) => gt.color(cls);
@@ -80,10 +107,10 @@ export function RaidLogPanel({ log, groupId, raidId, officer, past }: { log: Rai
   const saved = () => void refresh();
   // Même clé dans les deux mises en page : une fenêtre ouverte garde sa saisie quand le bilan apparaît
   const dialogs = <Fragment key="dialogs">
-    {open === "add" && <LootDialog groupId={groupId} raidId={raidId} onSaved={saved} onPaste={() => setOpen("paste")} onClose={() => setOpen(null)} />}
-    {open === "paste" && <PasteLootDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
-    {open === "presence" && <PresenceDialog groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
-    {edit && <LootDialog key={edit.id} groupId={groupId} raidId={raidId} edit={edit} onSaved={saved} onClose={() => setEdit(null)} />}
+    {open === "add" && <LootDialog comp={comp} groupId={groupId} raidId={raidId} onSaved={saved} onPaste={() => setOpen("paste")} onClose={() => setOpen(null)} />}
+    {open === "paste" && <PasteLootDialog comp={comp} groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
+    {open === "presence" && <PresenceDialog comp={comp} groupId={groupId} raidId={raidId} onSaved={saved} onClose={() => setOpen(null)} />}
+    {edit && <LootDialog key={edit.id} comp={comp} groupId={groupId} raidId={raidId} edit={edit} onSaved={saved} onClose={() => setEdit(null)} />}
   </Fragment>;
   if (!log && manual) {
     return (

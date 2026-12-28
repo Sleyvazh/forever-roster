@@ -1,5 +1,5 @@
 import { openSync, syncState } from "../syncPanel";
-import { CLASS_SPECS, dungeonByKey, firstNameOf, zonedParts, type GuildHomeResponse, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
+import { CLASS_SPECS, dungeonByKey, firstNameOf, formatLabel, zonedParts, type GuildHomeResponse, type HomeAgendaItem, type HomeFind, type SpecDef } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -62,11 +62,11 @@ function useRefresh(groupId: string) {
 /* ---------- Un raid (aujourd'hui, demain ou plus tard) : inscription en un clic ---------- */
 
 interface RaidLine {
-  id: string; name: string; at: string; size?: number;
+  id: string; name: string; at: string; size?: number; comps?: number;
   counts: { coming: number; tank: number; heal: number; dps: number; tentative: number };
   mine: { status: string; characterId: string | null; spec?: string } | null; mainId: string | null;
 }
-const fromHome = (a: Extract<HomeAgendaItem, { kind: "raid" }>): RaidLine => ({ id: a.id, name: a.name, at: a.at, size: a.size, counts: a.counts, mine: a.mine, mainId: a.mainId });
+const fromHome = (a: Extract<HomeAgendaItem, { kind: "raid" }>): RaidLine => ({ id: a.id, name: a.name, at: a.at, size: a.size, comps: a.comps, counts: a.counts, mine: a.mine, mainId: a.mainId });
 const fromWeek = (r: WeekRaid): RaidLine => ({ id: r.id, name: r.name, at: r.scheduledAt, counts: r.counts, mine: r.mine ? { status: r.mine.status, characterId: r.mine.characterId } : null, mainId: r.mainId });
 
 /** Erreur d'une ligne de l'agenda, avec la solution (« Réessayer » si la connexion est perdue). */
@@ -83,7 +83,7 @@ function RaidRow({ groupId, r, when, chars }: { groupId: string; r: RaidLine; wh
     <li className={`ag ag-raid${qa.status && qa.status !== "absent" ? " in" : ""}`}>
       {when}
       <span className="ag-main">
-        <Link className="ag-t stretch" to={`/groups/${groupId}/raids/${r.id}`}><span className="kind k-raid">{t("Raid")}</span>{r.name}{r.size ? <span className="lvn">{r.size}</span> : null}</Link>
+        <Link className="ag-t stretch" to={`/groups/${groupId}/raids/${r.id}`}><span className="kind k-raid">{t("Raid")}</span>{r.name}{r.size ? <span className="lvn">{formatLabel({ size: r.size, comps: r.comps ?? 1 })}</span> : null}</Link>
         <span className="ag-s">{tn(c.coming, "{n} vient", "{n} viennent")} · {tn(c.tank, "{n} tank", "{n} tanks")} · {tn(c.heal, "{n} heal", "{n} heals")} · {c.dps} DPS{c.tentative ? ` · ${t("{n} peut-être", { n: c.tentative })}` : ""}</span>
       </span>
       <AnswerState status={qa.status} />

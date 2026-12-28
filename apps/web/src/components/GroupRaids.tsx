@@ -1,4 +1,4 @@
-import { DEFAULT_TARGETS, lootModesOf, RAID_SIZES, type LootMode, type RaidSize, type SignupStatus } from "@forever/game-data";
+import { DEFAULT_TARGETS, formatLabel, lootModesOf, RAID_FORMATS, seatsOf, type LootMode, type RaidSize, type SignupStatus } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -22,7 +22,7 @@ import { lootModeName } from "../i18n/game";
  */
 
 export interface RaidSummary {
-  id: string; name: string; scheduledAt: string | null; filled: number; size: number; recurring: boolean; lootMode: LootMode;
+  id: string; name: string; scheduledAt: string | null; filled: number; size: number; comps: number; recurring: boolean; lootMode: LootMode;
   signups: Partial<Record<SignupStatus, number>>; mySignup: SignupStatus | null; roles: { Tank: number; Heal: number; DPS: number };
   /** Mon inscription : répondre depuis la carte garde le perso et la spé (refonte du 09/11). */
   mine?: { status: SignupStatus; characterId: string | null; spec: string | null } | null;
@@ -107,7 +107,7 @@ function RaidCard({ groupId, r, past, officer, chars, mainId, refresh }: {
       <span className="gr-main">
         <Link className="gr-name stretch" to={url}>{r.name}</Link>
         <span className="gr-tags">
-          <span className="tag">{r.size}</span>
+          <span className="tag">{formatLabel(r)}</span>
           <LootModeTag mode={r.lootMode} />
           {r.recurring && <span className="tag" title={t("Créé par un raid récurrent")}>{t("↻ chaque semaine")}</span>}
         </span>
@@ -121,7 +121,7 @@ function RaidCard({ groupId, r, past, officer, chars, mainId, refresh }: {
       </span>
       <span className="gr-end">
         {past ? (qa.status ? <AnswerState status={qa.status} /> : null) : <AnswerState status={qa.status} />}
-        {officer && <span className="gr-places">{tn(r.filled, "{n} placé sur {size}", "{n} placés sur {size}", { size: r.size })}</span>}
+        {officer && <span className="gr-places">{tn(r.filled, "{n} placé sur {size}", "{n} placés sur {size}", { size: seatsOf(r) })}</span>}
       </span>
       {!past && <QuickAnswerButtons qa={qa} label={t("Ma réponse pour {raid}", { raid: r.name })} className="gr-ans" />}
     </div>
@@ -137,7 +137,8 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
   const [name, setName] = useState("");
   const [day, setDay] = useState<{ y: number; m: number; d: number } | null>(null);
   const [time, setTime] = useState<string>(h.times[0] ?? "20:30");
-  const [size, setSize] = useState<RaidSize>(40);
+  const [format, setFormat] = useState<{ size: RaidSize; comps: number }>({ size: 40, comps: 1 });
+  const { size, comps } = format;
   const gt = useGameText();
   const [loot, setLoot] = useState<{ mode: LootMode; hidden: boolean }>({ mode: "journal", hidden: false });
   const [weekly, setWeekly] = useState(false);
@@ -146,7 +147,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
   const [busy, setBusy] = useState(false);
   const parts: Parts | null = day ? { ...day, ...(() => { const [hh, mi] = time.split(":").map(Number) as [number, number]; return { h: hh, mi }; })() } : null;
   const tg = DEFAULT_TARGETS[size];
-  const nPlayers = size;
+  const nPlayers = seatsOf(format);
   const wd = day ? new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay() || 7 : 0;
 
   const submit = (e: FormEvent) => {
@@ -154,7 +155,7 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
     setBusy(true);
     void guard(async () => {
       const r = await post<{ raid: { id: string } }>(`/groups/${groupId}/raids`, {
-        name, scheduledAt: parts ? isoOf(parts) : null, size, lootMode: loot.mode, srHidden: loot.hidden,
+        name, scheduledAt: parts ? isoOf(parts) : null, size, comps, lootMode: loot.mode, srHidden: loot.hidden,
         ...(desc?.trim() && { description: desc.trim() }), ...(weekly && { weekly: { leadDays: lead } }),
       });
       await Promise.all([qc.invalidateQueries({ queryKey: ["raids", groupId] }), qc.invalidateQueries({ queryKey: ["raid-templates", groupId] })]);
@@ -179,8 +180,8 @@ function NewRaid({ groupId, raids, guard, onClose, weeklyAllowed = true }: { gro
       <div className="gr-line"><span className="lbl">{t("Heure")}</span><TimeChips value={time} onChange={setTime} fav={h.times} /></div>
       <div className="gr-line"><span className="lbl">{t("Format")}</span>
         <div className="row" style={{ gap: 14 }}>
-          <div className="seg" role="group" aria-label={t("Format du raid")}>{RAID_SIZES.map(n => <button key={n} type="button" className={size === n ? "on" : ""} aria-pressed={size === n} onClick={() => setSize(n)}>{n}</button>)}</div>
-          <span className="muted small">{t("{tank} tanks · {heal} heals · {dps} DPS visés", { tank: tg.tank, heal: tg.heal, dps: tg.dps })}</span>
+          <div className="seg" role="group" aria-label={t("Format du raid")}>{RAID_FORMATS.map(f => { const on = size === f.size && comps === f.comps; return <button key={f.label} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => setFormat({ size: f.size, comps: f.comps })}>{f.label}</button>; })}</div>
+          <span className="muted small">{comps > 1 ? t("Deux raids de {n} avec la même page d'inscription · dans chacun, {tank} tanks · {heal} heals · {dps} DPS visés", { n: size, tank: tg.tank, heal: tg.heal, dps: tg.dps }) : t("{tank} tanks · {heal} heals · {dps} DPS visés", { tank: tg.tank, heal: tg.heal, dps: tg.dps })}</span>
         </div>
       </div>
       <div className="gr-line"><span className="lbl">{t("Butin")}</span><LootModePicker mode={loot.mode} hidden={loot.hidden} idPrefix="gr" onChange={(mode, hidden) => setLoot({ mode, hidden })} /></div>
@@ -226,7 +227,7 @@ function RecurringList({ groupId, templates, canEdit, guard }: { groupId: string
       ) : (
         <div key={tpl.id} className={`gr-recrow${tpl.active ? "" : " off"}`}>
           <span className="tag">↻</span>
-          <span><b>{tpl.name}</b> <span className="muted">{t("chaque {day} {time}", { day: dayLong(tpl.weekday), time: tpl.time })} · {tpl.size} · {lootModeName(tpl.lootMode, gt.game, true)} · {tn(tpl.leadDays, "créé {n} jour avant", "créé {n} jours avant")}</span>
+          <span><b>{tpl.name}</b> <span className="muted">{t("chaque {day} {time}", { day: dayLong(tpl.weekday), time: tpl.time })} · {formatLabel(tpl)} · {lootModeName(tpl.lootMode, gt.game, true)} · {tn(tpl.leadDays, "créé {n} jour avant", "créé {n} jours avant")}</span>
             {!tpl.active && <span className="tag" style={{ marginLeft: 6 }}>{t("En pause")}</span>}</span>
           {canEdit && <span className="row gr-recact">
             <button type="button" className="btn ghost sm" onClick={() => setEdit(tpl.id)}>{t("Modifier")}</button>
@@ -242,7 +243,7 @@ function RecurringList({ groupId, templates, canEdit, guard }: { groupId: string
 
 function TemplateEdit({ t: tpl, onSave, onCancel }: { t: RaidTemplate; onSave: (b: Partial<RaidTemplate>) => Promise<void>; onCancel: () => void }) {
   const game = useSite().game;
-  const [f, setF] = useState({ name: tpl.name, weekday: tpl.weekday, time: tpl.time, leadDays: tpl.leadDays, size: tpl.size, lootMode: tpl.lootMode, description: tpl.description });
+  const [f, setF] = useState({ name: tpl.name, weekday: tpl.weekday, time: tpl.time, leadDays: tpl.leadDays, size: tpl.size, comps: tpl.comps, lootMode: tpl.lootMode, description: tpl.description });
   return (
     <form className="gr-recedit" onSubmit={e => { e.preventDefault(); void onSave(f); }}>
       <div className="fld" style={{ flex: "2 1 180px" }}><label htmlFor={`te-n-${tpl.id}`}>{t("Nom")}</label><input id={`te-n-${tpl.id}`} type="text" required minLength={2} maxLength={60} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
@@ -251,7 +252,7 @@ function TemplateEdit({ t: tpl, onSave, onCancel }: { t: RaidTemplate; onSave: (
       <div className="fld" style={{ flex: "0 1 100px" }}><label htmlFor={`te-t-${tpl.id}`}>{t("Heure")}</label><TimeSelect id={`te-t-${tpl.id}`} value={f.time} onChange={time => setF({ ...f, time })} /></div>
       <div className="fld" style={{ flex: "0 1 120px" }}><label htmlFor={`te-l-${tpl.id}`}>{t("Jours avant")}</label><NumberField id={`te-l-${tpl.id}`} min={1} max={28} value={f.leadDays} onChange={leadDays => setF({ ...f, leadDays })} /></div>
       <div className="fld" style={{ flex: "0 1 auto" }}><span className="lbl">{t("Format")}</span>
-        <div className="seg">{RAID_SIZES.map(n => <button key={n} type="button" className={f.size === n ? "on" : ""} onClick={() => setF({ ...f, size: n })}>{n}</button>)}</div></div>
+        <div className="seg">{RAID_FORMATS.map(x => { const on = f.size === x.size && f.comps === x.comps; return <button key={x.label} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => setF({ ...f, size: x.size, comps: x.comps })}>{x.label}</button>; })}</div></div>
       <div className="fld" style={{ flex: "0 1 150px" }}><label htmlFor={`te-b-${tpl.id}`}>{t("Butin")}</label>
         <select id={`te-b-${tpl.id}`} value={f.lootMode} onChange={e => setF({ ...f, lootMode: e.target.value as LootMode })}>{lootModesOf(game).map(m => <option key={m} value={m}>{lootModeName(m, game)}</option>)}</select></div>
       <div className="fld" style={{ flex: "1 1 100%" }}><label htmlFor={`te-x-${tpl.id}`}>{t("Description (reprise dans chaque raid)")}</label><input id={`te-x-${tpl.id}`} type="text" maxLength={1000} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></div>
