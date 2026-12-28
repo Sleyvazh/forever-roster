@@ -1,4 +1,4 @@
-import { ARMOR_TYPED_SLOTS, itemEffects, INVENTORY_LABEL, INVENTORY_LABEL_EN, itemRowStats, itemSearchText, itemSubclass, mainArmorSubclass, matchesSearch, subclassText, type BisItem, type GEAR_SLOTS } from "@forever/game-data";
+import { ARMOR_TYPED_SLOTS, classCanUse, itemEffects, INVENTORY_LABEL, INVENTORY_LABEL_EN, itemRowStats, itemSearchText, itemSubclass, mainArmorSubclass, matchesSearch, subclassText, type BisItem, type GEAR_SLOTS } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { get, type Character, type GameItem, type GearEntry } from "../api";
@@ -85,7 +85,8 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
     staleTime: 10 * 60_000,
     placeholderData: prev => prev,
   });
-  const all = useMemo(() => list.data?.items ?? [], [list.data]);
+  // Les objets que le jeu réserve à d'autres classes (sets) ne sont pas montrés
+  const all = useMemo(() => (list.data?.items ?? []).filter(it => classCanUse(it.details, c.cls)), [list.data, c.cls]);
 
   // Types présents : sur les pièces d'armure, le type principal de la classe au départ, ceux qu'elle ne porte pas grisés
   const main = (ARMOR_TYPED_SLOTS as readonly string[]).includes(slot) ? mainArmorSubclass(c.cls, bis ? MAX_LEVEL : level) : null;
@@ -312,11 +313,11 @@ export function ItemChooser({ c, slot, slotLabel, view, g, current, onSet, onClo
         <div className="ic-manual" role="group" aria-label={t("Saisie à la main")}>
           {bis
             ? <div className="fld"><span className="lbl">{t("Objectif BiS")}</span>
-              <ItemPicker slot={slot} label={t("Objectif BiS : {slot}", { slot: slotLabel })} name={g.bis ?? ""} itemId={g.bisId} quality={g.bisQ} compareWith={current} compareLabel={t("Gain par rapport à")}
+              <ItemPicker cls={c.cls} slot={slot} label={t("Objectif BiS : {slot}", { slot: slotLabel })} name={g.bis ?? ""} itemId={g.bisId} quality={g.bisQ} compareWith={current} compareLabel={t("Gain par rapport à")}
                 onChange={p => onSet({ bis: p.name, bisId: p.id, bisQ: p.quality ?? (p.id ? g.bisQ : null) })} /></div>
             : <>
               <div className="fld"><span className="lbl">{t("Équipé")}</span>
-                <ItemPicker slot={slot} label={t("Équipé : {v}", { v: slotLabel })} name={g.cur ?? ""} itemId={g.curId} quality={g.q} compareWith={current} compareLabel={t("Par rapport à")}
+                <ItemPicker cls={c.cls} slot={slot} label={t("Équipé : {v}", { v: slotLabel })} name={g.cur ?? ""} itemId={g.curId} quality={g.q} compareWith={current} compareLabel={t("Par rapport à")}
                   onChange={p => onSet({ cur: p.name, curId: p.id, ...(p.quality !== undefined && { q: p.quality }) })} /></div>
               <div className="fld"><label htmlFor={`${id}-q`}>{t("Qualité (saisie libre)")}</label>
                 <select id={`${id}-q`} value={g.q ?? ""} onChange={e => onSet({ q: e.target.value === "" ? null : Number(e.target.value) })}>

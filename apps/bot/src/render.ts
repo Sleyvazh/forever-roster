@@ -17,7 +17,7 @@ const ROLES = [
   { role: "DPS", icon: "⚔️" },
 ] as const;
 const COMING: SignupStatus[] = ["present", "late"];
-const OTHERS: SignupStatus[] = ["tentative", "alt", "bench", "absent"];
+const OTHERS: SignupStatus[] = ["tentative", "alt", "bench"];
 /** Mode de butin dans l'en-tête de l'annonce. */
 const LOOT_LABEL: Record<LootMode, string> = { journal: N("Journal"), council: N("Loot council"), softres: N("Soft reserve") };
 /** Pied de l'annonce : réponses autres que « je viens », en petit. */
@@ -114,13 +114,29 @@ function classFields(v: RaidView, emoji: EmojiLookup, g: Game, lang: Lang): APIE
   return fields;
 }
 
-/** Pied en petit : 🤔 Peut-être (n) noms · 🔁 Reroll (n) noms · 🪑 Banc (n) noms · ❌ Absents (n). */
+/**
+ * « ❌ Absents (5) » sous les colonnes (choix de Flo, 28/12/2026) : les noms au survol de la souris (titre du lien, que Discord
+ * ne montre que sur ordinateur) ; un clic ouvre les inscriptions du raid sur le site. Le pied n'accepte ni lien ni survol.
+ */
+function absentField(v: RaidView, lang: Lang): APIEmbedField[] {
+  const list = v.signups.filter(s => s.status === "absent");
+  if (!list.length) return [];
+  // Le titre s'arrête au premier guillemet, et les crochets ou barres obliques inverses pourraient casser le lien
+  const names = list.map(s => (s.characterName ?? s.displayName).replace(/[\\\r\n]+/g, " ").replace(/"/g, "'").trim());
+  const link = (title: string) => `[${tr(lang, "Absents")} (${list.length})](${v.raid.url}/inscriptions "${title}")`;
+  let shown = names.length;
+  const title = () => names.slice(0, shown).join(", ") + (shown < names.length ? ` ${trn(lang, names.length - shown, "… et {n} autre", "… et {n} autres")}` : "");
+  while (shown > 1 && link(title()).length > 1000) shown--;
+  return [{ name: "\u200b", value: `${OTHER_ICON.absent} ${link(title())}`, inline: false }];
+}
+
+/** Pied en petit : 🤔 Peut-être (n) noms · 🔁 Reroll (n) noms · 🪑 Banc (n) noms. */
 function otherAnswers(v: RaidView, lang: Lang): string {
   const name = (s: ViewSignup) => s.characterName ?? s.displayName;
   return OTHERS.flatMap(st => {
     const list = v.signups.filter(s => s.status === st);
     if (!list.length) return [];
-    return [st === "absent" ? `${OTHER_ICON[st]} ${tr(lang, "Absents")} (${list.length})` : `${OTHER_ICON[st]} ${statusLabel(lang, st)} (${list.length}) ${list.map(name).join(", ")}`];
+    return [`${OTHER_ICON[st]} ${statusLabel(lang, st)} (${list.length}) ${list.map(name).join(", ")}`];
   }).join(" · ").slice(0, 2048);
 }
 
@@ -160,7 +176,7 @@ function rosterFields(v: RaidView, coming: ViewSignup[], emoji: EmojiLookup, lan
 /**
  * Annonce du raid (piste B « façon Raid-Helper », choisie par Flo le 11/12/2026) : en-tête (nom du raid, guilde · mode de
  * butin), bandeau (organisateur, date, heure, compte à rebours ; inscrits qui viennent / taille, nombre par rôle), une
- * colonne par classe, et les autres réponses en petit dans le pied. Compo validée : ses groupes à la place des classes.
+ * colonne par classe, les absents (noms au survol), et les autres réponses en petit dans le pied. Compo validée : ses groupes à la place des classes.
  */
 export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed {
   const g = gameOf(v);
@@ -168,7 +184,7 @@ export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed
   nameLang = lang;
   const coming = v.signups.filter(s => COMING.includes(s.status));
   const count = (r: string) => coming.filter(s => s.role === r).length;
-  const fields = v.roster ? rosterFields(v, coming, emoji, lang) : classFields(v, emoji, g, lang);
+  const fields = [...(v.roster ? rosterFields(v, coming, emoji, lang) : classFields(v, emoji, g, lang)), ...absentField(v, lang)];
 
   const head: string[] = [[v.group.name, v.raid.lootMode ? tr(lang, LOOT_LABEL[v.raid.lootMode]) : null].filter(Boolean).join(" · ")];
   const t = v.raid.scheduledAt ? unix(v.raid.scheduledAt) : null;

@@ -100,12 +100,22 @@ describe("annonce (piste B, façon Raid-Helper)", () => {
       "👑 **Tournicoti**\u2003📅 **<t:1796932800:D>**\u2003🕘 **<t:1796932800:t>**\u2003⏳ <t:1796932800:R>",
       "👥 **7 / 20**\u2003🛡️ **2**\u2003✚ **2**\u2003⚔️ **3**",
     ].join("\n\n"));
-    expect(e.fields!.every(f => f.inline)).toBe(true);
-    expect(e.fields!.map(f => f.name)).toEqual(["Guerriers (3)", "Prêtres (1)", "Mages (1)", "Druides (2)"]);
+    expect(e.fields!.slice(0, -1).every(f => f.inline)).toBe(true);
+    expect(e.fields!.map(f => f.name)).toEqual(["Guerriers (3)", "Prêtres (1)", "Mages (1)", "Druides (2)", "\u200b"]);
+    // Absents : les noms au survol, un clic ouvre les inscriptions
+    expect(e.fields!.at(-1)).toEqual({ name: "\u200b", value: '❌ [Absents (3)](https://x.test/groups/g/raids/r/inscriptions "A1, A2, A3")', inline: false });
     // Une ligne vide sous chaque colonne : de l'air entre les rangées de classes
     expect(e.fields![0]!.value).toBe("`1` **Brakka** · Protection\n`6` **Durgan** · Fury\n`13` **Thrak** · Arms ⏰\n\u200b");
-    expect(e.footer!.text).toBe("🤔 Peut-être (2) Kaelith, Vorn · 🪑 Banc (1) Sarn · ❌ Absents (3)");
+    expect(e.footer!.text).toBe("🤔 Peut-être (2) Kaelith, Vorn · 🪑 Banc (1) Sarn");
     expect(e.timestamp).toBeUndefined();
+  });
+
+  it("absents : un nom avec des guillemets ne casse pas le lien, une longue liste est coupée", () => {
+    const last = (signups: ReturnType<typeof su>[]) => renderAnnouncement(viewB({ signups })).embeds[0]!.fields!.at(-1)!.value;
+    expect(last([su('Le "Boss"\\', "Mage", "Frost", "DPS", "absent")])).toContain(`"Le 'Boss'")`);
+    const long = last(Array.from({ length: 80 }, (_, i) => su(`Absent numéro ${i} au nom long`, "Mage", "Frost", "DPS", "absent")));
+    expect(long.length).toBeLessThanOrEqual(1024);
+    expect(long).toMatch(/^❌ \[Absents \(80\)\]\(.* "Absent numéro 0 .* … et \d+ autres"\)$/);
   });
 
   it("avec les émojis : icône de classe en tête de colonne, icône de spé devant le nom", () => {

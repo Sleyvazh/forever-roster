@@ -1,4 +1,4 @@
-import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, catalogPlace, classBit, itemFaction, RAID_ITEMS_WEB, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
+import { BIS_SOURCE_BY_NAME, BIS_SOURCE_SEED, catalogPlace, classCanUse, itemFaction, RAID_ITEMS_WEB, raidSource, tierSource, type BisItem, type BisProfile, type BisSource, type RaidItemWeb } from "@forever/game-data";
 import { inArray } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { lootCatalog } from "../db/schema";
@@ -58,7 +58,7 @@ export function profileMatches(p: BisProfile, it: Pick<BisItem, "classId" | "sub
   const relic = p.relic !== undefined && it.classId === 4 && it.inventoryType === 28 && it.subclassId === p.relic;
   const weapon = it.classId === 2 && p.weapons.includes(it.subclassId);
   const level = (it.reqLevel >= 40 && it.reqLevel <= 60) || (it.reqLevel < 40 && it.itemLevel >= 50);
-  return (armor || relic || weapon) && it.quality >= 2 && level && !(it.details?.classes && !(it.details.classes & classBit(p.cls)));
+  return (armor || relic || weapon) && it.quality >= 2 && level && classCanUse(it.details, p.cls);
 }
 
 /**

@@ -439,6 +439,31 @@ test("objet à confirmer : étiquette et infobulle", async ({ page, context }) =
   await shot(page, "bis-a-confirmer-choix.png", "dialog");
 });
 
+test("set réservé à une autre classe : absent du classement et de « Tous les objets »", async ({ page, context }) => {
+  const char = await feralCat(context);
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  await db.query(`INSERT INTO game_items (id, name, quality, item_level, req_level, class_id, subclass_id, inventory_type, kind, origin, details) VALUES
+    (280876, 'Grimstitch Hood', 4, 66, 60, 4, 2, 1, 'Armor · Leather', 'forever', '{"classes": 8, "stats": [[3, 40]]}'),
+    (281003, 'Grovekeeper Helm', 4, 66, 60, 4, 2, 1, 'Armor · Leather', 'forever', '{"classes": 1024, "stats": [[3, 30]]}') ON CONFLICT DO NOTHING`);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/persos/${char}/equipement`);
+    await goBis(page);
+    await slot(page, "Head").click();
+    await page.locator(".gmid").getByRole("button", { name: "Choisir un objectif" }).click();
+    const chooser = page.getByRole("dialog", { name: "Tête" });
+    await chooser.getByRole("searchbox").fill("gr");
+    await expect(chooser).not.toContainText("Grimstitch Hood");
+    await chooser.getByRole("button", { name: "Tous les objets" }).click();
+    await expect(chooser.getByRole("button", { name: /Grovekeeper Helm/ })).toBeVisible();
+    await expect(chooser).not.toContainText("Grimstitch Hood");
+  } finally {
+    await db.query("DELETE FROM game_items WHERE id IN (280876, 281003)");
+    await db.end();
+  }
+});
+
 // Les autres tests partagent la base : on retire les objets ajoutés ici (ils changeraient la liste des objets de la Tête)
 test.afterAll(async () => {
   const db = new pg.Client({ connectionString: DB });

@@ -50,6 +50,9 @@ export const CLASS_ID: Record<ClassName, number> = {
   Warrior: 1, Paladin: 2, Hunter: 3, Rogue: 4, Priest: 5, Shaman: 7, Mage: 8, Warlock: 9, Druid: 11,
 };
 export const classBit = (cls: ClassName) => 1 << (CLASS_ID[cls] - 1);
+/** Objet que cette classe peut porter, d'après les classes autorisées du jeu (sets, récompenses de classe) ; classe pas choisie : tout. */
+export const classCanUse = (details: { classes?: number } | null | undefined, cls: string) =>
+  !details?.classes || !(cls in CLASS_ID) || (details.classes & classBit(cls as ClassName)) !== 0;
 
 export const RACES: Record<string, { faction: Faction; classes: ClassName[]; racials: string }> = {
   Human: { faction: "Alliance", classes: ["Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Mage", "Warlock"], racials: "Will to Survive · Perception · Sword Specialization · The Human Spirit" },

@@ -1,5 +1,5 @@
 import { FloatingTip, ItemHover, ItemIcon, ItemTooltipBody } from "./ItemTooltip";
-import { itemLinks, PROFESSION_SKILL_LINES, type GEAR_SLOTS } from "@forever/game-data";
+import { classCanUse, itemLinks, PROFESSION_SKILL_LINES, type GEAR_SLOTS } from "@forever/game-data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, get, put, type GameItem, type GameRecipe, type GameStatus, type RecipeStatus } from "../api";
@@ -197,7 +197,9 @@ type Slot = (typeof GEAR_SLOTS)[number];
  * Champ texte avec recherche dans la base du jeu (combobox accessible au clavier).
  * Choisir un résultat enregistre l'identifiant et la qualité ; taper librement reste possible.
  */
-export function ItemPicker({ slot, label, name, itemId, quality, onChange, compareWith, compareLabel }: {
+export function ItemPicker({ cls, slot, label, name, itemId, quality, onChange, compareWith, compareLabel }: {
+  /** Classe du perso : les objets réservés à d'autres classes ne sont pas proposés. */
+  cls: string;
   slot: Slot; label: string; name: string; itemId?: number | null; quality?: number | null;
   onChange: (p: { name: string; id: number | null; quality?: number | null }) => void;
   /** Objet auquel comparer les résultats dans leur infobulle (celui qu'on remplacerait). */
@@ -218,7 +220,7 @@ export function ItemPicker({ slot, label, name, itemId, quality, onChange, compa
     enabled: enabled && focus && term.length >= 2,
     staleTime: 5 * 60_000,
   });
-  const results = search.data?.items ?? [];
+  const results = useMemo(() => (search.data?.items ?? []).filter(it => classCanUse(it.details, cls)), [search.data, cls]);
   const open = enabled && focus && term.length >= 2 && (results.length > 0 || search.isFetched);
 
   // La liste est en position fixe (un conteneur qui défile la couperait sinon). Elle s'ouvre vers le haut

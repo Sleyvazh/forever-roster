@@ -6,6 +6,12 @@ import type { TalentRow } from "./details";
 
 const chunk = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
+/**
+ * Version de ce que l'import calcule. À augmenter quand il lit ou calcule autre chose (`details.ts`, `extract.ts`) : l'import de
+ * la nuit refait alors la base, même sans correctif ni nouvelle version du client. 2 : classes autorisées, DPS à distance.
+ */
+export const IMPORT_FORMAT = 2;
+
 /** Remplace le contenu des tables du jeu en une seule transaction : l'application ne voit jamais une base à moitié importée. */
 export async function storeGameData(db: Db, data: { items: ItemRow[]; recipes: RecipeRow[]; talents?: TalentRow[] }, build: string,
   extra: { eraBuild?: string | null; cacheBuild?: string | null; cacheItems?: number; replacedRecipes?: Map<number, number>; hotfixesAt?: Date } = {}) {
@@ -36,7 +42,7 @@ export async function storeGameData(db: Db, data: { items: ItemRow[]; recipes: R
       build, importedAt: new Date().toISOString(), source: "wago.tools", eraBuild: extra.eraBuild ?? "", eraItems: String(eraItems),
       cacheBuild: extra.cacheBuild ?? "", cacheItems: String(extra.cacheItems ?? 0),
       // Correctifs gardés par le site lus jusqu'à cette heure (début de l'import) : ceux arrivés après seront pour le suivant
-      hotfixesAt: (extra.hotfixesAt ?? new Date()).toISOString(),
+      hotfixesAt: (extra.hotfixesAt ?? new Date()).toISOString(), format: String(IMPORT_FORMAT),
     };
     for (const [key, value] of Object.entries(meta)) {
       await tx.insert(gameMeta).values({ key, value }).onConflictDoUpdate({ target: gameMeta.key, set: { value: sql`excluded.value` } });
@@ -52,5 +58,7 @@ export async function gameDataStatus(db: Db) {
     eraBuild: meta.eraBuild || null, eraItems: Number(meta.eraItems ?? 0),
     cacheBuild: meta.cacheBuild || null, cacheItems: Number(meta.cacheItems ?? 0),
     hotfixesAt: meta.hotfixesAt || meta.importedAt || null,
+    /** Base calculée par un import d'avant : à refaire. */
+    outdated: Number(meta.format ?? 1) < IMPORT_FORMAT,
   };
 }

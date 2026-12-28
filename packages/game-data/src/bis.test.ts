@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BIS_SOURCE_SEED } from "./bis-sources";
 import { BIS_SOURCE_BY_NAME } from "./bis-sources-web";
 import { BIS_PROFILES, bisProfile } from "./bis-profiles";
-import { CLASS_SPECS } from "./core";
+import { CLASS_SPECS, classCanUse } from "./core";
 import { buildChoices, withBuild,
   effectPoints, effectValues, gearHit, itemEffects, hitCap, hitTalents, setBonuses, slotAccepts, WEIGHT_KEYS, itemFaction, sourceLabel, hasEffect, isObtainable, itemStats, mergeWeights, parseWeightsImport, proposeBis, rankAll, rankSlot, scoreItem, scoreSelection, talentHit, usable,
   type BisItem, type EffectRatings, type Weights,
@@ -424,6 +424,7 @@ describe("toutes les spés (27/12)", () => {
   it("objet réservé à d'autres classes : écarté", () => {
     const helm = item({ id: 7, name: "Rogue Cowl", inventoryType: 1, details: { classes: 8, stats: [[3, 20]] } });
     expect([usable(helm, cat), usable(helm, P("Rogue", "Combat"))]).toEqual([false, true]);
+    expect([classCanUse(helm.details, "Druid"), classCanUse(helm.details, "Rogue"), classCanUse({}, "Druid"), classCanUse(helm.details, "")]).toEqual([false, true, true, true]);
   });
 
   it("avis sur un effet : à l'échelle des poids de la spé", () => {

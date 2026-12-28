@@ -12,7 +12,7 @@
  * part, sans ordre entre eux ; PvP et BoE affichés avec des filtres ; un objet est obtenable s'il a été vu en
  * jeu ou a une source connue, et pas marqué « non obtenable ».
  */
-import { classBit, GEAR_SLOTS, SLOT_INVENTORY_TYPES, type ClassName, type Faction } from "./core";
+import { classCanUse, GEAR_SLOTS, SLOT_INVENTORY_TYPES, type ClassName, type Faction } from "./core";
 import type { ItemDetails } from "./items";
 
 export type GearSlot = (typeof GEAR_SLOTS)[number];
@@ -382,7 +382,7 @@ export function usable(it: BisItem, p: BisProfile, f: BisFilters = {}): boolean 
     if (!p.weapons.includes(it.subclassId)) return false;
   } else return false;
   // Objet réservé à d'autres classes (sets, récompenses de classe)
-  if (it.details.classes && !(it.details.classes & classBit(p.cls))) return false;
+  if (!classCanUse(it.details, p.cls)) return false;
   if (f.level !== undefined && it.reqLevel > f.level) return false;
   if (f.faction && it.faction && it.faction !== f.faction) return false;
   if (!f.includeUnobtainable && !isObtainable(it)) return false;

@@ -4,7 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCsv } from "../src/gamedata/csv";
 import { extract, fillFromEra, readItems } from "../src/gamedata/extract";
 import { isEraBuild, isForeverBuild, latestBuild, latestEraBuild, readDetailTables, readItemTables, readTables } from "../src/gamedata/source";
-import { storeGameData } from "../src/gamedata/store";
+import { gameDataStatus, IMPORT_FORMAT, storeGameData } from "../src/gamedata/store";
+import { eq } from "drizzle-orm";
+import { gameMeta } from "../src/db/schema";
 import { buildForeverTalents, buildSpellTexts } from "../src/gamedata/details";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -23,6 +25,14 @@ beforeAll(async () => {
 afterAll(async () => { await env.close(); });
 
 describe("import des tables du client", () => {
+  it("base faite par un import d'avant : l'import de la nuit la refait", async () => {
+    const { db } = env.app.ctx;
+    expect((await gameDataStatus(db)).outdated).toBe(false);
+    await db.delete(gameMeta).where(eq(gameMeta.key, "format")); // bases d'avant le 28/12/2026
+    expect((await gameDataStatus(db)).outdated).toBe(true);
+    await db.insert(gameMeta).values({ key: "format", value: String(IMPORT_FORMAT) });
+  });
+
   it("lit un CSV avec guillemets, virgules et retours à la ligne", () => {
     expect(parseCsv('ID,Name\n1,"a, ""b""\nc"\r\n2,d\n')).toEqual([{ ID: "1", Name: 'a, "b"\nc' }, { ID: "2", Name: "d" }]);
   });

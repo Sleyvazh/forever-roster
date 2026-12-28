@@ -9,7 +9,8 @@
  *               apparences, talents, recettes), ajouté aux correctifs gardés par le site ; option répétable ; « - » : entrée
  *               standard, un cache seul ou plusieurs (flux FRCACHES, voir splitCaches)
  *             --if-new : ne rien faire s'il n'y a ni correctif arrivé depuis le dernier import (caches envoyés par les
- *               contributeurs ou passés ici), ni nouvelle version du client sur wago.tools (import de la nuit) ;
+ *               contributeurs ou passés ici), ni nouvelle version du client sur wago.tools, ni nouveau calcul de
+ *               l'import (IMPORT_FORMAT, store.ts) ; import de la nuit
  *               code de sortie 3 dans ce cas
  *             --no-db-cache : ignorer les correctifs gardés par le site (seulement ceux des fichiers passés ici)
  *             --no-icons : ne pas chercher les noms d'icônes (listfile communautaire)
@@ -60,12 +61,12 @@ if (useDb) {
 if (process.argv.includes("--if-new")) {
   const before = await gameDataStatus(db);
   const fresh = useDb ? await hotfixesSince(db, before.hotfixesAt ? new Date(before.hotfixesAt) : null) : fileCaches.length;
-  if (!fresh && before.build === build) {
+  if (!fresh && before.build === build && !before.outdated) {
     console.log(`Rien de nouveau depuis le dernier import (${before.importedAt ?? "jamais"}, client ${build}) : import sauté.`);
     await pool.end();
     process.exit(3); // scripts/import-gamedata.sh : rien à faire ensuite (icônes)
   }
-  console.log(fresh ? `${fresh} correctifs arrivés depuis le dernier import.` : `Nouvelle version du client : ${before.build ?? "aucune"} → ${build}.`);
+  console.log(fresh ? `${fresh} correctifs arrivés depuis le dernier import.` : before.build === build ? "Le site calcule de nouvelles informations sur les objets : la base est refaite." : `Nouvelle version du client : ${before.build ?? "aucune"} → ${build}.`);
 }
 
 console.log(dir ? `Lecture des tables dans ${dir}` : `Téléchargement des tables du client ${build}`);

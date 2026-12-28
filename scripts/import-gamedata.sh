@@ -5,7 +5,7 @@
 # apparences, talents modifiés, recettes. Ils s'additionnent (le correctif le plus récent l'emporte).
 # Les caches envoyés par les contributeurs (page Addon, Roster Companion) sont gardés par le site et toujours appliqués.
 # Arguments supplémentaires transmis tels quels (ex. --build 1.60.1.70124, ou --if-new pour l'import de la nuit :
-# rien n'est fait s'il n'y a ni correctif arrivé, ni nouvelle version du client ; minuterie forever-gamedata.timer).
+# rien n'est fait s'il n'y a ni correctif arrivé, ni nouvelle version du client, ni nouveau calcul de l'import ; minuterie forever-gamedata.timer).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 shopt -s nullglob
