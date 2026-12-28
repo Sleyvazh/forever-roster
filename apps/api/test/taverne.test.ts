@@ -559,6 +559,9 @@ describe("bloc FRG : TB et TC", () => {
     expect(t.counted).toEqual(["milieu", "limite"]); // le plus récent d'abord
     expect(t.refused).toEqual(["recent"]);
     expect(t.ackSince).toBe(NOW_S - 14 * 86400);
+    // Deux exports à une seconde (ou à une demi-heure) d'écart : mêmes lignes, donc même empreinte pour le partage en jeu
+    expect(await tavernExport(db(), g.id, new Date(NOW.getTime() - 1000))).toEqual(t);
+    expect(await tavernExport(db(), g.id, new Date(NOW.getTime() - 1800e3))).toEqual(t);
     void owner;
   });
 

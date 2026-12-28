@@ -361,7 +361,7 @@ const byteLength = (s: string) => new TextEncoder().encode(s).length;
  * Soldes et accusé de la guilde pour les lignes TB / TC, les mêmes pour tous les membres. Joueurs : les membres qui ont au
  * moins un perso rangé, avec les prénoms de ces persos (le main d'abord) ; `dup` quand l'un de ces prénoms est aussi celui
  * d'un autre joueur. Accusé : les duels comptés ou refusés enregistrés par le site depuis 14 jours (heure d'enregistrement),
- * le plus récent d'abord ; si TC dépasse 3 000 octets, les plus anciens sont retirés et `ackSince` devient l'heure du plus
+ * à l'heure ronde, le plus récent d'abord ; si TC dépasse 3 000 octets, les plus anciens sont retirés et `ackSince` devient l'heure du plus
  * ancien gardé (tous les duels enregistrés depuis `ackSince` sont listés). Null quand la Taverne est coupée.
  */
 export async function tavernExport(db: Db, groupId: string, now: Date): Promise<TavernExport | null> {
@@ -385,7 +385,9 @@ export async function tavernExport(db: Db, groupId: string, now: Date): Promise<
     return { names: ns, balance: b?.balance ?? TAVERN_START, duels: b?.duels ?? 0, ...(ns.some(n => owners.get(key(n))!.size > 1) && { dup: true }) };
   }).sort((a, b) => b.duels - a.duels || b.balance - a.balance || a.names[0]!.localeCompare(b.names[0]!));
 
-  const from = new Date(now.getTime() - TAVERN_ACK_DAYS * 86400e3);
+  // À l'heure ronde : à la seconde près, deux exports des mêmes données n'avaient jamais la même empreinte (Sh.Print), et tout
+  // le raid retéléchargeait la guilde
+  const from = new Date(Math.ceil((now.getTime() - TAVERN_ACK_DAYS * 86400e3) / 3600e3) * 3600e3);
   const recent = await db.select({ id: tavernDuels.duelId, status: tavernDuels.status, at: tavernDuels.createdAt }).from(tavernDuels)
     .where(and(eq(tavernDuels.groupId, groupId), gte(tavernDuels.createdAt, from))).orderBy(desc(tavernDuels.createdAt), desc(tavernDuels.duelId));
   const entries = recent.map(r => ({ ...r, id: safeId(r.id) })).filter(r => r.id);
