@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { gameItems, raids, raidLogs } from "../src/db/schema";
+import { gameItems, groupCharacters, raids, raidLogs } from "../src/db/schema";
 import { ensureRecurringRaids } from "../src/lib/recurring";
 import { setup, signedIn, tokenFrom, type TestEnv } from "./helpers";
 
@@ -125,6 +125,51 @@ describe("un bilan par compo", () => {
     expect(await t.db.select().from(raidLogs).where(eq(raidLogs.raidId, t.raid.id))).toHaveLength(2);
     await t.gm.c.post(`${t.url}/swap-logs`, {});
     expect(names((await t.view()).logs[0])).toMatchObject({ Greta: "present" });
+  });
+
+  it("tout le monde dans le même groupe avant de se séparer : chaque relevé garde sa compo", async () => {
+    const t = await evening();
+    await t.both();
+    // Les quatre se sont vus dix minutes, puis chaque relevé n'a plus vu que sa compo pendant deux heures
+    const send = async (stay: string[], gone: string[], loot: object[]) => expect((await t.gm.c.post("/api/raid-logs", { raidId: t.raid.id, start: t.at, end: t.at + 7200, recorder: stay[0], loot,
+      attendees: [...stay.map(name => ({ name, first: t.at, last: t.at + 7200, samples: 120 })), ...gone.map(name => ({ name, first: t.at, last: t.at + 600, samples: 10 }))] })).statusCode).toBe(200);
+    await send(["Greta", "Vex"], ["Zog", "Mira"], [{ itemId: A, name: "Greta", at: t.at + 900, boss: "" }]);
+    await send(["Zog", "Mira"], ["Greta", "Vex"], [{ itemId: B, name: "Mira", at: t.at + 900, boss: "" }]);
+    const v = await t.view();
+    expect(v.logs.map((l: { loot: { itemId: number }[] }) => l.loot.map(x => x.itemId))).toEqual([[A], [B]]);
+  });
+
+  it("une seule compo a sa présence : un inscrit jamais placé n'est pas dit absent", async () => {
+    const t = await evening();
+    await t.place([{ group: 1, pos: 1, characterId: t.greta.id }, { group: 1, pos: 2, characterId: t.vex.id }]);
+    await t.log(["Greta"]);
+    const cells = Object.fromEntries((await t.attendance()).characters.map((c: { name: string; cells: unknown[] }) => [c.name, c.cells[0]]));
+    expect(cells).toMatchObject({ Greta: "present", Vex: "absent" });
+    expect([cells.Zog ?? null, cells.Mira ?? null]).toEqual([null, null]);
+  });
+
+  it("échange : une saisie à la main réunie à un objet de l'addon le suit, il ne compte pas deux fois", async () => {
+    const t = await evening();
+    await t.log(["Zog", "Mira"], [{ itemId: B, name: "Mira", at: t.at + 600, boss: "" }]); // compo vide : rangé dans la 1
+    await t.gm.c.post(`${t.url}/manual-loot`, { items: [{ itemId: B, characterId: t.mira.id, how: "bis" }, { itemId: A, characterId: t.greta.id, how: "bis" }] });
+    expect((await t.gm.c.post(`${t.url}/swap-logs`, {})).statusCode).toBe(200);
+    const v = await t.view();
+    expect(v.logs.map((l: { loot: { name: string }[] }) => l.loot.map(x => x.name))).toEqual([["Greta"], ["Mira"]]);
+  });
+
+  it("bilan reçu pour la compo 2 : le raid ne repasse pas à une compo", async () => {
+    const t = await evening();
+    await t.both();
+    await t.log(["Zog", "Mira"]);
+    expect((await t.gm.c.patch(`${t.url}/format`, { size: 20 })).json().error).toMatch(/bilan/);
+    expect((await t.gm.c.patch(`${t.url}/format`, { size: 10, comps: 2, targets: { tank: 1, heal: 3, dps: 6 } })).statusCode).toBe(200);
+  });
+
+  it("perso placé puis sorti de la guilde : pas coché d'avance dans la présence", async () => {
+    const t = await evening();
+    await t.both();
+    await t.db.delete(groupCharacters).where(eq(groupCharacters.characterId, t.mira.id));
+    expect((await t.gm.c.get(`${t.url}/manual?comp=2`)).json().placed).toEqual([t.zog.id]);
   });
 
   it("deux relevés de joueurs différents ne s'écrasent jamais, même sans compo remplie", async () => {

@@ -40,8 +40,8 @@ export interface RaidBook {
   rawLoot: RaidLogLoot[];
   /** Raid « 2 × 10 » : ce livre réunit les compos (la soirée compte pour un raid) ; `parts` : chacune, si on en sait quelque chose. */
   parts: BookPart[];
-  /** Persos placés dans une compo dont la présence n'est pas connue : ni présents ni absents. */
-  unknown: ReadonlySet<string>;
+  /** Présence d'une compo pas connue : les persos placés dans l'autre, seuls à pouvoir être dits absents. null : tout est connu. */
+  surely: ReadonlySet<string> | null;
 }
 
 const key = (name: string) => gameName(name).toLowerCase();
@@ -154,19 +154,19 @@ export async function raidBooks(db: Db, q: { groupId: string; since?: Date | nul
       addon: parts.some(p => p.addon), recorder: [...new Set(parts.map(p => p.recorder).filter(Boolean))].join(", "),
       attendees: mergeAttendees(seen.length ? seen : parts), hasPresence: seen.length > 0, presence: seen.find(p => p.presence)?.presence ?? null,
       loot: parts.flatMap(p => p.loot), rawLoot, parts,
-      unknown: new Set(blind.size ? r.slots.flatMap(s => (s.characterId && blind.has(compOfGroup(s.group, r)) ? [s.characterId] : [])) : []),
+      surely: blind.size ? new Set(r.slots.flatMap(s => (s.characterId && !blind.has(compOfGroup(s.group, r)) ? [s.characterId] : []))) : null,
     };
   });
 }
 
 /**
  * Statut d'un perso dans ce raid. Noté présent à la main : présent, même inscrit au banc. `ids` : le perso (ou ceux du
- * joueur) ; placé dans une compo dont on ne sait pas la présence, il n'est pas dit absent.
+ * joueur) ; si la présence d'une des deux compos manque, seul un joueur placé dans l'autre peut être dit absent.
  */
-export function bookStatus(b: Pick<RaidBook, "hasPresence" | "startedAt" | "endedAt" | "scheduledAt" | "unknown">, a: BookAttendee | null, signup: SignupStatus | null, ids: readonly string[] = []): AttendanceStatus | null {
+export function bookStatus(b: Pick<RaidBook, "hasPresence" | "startedAt" | "endedAt" | "scheduledAt" | "surely">, a: BookAttendee | null, signup: SignupStatus | null, ids: readonly string[] = []): AttendanceStatus | null {
   if (!b.hasPresence) return null;
   if (a?.characterId) return "present";
-  if (!a && signup !== "bench" && ids.some(id => b.unknown.has(id))) return null;
+  if (!a && signup !== "bench" && b.surely && !ids.some(id => b.surely!.has(id))) return null;
   return attendanceStatus(a, a?.span ?? { start: sec(b.startedAt), end: sec(b.endedAt) }, b.scheduledAt ? sec(b.scheduledAt) : null, signup);
 }
 

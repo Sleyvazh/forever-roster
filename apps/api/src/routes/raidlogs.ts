@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, raidLogs, raids, raidSignups, users, type Gear, type RaidSlot } from "../db/schema";
+import { characters, gameItems, groupCharacters as gc, groupMembers, groups, lootCorrections, manualLoot, raidLogs, raids, raidSignups, users, type Gear, type RaidLogAttendee, type RaidSlot } from "../db/schema";
 import { filterCall } from "../lib/consumables";
 import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
@@ -76,7 +76,7 @@ export async function raidLogViews(db: Db, raid: LogRaid, now = new Date()) {
 
 /** Bilan d'un raid, ou d'une de ses compos (`comp`) : présence (avec les inscrits jamais vus) et butin. */
 async function raidLogView(db: Db, raid: LogRaid, book: RaidBook, comp: number | null, now: Date) {
-  const log = comp === null ? book : { ...book.parts.find(p => p.comp === comp)!, scheduledAt: book.scheduledAt, unknown: new Set<string>() };
+  const log = comp === null ? book : { ...book.parts.find(p => p.comp === comp)!, scheduledAt: book.scheduledAt, surely: null };
   // Une compo : ses absents sont ceux qui y étaient placés
   const inComp = comp === null ? null : new Set(raid.slots.flatMap(s => (s.characterId && compOfGroup(s.group, raid) === comp ? [s.characterId] : [])));
   const { rows } = await groupCharacters(db, raid.groupId);
@@ -129,13 +129,19 @@ async function raidLogView(db: Db, raid: LogRaid, book: RaidBook, comp: number |
  * déjà reçu montre les mêmes joueurs (nouvel envoi, autre addon du même raid : le choix d'un officier tient) ; sinon, parmi
  * les compos sans bilan (toutes, s'il n'en reste pas), celle qui a le plus de ses joueurs placés.
  */
-async function compOfLog(db: Db, raid: LogRaid, attendees: readonly { name: string }[]): Promise<number> {
+async function compOfLog(db: Db, raid: LogRaid, attendees: readonly RaidLogAttendee[]): Promise<number> {
   if (raid.comps === 1) return 1;
   const first = (n: string) => gameName(n).toLowerCase();
-  const here = new Set(attendees.map(a => first(a.name)));
+  // Les joueurs du raid lui-même : tous peuvent s'être vus dans un même groupe avant de se séparer en deux
+  const core = (list: readonly RaidLogAttendee[]) => {
+    const most = Math.max(0, ...list.map(a => a.samples)), end = Math.max(0, ...list.map(a => a.last));
+    const stayed = list.filter(a => a.samples * 2 >= most && a.last >= end - 600);
+    return (stayed.length ? stayed : list).map(a => a.name);
+  };
+  const here = new Set(core(attendees).map(first));
   const common = (names: readonly string[]) => new Set(names.map(first).filter(n => here.has(n))).size;
   const logs = await db.select({ comp: raidLogs.comp, attendees: raidLogs.attendees }).from(raidLogs).where(eq(raidLogs.raidId, raid.id));
-  const same = logs.map(l => ({ comp: l.comp, n: common(l.attendees.map(a => a.name)), of: Math.min(here.size, l.attendees.length) }))
+  const same = logs.map(l => ({ comp: l.comp, n: common(core(l.attendees)), of: Math.min(here.size, core(l.attendees).length) }))
     .filter(l => l.n > 0 && l.n * 2 >= l.of).sort((a, b) => b.n - a.n)[0];
   if (same) return same.comp;
   const ids = raid.slots.flatMap(s => (s.characterId ? [s.characterId] : [])), guests = raid.slots.flatMap(s => (s.signupId ? [s.signupId] : []));
@@ -214,7 +220,10 @@ export async function raidLogRoutes(app: FastifyInstance) {
     const [raid] = await db.select({ comps: raids.comps }).from(raids).where(and(eq(raids.id, p.raidId), eq(raids.groupId, p.id)));
     if (!raid) throw notFound("Raid introuvable.");
     if (raid.comps < 2) throw badRequest("Ce raid n'a qu'une compo.");
+    // Une saisie à la main réunie à un objet de l'addon le suit : sinon il compterait dans les deux compos
+    const merged = (await raidBooks(db, { raidIds: [p.raidId] })).flatMap(b => b.parts.map(x => ({ comp: x.comp, ids: x.loot.flatMap(l => (l.manual?.merged ? [l.manual.id] : [])) })));
     await db.transaction(async tx => {
+      for (const m of merged) if (m.ids.length) await tx.update(manualLoot).set({ comp: 3 - m.comp }).where(and(eq(manualLoot.raidId, p.raidId), inArray(manualLoot.id, m.ids)));
       // Par un numéro de passage : la clé (raid, compo) est unique à tout moment
       const move = (from: number, to: number) => tx.update(raidLogs).set({ comp: to }).where(and(eq(raidLogs.raidId, p.raidId), eq(raidLogs.comp, from)));
       await move(1, 3); await move(2, 1); await move(3, 2);

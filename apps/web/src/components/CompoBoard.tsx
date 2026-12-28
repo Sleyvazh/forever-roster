@@ -1,5 +1,5 @@
 import { CLASS_NAMES, CLASSES, compGroups, groupInComp, GROUP_SIZE, HOLD_NOTE_MAX, raidGroupsOf, roleGaps, roleOf, targetOf, type ClassName, type EffectCoverage, type RaidFormat, type Role, type RoleTargets, type SeatHold } from "@forever/game-data";
-import { useState, type FormEvent, type HTMLAttributes } from "react";
+import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes } from "react";
 import { ApiError, put } from "../api";
 import { useGameText } from "../gameText";
 import { t, tn } from "../i18n";
@@ -119,6 +119,13 @@ export function CompoBoard({ format, comp, targets, seats, coverage, holds, canE
       </div>
     </section>
   );
+}
+
+/** Panneau ouvert sous les compos : amené à l'écran (téléphone : il serait plus bas, sans que rien ne semble se passer). */
+export function useReveal() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: "nearest" }); }, []);
+  return ref;
 }
 
 /** Réserver une place libre : la classe et la spé qu'on y cherche, et/ou une note. Tout vide : la réservation est effacée. */

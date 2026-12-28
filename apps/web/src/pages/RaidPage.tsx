@@ -12,7 +12,7 @@ import { useMe } from "../auth";
 import { MyAnswer, RaidSignups } from "../components/RaidSignups";
 import { LootModePicker, SoftReservePanel } from "../components/Loot";
 import { compGroups, compOfGroup, formatLabel, groupInComp, raidGroupsOf, RAID_FORMATS, seatsOf, type LootMode, type RaidFormat, type RaidSize, type RoleTargets, type SeatHold } from "@forever/game-data";
-import { CompoBoard, HoldDialog, seatName, type Seated, type SeatView } from "../components/CompoBoard";
+import { CompoBoard, HoldDialog, seatName, useReveal, type Seated, type SeatView } from "../components/CompoBoard";
 import { benchList, RaidAssist, type AssistEntry, type BenchHistory } from "../components/RaidAssist";
 import { CouncilPicker, RaidPrepPanel } from "../components/RaidPrep";
 import { RaidHealsPanel } from "../components/RaidHeals";
@@ -96,8 +96,8 @@ export function RaidPage() {
   const [confirmDel, setConfirmDel] = useState(false);
   const [filter, setFilter] = useState("");
   // Panneaux sous les compos : qui peut venir, couverture (numéro de la compo) ; place libre à réserver ; persos non inscrits
-  const [assistOf, setAssistOf] = useState<number | null>(null);
-  const [coverOf, setCoverOf] = useState<number | null>(null);
+  const [assistPick, setAssistOf] = useState<number | null>(null);
+  const [coverPick, setCoverOf] = useState<number | null>(null);
   const [holdAt, setHoldAt] = useState<{ g: number; p: number } | null>(null);
   const [showOthers, setShowOthers] = useState<boolean | null>(null);
   const historyQ = useQuery({ queryKey: ["bench-history", raidId], queryFn: () => get<BenchHistory>(`/groups/${groupId}/raids/${raidId}/bench-history`) });
@@ -174,6 +174,8 @@ export function RaidPage() {
   const bench = [...benchSigned, ...benchOthers];
   const size = raidQ.data?.raid.size ?? 40, comps = raidQ.data?.raid.comps ?? 1;
   const format: RaidFormat = { size, comps };
+  // Un seul raid depuis (format changé) : les panneaux de la compo 2 se ferment
+  const assistOf = assistPick && assistPick <= comps ? assistPick : null, coverOf = coverPick && coverPick <= comps ? coverPick : null;
   // Chaque compo comptée de son côté : places, couverture, sources limitées (raid « 2 × 10 » : groupes aux numéros du jeu)
   const boards = Array.from({ length: comps }, (_, i) => i + 1).map(comp => {
     const mine = slots.flatMap(s => { const e = compOfGroup(s.group, format) === comp ? entryAt(s) : undefined; return e ? [{ s, e }] : []; });
@@ -265,7 +267,7 @@ export function RaidPage() {
     return null;
   };
   const allGroups = Array.from({ length: raidGroupsOf(format) }, (_, i) => i + 1);
-  const addToRaid = (e: Entry, groups: readonly number[] = allGroups) => { const f = firstFree(groups); if (f) persist([...slots, { group: f.g, pos: f.p, ...e.ref }]); };
+  const addToRaid = (e: Entry, groups: readonly number[] = allGroups) => { const f = firstFree(groups); if (f) persist([...slots, { group: f.g, pos: f.p, ...e.ref }]); else setError(t("Plus de place libre : retire d'abord quelqu'un.")); };
   const removeFrom = (g: number, p: number) => { setPick(null); persist(slots.filter(s => !(s.group === g && s.pos === p))); };
 
   if (raidQ.isLoading || charsQ.isLoading) return <p className="muted">{t("Chargement…")}</p>;
@@ -517,7 +519,7 @@ function PlaceSheet({ name, groups, onPick, onFirst, onClose }: { name: string; 
 function CoverPanel({ title, coverage, budget, onClose }: { title: string; coverage: ReturnType<typeof computeCoverage>; budget: ReturnType<typeof exclusiveBudget>; onClose: () => void }) {
   const gt = useGameText();
   return (
-    <section className="panel pad stack" aria-label={title}>
+    <section ref={useReveal()} className="panel pad stack" aria-label={title}>
       <div className="row between"><h3 style={{ margin: 0 }}>{title}</h3><button type="button" className="btn ghost sm" onClick={onClose}>{t("Fermer")}</button></div>
       <div className="cov cb-covl">
         {(["buff", "aura", "debuff", "utility"] as EffectKind[]).map(k => (

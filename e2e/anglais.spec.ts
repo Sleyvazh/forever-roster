@@ -202,7 +202,7 @@ test("accueil, raids, sorties, guilde, persos, compte, addon, synchro, signaleme
     await expect(page.getByRole("heading", { name: "Molten Core", level: 1 })).toBeVisible();
     await expect(page.getByLabel("Sign-ups coming").getByText("2 coming")).toBeVisible();
     await expectEnglish(page, "les inscriptions du raid");
-    for (const [tab, check] of [["Comp", "Needs"], ["Prep", "Consumables"], ["Settings", "Loot mode"]] as const) {
+    for (const [tab, check] of [["Comp", "Comp"], ["Prep", "Consumables"], ["Settings", "Loot mode"]] as const) {
       await page.getByRole("tab", { name: tab, exact: true }).click();
       await expect(page.getByRole("heading", { name: new RegExp(`^${check}`) }).first()).toBeVisible();
       await expectEnglish(page, `l'onglet ${tab} du raid`);

@@ -543,5 +543,6 @@
  "Ce raid n'a pas encore commencé.": "This raid hasn't started yet.",
  "200 objets au plus par raid.": "200 items at most per raid.",
  "Cet objet n'est plus dans le bilan.": "This item is no longer in the report.",
- "L'addon a relevé la présence de ce raid : elle ne se modifie pas.": "The addon recorded this raid's attendance: it can't be edited."
+ "L'addon a relevé la présence de ce raid : elle ne se modifie pas.": "The addon recorded this raid's attendance: it can't be edited.",
+ "La compo 2 a déjà un bilan : le raid reste en 2 × 10.": "Comp 2 already has a report: the raid stays 2 × 10."
 }

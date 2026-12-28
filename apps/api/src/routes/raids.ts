@@ -5,7 +5,7 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { characters, groupCharacters, groupMembers, groups, raids, raidSignups, raidTemplates, users, type RaidSlot } from "../db/schema";
+import { characters, groupCharacters, groupMembers, groups, manualLoot, manualPresence, raidLogs, raids, raidSignups, raidTemplates, users, type RaidSlot } from "../db/schema";
 import { listSignups, signupInput, signupSummary, signUpSiteUser, touchRaid } from "../lib/signups";
 import { discordDeletions } from "../db/schema";
 import { SIGNUP_STATUSES } from "@forever/game-data";
@@ -313,6 +313,10 @@ export async function raidRoutes(app: FastifyInstance) {
       if (r.comps > 1) throw badRequest("Des persos sont placés dans la compo 2 : retire-les avant de passer à {size}.", { size: formatLabel(format) });
       throw badRequest(beyond.length > 1 ? "Des persos sont placés dans les groupes {groups} : retire-les avant de passer à {size}." : "Des persos sont placés dans le groupe {groups} : retire-les avant de passer à {size}.",
         { groups: beyond.join(", "), size: formatLabel(format) });
+    }
+    if (comps < r.comps) {
+      const has = async (x: typeof raidLogs | typeof manualLoot | typeof manualPresence) => (await db.select({ raidId: x.raidId }).from(x).where(and(eq(x.raidId, r.id), eq(x.comp, 2))).limit(1)).length > 0;
+      if (await has(raidLogs) || await has(manualLoot) || await has(manualPresence)) throw badRequest("La compo 2 a déjà un bilan : le raid reste en 2 × 10.");
     }
     // Une compo de plus ou de moins : les rôles visés choisis pour tout le raid ne valent plus rien, ceux du format reviennent
     const targets = body.targets !== undefined ? body.targets : comps !== r.comps ? null : r.targets;

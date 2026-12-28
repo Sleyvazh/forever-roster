@@ -1,5 +1,6 @@
 import { classColor, benchSuggestion, CLASSES, roleGaps, roleOf, targetOf, type ClassName, type Role, type RoleTargets, type SignupStatus } from "@forever/game-data";
 import { useState } from "react";
+import { useReveal } from "./CompoBoard";
 import { useGameText } from "../gameText";
 import type { Character, RaidSignup } from "../api";
 import { AskChip, type Reach } from "./RaidReach";
@@ -111,7 +112,7 @@ export function RaidAssist({ title, seats, targets, entries, groupChars, signups
     </li>
   );
   return (
-    <section className="panel pad stack ra" aria-labelledby="ra-title">
+    <section ref={useReveal()} className="panel pad stack ra" aria-labelledby="ra-title">
       <div className="ra-head">
         <h3 id="ra-title">{title}</h3>
         {bench.coming > 0 && <span className="hint">{tn(bench.coming, "{n} inscrit « présent / en retard » pour {size} places", "{n} inscrits « présent / en retard » pour {size} places", { size: seats })}</span>}

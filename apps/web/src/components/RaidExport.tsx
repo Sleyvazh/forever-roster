@@ -15,7 +15,7 @@ export function RaidExport({ raid, format, slots, chars, signups }: {
   slots: RaidSlot[]; chars: Map<string, Character>; signups: RaidSignup[];
 }) {
   const [copied, setCopied] = useState<string | null>(null);
-  const [comp, setComp] = useState(1);
+  const [picked, setComp] = useState(1), comp = Math.min(picked, format.comps);
   const byChar = new Map(signups.filter(s => s.characterId).map(s => [s.characterId!, s]));
   const members: ExportMember[] = [];
   const byId = new Map(signups.map(s => [s.id, s]));

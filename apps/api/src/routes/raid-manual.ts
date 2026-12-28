@@ -103,7 +103,7 @@ export async function raidManualRoutes(app: FastifyInstance) {
     return {
       characters: [...guild.map(c => ({ ...c, left: false })), ...left.map(c => ({ ...c, left: true }))].map(c => ({ ...c, signup: signups.get(c.id) ?? null })),
       // Raid à deux compos : ceux placés dans celle-ci (cochés d'avance), sinon les inscrits
-      placed: raid.comps > 1 ? raid.slots.flatMap(s => (s.characterId && compOfGroup(s.group, raid) === comp ? [s.characterId] : [])) : null,
+      placed: raid.comps > 1 ? raid.slots.flatMap(s => (s.characterId && here.has(s.characterId) && compOfGroup(s.group, raid) === comp ? [s.characterId] : [])) : null,
       present: present.length ? present : null, bosses: await raidTable(db, raid.name),
     };
   });
