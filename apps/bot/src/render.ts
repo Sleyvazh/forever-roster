@@ -1,4 +1,4 @@
-import { classesOf, classLabel, SIGNUP_LABEL, specLabel, type Game, type LootMode, type SignupStatus } from "@forever/game-data";
+import { classesOf, classLabel, compOfGroup, formatLabel, groupInComp, SIGNUP_LABEL, specLabel, type Game, type LootMode, type RaidFormat, type SignupStatus } from "@forever/game-data";
 import { ButtonStyle, ComponentType, type APIActionRowComponent, type APIComponentInMessageActionRow, type APIEmbed, type APIEmbedField } from "discord.js";
 import type { RaidView, Recipient, RosterMember, ViewSignup } from "./api";
 import { noEmoji, type EmojiLookup } from "./emojis";
@@ -131,21 +131,27 @@ function rosterLine(m: RosterMember, emoji: EmojiLookup, g: Game) {
   return `${icon ? `${icon} ` : ""}**${escapeMd(m.name)}**${!icon && m.spec ? ` · ${specName(g, m.cls, m.spec)}` : ""}`;
 }
 
-/** Compo validée : un champ par groupe (3 par ligne), puis les inscrits non retenus. */
+const formatOf = (v: RaidView): RaidFormat => ({ size: v.raid.size ?? 40, comps: v.raid.comps ?? 1 });
+
+/** Compo validée : un champ par groupe (3 par ligne), puis les inscrits non retenus ; raid « 2 × 10 » : une compo après l'autre. */
 function rosterFields(v: RaidView, coming: ViewSignup[], emoji: EmojiLookup, lang: Lang): APIEmbedField[] {
-  const g0 = gameOf(v);
-  const groups = v.roster!.groups;
-  const all = groups.flatMap(g => g.members);
-  const count = (r: string) => all.filter(m => m.role === r).length;
-  const fields: APIEmbedField[] = [{
-    name: tr(lang, "✅ Compo validée — {n}/{size}", { n: all.length, size: v.raid.size ?? 40 }),
-    value: ROLES.map(({ role, icon }) => {
-      const e = emoji.role?.(role);
-      return e ? `${e} ${count(role)}` : `${icon} ${count(role)} ${role}`;
-    }).join(" · "),
-    inline: false,
-  }];
-  for (const g of groups) fields.push({ name: tr(lang, "Groupe {n}", { n: g.group }), value: column(g.members.map(m => rosterLine(m, emoji, g0)), lang), inline: true });
+  const g0 = gameOf(v), f = formatOf(v);
+  const fields: APIEmbedField[] = [];
+  for (let comp = 1; comp <= f.comps; comp++) {
+    const groups = v.roster!.groups.filter(g => compOfGroup(g.group, f) === comp);
+    const all = groups.flatMap(g => g.members);
+    if (f.comps > 1 && !all.length) continue;
+    const count = (r: string) => all.filter(m => m.role === r).length;
+    fields.push({
+      name: f.comps > 1 ? tr(lang, "✅ Compo {comp} — {n}/{size}", { comp, n: all.length, size: f.size }) : tr(lang, "✅ Compo validée — {n}/{size}", { n: all.length, size: f.size }),
+      value: ROLES.map(({ role, icon }) => {
+        const e = emoji.role?.(role);
+        return e ? `${e} ${count(role)}` : `${icon} ${count(role)} ${role}`;
+      }).join(" · "),
+      inline: false,
+    });
+    for (const g of groups) fields.push({ name: tr(lang, "Groupe {n}", { n: groupInComp(g.group, f) }), value: column(g.members.map(m => rosterLine(m, emoji, g0)), lang), inline: true });
+  }
   const out = coming.filter(s => !s.group);
   if (out.length) fields.push({ name: tr(lang, "Inscrits non placés — {n}", { n: out.length }), value: fitLines(out.map(s => line(s, emoji, g0)), 1024, "\n", lang), inline: false });
   return fields;
@@ -168,7 +174,7 @@ export function renderEmbed(v: RaidView, emoji: EmojiLookup = noEmoji): APIEmbed
   const t = v.raid.scheduledAt ? unix(v.raid.scheduledAt) : null;
   const when = [v.raid.leader ? `👑 **${escapeMd(v.raid.leader)}**` : null, ...(t ? [`📅 **<t:${t}:D>**`, `🕘 **<t:${t}:t>**`, `⏳ <t:${t}:R>`] : [])].filter(Boolean).join(GAP);
   if (when) head.push(when);
-  head.push([`👥 **${coming.length} / ${v.raid.size ?? 40}**`, ...ROLES.map(({ role, icon }) => `${emoji.role?.(role) || icon} **${count(role)}**`)].join(GAP));
+  head.push([`👥 **${coming.length} / ${formatLabel(formatOf(v))}**`, ...ROLES.map(({ role, icon }) => `${emoji.role?.(role) || icon} **${count(role)}**`)].join(GAP));
   // Une ligne vide entre la guilde, le bandeau et le compte par rôle
   const desc = [head.join("\n\n")];
   if (v.raid.description) desc.push(v.raid.description.slice(0, 1500));
@@ -233,7 +239,9 @@ export function renderReminder(v: RaidView, r: Recipient, emoji: EmojiLookup = n
     t ? `📅 <t:${t}:F> · <t:${t}:R>` : null,
     char ? (spec ? tr(lang, "Tu es inscrit : {status} avec {char} ({spec}).", { status, char, spec }) : tr(lang, "Tu es inscrit : {status} avec {char}.", { status, char }))
       : tr(lang, "Tu es inscrit : {status}.", { status }),
-    r.group ? tr(lang, "Tu es dans le **groupe {n}** de la compo.", { n: r.group }) : v.roster && ["present", "late"].includes(r.status) ? tr(lang, "Tu n'es pas placé dans la compo pour l'instant.") : null,
+    r.group ? (formatOf(v).comps > 1
+      ? tr(lang, "Tu es dans la **compo {comp}**, groupe {n}.", { comp: compOfGroup(r.group, formatOf(v)), n: groupInComp(r.group, formatOf(v)) })
+      : tr(lang, "Tu es dans le **groupe {n}** de la compo.", { n: r.group })) : v.roster && ["present", "late"].includes(r.status) ? tr(lang, "Tu n'es pas placé dans la compo pour l'instant.") : null,
     tr(lang, "Un changement ? Clique sur un statut ci-dessous."),
   ].filter(Boolean);
   return {

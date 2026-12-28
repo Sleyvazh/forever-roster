@@ -237,6 +237,8 @@
  "Tu es inscrit : {status} avec {char} ({spec}).": "You're signed up: {status} with {char} ({spec}).",
  "Tu es inscrit : {status} avec {char}.": "You're signed up: {status} with {char}.",
  "Tu es inscrit : {status}.": "You're signed up: {status}.",
+ "Tu es dans la **compo {comp}**, groupe {n}.": "You're in **comp {comp}**, group {n}.",
+ "✅ Compo {comp} — {n}/{size}": "✅ Comp {comp} — {n}/{size}",
  "Tu es dans le **groupe {n}** de la compo.": "You're in **group {n}** of the comp.",
  "Tu n'es pas placé dans la compo pour l'instant.": "You're not placed in the comp yet.",
  "Un changement ? Clique sur un statut ci-dessous.": "A change? Click a status below.",

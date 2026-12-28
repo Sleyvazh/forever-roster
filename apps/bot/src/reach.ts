@@ -29,7 +29,7 @@ export function renderNudge(v: RaidView): MessagePayload {
       description: [
         when(v.raid.scheduledAt),
         tr(lang, "**{group}** attend ta réponse pour ce raid.", { group: escapeMd(v.group.name) }),
-        coming ? (v.raid.size ? trn(lang, coming, "Déjà {n} inscrit pour {size} places.", "Déjà {n} inscrits pour {size} places.", { size: v.raid.size })
+        coming ? (v.raid.size ? trn(lang, coming, "Déjà {n} inscrit pour {size} places.", "Déjà {n} inscrits pour {size} places.", { size: v.raid.size * (v.raid.comps ?? 1) })
           : trn(lang, coming, "Déjà {n} inscrit.", "Déjà {n} inscrits.")) : null,
         tr(lang, "Un clic suffit : tu pourras changer d'avis ensuite."),
       ].filter(Boolean).join("\n"),

@@ -13,6 +13,8 @@ export interface RosterMember { name: string; cls: string; spec: string; role: R
 export interface RaidView {
   raid: {
     id: string; name: string; description: string; scheduledAt: string | null; url: string; changedAt: string; size?: number;
+    /** 2 : raid « 2 × 10 », deux compos (groupes 1-2, puis 3-4). Absent : API d'avant, une seule. */
+    comps?: number;
     /** Organisateur (créateur du raid) et mode de butin, affichés dans l'en-tête de l'annonce (absents : API d'avant). */
     leader?: string | null; lootMode?: LootMode;
   };

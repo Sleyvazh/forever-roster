@@ -327,6 +327,18 @@ describe("compo publiée, rappels et émojis", () => {
     expect(f.some(x => x.name.startsWith("🛡️ Tank"))).toBe(false);
   });
 
+  it("raid « 2 × 10 » : une compo après l'autre, groupes aux numéros du jeu ; le rappel dit laquelle", () => {
+    const m = (name: string, role: "Tank" | "Heal") => ({ name, cls: "Druid", spec: role === "Tank" ? "Feral Bear" : "Restoration", role });
+    const two = { ...view().raid, size: 10, comps: 2 };
+    const v = view({ raid: two, signups: [], roster: { groups: [{ group: 1, members: [m("Elka", "Tank")] }, { group: 3, members: [m("Dare", "Tank")] }, { group: 4, members: [m("Look", "Heal")] }] } });
+    const e = renderAnnouncement(v).embeds[0]!;
+    expect(e.description).toContain("👥 **0 / 2 × 10**");
+    expect(e.fields!.map(f => f.name)).toEqual(["✅ Compo 1 — 1/10", "Groupe 1", "✅ Compo 2 — 2/10", "Groupe 1", "Groupe 2"]);
+    expect(e.fields![2]!.value).toBe("🛡️ 1 Tank · ✚ 1 Heal · ⚔️ 0 DPS");
+    const r = renderReminder(v, { discordUserId: "1", status: "present", name: "Look", cls: "Druid", spec: "Restoration", guest: false, group: 4 });
+    expect(r.embeds[0]!.description).toContain("Tu es dans la **compo 2**, groupe 2.");
+  });
+
   it("rappel en message privé", () => {
     const r = renderReminder(view({ roster: { groups: [] } }), { discordUserId: "1", status: "present", name: "Tournicoti", cls: "Druid", spec: "Feral Bear", guest: false, group: 3 }, emoji);
     const d = r.embeds[0]!.description!;
