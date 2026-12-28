@@ -383,6 +383,8 @@ export const raids = pgTable("raids", {
   comps: smallint("comps").notNull().default(1),
   /** Places libres réservées par un officier : une classe, une spé et/ou une note. Ne compte pas comme un joueur ; cachée tant que quelqu'un occupe la place. */
   holds: jsonb("holds").$type<SeatHold[]>().notNull().default([]),
+  /** Réservations venues de Softres.it : quand et par qui la liste a été collée (null : réservations du site). */
+  softres: jsonb("softres").$type<{ at: string; by: string }>(),
   targets: jsonb("targets").$type<RoleTargets | null>(),
   /** Raid créé automatiquement à partir d'un modèle récurrent. */
   templateId: uuid("template_id").references((): AnyPgColumn => raidTemplates.id, { onDelete: "set null" }),
@@ -1449,6 +1451,23 @@ export const softReserves = pgTable("soft_reserves", {
   primaryKey({ columns: [t.raidId, t.characterId, t.itemId] }),
   index("soft_reserves_char_idx").on(t.characterId, t.itemId),
 ]);
+
+/**
+ * Réservations d'un raid venues de Softres.it (28/12/2026) : liste collée par un officier. Tant que `raids.softres` est posé, elle
+ * remplace les réservations du site (gardées). `characterId` : perso de la guilde reconnu ou choisi ; null : joueur de passage.
+ */
+export const softresEntries = pgTable("softres_entries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  raidId: uuid("raid_id").notNull().references(() => raids.id, { onDelete: "cascade" }),
+  characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+  /** Nom écrit sur Softres.it. */
+  name: text("name").notNull(),
+  cls: text("cls").notNull().default(""),
+  itemId: integer("item_id").notNull(),
+  /** Nom de l'objet dans la liste, au cas où notre base ne le connaît pas. */
+  itemName: text("item_name").notNull().default(""),
+  note: text("note").notNull().default(""),
+}, t => [index("softres_entries_raid_idx").on(t.raidId), index("softres_entries_char_idx").on(t.characterId)]);
 
 /**
  * Catalogue de butin appris par les bilans des raids (les tables de butin ne sont pas dans les fichiers du jeu) :

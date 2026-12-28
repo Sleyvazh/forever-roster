@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, del, get, post, put, type Character } from "../api";
 import { useSite } from "../site";
+import { DialogHead, Modal } from "./Dialog";
 import { ExternalLink } from "./ExternalLink";
 import { dateLocale, getLang, N, t, tn } from "../i18n";
 import { lootCountText, lootModeHintText, lootModeName } from "../i18n/game";
@@ -50,10 +51,12 @@ export function LootDetail({ detail }: { detail: LootCategoryCounts | undefined 
 
 /* ---------- Soft reserve d'un raid ---------- */
 
-interface Reserver { characterId: string; name: string; cls: string; owner: string; isMain: boolean; mine: boolean; bonus: number }
+interface Reserver { characterId: string | null; /** Ligne de la liste Softres.it. */ entryId: string | null; note: string; name: string; cls: string; owner: string; isMain: boolean; mine: boolean; bonus: number }
 interface SoftResView {
   settings: { count: number; srPlus: boolean; step: number; mainsFirst: boolean };
   closesAt: string | null; open: boolean; hidden: boolean; total: number;
+  /** Liste collée depuis Softres.it : elle remplace les réservations du site. */
+  softres: { at: string; by: string } | null; players: number;
   items: { item: { id: number; name: string; quality: number }; boss: string; reservers: Reserver[] }[];
 }
 interface Options { catalog: { id: number; name: string; quality: number; boss: string; seen: number }[]; search: { id: number; name: string; quality: number }[] }
@@ -64,6 +67,7 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
   const [charId, setCharId] = useState("");
   const [q, setQ] = useState(""), [debounced, setDebounced] = useState("");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false), [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { const timer = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(timer); }, [q]);
   useEffect(() => { if (!charId && myChars[0]) setCharId(myChars[0].id); }, [myChars, charId]);
@@ -85,6 +89,7 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
   };
   const reserve = (itemId: number) => char && run(() => put<SoftResView>(`/groups/${groupId}/raids/${raidId}/soft-reserves`, { characterId: char.id, itemId }));
   const remove = (characterId: string, itemId: number) => run(() => del<SoftResView>(`/groups/${groupId}/raids/${raidId}/soft-reserves?characterId=${characterId}&itemId=${itemId}`));
+  const dropEntry = (entryId: string | null) => run(() => del<SoftResView>(`/groups/${groupId}/raids/${raidId}/softres${entryId ? `?entryId=${entryId}` : ""}`));
   const reserved = new Set(v.items.filter(i => i.reservers.some(r => r.characterId === char?.id)).map(i => i.item.id));
   const closes = v.closesAt ? hm().format(new Date(v.closesAt)) : null;
 
@@ -108,12 +113,30 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
     <section className="panel pad stack" aria-labelledby="sr-title">
       <div className="row between">
         <h3 id="sr-title" style={{ margin: 0 }}>{t("Soft reserve")}</h3>
-        <span className="hint">{tn(v.settings.count, "{n} réservation par perso", "{n} réservations par perso")}{v.settings.srPlus && t(" · SR+ : +{step} par raid réservé sans l'avoir eu", { step: v.settings.step })}
-          {" · "}{v.open ? (closes ? t("ferme {when}", { when: closes }) : t("ouvert")) : <b>{t("fermé")}</b>}</span>
+        <span className="hint">{!v.softres && tn(v.settings.count, "{n} réservation par perso", "{n} réservations par perso")}{v.settings.srPlus && (v.softres ? t("SR+ : +{step} par raid réservé sans l'avoir eu", { step: v.settings.step }) : t(" · SR+ : +{step} par raid réservé sans l'avoir eu", { step: v.settings.step }))}
+          {!v.softres && <>{" · "}{v.open ? (closes ? t("ferme {when}", { when: closes }) : t("ouvert")) : <b>{t("fermé")}</b>}</>}</span>
       </div>
+      {v.softres ? (
+        <div className="row lt-src">
+          <span><b>{t("Liste de Softres.it")}</b> · {tn(v.total, "{n} réservation", "{n} réservations")} · {tn(v.players, "{n} joueur", "{n} joueurs")}<small>{t("collée par {name}, {when}", { name: v.softres.by, when: hm().format(new Date(v.softres.at)) })}</small></span>
+          {officer && (asking
+            ? <span className="row" role="group" aria-label={t("Retirer la liste")}><span className="small">{t("Retirer la liste ? Les réservations faites sur le site reviennent.")}</span>
+              <button type="button" className="btn sm ghost" onClick={() => setAsking(false)}>{t("Annuler")}</button>
+              <button type="button" className="btn sm danger" onClick={() => { setAsking(false); void dropEntry(null); }}>{t("Retirer")}</button></span>
+            : <span className="row"><button type="button" className="btn sm" onClick={() => setImporting(true)}>{t("Mettre à jour")}</button>
+              <button type="button" className="btn sm ghost" onClick={() => setAsking(true)}>{t("Retirer la liste")}</button></span>)}
+        </div>
+      ) : officer && (
+        <div className="row lt-src">
+          <span>{t("Tes joueurs réservent sur Softres.it ?")}<small>{t("Colle la liste ici : elle part dans l'addon, joueurs sans compte compris.")}</small></span>
+          <button type="button" className="btn sm" onClick={() => setImporting(true)}>{t("Importer de Softres.it")}</button>
+        </div>
+      )}
+      {v.softres && !officer && <p className="hint" style={{ margin: 0 }}>{t("Pour ce raid, réserve sur Softres.it : un officier met la liste à jour ici.")}</p>}
+      {importing && <SoftresDialog groupId={groupId} raidId={raidId} more={v.softres ? v.total : 0} onSaved={view => qc.setQueryData(["softres", raidId], view)} onClose={() => setImporting(false)} />}
       {v.hidden && <p className="hint" style={{ margin: 0 }}>{t("Réservations cachées jusqu'à la fermeture : tu ne vois que les tiennes ({n} au total).", { n: v.total })}</p>}
 
-      {myChars.length > 0 && v.open && (
+      {myChars.length > 0 && v.open && !v.softres && (
         <div className="row lt-me">
           <b>{t("Mes réservations")}</b><span className="tag gold num">{used}/{v.settings.count}</span>
           {myChars.length > 1 && (
@@ -126,7 +149,7 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
             : <button type="button" className="btn ghost sm" onClick={() => { setAdding(false); setQ(""); }}>{t("Fermer")}</button>}
         </div>
       )}
-      {adding && (
+      {adding && !v.softres && (
         <div className="lt-add stack">
           <input type="search" aria-label={t("Chercher un objet")} placeholder={t("Nom de l'objet (2 lettres au moins)…")} value={q} onChange={e => setQ(e.target.value)} autoFocus />
           {options.data && (
@@ -151,10 +174,10 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
                 {i.reservers.length > 1 && <span className="tag warn" style={{ marginLeft: 8 }}>{i.reservers.length} SR</span>}</td>
               <td className="muted small">{i.boss || "—"}</td>
               <td><span className="lt-who">{i.reservers.map(r => (
-                <span key={r.characterId} className={`lt-res${r.mine ? " mine" : ""}`} title={`${r.owner}${r.isMain ? t(" · main") : t(" · alt")}`}>
+                <span key={r.entryId ?? r.characterId} className={`lt-res${r.mine ? " mine" : ""}`} title={[r.characterId ? `${r.owner}${r.isMain ? t(" · main") : t(" · alt")}` : t("Pas dans la guilde"), r.note].filter(Boolean).join(" · ")}>
                   {r.isMain ? "★ " : ""}<b style={{ color: clsColor(r.cls) }}>{r.name}</b>
                   {r.bonus > 0 && <span className="lt-bonus">+{r.bonus}</span>}
-                  {(r.mine || officer) && (v.open || officer) && <button type="button" className="lt-x" aria-label={t("Retirer la réservation de {name}", { name: r.name })} onClick={() => void remove(r.characterId, i.item.id)}>×</button>}
+                  {(r.entryId ? officer : (r.mine || officer) && (v.open || officer)) && <button type="button" className="lt-x" aria-label={t("Retirer la réservation de {name}", { name: r.name })} onClick={() => void (r.entryId ? dropEntry(r.entryId) : remove(r.characterId!, i.item.id))}>×</button>}
                 </span>
               ))}</span></td>
             </tr>
@@ -163,6 +186,64 @@ export function SoftReservePanel({ groupId, raidId, myChars, officer }: { groupI
       )}
       <p className="hint" style={{ margin: 0 }}>{t("En raid, les réservants d'un objet le jouent aux dés (bonus SR+ ajouté). Plusieurs réservations du même objet : « 2 SR ».")}</p>
     </section>
+  );
+}
+
+/* ---------- Importer de Softres.it (28/12/2026) : coller, vérifier les noms, enregistrer ---------- */
+
+interface SoftresPlayer { name: string; cls: string; characterId: string | null; how: "exact" | "several" | "near" | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }
+interface SoftresCheck { players: SoftresPlayer[]; reserves: number; duplicates: number; ignored: string[]; characters: { id: string; name: string; cls: string }[] }
+
+function SoftresDialog({ groupId, raidId, more, onSaved, onClose }: { groupId: string; raidId: string; /** Réservations déjà dans la liste. */ more: number; onSaved: (v: SoftResView) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<SoftresCheck | null>(null);
+  const [links, setLinks] = useState<Record<string, string | null>>({});
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const url = `/groups/${groupId}/raids/${raidId}/softres`;
+  const go = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr(e instanceof ApiError ? e.message : t("Import impossible.")); setBusy(false); } };
+  const check = () => go(async () => {
+    const r = await post<SoftresCheck>(url, { text });
+    setFound(r); setLinks(Object.fromEntries(r.players.map(p => [p.name, p.characterId]))); setAll(false); setBusy(false);
+  });
+  const save = (mode: "replace" | "add") => go(async () => { onSaved((await post<{ view: SoftResView }>(url, { text, links, mode, apply: true })).view); onClose(); });
+  const doubt = (p: SoftresPlayer) => p.how === "near" || p.how === "several" || p.how === "none";
+  const sure = found?.players.filter(p => !doubt(p)) ?? [], toCheck = found?.players.filter(doubt) ?? [];
+  const guests = found?.players.filter(p => !links[p.name]).length ?? 0;
+  const items = (p: SoftresPlayer) => p.items.map((i, k) => <span key={i.id}>{k > 0 && ", "}<span className={i.known ? `q${i.quality}` : ""}>{i.name}</span></span>);
+  return (
+    <Modal label="sx-t" onClose={onClose}>
+      <form className="stack" style={{ gap: 12 }} onSubmit={e => { e.preventDefault(); void (found ? save("replace") : check()); }}>
+        <DialogHead id="sx-t" title={t("Importer de Softres.it")} onClose={onClose} sub={t("Sur Softres.it, ouvre l'export de ta feuille, choisis CSV, copie tout et colle-le ici.")} />
+        <textarea rows={found ? 3 : 7} aria-label={t("Export CSV de Softres.it")} value={text} spellCheck={false} style={{ fontFamily: "var(--f-mono)", fontSize: 12.5 }} placeholder={"Item,ItemId,From,Name,Class,Spec,Note,Plus,Date"} onChange={e => { setText(e.target.value); setFound(null); }} />
+        {found && <>
+          <p style={{ margin: 0 }} role="status"><b>{tn(found.reserves, "{n} réservation", "{n} réservations")} · {tn(found.players.length, "{n} joueur", "{n} joueurs")}</b><span className="hint"> · {tn(found.players.length - guests, "{n} dans la guilde", "{n} dans la guilde")} · {tn(guests, "{n} de passage", "{n} de passage")}{found.duplicates > 0 && <> · {tn(found.duplicates, "{n} doublon écarté", "{n} doublons écartés")}</>}</span></p>
+          {toCheck.length > 0 && <div className="stack" style={{ gap: 6 }}>
+            <p className="lbl" style={{ margin: 0 }}>{t("À vérifier")}</p>
+            <p className="hint" style={{ margin: 0 }}>{t("En jeu, le /roll est reconnu au prénom : un nom mal écrit sur Softres.it doit être relié au bon perso.")}</p>
+            <ul className="srx" aria-label={t("À vérifier")}>{toCheck.map(p => (
+              <li key={p.name}><span className="t"><b style={{ color: clsColor(p.cls) }}>{p.name}</b><small>{items(p)}</small></span>
+                <select aria-label={t("Perso de {name}", { name: p.name })} value={links[p.name] ?? ""} onChange={e => setLinks({ ...links, [p.name]: e.target.value || null })}>
+                  <option value="">{t("Joueur de passage")}</option>
+                  {found.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select></li>))}</ul>
+          </div>}
+          {sure.length > 0 && <div className="stack" style={{ gap: 6 }}>
+            <button type="button" className="link" style={{ justifySelf: "start" }} aria-expanded={all} onClick={() => setAll(!all)}>{tn(sure.length, "{n} joueur reconnu", "{n} joueurs reconnus")}</button>
+            {all && <ul className="srx" aria-label={t("Joueurs reconnus")}>{sure.map(p => <li key={p.name}><span className="t"><b style={{ color: clsColor(p.cls) }}>{p.name}</b><small>{items(p)}</small></span></li>)}</ul>}
+          </div>}
+          {found.ignored.length > 0 && <p className="hint" style={{ margin: 0 }}>{t("Lignes ignorées : {list}", { list: found.ignored.slice(0, 3).join(" · ") + (found.ignored.length > 3 ? "…" : "") })}</p>}
+          {!more && <p className="hint" style={{ margin: 0 }}>{t("Cette liste remplace les réservations faites sur le site pour ce raid. Elles reviennent si tu la retires.")}</p>}
+        </>}
+        {err && <div className="alert error" role="alert">{err}</div>}
+        <div className="row sg-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
+          {found && more > 0 && <button type="button" className="btn" disabled={busy} title={t("Pour une seconde feuille, par exemple celle de l'autre compo")} onClick={() => void save("add")}>{t("Ajouter à la liste")}</button>}
+          {found ? <button type="submit" className="btn primary" disabled={busy}>{more > 0 ? t("Remplacer la liste") : t("Remplacer les réservations")}</button>
+            : <button type="submit" className="btn primary" disabled={!text.trim() || busy}>{t("Vérifier")}</button>}
+        </div>
+      </form>
+    </Modal>
   );
 }
 

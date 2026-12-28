@@ -181,7 +181,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Raids et inscriptions",
-    data: "Inscriptions (statut, perso, spé, note), compo, réservations (soft reserve), conseil du butin, demandes des officiers (« Demander à… »), raids récurrents.",
+    data: "Inscriptions (statut, perso, spé, note), compo, réservations (soft reserve, ou liste de Softres.it collée par un officier : noms, classes, objets, notes), conseil du butin, demandes des officiers (« Demander à… »), raids récurrents.",
     why: "Organiser les raids, sur le site et sur Discord.",
     basis: "Contrat",
     keep: "Rien n'est effacé automatiquement : tant que le raid existe, jusqu'à ce qu'un officier le supprime ou que la guilde soit supprimée.",

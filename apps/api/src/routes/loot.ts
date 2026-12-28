@@ -1,17 +1,20 @@
 import {
-  gameName, instanceKeys, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory,
+  gameName, instanceKeys, LOOT_CATEGORIES, LOOT_COUNT_BY, LOOT_COUNT_MODES, LOOT_MODES, lootSettings, parseLootHistory, parseSoftres, SOFTRES_MAX_ROWS,
   type LootCategory,
 } from "@forever/game-data";
 import { and, asc, count, desc, eq, gte, ilike, inArray } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { characters, gameItems, groupCharacters, groups, lootCatalog, lootCorrections, lootExclusions, lootReceivers, raidLogs, raids, softReserves, users } from "../db/schema";
+import { characters, gameItems, groupCharacters, groups, lootCatalog, lootCorrections, lootExclusions, lootReceivers, raidLogs, raids, raidSignups, softReserves, softresEntries, users } from "../db/schema";
 import { audit } from "../lib/audit";
 import { bus } from "../lib/events";
 import { ensureInGroup } from "../lib/group-characters";
 import { membership, requireRole } from "../lib/groups";
 import { badRequest, forbidden, notFound, parse } from "../lib/http";
-import { groupLootSettings, softReserveView, srClosesAt } from "../lib/loot";
+import { groupLootSettings, reserveKey, softReserveView, srClosesAt } from "../lib/loot";
+import { personFinder, type FoundHow } from "../lib/find-person";
+import { itemNames } from "../lib/raid-books";
+import { guildCharacters } from "./raid-manual";
 import { groupGame, nameIndex } from "../lib/log-names";
 import { groupLootCounts, seasonStartDate } from "../lib/loot-count";
 import { findDrop, matchDrops } from "../lib/loot-receivers";
@@ -292,6 +295,7 @@ export async function lootRoutes(app: FastifyInstance) {
     const body = parse(z.object({ characterId: z.uuid(), itemId: z.int().min(1) }), req.body);
     const r = await loadRaid(p.id, p.raidId);
     if (r.lootMode !== "softres") throw badRequest("Ce raid n'est pas en soft reserve.");
+    if (r.softres) throw badRequest("Les réservations de ce raid viennent de Softres.it : réserve là-bas, un officier remettra la liste à jour.");
     const s = await groupLootSettings(db, p.id);
     const closes = srClosesAt(r.scheduledAt, s);
     if (closes && closes.getTime() <= Date.now()) throw badRequest("Les réservations de ce raid sont fermées.");
@@ -324,6 +328,81 @@ export async function lootRoutes(app: FastifyInstance) {
     await db.delete(softReserves).where(and(eq(softReserves.raidId, r.id), eq(softReserves.characterId, q.characterId), eq(softReserves.itemId, q.itemId)));
     bus.group({ t: "raid", g: p.id, r: r.id });
     return softReserveView(db, r, { id: u.id, officer });
+  });
+
+  /* ---------- Liste de Softres.it (28/12/2026) : collée par un officier, elle remplace les réservations du site ---------- */
+
+  const softresRaid = async (req: FastifyRequest) => {
+    const u = currentUser(req);
+    const p = parse(rid, req.params);
+    await requireRole(db, p.id, u.id, "officer");
+    const r = await loadRaid(p.id, p.raidId);
+    if (r.lootMode !== "softres") throw badRequest("Ce raid n'est pas en soft reserve.");
+    return { u, r };
+  };
+
+  /**
+   * Lit l'export CSV de Softres.it et dit qui est reconnu dans la guilde ; `apply` l'enregistre (`replace`, ou `add` pour une
+   * seconde feuille). `links` : perso choisi par l'officier pour un nom de la liste (null : joueur de passage).
+   */
+  app.post("/:id/raids/:raidId/softres", async (req) => {
+    const { u, r } = await softresRaid(req);
+    const body = parse(z.object({ text: z.string().max(200_000), links: z.record(z.string().max(48), z.uuid().nullable()).default({}), mode: z.enum(["replace", "add"]).default("replace"), apply: z.boolean().default(false) }), req.body);
+    const list = parseSoftres(body.text);
+    if (list.problem === "code") throw badRequest("C'est le code prévu pour Gargul ou une WeakAura. Sur Softres.it, choisis l'export CSV, copie-le et colle-le ici.");
+    if (list.problem === "format") throw badRequest("Ce texte n'est pas l'export CSV de Softres.it : sa première ligne doit nommer les colonnes (Item, ItemId, Name…).");
+    if (!list.rows.length) throw badRequest("Aucune réservation dans cette liste.");
+    const chars = await guildCharacters(db, r.groupId), byId = new Map(chars.map(c => [c.id, c]));
+    const find = personFinder(chars, new Set((await db.select({ id: raidSignups.characterId }).from(raidSignups).where(eq(raidSignups.raidId, r.id))).map(s => s.id)));
+    if (Object.values(body.links).some(id => id && !byId.has(id))) throw badRequest("Ce perso n'est pas dans la guilde.");
+    const names = await itemNames(db, list.rows.map(x => x.itemId));
+    const players = new Map<string, { name: string; cls: string; characterId: string | null; how: FoundHow | "chosen" | "none"; items: { id: number; name: string; quality: number; known: boolean }[] }>();
+    for (const x of list.rows) {
+      const k = x.name.toLowerCase();
+      if (!players.has(k)) {
+        const chosen = Object.hasOwn(body.links, x.name) ? body.links[x.name]! : undefined;
+        // « Vex Dunmore » pour une fiche « Vex » : le prénom suffit si elle n'a pas de nom de famille, sinon c'est à vérifier
+        let hit = find(x.name, x.cls);
+        if ((!hit || hit.how === "near") && x.name.includes(" ")) { const f = find(gameName(x.name), x.cls); if (f && f.how !== "near") hit = f.c.name.includes(" ") ? { ...f, how: "near" } : f; }
+        // Nom seulement approchant et autre classe : quelqu'un d'autre
+        if (hit?.how === "near" && x.cls && hit.c.cls !== x.cls) hit = null;
+        players.set(k, chosen !== undefined ? { name: x.name, cls: x.cls, characterId: chosen, how: "chosen", items: [] } : { name: x.name, cls: x.cls, characterId: hit?.c.id ?? null, how: hit?.how ?? "none", items: [] });
+      }
+      players.get(k)!.items.push({ id: x.itemId, ...(names.get(x.itemId) ?? { name: x.item || `Objet ${x.itemId}`, quality: 1 }), known: names.has(x.itemId) });
+    }
+    if (!body.apply) return { players: [...players.values()], reserves: list.rows.length, duplicates: list.duplicates, ignored: list.ignored, characters: chars };
+
+    const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, u.id));
+    await db.transaction(async tx => {
+      await tx.select({ id: raids.id }).from(raids).where(eq(raids.id, r.id)).for("update"); // deux officiers à la fois : l'un après l'autre
+      if (body.mode === "replace") await tx.delete(softresEntries).where(eq(softresEntries.raidId, r.id));
+      const had = body.mode === "add" ? await tx.select({ characterId: softresEntries.characterId, name: softresEntries.name, itemId: softresEntries.itemId }).from(softresEntries).where(eq(softresEntries.raidId, r.id)) : [];
+      const seen = new Set(had.map(reserveKey));
+      const rows = list.rows.flatMap(x => {
+        const row = { raidId: r.id, characterId: players.get(x.name.toLowerCase())!.characterId, name: x.name, cls: x.cls, itemId: x.itemId, itemName: x.item, note: x.note };
+        return seen.has(reserveKey(row)) ? [] : (seen.add(reserveKey(row)), [row]);
+      });
+      if (had.length + rows.length > SOFTRES_MAX_ROWS) throw badRequest("{n} réservations au plus par raid.", { n: SOFTRES_MAX_ROWS });
+      if (rows.length) await tx.insert(softresEntries).values(rows);
+      await tx.update(raids).set({ softres: { at: new Date().toISOString(), by: me?.name ?? "?" } }).where(eq(raids.id, r.id));
+    });
+    await audit(db, req, "softres_imported", { userId: u.id, groupId: r.groupId, meta: { raidId: r.id, reserves: list.rows.length, players: players.size } });
+    bus.group({ t: "raid", g: r.groupId, r: r.id });
+    return { view: await softReserveView(db, r, { id: u.id, officer: true }) };
+  });
+
+  /** Retire toute la liste (les réservations faites sur le site reviennent), ou une seule de ses lignes. */
+  app.delete("/:id/raids/:raidId/softres", async (req) => {
+    const { u, r } = await softresRaid(req);
+    const { entryId } = parse(z.object({ entryId: z.uuid().optional() }), req.query);
+    const gone = await db.delete(softresEntries).where(and(eq(softresEntries.raidId, r.id), ...(entryId ? [eq(softresEntries.id, entryId)] : []))).returning({ id: softresEntries.id });
+    if (entryId && !gone.length) throw notFound("Réservation introuvable.");
+    if (!entryId) {
+      await db.update(raids).set({ softres: null }).where(eq(raids.id, r.id));
+      await audit(db, req, "softres_removed", { userId: u.id, groupId: r.groupId, meta: { raidId: r.id } });
+    }
+    bus.group({ t: "raid", g: r.groupId, r: r.id });
+    return softReserveView(db, r, { id: u.id, officer: true });
   });
 
   /**

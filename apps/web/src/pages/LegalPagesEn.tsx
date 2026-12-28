@@ -155,7 +155,7 @@ const ROWS: Row[] = [
   },
   {
     title: "Raids and signups",
-    data: "Signups (status, character, spec, note), lineup, reservations (soft reserve), loot council, officers' requests (\"Ask…\"), recurring raids.",
+    data: "Signups (status, character, spec, note), lineup, reservations (soft reserve, or a Softres.it list pasted by an officer: names, classes, items, notes), loot council, officers' requests (\"Ask…\"), recurring raids.",
     why: "Organizing raids, on the website and on Discord.",
     basis: "Contract",
     keep: "Nothing is deleted automatically: as long as the raid exists, until an officer deletes it or the guild is deleted.",

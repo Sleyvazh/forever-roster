@@ -484,6 +484,13 @@
       "when": 1798452841458,
       "tag": "0069_deux_compos",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798476193453,
+      "tag": "0070_softres",
+      "breakpoints": true
     }
   ]
 }

@@ -3,9 +3,9 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "driz
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { characterRecipes, characters, gameItems, gameRecipes, groupCharacters, itemOverrides, groupMembers, groups, outings, raids, raidSignups, softReserves } from "../db/schema";
+import { characterRecipes, characters, gameItems, gameRecipes, groupCharacters, itemOverrides, groupMembers, groups, outings, raids, raidSignups } from "../db/schema";
 import { signupName, signupsOf } from "../lib/outings";
-import { groupLootSettings, srBonuses } from "../lib/loot";
+import { groupLootSettings, raidReserves, reserveKey, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
 import { tavernExport } from "../lib/tavern";
@@ -130,14 +130,13 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
   const [me] = await db.select({ role: groupMembers.role }).from(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
   const officer = !!me && me.role !== "member";
   const reservesOf = new Map<string, { itemId: number; by: { name: string; bonus: number }[] }[]>();
-  for (const r of raidRows.filter(x => x.lootMode === "softres")) {
+  const srRaids = raidRows.filter(x => x.lootMode === "softres"), allReserves = await raidReserves(db, groupId, srRaids.map(r => r.id));
+  for (const r of srRaids) {
     // Réservations cachées : un membre ne reçoit que les siennes (comme sur le site)
-    const rows = await db.select({ characterId: softReserves.characterId, itemId: softReserves.itemId, name: characters.name })
-      .from(softReserves).innerJoin(characters, eq(characters.id, softReserves.characterId))
-      .where(and(eq(softReserves.raidId, r.id), ...(r.srHidden && !officer ? [eq(characters.userId, userId)] : [])));
+    const rows = allReserves.get(r.id)!.filter(x => !r.srHidden || officer || x.userId === userId);
     const bonus = await srBonuses(db, r, rows, settings);
     const byItem2 = new Map<number, { name: string; bonus: number }[]>();
-    for (const x of rows) byItem2.set(x.itemId, [...(byItem2.get(x.itemId) ?? []), { name: x.name, bonus: bonus.get(`${x.characterId}:${x.itemId}`) ?? 0 }]);
+    for (const x of rows) byItem2.set(x.itemId, [...(byItem2.get(x.itemId) ?? []), { name: x.name, bonus: bonus.get(reserveKey(x)) ?? 0 }]);
     reservesOf.set(r.id, [...byItem2.entries()].map(([itemId, by]) => ({ itemId, by })));
   }
   const played = await playedInGroup(db, groupId);

@@ -122,7 +122,7 @@ describe("butin noté à la main, sans bilan de l'addon", () => {
     await t.db.update(raids).set({ lootMode: "softres" }).where(eq(raids.id, t.raid.id));
     await t.db.insert(softReserves).values({ raidId: t.raid.id, characterId: t.greta.id, itemId: GIRDLE, userId: t.p1.user.id });
     const next = { id: crypto.randomUUID(), groupId: t.g.id, name: "Molten Core", scheduledAt: new Date() };
-    const bonus = async () => (await srBonuses(t.db, next, [{ characterId: t.greta.id, name: "Greta", itemId: GIRDLE }], lootSettings({}))).get(`${t.greta.id}:${GIRDLE}`);
+    const bonus = async () => (await srBonuses(t.db, next, [{ characterId: t.greta.id, name: "Greta", itemId: GIRDLE }], lootSettings({}))).get(`id:${t.greta.id}:${GIRDLE}`);
     expect(await bonus()).toBe(10);
     await t.add([{ itemId: GIRDLE, characterId: t.greta.id, how: "sr" }]);
     expect(await bonus()).toBe(0);

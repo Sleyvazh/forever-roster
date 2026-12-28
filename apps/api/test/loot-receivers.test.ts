@@ -264,9 +264,9 @@ describe("changement de receveur (suivi du butin)", () => {
     expect((await t.change({ itemId: 16835, at: t.at + 2, name: "Pikou", characterId: t.vex.id })).statusCode).toBe(200);
     const next = { id: t.raid.id, groupId: t.g.id, name: "Molten Core", scheduledAt: new Date(Date.now() + 86400e3) };
     const bonus = await srBonuses(db, next, reserves, lootSettings({ srPlus: true, srPlusStep: 10 }));
-    expect(bonus.get(`${t.thalion.id}:16833`)).toBe(10); // en attente chez le ML : pas reçu
-    expect(bonus.get(`${t.vex.id}:16834`)).toBe(0); // reçu par Vex (changement de receveur)
-    expect(bonus.get(`${t.pikou.id}:16835`)).toBe(10); // plus à Pikou
+    expect(bonus.get(`id:${t.thalion.id}:16833`)).toBe(10); // en attente chez le ML : pas reçu
+    expect(bonus.get(`id:${t.vex.id}:16834`)).toBe(0); // reçu par Vex (changement de receveur)
+    expect(bonus.get(`id:${t.pikou.id}:16835`)).toBe(10); // plus à Pikou
   });
 
   it("matchDrops : un à un, heure exacte d'abord", () => {

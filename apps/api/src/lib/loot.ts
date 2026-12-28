@@ -1,8 +1,8 @@
-import { gameName, instanceKey, instanceKeys, lootSettings, srPlusBonus, type LootSettings } from "@forever/game-data";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { gameName, instanceKey, instanceKeys, lootSettings, raidSource, srPlusBonus, type LootSettings } from "@forever/game-data";
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { characters, gameItems, groupCharacters, groups, lootCatalog, raids, softReserves, users, type RaidLogLoot } from "../db/schema";
-import { raidBooks, type BookLoot } from "./raid-books";
+import { characters, groupCharacters, groups, lootCatalog, raids, softReserves, softresEntries, users, type RaidLogLoot } from "../db/schema";
+import { itemNames, raidBooks, type BookLoot } from "./raid-books";
 
 /** Butin des raids (lot C2) : réglages du groupe, soft reserve (avec SR+) et catalogue appris par les bilans. */
 
@@ -31,11 +31,49 @@ function receivedBy(loot: readonly BookLoot[]) {
   return got;
 }
 
+/** Une réservation qui compte pour un raid : celle du site, ou celle de la liste Softres.it quand il y en a une. */
+export interface Reserve {
+  raidId: string; itemId: number; name: string; cls: string;
+  /** null : joueur de passage de la liste Softres.it. */
+  characterId: string | null; userId: string | null; owner: string; isMain: boolean;
+  /** Ligne de la liste Softres.it. */
+  entryId: string | null; itemName: string; note: string;
+}
+
+/** Réservations de ces raids. Une liste Softres.it remplace celles du site (qui restent en base, et reviennent si on la retire). */
+export async function raidReserves(db: Db, groupId: string, raidIds: readonly string[]): Promise<Map<string, Reserve[]>> {
+  const out = new Map<string, Reserve[]>(raidIds.map(id => [id, []]));
+  if (!raidIds.length) return out;
+  const listed = new Set((await db.select({ id: raids.id }).from(raids).where(and(inArray(raids.id, [...raidIds]), isNotNull(raids.softres)))).map(r => r.id));
+  const inGroup = and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, groupId));
+  const site = raidIds.filter(id => !listed.has(id));
+  if (site.length) {
+    for (const r of await db.select({ raidId: softReserves.raidId, characterId: softReserves.characterId, itemId: softReserves.itemId, userId: softReserves.userId,
+      name: characters.name, cls: characters.cls, owner: users.displayName, isMain: groupCharacters.isMain })
+      .from(softReserves).innerJoin(characters, eq(characters.id, softReserves.characterId)).innerJoin(users, eq(users.id, softReserves.userId))
+      .leftJoin(groupCharacters, inGroup).where(inArray(softReserves.raidId, site)).orderBy(asc(softReserves.createdAt)))
+      out.get(r.raidId)!.push({ ...r, isMain: !!r.isMain, entryId: null, itemName: "", note: "" });
+  }
+  if (listed.size) {
+    for (const r of await db.select({ raidId: softresEntries.raidId, entryId: softresEntries.id, characterId: softresEntries.characterId, itemId: softresEntries.itemId, itemName: softresEntries.itemName,
+      listed: softresEntries.name, cls: softresEntries.cls, note: softresEntries.note, char: characters.name, charCls: characters.cls, userId: characters.userId, owner: users.displayName, isMain: groupCharacters.isMain })
+      .from(softresEntries).leftJoin(characters, eq(characters.id, softresEntries.characterId)).leftJoin(users, eq(users.id, characters.userId))
+      .leftJoin(groupCharacters, inGroup).where(inArray(softresEntries.raidId, [...listed])).orderBy(asc(softresEntries.name), asc(softresEntries.itemId)))
+      out.get(r.raidId)!.push({ raidId: r.raidId, itemId: r.itemId, name: r.char ?? gameName(r.listed), cls: r.charCls ?? r.cls, characterId: r.characterId, userId: r.userId, owner: r.owner ?? "", isMain: !!r.isMain,
+        entryId: r.entryId, itemName: r.itemName, note: r.note });
+  }
+  return out;
+}
+
+/** Qui réserve : le perso de la guilde, sinon le prénom (joueur de passage). */
+const whoOf = (r: Pick<Reserve, "characterId" | "name">) => (r.characterId ? `id:${r.characterId}` : `name:${key(r.name)}`);
+export const reserveKey = (r: Pick<Reserve, "characterId" | "name" | "itemId">) => `${whoOf(r)}:${r.itemId}`;
+
 /**
- * Bonus SR+ des réservations d'un raid : raids précédents du groupe en soft reserve, même instance (nom du raid),
- * du plus récent au plus ancien ; chaque raid où le perso avait réservé l'objet sans le recevoir ajoute un pas.
+ * Bonus SR+ des réservations d'un raid (par `reserveKey`) : raids précédents du groupe en soft reserve, même instance (nom du
+ * raid), du plus récent au plus ancien ; chaque raid où le joueur avait réservé l'objet sans le recevoir ajoute un pas.
  */
-export async function srBonuses(db: Db, raid: { id: string; groupId: string; name: string; scheduledAt: Date | null }, reserves: { characterId: string; name: string; itemId: number }[], s: LootSettings) {
+export async function srBonuses(db: Db, raid: { id: string; groupId: string; name: string; scheduledAt: Date | null }, reserves: Pick<Reserve, "characterId" | "name" | "itemId">[], s: LootSettings) {
   const out = new Map<string, number>();
   if (!s.srPlus || !reserves.length || !raid.scheduledAt) return out;
   const prev = (await db.select({ id: raids.id, name: raids.name }).from(raids)
@@ -44,19 +82,14 @@ export async function srBonuses(db: Db, raid: { id: string; groupId: string; nam
     .filter(r => instanceKey(r.name) === instanceKey(raid.name)).slice(0, 10);
   if (!prev.length) return out;
   const ids = prev.map(r => r.id);
-  const past = await db.select({ raidId: softReserves.raidId, characterId: softReserves.characterId, itemId: softReserves.itemId }).from(softReserves)
-    .where(and(inArray(softReserves.raidId, ids), inArray(softReserves.characterId, reserves.map(r => r.characterId))));
-  const reserved = new Set(past.map(p => `${p.raidId}:${p.characterId}:${p.itemId}`));
+  const reserved = new Map([...await raidReserves(db, raid.groupId, ids)].map(([id, list]) => [id, new Set(list.map(reserveKey))]));
   const logs = new Map((await raidBooks(db, { raidIds: ids })).map(b => [b.raidId, receivedBy(b.loot)]));
   for (const r of reserves) {
     const history = prev.map(p => {
       const got = logs.get(p.id);
-      return {
-        reserved: reserved.has(`${p.id}:${r.characterId}:${r.itemId}`),
-        received: !!got && (got.has(`id:${r.characterId}:${r.itemId}`) || got.has(`name:${key(r.name)}:${r.itemId}`)),
-      };
+      return { reserved: reserved.get(p.id)!.has(reserveKey(r)), received: !!got && (got.has(reserveKey(r)) || got.has(`name:${key(r.name)}:${r.itemId}`)) };
     });
-    out.set(`${r.characterId}:${r.itemId}`, srPlusBonus(history, s.srPlusStep));
+    out.set(reserveKey(r), srPlusBonus(history, s.srPlusStep));
   }
   return out;
 }
@@ -66,34 +99,27 @@ export async function softReserveView(db: Db, raid: typeof raids.$inferSelect, v
   const s = await groupLootSettings(db, raid.groupId);
   const closesAt = srClosesAt(raid.scheduledAt, s);
   const open = !closesAt || closesAt.getTime() > Date.now();
-  const rows = await db.select({
-    characterId: softReserves.characterId, itemId: softReserves.itemId, userId: softReserves.userId, createdAt: softReserves.createdAt,
-    name: characters.name, cls: characters.cls, owner: users.displayName, isMain: groupCharacters.isMain,
-  }).from(softReserves)
-    .innerJoin(characters, eq(characters.id, softReserves.characterId))
-    .innerJoin(users, eq(users.id, softReserves.userId))
-    .leftJoin(groupCharacters, and(eq(groupCharacters.characterId, softReserves.characterId), eq(groupCharacters.groupId, raid.groupId)))
-    .where(eq(softReserves.raidId, raid.id))
-    .orderBy(softReserves.createdAt);
+  const rows = (await raidReserves(db, raid.groupId, [raid.id])).get(raid.id)!;
+  const [now] = await db.select({ softres: raids.softres }).from(raids).where(eq(raids.id, raid.id));
   const hidden = raid.srHidden && open && !viewer.officer;
   const visible = hidden ? rows.filter(r => r.userId === viewer.id) : rows;
   const bonus = await srBonuses(db, raid, visible, s);
   const ids = [...new Set(visible.map(r => r.itemId))];
-  const items = ids.length ? await db.select({ id: gameItems.id, name: gameItems.name, quality: gameItems.quality }).from(gameItems).where(inArray(gameItems.id, ids)) : [];
-  const itemOf = new Map(items.map(i => [i.id, i]));
+  const itemOf = await itemNames(db, ids);
   const bossOf = new Map((ids.length ? await db.select({ itemId: lootCatalog.itemId, boss: lootCatalog.boss }).from(lootCatalog)
     .where(and(inArray(lootCatalog.instance, instanceKeys(raid.name)), inArray(lootCatalog.itemId, ids))) : []).map(b => [b.itemId, b.boss]));
-  const byItem = new Map<number, typeof visible>();
+  const byItem = new Map<number, Reserve[]>();
   for (const r of visible) byItem.set(r.itemId, [...(byItem.get(r.itemId) ?? []), r]);
   return {
     settings: { count: s.srCount, srPlus: s.srPlus, step: s.srPlusStep, mainsFirst: s.mainsFirst },
     closesAt, open, hidden, total: rows.length,
+    softres: now?.softres ?? null, players: new Set(rows.map(whoOf)).size,
     items: [...byItem.entries()].map(([itemId, rs]) => ({
-      item: itemOf.get(itemId) ?? { id: itemId, name: `Objet ${itemId}`, quality: 4 },
-      boss: bossOf.get(itemId) ?? "",
+      item: { id: itemId, ...(itemOf.get(itemId) ?? { name: rs.find(r => r.itemName)?.itemName ?? `Objet ${itemId}`, quality: 4 }) },
+      boss: bossOf.get(itemId) || raidSource(itemId)?.npc || "",
       reservers: rs.map(r => ({
-        characterId: r.characterId, name: r.name, cls: r.cls, owner: r.owner, isMain: !!r.isMain, mine: r.userId === viewer.id,
-        bonus: bonus.get(`${r.characterId}:${itemId}`) ?? 0,
+        characterId: r.characterId, entryId: r.entryId, name: r.name, cls: r.cls, owner: r.owner, isMain: r.isMain, mine: r.userId === viewer.id,
+        note: r.note, bonus: bonus.get(reserveKey(r)) ?? 0,
       })).sort((a, b) => (s.mainsFirst ? Number(b.isMain) - Number(a.isMain) : 0) || b.bonus - a.bonus),
     })).sort((a, b) => b.reservers.length - a.reservers.length || a.item.name.localeCompare(b.item.name)),
   };

@@ -10,6 +10,7 @@ import { requireRole } from "../lib/groups";
 import { badRequest, HttpError, notFound, parse } from "../lib/http";
 import { N } from "../lib/i18n";
 import { itemNames } from "../lib/raid-books";
+import { personFinder } from "../lib/find-person";
 import { currentUser, requireAuth } from "../lib/session";
 import { likeContains } from "./gamedata";
 
@@ -29,7 +30,7 @@ type ItemInput = z.infer<typeof itemInput>;
 const compInput = z.coerce.number().int().min(1).max(2).default(1);
 type Member = { id: string; name: string; cls: string };
 
-const guildCharacters = (db: Db, groupId: string): Promise<Member[]> => db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters)
+export const guildCharacters = (db: Db, groupId: string): Promise<Member[]> => db.select({ id: characters.id, name: characters.name, cls: characters.cls }).from(characters)
   .innerJoin(groupCharacters, and(eq(groupCharacters.characterId, characters.id), eq(groupCharacters.groupId, groupId))).orderBy(asc(characters.name));
 
 /** Butin connu de ce raid, par boss : tables relevées des nouveaux raids, jetons, puis ce que les bilans ont appris. */
@@ -187,21 +188,7 @@ export async function raidManualRoutes(app: FastifyInstance) {
     const lines = parseLootLines(parse(z.object({ text: z.string().max(40_000) }), req.body).text);
     const chars = await guildCharacters(db, groupId);
     const signed = new Set((await db.select({ id: raidSignups.characterId }).from(raidSignups).where(eq(raidSignups.raidId, raid.id))).map(s => s.id));
-    // Inscrits d'abord : deux persos du même prénom, celui du raid l'emporte
-    const people = [...chars].sort((a, b) => Number(signed.has(b.id)) - Number(signed.has(a.id)));
-    const full = people.map(c => c.name), first = people.map(c => gameName(c.name));
-    const same = (a: string, b: string) => instanceKey(a) === instanceKey(b);
-    /** Nom entier, sinon prénom exact (plusieurs, sans inscrit pour trancher : `several`), sinon le plus proche (`near`). */
-    const person = (s: string): { c: Member; how: "exact" | "several" | "near" } | null => {
-      if (!instanceKey(s)) return null;
-      // Nom entier écrit : sans doute possible. Un prénom seul passe par les homonymes, même si une fiche n'a que ce prénom
-      const whole = people.filter(c => same(c.name, s) && !same(gameName(c.name), s));
-      if (whole.length === 1) return { c: whole[0]!, how: "exact" };
-      const homonyms = people.filter((_, i) => same(first[i]!, s));
-      if (homonyms.length) return { c: homonyms[0]!, how: homonyms.length > 1 && signed.has(homonyms[0]!.id) === signed.has(homonyms[1]!.id) ? "several" : "exact" };
-      const near = closestName(s, first) ?? closestName(s, full);
-      return near ? { c: people[near.index]!, how: "near" } : null;
-    };
+    const person = personFinder(chars, signed);
     const known = (s: string) => { const p = person(s); return !!p && p.how !== "near"; };
     const table = (await raidTable(db, raid.name)).flatMap(b => b.items.map(i => ({ ...i, boss: b.boss })));
     const tidy = (s: string) => s.replace(/[’`]/g, "'").replace(/^\[|\]$/g, "").trim();
