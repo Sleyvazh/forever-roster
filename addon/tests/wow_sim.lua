@@ -12788,6 +12788,25 @@ local function tavernSim()
 end
 tavernSim()
 -- Données des tests affichées telles quelles : noms de groupes et de raids, textes collés, joueurs fictifs du raid d'essai,
+
+-- Suivi JcJ (1.13.0) dans la vraie fenêtre : coupé d'office (pas d'entrée dans la barre), /fr jcj l'explique, « Activer » l'allume,
+-- Options le coupe. Le relevé et la page ont leurs propres tests : addon/tests/pvp_test.lua
+do
+  assert(not ns.Pvp.Enabled() and not ns.UI.NavVisible("jcj"), "JcJ : coupé d'office, absent de la barre")
+  run("jcj")
+  local o = ns.UI.pages.jcj.jcj
+  assert(ForeverRosterDB.tab == "jcj" and o.off:IsShown() and not o.main:IsShown(), "JcJ : la page coupée s'explique")
+  rawget(o.off.go, "scripts").OnClick(o.off.go)
+  assert(ns.Pvp.Enabled() and ns.UI.NavVisible("jcj") and o.main:IsShown(), "JcJ : Activer")
+  assert(o.main.title:GetText() == "Rang inconnu", "JcJ : client sans rang JcJ, pas d'erreur")
+  run("options")
+  run("pvp")
+  ns.Pvp.SetEnabled(false)
+  assert(not ns.UI.NavVisible("jcj"), "JcJ : coupé de nouveau")
+  ns.UI.Show()
+  assert(ForeverRosterDB.tab ~= "jcj", "JcJ : la fenêtre ne se rouvre pas sur l'onglet coupé")
+  assert(failures == 0, "JcJ : commandes sans erreur")
+end
 -- groupes écrits par Roster Companion dans l'aller-retour de la section 9 (test Rust de l'appli : RC_HELPER)
 local FIXTURES = { "Raid du soir", "Autre groupe", "Groupe rapide", "Les Veilleurs", "Relevé", "present;site", "Nyssaël", "Sylvaë", "Groupes 3 et 4",
   "Les Retardataires", "Soirée", "Soft reserve cachée", "Greta Coulé", "Élite de la Vallée", "Toutes les quêtes : prenez-les avant d'entrer.", "Les Autres",

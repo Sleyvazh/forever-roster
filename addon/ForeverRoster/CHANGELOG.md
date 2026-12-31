@@ -2,6 +2,20 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.13.0
+
+- **PvP tab** (off by default: Options › PvP, or `/fr pvp`): a timeline of the 14 ranks. Click a rank to see its reward, whether you already have it, when you reached it, or about how many games are left before it (from your last 20 games).
+- **Your battlegrounds**: wins and losses, in total and per battleground; for each game, rank points, honor, duration, queue time, your scores and the players in your group. One chat line after each battleground (can be turned off).
+- **Honor to save**: open the PvP vendor once, choose the items you want, and the addon adds up the honor and marks you need. Prices are the vendor's, never guessed.
+- One timeline per character, plus a total for all of them. While the tab is off, nothing is recorded. Games played before you turn it on cannot be recovered.
+
+Français :
+
+- **Onglet JcJ** (coupé d'office : Options › JcJ, ou `/fr jcj`) : une frise des 14 rangs. Un clic sur un rang montre sa récompense, si tu l'as déjà, quand tu l'as passé, ou combien de parties il te reste environ (d'après tes 20 dernières).
+- **Tes champs de bataille** : victoires et défaites, en tout et par champ de bataille ; pour chaque partie, points de rang, honneur, durée, attente, tes scores et les joueurs de ton groupe. Une ligne dans le chat après chaque champ de bataille (elle se coupe).
+- **Honneur à économiser** : ouvre une fois le marchand JcJ, choisis les objets que tu veux, et l'addon additionne l'honneur et les marques qu'il te faut. Les prix sont ceux du marchand, jamais devinés.
+- Une frise par perso, et un total pour tous. Tant que l'onglet est coupé, rien n'est noté. Les parties jouées avant de l'allumer ne peuvent pas être retrouvées.
+
 ## 1.12.3
 
 - **Raid Journal, Barrow Deeps**: Umbrinoth, the hidden boss behind Sonya Darkhallow, is now the ninth boss of the list, with his loot table (23 items). He has no base tactic yet: officers can write one on the website.

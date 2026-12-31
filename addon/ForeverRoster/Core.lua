@@ -138,7 +138,7 @@ ns.on("ADDON_LOADED", function(name)
   ForeverRosterDB.debug = nil
   -- Contrôle de chargement : chaque module doit avoir défini ses fonctions
   local missing = {}
-  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create", Tavern = "Engine", TavernUI = "OpenChallenge" }) do
+  for mod, fn in pairs({ Format = "ParseFRR", Compo = "Load", Talents = "Capture", Export = "Build", Group = "Load", Recorder = "Sample", Companion = "Apply", UI = "Show", Raid = "FillTab", Test = "OpenCorpse", Guild = "ReadRoster", BankRequests = "Check", Outings = "Check", Minimap = "Create", Tavern = "Engine", TavernUI = "OpenChallenge", Pvp = "Estimate", PvpUI = "BuildTab" }) do
     if not (ns[mod] and ns[mod][fn]) then missing[#missing + 1] = mod end
   end
   if #missing > 0 then ns.print("|cffff6060" .. L("modules non chargés : %s|r (fais /console scriptErrors 1 puis /reload pour voir l'erreur)", table.concat(missing, ", "))) end
@@ -153,6 +153,7 @@ local HELP = {
   N("/fr journal : le Journal de raid (tactique, plan et butin), au raid où tu es et à son prochain boss"),
   N("/fr test : raid d'essai (9 joueurs fictifs) pour tout essayer seul : butin, conseil, fiches de boss, consommables"),
   N("/dr [nom] : défier au death roll ta cible ou ce joueur (onglet Taverne) ; /dr essai : duel d'essai contre un mannequin"),
+  N("/fr jcj : tes rangs JcJ, tes champs de bataille et leurs récompenses (onglet à allumer la première fois)"),
   N("Synchro rapide : ta touche (Échap > Options > Raccourcis > AddOns > Forever Roster) ou clic droit sur le bouton de la minicarte"),
   N("/fr cherche <lien> : marquer un patron recherché (Maj+clic sur l'objet pour mettre son lien), ou l'en retirer"),
   N("/fr objet <lien> : ce que le jeu répond pour un objet (si un nom reste « objet 12345 »)"),
@@ -184,7 +185,7 @@ end
 -- Onglets de /fr : mots français, et leurs équivalents anglais
 local TABS = { accueil = "accueil", home = "accueil", synchro = "synchro", sync = "synchro", export = "synchro", raids = "raids", groupe = "raids", enraid = "enraid", raid = "enraid", inraid = "enraid",
   compo = "compo", comp = "compo", patrons = "patrons", patterns = "patrons", recipes = "patrons", options = "options", sorties = "sorties", sortie = "sorties", runs = "sorties",
-  soins = "soins", heals = "soins", healing = "soins", taverne = "taverne", tavern = "taverne" }
+  soins = "soins", heals = "soins", healing = "soins", taverne = "taverne", tavern = "taverne", jcj = "jcj", pvp = "jcj" }
 -- /fr langue : fr, en, ou la langue du jeu (false)
 local LANGS = { fr = "fr", french = "fr", francais = "fr", ["français"] = "fr", en = "en", english = "en", anglais = "en", -- nolocale
   jeu = false, game = false, client = false, auto = false }

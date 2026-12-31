@@ -44,6 +44,7 @@ local TABS = {
   { key = "sorties", label = N("Sorties"), icon = "Interface\\Icons\\INV_Torch_Lit" },
   { key = "bis", label = N("BiS"), icon = "Interface\\Icons\\INV_Chest_Leather_08" },
   { key = "taverne", label = N("Taverne"), icon = "Interface\\Icons\\INV_Misc_Dice_02" }, -- death roll et jetons (1.10.0)
+  { key = "jcj", label = N("JcJ"), icon = "Interface\\Icons\\Ability_DualWield" }, -- suivi JcJ (1.13.0), absent tant qu'il est coupé
   { key = "synchro", label = N("Synchro"), icon = "Interface\\Icons\\INV_Letter_15" },
   { key = "patrons", label = N("Patrons"), icon = "Interface\\Icons\\INV_Scroll_03" },
   { key = "options", label = N("Options"), icon = "Interface\\Icons\\INV_Misc_Gear_01", bottom = true },
@@ -685,6 +686,8 @@ refreshers.options = function(p)
   if ns.JournalUI then ns.JournalUI.FillOptions(rows) end
   -- Taverne (1.10.0) : défis reçus, spectateur, sons, clic droit par l'ancienne méthode
   if ns.TavernUI then ns.TavernUI.FillOptions(rows) end
+  -- Suivi JcJ (1.13.0) : onglet coupé d'office, ligne dans le chat
+  if ns.PvpUI then ns.PvpUI.FillOptions(rows) end
   rows.Done()
 end
 
@@ -818,8 +821,11 @@ end
 refreshers.taverne = function(p)
   if ns.TavernUI then ns.TavernUI.RefreshTab(p) end
 end
+-- Onglet « JcJ » (1.13.0, PvpUI.lua) : frise des rangs, parties, honneur à économiser
+local function buildJcj(p) if ns.PvpUI then ns.PvpUI.BuildTab(p) end end
+refreshers.jcj = function(p) if ns.PvpUI then ns.PvpUI.RefreshTab(p) end end
 local builders = { accueil = buildAccueil, synchro = buildSynchro, raids = buildRaids, sorties = buildSorties, enraid = buildEnRaid, compo = buildCompo, soins = buildSoins, strat = buildStrat, journal = buildJournal,
-  patrons = buildPatrons, options = buildOptions, bis = buildBis, taverne = buildTaverne }
+  patrons = buildPatrons, options = buildOptions, bis = buildBis, taverne = buildTaverne, jcj = buildJcj }
 
 -- En raid et Compo selon le moment et le rôle : En raid dans un groupe de raid ; Compo pour le chef, ses assistants, les
 -- officiers d'un groupe, ou quand une compo est chargée
@@ -831,6 +837,7 @@ local function visible(t)
     local docs = inRaid and ns.Strat and select(2, ns.Strat.Docs())
     return (docs and next(docs) ~= nil) or false
   end
+  if t.key == "jcj" then return (ns.Pvp and ns.Pvp.Enabled()) or false end
   if t.key == "compo" then
     local lead = (IsInGroup and IsInGroup()) and ((UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")))
     return lead or amOfficer() or (ns.Compo and ns.Compo.Get() ~= nil) or false
@@ -991,6 +998,11 @@ function U.IsOpen() return main ~= nil and main:IsShown() or false end
 function U.RefreshTaverne()
   if not main or not main:IsShown() or ForeverRosterDB.tab ~= "taverne" or not pages.taverne then return end -- nolocale
   ns.safe(N("affichage"), refreshers.taverne, pages.taverne)
+end
+-- Suivi JcJ : partie finie, rang, honneur, objets : l'onglet « JcJ » se redessine s'il est affiché
+function U.RefreshJcj()
+  if not main or not main:IsShown() or ForeverRosterDB.tab ~= "jcj" or not pages.jcj then return end -- nolocale
+  ns.safe(N("affichage"), refreshers.jcj, pages.jcj)
 end
 U.RefreshGroup = U.Refresh
 
