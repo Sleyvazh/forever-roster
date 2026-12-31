@@ -12801,6 +12801,40 @@ do
   assert(o.main.title:GetText() == "Rang inconnu", "JcJ : client sans rang JcJ, pas d'erreur")
   run("options")
   run("pvp")
+  -- Envoi au site (1.14.0) : 450 parties notées ; rien tant que le site ne cite pas le perso (PV), puis trois paquets
+  do
+    local E, me, groups = ns.Export, ns.charKey(), ForeverRosterDB.groups
+    local c = ns.Pvp.Char(me)
+    c.rank, c.tot[0] = { level = 5, total = 5850, cap = 14, max = 14, season = 0 }, { w = 450, l = 0, d = 0, q = 0, bg = { [489] = { w = 450, l = 0, d = 0 } } }
+    for i = 1, 450 do c.games[i] = { t = 1798000000 + i, s = 0, m = 489, r = "w", p = 100, with = { "Tharok" } } end
+    local function games(text) local n = 0 for _ in text:gmatch("\nPG;") do n = n + 1 end return n end
+    assert(not E.Build({ onlyCurrent = true }):find("\nP[RUBMG];"), "JcJ : pas activé sur le site, rien ne part")
+    E.MarkSent(select(2, E.Build({ all = true })))
+    assert(E.IsSent(ns.charDB()), "JcJ : perso à jour")
+    groups.jcj = { id = "jcj", name = "Les Lanternes", pvp = { [UnitName("player"):lower()] = 1798900000 } }
+    assert(not E.IsSent(ns.charDB()), "JcJ : activé sur le site, le perso repart")
+    local first, inc = E.Build({})
+    assert(first:find("\nPR;0;5;5850;14;14;", 1, true) and first:find("\nPB;0;0;489:450:0:0\n", 1, true) and games(first) == 200, "JcJ : résumé et premier paquet")
+    assert(not first:find("Tharok", 1, true), "JcJ : jamais le nom des joueurs du groupe")
+    if os.getenv("PVP_OUT") then local f = io.open(os.getenv("PVP_OUT"), "w") f:write(first) f:close() end
+    E.MarkSent(inc)
+    assert(not E.IsSent(ns.charDB()), "JcJ : il reste des parties")
+    -- Deuxième paquet par Roster Companion : l'accusé du site avance l'envoi, une seule fois
+    local entry for _, o in ipairs(E.Outbox()) do if o.key == me then entry = o end end
+    assert(entry and games(entry.text) == 200 and entry.text:find("\nPG;1798000201;", 1, true), "JcJ : deuxième paquet")
+    assert(c.sent == 1798000200, "JcJ : pas avancé sans accusé")
+    ns.Pvp.Ack(me, entry.sig)
+    assert(c.sent == 1798000400, "JcJ : avancé par l'accusé")
+    local last, inc3 = E.Build({})
+    assert(games(last) == 50, "JcJ : dernier paquet")
+    E.MarkSent(inc3)
+    assert(E.IsSent(ns.charDB()) and games(E.Build({})) == 0, "JcJ : tout est parti")
+    local again, inc4 = E.Build({ all = true })
+    assert(games(again) == 200, "JcJ : Tout renvoyer repart de la première")
+    E.MarkSent(inc4)
+    assert(not E.IsSent(ns.charDB()) and games(E.Build({})) == 200, "JcJ : et la suite part aussi")
+    groups.jcj = nil
+  end
   ns.Pvp.SetEnabled(false)
   assert(not ns.UI.NavVisible("jcj"), "JcJ : coupé de nouveau")
   ns.UI.Show()

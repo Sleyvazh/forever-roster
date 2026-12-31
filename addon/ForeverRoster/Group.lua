@@ -388,6 +388,16 @@ function G.SharesConsumables(name)
   for _, g in pairs(db()) do if G.Shares(g, name) then return true end end
   return false
 end
+-- Suivi JcJ (1.14.0, ligne PV) : heure à laquelle le joueur de ce perso l'a activé sur le site (la plus récente de ses groupes
+-- chargés), sinon nil : rien ne part
+function G.PvpSince(name)
+  local since
+  for _, g in pairs(db()) do
+    local t = type(g.pvp) == "table" and g.pvp[first(name)] or nil
+    if t and (not since or t > since) then since = t end
+  end
+  return since
+end
 -- Groupes au suivi activé où ce perso ne partage pas (noms, triés) : dit dans l'onglet Synchro
 function G.NotSharedWith(name)
   name = name or (UnitName and UnitName("player"))

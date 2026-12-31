@@ -549,5 +549,9 @@
  "C'est le code prévu pour Gargul ou une WeakAura. Sur Softres.it, choisis l'export CSV, copie-le et colle-le ici.": "This is the code meant for Gargul or a WeakAura. On Softres.it, choose the CSV export, copy it and paste it here.",
  "Ce texte n'est pas l'export CSV de Softres.it : sa première ligne doit nommer les colonnes (Item, ItemId, Name…).": "This text isn't Softres.it's CSV export: its first line must name the columns (Item, ItemId, Name…).",
  "Aucune réservation dans cette liste.": "No reserves in this list.",
- "{n} réservations au plus par raid.": "{n} reserves at most per raid."
+ "{n} réservations au plus par raid.": "{n} reserves at most per raid.",
+ "{n} partie JcJ": "{n} PvP game",
+ "{n} parties JcJ": "{n} PvP games",
+ "La Taverne est coupée : allume-la avant d'ouvrir le JcJ.": "The Tavern is off: turn it on before opening PvP.",
+ "Le JcJ n'est pas ouvert dans cette guilde.": "PvP is not open in this guild."
 }

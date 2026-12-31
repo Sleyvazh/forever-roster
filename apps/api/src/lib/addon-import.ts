@@ -23,6 +23,7 @@ import { charsChanged } from "./events";
 import { membership } from "./groups";
 import { importGuildExports } from "./guild-import";
 import { HttpError } from "./http";
+import { applyPvp } from "./pvp";
 import { importKnownRecipes, setWantedPatterns } from "./recipes";
 import { signUpSiteUser } from "./signups";
 import { applyDuels } from "./tavern";
@@ -322,7 +323,9 @@ export async function importCharacters(db: Db, user: User, blocks: CharacterExpo
       }).where(eq(characters.id, fiche.id)).returning();
       Object.assign(fiche, row);
       changed = true;
-      const extras = await applyExtras(db, user, fiche, d, parts, lang);
+      // Suivi JcJ : gardé seulement si le joueur l'a activé dans la Taverne de la guilde de ce perso (lib/pvp.ts)
+      const played = await applyPvp(db, fiche.id, d.pvp);
+      const extras = [await applyExtras(db, user, fiche, d, parts, lang), played && trn(lang, played, "{n} partie JcJ", "{n} parties JcJ")].filter(Boolean).join(" · ");
       // Nom complet du jeu différent du nom saisi sur la fiche : gardé, mais signalé
       const conflict = d.fullName && parts.has("identity") && !create && fiche.name !== d.fullName ? { fiche: fiche.name, game: d.fullName } : null;
       out.push({

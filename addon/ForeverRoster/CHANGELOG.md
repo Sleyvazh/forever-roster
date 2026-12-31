@@ -2,6 +2,16 @@
 
 Envoyé sur CurseForge avec chaque version (scripts/curseforge.mjs lit la section « ## <version> ») : anglais d'abord, comme le demande CurseForge, puis français. Ce fichier n'est pas dans le zip de l'addon.
 
+## 1.14.0
+
+- **PvP ranks and games on the website**: once an officer has opened it in the website's Tavern and you have turned it on for yourself there, the addon sends your ranks and battlegrounds with your sync. Everything recorded so far is sent, 200 games at a time. The names of the players in your group are never sent.
+- Nothing is sent as long as you have not turned it on on the website. Options › PvP shows which it is.
+
+Français :
+
+- **Rangs et parties JcJ sur le site** : quand un officier l'a ouvert dans la Taverne du site et que tu l'y as activé pour toi, l'addon envoie tes rangs et tes champs de bataille avec ta synchro. Tout ce qui est déjà noté part, 200 parties à la fois. Le nom des joueurs de ton groupe n'est jamais envoyé.
+- Rien n'est envoyé tant que tu ne l'as pas activé sur le site. Options › JcJ dit où tu en es.
+
 ## 1.13.0
 
 - **PvP tab** (off by default: Options › PvP, or `/fr pvp`): a timeline of the 14 ranks. Click a rank to see its reward, whether you already have it, when you reached it, or about how many games are left before it (from your last 20 games).

@@ -188,7 +188,7 @@ function PU.BuildTab(p)
   o.off.text = text(o.off)
   if o.off.text.SetWordWrap then o.off.text:SetWordWrap(true) end
   o.off.text:SetPoint("TOPLEFT", 6, -8) o.off.text:SetPoint("TOPRIGHT", -6, -8)
-  o.off.text:SetText(L["Le suivi JcJ est coupé. Allumé, il note tes champs de bataille (victoires, défaites, points de rang, honneur) et montre tes 14 rangs avec leurs récompenses. Tout reste dans ton jeu. Les parties jouées avant ne peuvent pas être retrouvées."])
+  o.off.text:SetText(L["Le suivi JcJ est coupé. Allumé, il note tes champs de bataille (victoires, défaites, points de rang, honneur) et montre tes 14 rangs avec leurs récompenses. Rien ne part au site tant que tu ne l'as pas activé dans sa Taverne. Les parties jouées avant ne peuvent pas être retrouvées."])
   o.off.go = K.button(o.off, L["Activer"], 140, function() P.SetEnabled(true) if ns.UI then ns.UI.Refresh() end end)
   o.off.go:SetPoint("TOPLEFT", o.off.text, "BOTTOMLEFT", 0, -14)
   -- En haut à droite de chaque vue : choix du perso, ou retour
@@ -464,6 +464,8 @@ function PU.FillOptions(rows)
   rows.Add(L["Onglet JcJ"] .. "\n" .. INK .. L["(champs de bataille gagnés et perdus, rangs et récompenses ; coupé : rien n'est noté)"] .. "|r",
     { ns.UI.switch(on, function() P.SetEnabled(not on) ns.UI.Refresh() end) })
   if on then
+    rows.Add(L["Envoi au site"] .. "\n" .. INK .. (P.Shared(ns.charKey()) and L["Activé dans la Taverne du site : tes parties partent avec ta synchro, sans le nom des joueurs de ton groupe."]
+      or L["Rien n'est envoyé. S'active sur le site : Guilde › Taverne › JcJ (si un officier l'a ouvert)."]) .. "|r")
     rows.Add(L["Ligne dans le chat après chaque champ de bataille"], { ns.UI.switch(chat, function() if chat then P.Store().chat = false else P.Store().chat = nil end ns.UI.Refresh() end) })
   end
 end

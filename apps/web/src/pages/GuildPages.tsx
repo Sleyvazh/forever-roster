@@ -66,6 +66,8 @@ export function GroupRoute({ tab: fixedTab, sub: fixedSub }: { tab?: string; sub
   else if (tab === "membres" && sub === "course") return <Navigate to={`${base}/membres`} replace />;
   // Paris de la Taverne (16/12/2026) : /membres/taverne/paris
   else if (tab === "membres" && sub === "taverne-paris") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="paris" guard={guard} />;
+  // Suivi JcJ (01/01/2027) : /membres/taverne/jcj
+  else if (tab === "membres" && sub === "taverne-jcj") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="jcj" guard={guard} />;
   // Paris en or (17/12/2026) : la caisse du caissier, /membres/taverne/paris/caisse
   else if (tab === "membres" && sub === "taverne-caisse") page = <GuildPage groupId={groupId} d={d} view="taverne" tavernMode="caisse" guard={guard} />;
   else if (tab === "membres") page = <GuildPage groupId={groupId} d={d} view={(["persos", "joueurs", "artisans", "sondages", "banque", "historique", "taverne"].includes(sub ?? "") ? sub : "membres") as GuildPageView} guard={guard} />;

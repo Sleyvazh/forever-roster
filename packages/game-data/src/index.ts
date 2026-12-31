@@ -34,6 +34,7 @@ export * from "./polls";
 export * from "./instances";
 export * from "./heals";
 export * from "./tavern";
+export * from "./pvp";
 export * from "./bets";
 export * from "./pool";
 export * from "./journal";

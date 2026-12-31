@@ -4,6 +4,7 @@
  */
 import { CLASSES, GEAR_SLOTS, PRIMARY_PROFESSIONS, SIGNUP_STATUSES, type ClassName, type SignupStatus } from "./core";
 import { normalizeGuid } from "./guild";
+import { readPvpLine, type PvpExport } from "./pvp";
 import type { DuelReport } from "./tavern";
 import { sealError, sealState } from "./seal";
 
@@ -64,6 +65,8 @@ export interface CharacterExport {
   syncKey: string | null;
   /** Duels de la Taverne confirmés par leur perdant (lignes DL, addon 1.10.0) : 50 au plus, un par duel. */
   duels: DuelReport[];
+  /** Suivi JcJ (lignes PR, PU, PB, PM et PG, addon 1.14.0) : gardé seulement si le joueur l'a activé (lib/pvp.ts). */
+  pvp: PvpExport;
 }
 
 /** Nom complet de l'en-tête : gardé seulement s'il commence par le prénom du perso (« Greta » → « Greta Coulé »). */
@@ -134,7 +137,7 @@ export function parseCharacterExport(text: string): { ok: true; data: CharacterE
     name: (head[2] ?? "").slice(0, 40), realm: (head[3] ?? "").slice(0, 60), cls, race: raceFromGame(head[5] ?? "", head[7] ?? ""),
     level: Math.min(60, Math.max(1, int(head[6]))), faction: head[7] ?? "", time: int(head[8]), addon: (head[9] ?? "").slice(0, 20),
     guid: normalizeGuid(head[10]), fullName: fullNameOf(head[11], head[2] ?? ""),
-    gear: {}, professions: [], recipes: [], ignored: [], talents: [], signups: [], relayed: [], wanted: [], consumables: {}, syncKey: null, duels: [],
+    gear: {}, professions: [], recipes: [], ignored: [], talents: [], signups: [], relayed: [], wanted: [], consumables: {}, syncKey: null, duels: [], pvp: { summary: null, games: [] },
   };
   for (const line of lines.slice(1, -1)) {
     const f = line.split(";");
@@ -186,6 +189,8 @@ export function parseCharacterExport(text: string): { ok: true; data: CharacterE
     } else if (f[0] === "DL") {
       const d = parseDuelLine(f);
       if (d && data.duels.length < MAX_DUELS && !data.duels.some(x => x.groupId === d.groupId && x.duelId === d.duelId)) data.duels.push(d);
+    } else if (/^P[RUBMG]$/.test(f[0] ?? "")) {
+      readPvpLine(f, data.pvp);
     } else if (f[0] === "B") {
       // Touche de synchro rapide (1.6.6) : texte du jeu, 1 à 20 caractères sûrs (lettres, chiffres, tiret, espace, signes simples)
       const key = (f[1] ?? "").trim();

@@ -12,10 +12,10 @@ import { NumberField } from "./NumberField";
 import { RoleIcon } from "./RoleIcon";
 import { ranksFrom, TalentTrees, useTalentData, type Talent, type TreeView } from "./TalentTrees";
 
-type Tab = "profil" | "metiers" | "stuff" | "legacy";
+type Tab = "profil" | "metiers" | "stuff" | "jcj" | "legacy";
 export type EditorTab = Tab;
 /** Onglets de la fiche dans l'adresse (/persos/:id/:onglet). */
-export const EDITOR_TAB_SLUG: Record<Tab, string> = { profil: "profil", metiers: "metiers", stuff: "equipement", legacy: "notes" };
+export const EDITOR_TAB_SLUG: Record<Tab, string> = { profil: "profil", metiers: "metiers", stuff: "equipement", jcj: "jcj", legacy: "notes" };
 export const editorTabFromSlug = (slug?: string): Tab => (Object.entries(EDITOR_TAB_SLUG).find(([, s]) => s === slug)?.[0] as Tab | undefined) ?? "profil";
 /** Morceaux de fiche partagés (Mes persos, fiche vue depuis la guilde) ; `onChange` ne reçoit que les champs modifiés. */
 export type SubProps = { c: Character; onChange: (patch: Partial<Character>) => void; editable?: boolean };

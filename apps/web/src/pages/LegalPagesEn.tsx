@@ -8,7 +8,7 @@ import { Contact, host, Sec, useTitle } from "./LegalPages";
  * Legal notice and privacy policy in English (10/11/2026): the same text as LegalPages.tsx, which stays the reference
  * (French law). Any change there is made here too.
  */
-const UPDATED = "December 24, 2026";
+const UPDATED = "January 1, 2027";
 
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
 
@@ -208,6 +208,14 @@ const ROWS: Row[] = [
     basis: "Consent",
     keep: "Your answer: as long as you are a member of the guild; it is also noted in your account log. The amounts: replaced at each sync, deleted if you withdraw your consent (Account) or if the guild turns tracking off.",
     who: "The guild's members (the raids' Preparation tab, the raid leader's addon). Without your consent, they only see \"doesn't share\", and your name is never given in raid chat. Officers see how many members accept, decline or haven't answered, not who answered what.",
+  },
+  {
+    title: "PvP tracking (Tavern)",
+    data: "Each guild's setting (open or closed, set by an officer), the time you turned it on and whether you chose to show it to the guild. Only once it is on, what your addon recorded for your characters in that guild: rank, points and dates of the ranks reached, wins and losses, and for each battleground the time, duration, queue time, result, points, honor, killing blows, deaths, damage and healing. Never the names of other players.",
+    why: "Finding your ranks and games on your sheet, and comparing them within the guild if you want to.",
+    basis: "Consent",
+    keep: "As long as tracking is on, 2,000 games at most per character. Everything is deleted when you stop it, when an officer closes it, and within the hour when the character leaves the guild. Turning it on and off is also noted in your account log.",
+    who: "Only you; the guild's members too if you tick \"Visible to the guild\".",
   },
   {
     title: "Raid summaries (Warcraft Logs)",
@@ -413,6 +421,8 @@ export function PrivacyEn() {
           <li>
             <span className="tag legal-basis li">Consent</span>: consumables tracking by the addon, only in a guild that turned it
             on and if you accepted it. You can withdraw your consent at any time (Account): what was counted for you is deleted.
+            The Tavern's PvP tracking works the same way: nothing is sent before you turn it on, and "Stop" (Guild › Tavern › PvP)
+            deletes everything.
           </li>
           <li>
             For everything else, the website doesn't ask for your consent, because it does nothing that needs it: no ads, no
@@ -462,7 +472,8 @@ export function PrivacyEn() {
             bets channel on Discord (Discord ID linked to the account): it is the same data. Gold bets: the website never touches
             the gold, which changes hands in game through the cashier named by the officers; it only keeps the books (deposits noted
             by the cashier, withdrawals requested and paid, stakes, with who, how much and when). Your gold balance is visible to
-            you, the cashier and the officers, and is deleted with the guild.
+            you, the cashier and the officers, and is deleted with the guild. PvP tracking: when the guild has opened it, the data put
+            in members' addons says which characters turned it on and since when (in-game first name), not their ranks or games.
           </li>
           <li><b>GitHub</b>: Roster Companion checks for its updates there, without sending any website data.</li>
         </ul>

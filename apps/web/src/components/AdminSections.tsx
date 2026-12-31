@@ -56,6 +56,7 @@ export const EVENT_LABEL: Record<string, string> = {
   group_consumables: N("a changé le suivi des consommables"),
   // Taverne (14/12/2026) : réglage de la guilde, nouvelle saison
   group_tavern: N("a changé le réglage de la Taverne"), tavern_season: N("a lancé une nouvelle saison de la Taverne"),
+  group_pvp: N("a changé le suivi JcJ"),
   bet_open: N("a ouvert un pari"), bet_resolve: N("a tranché un pari"), bet_cancel: N("a annulé un pari"),
   bookmaker_set: N("a nommé un bookmaker"), bookmaker_unset: N("a retiré un bookmaker"),
   group_bets_linked: N("a lié le salon des paris"), group_bets_unlinked: N("a délié le salon des paris"),
@@ -86,6 +87,7 @@ export function eventDetail(e: GroupEvent) {
   if (e.type === "guild_unlinked") return ` · ${str("guild") ?? "?"}`;
   if (e.type === "group_consumables") return ` · ${m.tracking === true ? t("activé") : t("coupé")}`;
   if (e.type === "group_tavern") return ` · ${m.enabled === true ? t("activé") : t("coupé")}`;
+  if (e.type === "group_pvp") return ` · ${m.open === true ? t("ouvert") : t("fermé")}`;
   if (e.type === "tavern_season" && typeof m.number === "number") return ` · ${t("saison {n}", { n: m.number })}`;
   if (e.type === "group_raid_channels") return ` · ${m.each === true ? t("un salon pour chaque raid") : t("tous dans le salon des raids")}`;
   if (e.type === "group_lang") { const l = str("lang"); return ` · ${l === "fr" || l === "en" ? BOT_LANG[l] : l ?? "?"}`; }

@@ -11,7 +11,7 @@ import { LegalNoticeEn, PrivacyEn } from "./LegalPagesEn";
  * Les durées de conservation décrivent ce que fait le code (purges : apps/api/src/lib/purges.ts) : à mettre à jour avec lui.
  */
 // Version anglaise (10/11/2026) : LegalPagesEn.tsx, le même texte en anglais : tout changement ici se fait aussi là-bas.
-const UPDATED = "24 décembre 2026";
+const UPDATED = "1er janvier 2027";
 
 export const host = (origin: string) => origin.replace(/^https?:\/\//, "");
 const gameOf = (_game: SiteData["game"]) => "WoW Forever";
@@ -236,6 +236,14 @@ const ROWS: Row[] = [
     who: "Les membres de la guilde (onglet Préparation des raids, addon du chef de raid). Sans ton accord, ils voient seulement « ne partage pas », et ton nom n'est jamais donné dans le chat du raid. Les officiers voient combien de membres acceptent, refusent ou n'ont pas répondu, pas qui a répondu quoi.",
   },
   {
+    title: "Suivi JcJ (Taverne)",
+    data: "Le réglage de chaque guilde (ouvert ou fermé, par un officier), l'heure à laquelle tu l'as activé et ton choix de le montrer ou non à la guilde. Une fois activé seulement, ce que ton addon a noté pour tes persos rangés dans cette guilde : rang, points et dates des rangs passés, victoires et défaites, et pour chaque champ de bataille l'heure, la durée, l'attente, le résultat, les points, l'honneur, les coups fatals, les morts, les dégâts et les soins. Jamais le nom des autres joueurs.",
+    why: "Retrouver tes rangs et tes parties sur ta fiche, et les comparer dans la guilde si tu le veux.",
+    basis: "Consentement",
+    keep: "Tant que le suivi est actif, 2 000 parties au plus par perso. Tout est effacé quand tu l'arrêtes, quand un officier le ferme, et dans l'heure quand le perso quitte la guilde. L'activation et l'arrêt sont aussi notés dans le journal de ton compte.",
+    who: "Toi seul ; les membres de la guilde aussi si tu coches « Visible par la guilde ».",
+  },
+  {
     title: "Résumés de raid (Warcraft Logs)",
     data: "Lien du rapport Warcraft Logs, qui l'a posé, et ce que le site en tire : boss, durée, nombre de morts du raid, et pour chaque joueur du rapport son nom, sa classe, son rôle et ses chiffres (dégâts, soins, dégâts subis, interruptions, dissipations, morts) ; le podium et les prix en sont tirés.",
     why: "Faire le résumé d'une soirée de raid : podium des DPS et prix, à partager avec la guilde.",
@@ -443,7 +451,8 @@ function PrivacyFr() {
           <li>
             <span className="tag legal-basis li">Consentement</span> : le suivi des consommables par l'addon, seulement dans une
             guilde qui l'a activé et si tu l'as accepté. Tu retires ton accord quand tu veux (Compte) : ce qui a été compté pour toi
-            est effacé.
+            est effacé. Le suivi JcJ de la Taverne marche de la même façon : rien n'est envoyé avant que tu l'actives, et « Arrêter »
+            (Guilde › Taverne › JcJ) efface tout.
           </li>
           <li>
             Pour le reste, le site ne te demande pas ton consentement, car il ne fait rien qui en ait besoin : pas de publicité,
@@ -492,7 +501,8 @@ function PrivacyFr() {
             sur Discord (identifiant Discord lié au compte) : c'est la même donnée. Paris en or : le site ne touche jamais à l'or,
             qui passe en jeu par le caissier nommé par les officiers ; il garde seulement les comptes (dépôts notés par le caissier,
             retraits demandés et payés, mises, avec qui, combien et quand). Ton solde en or est visible de toi, du caissier et des
-            officiers, et s'efface avec la guilde.
+            officiers, et s'efface avec la guilde. Suivi JcJ : quand la guilde l'a ouvert, les données mises dans l'addon des membres
+            disent quels persos l'ont activé et depuis quand (prénom en jeu), pas leurs rangs ni leurs parties.
           </li>
           <li><b>GitHub</b> : Roster Companion y cherche ses mises à jour, sans y envoyer de données du site.</li>
         </ul>

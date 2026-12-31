@@ -44,6 +44,8 @@ const EVENT: Record<string, [string, "ok" | "warn" | "bad" | ""]> = {
   bis_weights_group: [N("Poids BiS d'une guilde changés"), ""], item_override: [N("Objet corrigé pour la BiS (admin du site)"), ""],
   // Suivi des consommables (allègement du 08/12/2026) : ma réponse pour une guilde
   consumables_consent: [N("Réponse au suivi des consommables"), ""],
+  // Suivi JcJ de la Taverne (01/01/2027)
+  pvp_tracking: [N("Suivi JcJ activé ou arrêté"), ""],
   game_contributor_set: [N("Nommé contributeur des données du jeu"), "warn"], game_contributor_unset: [N("Retiré des contributeurs des données du jeu"), ""],
   // Inscrits Discord sans compte (16/12/2026) : en liant mon Discord, j'ai repris le compte sans connexion créé par un officier ;
   // mes inscriptions libres (✱) sont passées sur mon compte (ou celles d'un membre, rattachées par moi, officier)

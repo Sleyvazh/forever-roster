@@ -13,6 +13,7 @@ import { ImageUpload, Portrait } from "../components/ImageUpload";
 import { LockedLevel, LockIcon, levelLockText } from "../components/LevelLock";
 import { NumberField } from "../components/NumberField";
 import { Paperdoll } from "../components/Paperdoll";
+import { CharacterPvp, useCharPvp } from "../components/Pvp";
 import { ClassSpecPicker } from "../components/ClassSpecPicker";
 import { GiveFicheDialog } from "../components/GiveFiche";
 import { dayMonth } from "../guild";
@@ -34,7 +35,7 @@ import { UiIcon } from "../components/UiIcon";
  * par « Valider le profil ». Onglets Équipement (par défaut) · Métiers · Notes ; /persos/:id/profil ouvre l'édition.
  */
 
-const TABS: [EditorTab, string][] = [["stuff", N("Équipement")], ["metiers", N("Métiers")], ["legacy", N("Notes")]];
+const TABS: [EditorTab, string][] = [["stuff", N("Équipement")], ["metiers", N("Métiers")], ["jcj", N("JcJ")], ["legacy", N("Notes")]];
 const errorOf = (e: unknown, def: string) => (e instanceof ApiError ? e.message : def);
 
 export function MyCharsPage() {
@@ -217,6 +218,9 @@ function CharSheet({ c, groups, tab, onTab, onChange, status, onPortrait, onDele
 }) {
   const gt = useGameText();
   const [portrait, setPortrait] = useState(false);
+  // Onglet JcJ : seulement si la guilde du perso l'a ouvert dans sa Taverne
+  const pvp = useCharPvp(c.id).data?.open;
+  const tabs = TABS.filter(([k]) => k !== "jcj" || pvp);
   const goTalents = useGoToTalents(tab, onTab);
   const color = gt.color(c.cls) ?? "var(--gold)";
   const age = syncState(c.addonSyncedAt);
@@ -267,10 +271,11 @@ function CharSheet({ c, groups, tab, onTab, onChange, status, onPortrait, onDele
       )}
       {editing && <ProfileEditor c={c} groups={groups} onChange={onChange} onDone={() => onEditing(false)} onDeleted={onDeleted} />}
       <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} disabled={editing} onClick={() => onTab(k)}>{t(l)}</button>)}
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} disabled={editing} onClick={() => onTab(k)}>{t(l)}</button>)}
       </div>
       <div className={`pane${editing ? " fi-off" : ""}`} inert={editing || undefined}>
         {tab === "metiers" && <Professions c={c} onChange={onChange} />}
+        {tab === "jcj" && <CharacterPvp key={c.id} characterId={c.id} race={c.race} mine />}
         {tab === "stuff" && <>
           <Paperdoll key={c.id} c={c} onChange={onChange} editable />
           {/* Le conseil sur le niveau seulement si le joueur le change lui-même : une fois relevé en jeu, il suit le jeu */}

@@ -10,11 +10,12 @@ import type { Member } from "../api";
 import type { Guard } from "./AdminSections";
 import { CharName } from "./CharName";
 import { Modal } from "./Dialog";
+import { TavernPvp } from "./Pvp";
 import { TavernBets, TavernGoldOff } from "./TavernBets";
 import { TavernCaisse } from "./TavernCaisse";
 
-/** Mini-jeu affiché dans la Taverne : death roll (classement, duels) ou paris. */
-export type TavernMode = "duels" | "paris" | "caisse";
+/** Partie affichée de la Taverne : death roll (classement, duels), paris, ou suivi JcJ (components/Pvp.tsx). */
+export type TavernMode = "duels" | "paris" | "caisse" | "jcj";
 
 /**
  * Taverne (14/12/2026, maquette-taverne-site) : la page Guilde › Membres › Taverne (jetons, classement, chiffres de la
@@ -97,20 +98,26 @@ export function TavernPage({ groupId, enabled, myId, guard, mode = "duels", memb
     setPicked(undefined);
     await refresh(qc, groupId);
   });
-  return (
-    <div className="tv stack">
+  /** Titre et choix de la partie ; `action` : le bouton des officiers, à droite. */
+  const head = (action: ReactNode) => (
       <div className="tv-hd">
         <div className="stack" style={{ gap: 4 }}>
-          <h2>{t("Taverne · saison {n}", { n: d.season })}</h2>
-          {/* Mini-jeux de la Taverne (16/12/2026) : Death roll | Paris, d'autres viendront ici */}
+          <h2>{mode === "jcj" ? t("Taverne") : t("Taverne · saison {n}", { n: d.season! })}</h2>
+          {/* Mini-jeux de la Taverne (16/12/2026) : Death roll | Paris | JcJ (01/01/2027) */}
           <div className="pm-switch" role="group" aria-label={t("Mini-jeux de la Taverne")}>
             <button type="button" aria-pressed={mode === "duels"} onClick={() => nav(`/groups/${groupId}/membres/taverne`)}>{t("Death roll")}</button>
             <button type="button" aria-pressed={mode === "paris" || mode === "caisse"} onClick={() => nav(`/groups/${groupId}/membres/taverne/paris`)}>{t("Paris")}</button>
+            <button type="button" aria-pressed={mode === "jcj"} onClick={() => nav(`/groups/${groupId}/membres/taverne/jcj`)}>{t("JcJ")}</button>
           </div>
           {mode === "duels" && <p className="tv-lead">{t("Death roll en jeu, dans l'onglet Taverne de l'addon. Chaque joueur reçoit 1 000 jetons à chaque reset du mercredi, sans plafond. Les jetons ne servent qu'à jouer : ils ne touchent jamais au butin.")}</p>}
         </div>
-        {d.canManage && <button type="button" className="btn" onClick={() => setAsk(true)}>{t("Nouvelle saison…")}</button>}
+        {action}
       </div>
+  );
+  if (mode === "jcj") return <div className="tv stack"><TavernPvp groupId={groupId} guard={guard} head={head} /></div>;
+  return (
+    <div className="tv stack">
+      {head(d.canManage && <button type="button" className="btn" onClick={() => setAsk(true)}>{t("Nouvelle saison…")}</button>)}
       {mode === "caisse" ? caisse : mode === "paris" ? <TavernBets groupId={groupId} myId={myId} members={members} guard={guard} officer={officer} /> : <>
       {d.seasons.length > 1 && (
         <div className="row tv-seasons" role="group" aria-label={t("Saisons")}>

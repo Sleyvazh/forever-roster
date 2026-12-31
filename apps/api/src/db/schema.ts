@@ -1,4 +1,4 @@
-import type { BisSource, EffectRating, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, SeatHold, Weights } from "@forever/game-data";
+import type { BisSource, EffectRating, Game, GameLangPref, GuildEventType, LevelAnnounce, LootCategory, LootHeld, LootHow, LootMethod, LootMode, LootResponse, LootSettings, PlanPosition, PvpResult, PvpTally, PvpUp, PollKind, PollOption, PollResults, RaidChannelError, RaidHeals, RaidPlans, RaidLogExport, RaidLogSummary, RaidPrep, RoleTargets, SeatHold, Weights } from "@forever/game-data";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, bigserial, boolean, customType, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
@@ -221,6 +221,8 @@ export const groups = pgTable("groups", {
   consumablesTracking: boolean("consumables_tracking").notNull().default(false),
   /** Taverne (14/12/2026) : allumée par un officier, coupée d'office ; copie de l'état courant de tavern_toggles. */
   tavernEnabled: boolean("tavern_enabled").notNull().default(false),
+  /** Suivi JcJ (01/01/2027), dans la Taverne : ouvert par un officier, coupé d'office ; chaque joueur l'active ensuite pour lui. */
+  pvpEnabled: boolean("pvp_enabled").notNull().default(false),
   /** Relance en MP des membres sans réponse : 24, 48 ou 72 h avant le raid (null : pas de relance automatique). */
   nudgeHours: smallint("nudge_hours").default(48),
   /** La liste des sans-réponse est aussi envoyée en MP aux officiers, au moment de la relance automatique. */
@@ -296,6 +298,10 @@ export const groupMembers = pgTable("group_members", {
   bookmaker: boolean("bookmaker").notNull().default(false),
   /** Accord pour le suivi des consommables dans cette guilde : true accepte, false refuse, null pas encore répondu. */
   consumablesConsent: boolean("consumables_consent"),
+  /** Suivi JcJ : heure à laquelle le joueur l'a activé (null : arrêté) ; envoyée à l'addon, une nouvelle heure lui fait tout renvoyer. */
+  pvpSince: ts("pvp_since"),
+  /** Suivi JcJ : ses persos sont montrés à la guilde (non d'office). */
+  pvpVisible: boolean("pvp_visible").notNull().default(false),
   joinedAt: ts("joined_at").notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.groupId, t.userId] }),
@@ -476,6 +482,45 @@ export const tavernSeasons = pgTable("tavern_seasons", {
   endedAt: ts("ended_at"),
   startedBy: uuid("started_by").references(() => users.id, { onDelete: "set null" }),
 }, t => [uniqueIndex("tavern_seasons_group_number_uq").on(t.groupId, t.number)]);
+
+/** Suivi JcJ (lib/pvp.ts) : résumé d'un perso pour une saison, tel que l'addon l'a relevé (remplacé à chaque synchro). */
+export const characterPvp = pgTable("character_pvp", {
+  characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  season: integer("season").notNull(),
+  level: smallint("level").notNull(),
+  total: integer("total").notNull(),
+  /** Plafond de rang de la semaine et rang le plus haut de la saison. */
+  cap: smallint("cap").notNull(),
+  max: smallint("max").notNull(),
+  steps: jsonb("steps").$type<number[]>().notNull(),
+  ups: jsonb("ups").$type<PvpUp[]>().notNull(),
+  left: integer("left_games").notNull(),
+  maps: jsonb("maps").$type<Record<number, PvpTally>>().notNull(),
+  names: jsonb("names").$type<Record<number, string>>().notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.characterId, t.season] })]);
+
+/** Suivi JcJ : une partie par ligne, repérée par (perso, heure). Aucun nom de joueur. */
+export const characterPvpGames = pgTable("character_pvp_games", {
+  characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  /** Fin de la partie, en secondes Unix (heure donnée par l'addon). */
+  at: bigint("at", { mode: "number" }).notNull(),
+  season: integer("season").notNull(),
+  map: integer("map").notNull(),
+  result: text("result").$type<PvpResult>().notNull(),
+  duration: integer("duration"),
+  wait: integer("wait"),
+  points: integer("points"),
+  honor: integer("honor"),
+  kills: integer("kills"),
+  deaths: integer("deaths"),
+  damage: integer("damage"),
+  healing: integer("healing"),
+  cap: boolean("cap").notNull().default(false),
+}, t => [
+  primaryKey({ columns: [t.characterId, t.at] }),
+  check("character_pvp_games_result_chk", sql`${t.result} in ('w', 'l', 'd', 'q')`),
+]);
 
 /** Un changement du réglage de la Taverne (allumée ou coupée) : les versements ne tombent que pendant les périodes allumées. */
 export const tavernToggles = pgTable("tavern_toggles", {

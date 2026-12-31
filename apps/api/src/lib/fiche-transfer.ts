@@ -7,6 +7,7 @@ import { foreverGroup } from "./guild";
 import { MAX_FICHES } from "./guild-links";
 import { badRequest, conflict, forbidden, notFound } from "./http";
 import { removeSignup, touchOuting } from "./outings";
+import { clearPvp } from "./pvp";
 import { touchRaid } from "./signups";
 
 /**
@@ -101,6 +102,8 @@ export async function giveFiche(db: Db, groupId: string, characterId: string, to
     await tx.update(groupCharacters).set({ userId: toUserId, isMain: !hasMain })
       .where(and(eq(groupCharacters.groupId, groupId), eq(groupCharacters.characterId, c.id)));
     if (isMain) await promoteMain(tx, groupId, from);
+    // Suivi JcJ : les parties sont celles du donneur, elles ne suivent pas la fiche
+    await clearPvp(tx, [c.id]);
 
     // Inscriptions à venir : elles suivent la fiche, sauf là où le receveur est déjà inscrit
     const u = await upcoming(tx, c.id, now);

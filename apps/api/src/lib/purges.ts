@@ -2,6 +2,7 @@ import { BANK_REQUEST_KEEP_DAYS } from "@forever/game-data";
 import { and, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { auditEvents, bankRequests, devices, emailTokens, gameCacheUploads, guildBankLog, guildEvents, guildLinkProposals, sessions } from "../db/schema";
+import { purgeOrphanPvp } from "./pvp";
 import { SESSION_IDLE_MS } from "./session";
 
 /**
@@ -14,6 +15,7 @@ import { SESSION_IDLE_MS } from "./session";
  * et journal de la banque au bout de 12 mois, guildes du jeu proposées au bout de 30 jours. Contenu des onglets et or de
  * la banque : remplacés à chaque relevé, effacés avec la guilde du jeu quand elle est déliée (jamais purgés ici).
  * Demandes de retrait à la banque : closes (remises, refusées, annulées) depuis 90 jours ; les ouvertes ne sont jamais purgées ici.
+ * Suivi JcJ : dès que le perso n'est plus suivi (sorti de la guilde, joueur parti), sans délai (lib/pvp.ts).
  * Envois de cache du jeu (contributeurs des données du jeu) : 12 mois ; les correctifs du jeu qu'ils ont apportés restent.
  */
 const DAY_MS = 86400e3;
@@ -117,9 +119,12 @@ export async function purgeOldData(db: Db, now = new Date()) {
   const gameCacheUploadsGone = await inBatches(() => db.delete(gameCacheUploads).where(inArray(gameCacheUploads.id,
     db.select({ id: gameCacheUploads.id }).from(gameCacheUploads).where(lt(gameCacheUploads.receivedAt, new Date(now.getTime() - GAME_CACHE_UPLOADS_KEEP_MS))).limit(PURGE_BATCH))));
 
+  // Suivi JcJ : persos qui ne sont plus suivis
+  const pvpGone = await purgeOrphanPvp(db);
+
   return {
     audit, auditStripped, sessions: sessionsGone, devices: devicesGone, emailTokens: emailTokensGone,
     guildMembers: guildMembersGone, guildEvents: guildEventsGone, guildBankLog: guildBankLogGone, guildProposals: guildProposalsGone, bankRequests: bankRequestsGone,
-    gameCacheUploads: gameCacheUploadsGone,
+    gameCacheUploads: gameCacheUploadsGone, pvp: pvpGone,
   };
 }

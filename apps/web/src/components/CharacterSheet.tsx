@@ -7,6 +7,7 @@ import { TalentsBlock, useGoToTalents } from "./TalentsBlock";
 import { ClassIcon, SpecIcon } from "./Icons";
 import { Portrait } from "./ImageUpload";
 import { Paperdoll } from "./Paperdoll";
+import { CharacterPvp, useCharPvp } from "./Pvp";
 import { Professions } from "./Professions";
 import { RoleIcon } from "./RoleIcon";
 import { useGameText } from "../gameText";
@@ -20,10 +21,11 @@ import { UiIcon } from "./UiIcon";
  * (nom ; Niv. 54 · Prêtre · Troll · Joueur : Kaelis ; guilde · ★ main ; spé, off-spec, « Talents 31 / 20 / 0 › ») : plus
  * de cases Nom, Niveau, Race et Classe grisées. Onglets Équipement (d'abord), Métiers, Notes, en lecture ; les talents
  * sont sous l'équipement (13/11), le bouton « Talents › » de l'en-tête y mène.
+ * Onglet JcJ : seulement si le joueur montre son suivi à la guilde (Taverne › JcJ).
  * `actions` : les boutons de celui qui gère le perso (lui-même ou un officier), entre l'en-tête et les onglets.
  * `mine` : mon propre perso, avec le lien « Modifier dans Mes persos ».
  */
-const TABS: [EditorTab, string][] = [["stuff", N("Équipement")], ["metiers", N("Métiers")], ["legacy", N("Notes")]];
+const TABS: [EditorTab, string][] = [["stuff", N("Équipement")], ["metiers", N("Métiers")], ["jcj", N("JcJ")], ["legacy", N("Notes")]];
 const noop = () => {};
 
 export function CharacterSheet({ c, groupName, mine, actions, onClose }: {
@@ -32,6 +34,7 @@ export function CharacterSheet({ c, groupName, mine, actions, onClose }: {
   const gt = useGameText();
   const [tab, setTab] = useState<EditorTab>("stuff");
   const goTalents = useGoToTalents(tab, setTab);
+  const pvp = !!useCharPvp(c.id).data?.summary;
   const color = gt.color(c.cls) ?? "var(--gold)";
   const age = syncState(c.addonSyncedAt);
   const face = <Portrait id={c.portraitId} size={44} className="round" fallback={c.cls ? (c.spec1 ? <SpecIcon cls={c.cls} spec={c.spec1} size={34} /> : <ClassIcon cls={c.cls} size={34} />) : <span>?</span>} />;
@@ -67,13 +70,14 @@ export function CharacterSheet({ c, groupName, mine, actions, onClose }: {
       </div>
       {actions}
       <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(l)}</button>)}
+        {TABS.filter(([k]) => k !== "jcj" || pvp).map(([k, l]) => <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(l)}</button>)}
       </div>
       <div className="pane">
         {tab === "stuff" && <>
           <Paperdoll c={c} onChange={noop} editable={false} />
           {c.cls && <TalentsBlock c={c} onChange={noop} canEdit={false} />}
         </>}
+        {tab === "jcj" && <CharacterPvp characterId={c.id} race={c.race} mine={mine} />}
         {tab === "metiers" && <Professions c={c} onChange={noop} readOnly />}
         {tab === "legacy" && <fieldset disabled style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}><LegacyTab c={c} onChange={noop} /></fieldset>}
       </div>

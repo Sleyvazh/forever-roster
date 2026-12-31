@@ -4,6 +4,7 @@ import { placesText, type OutingPlaces } from "./outings";
 import { PREP_LIMITS, sheetHasContent, type BossSheet, type ConsumableLine } from "./prep";
 import { sealGroupBlock, type GroupBlockSigner } from "./share";
 import { DISPEL_LETTER, DISPELS, type Dispel } from "./heals";
+import { pvpLine } from "./pvp";
 import { MAX_TAVERN_BYTES, tavernLines, type TavernExport } from "./tavern";
 
 /**
@@ -129,6 +130,8 @@ export interface GroupExportSource {
 export interface GroupExportExtras { bisLists?: GroupExportBisList[]; sources?: GroupExportSource[]; consumableSharers?: string[];
   /** Taverne (addon 1.10.0) : soldes (TB) et accusé des duels (TC) ; absent quand la Taverne est éteinte (ni TB ni TC). */
   tavern?: TavernExport;
+  /** Suivi JcJ (addon 1.14.0, ligne PV) : persos dont le joueur l'a activé ; absent quand il est fermé dans la guilde. */
+  pvp?: { name: string; since: number }[];
 }
 
 /** Place que prennent W et V dans le bloc (octets) ; au-delà, les mains d'abord, puis les alts, et on s'arrête. */
@@ -409,6 +412,8 @@ function assemble(group: { id: string; name: string }, generatedAt: number, raid
     // Suivi des consommables (addon 1.7.9) : U, les persos des joueurs qui l'acceptent ; seulement quand il est allumé dans la
     // guilde, même vide ; après W et V, avant M ; signée, hors de END. L'addon ne compte et ne nomme en raid que ceux-là
     ...(extras.consumableSharers ? [`U;${list(extras.consumableSharers)}`] : []),
+    // Suivi JcJ (addon 1.14.0) : PV, seulement quand il est ouvert dans la guilde (même vide) ; après U ; signée, hors de END
+    ...(extras.pvp ? [pvpLine(extras.pvp.map(c => ({ name: gameName(c.name), since: c.since })))] : []),
     // Taverne (addon 1.10.0) : TB soldes et TC accusé, après U, avant M ; signées, hors de END ; MAX_TAVERN_BYTES au plus,
     // et la place qui reste sous MAX_SHARED_BYTES (groupAddonExport) : TB coupé, ou ni TB ni TC
     ...tavern,

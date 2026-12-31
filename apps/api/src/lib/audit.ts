@@ -45,6 +45,8 @@ export type AuditType =
   | "group_tavern" | "tavern_season"
   // Paris de la Taverne (16/12/2026) : pari ouvert, tranché, annulé ; bookmaker nommé ou retiré
   | "bet_open" | "bet_resolve" | "bet_cancel" | "bookmaker_set" | "bookmaker_unset"
+  // Suivi JcJ de la Taverne (01/01/2027) : ouvert ou fermé pour la guilde ; activé ou arrêté par un joueur
+  | "group_pvp" | "pvp_tracking"
   // Salon des paris (17/12/2026)
   | "group_bets_linked" | "group_bets_unlinked"
   // Paris en or (17/12/2026) : caissier nommé ou retiré, plafonds

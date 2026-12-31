@@ -73,6 +73,7 @@ const EXTRAS: GroupExportExtras = {
     { itemId: 13965, kind: "drop", where: "Upper Blackrock Spire", npc: "General Drakkisath", mapId: 229 },
   ],
   consumableSharers: ["Thalwen", "Greta Coulé"],
+  pvp: [{ name: "Thalwen", since: 1798800000 }, { name: "Greta Coulé", since: 1798700000 }],
 };
 
 describe("ligne M : persos du groupe", () => {
@@ -99,7 +100,9 @@ describe("ligne U : persos qui partagent leurs consommables (allègement du 08/1
     expect(l).toContain("U;Greta,Thalwen");
     const u = l.indexOf("U;Greta,Thalwen");
     expect(u).toBeGreaterThan(l.findLastIndex(x => x.startsWith("V;")));
-    expect(l[u + 1]).toMatch(/^M;/);
+    // Suivi JcJ (1.14.0) : PV juste après, avant M
+    expect(l[u + 1]).toBe("PV;Greta:1798700000,Thalwen:1798800000");
+    expect(l[u + 2]).toMatch(/^M;/);
     // Hors du compte de END : un ancien addon l'ignore
     expect(l.at(-1)).toBe("END;4");
   });

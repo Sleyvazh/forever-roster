@@ -202,6 +202,17 @@ local function sharers(field)
   end
   return out
 end
+-- Suivi JcJ (1.14.0) : PV;<prénom>:<activé à>,…, hors du compte de END, seulement quand la guilde l'a ouvert sur le site (même
+-- vide) : les persos dont le joueur l'a activé, rangés comme ceux de U. g.pvp = { [prénom] = heure d'activation }
+local function pvpPlayers(field)
+  local out, n = {}, 0
+  for part in plain(field):gmatch("[^,]+") do
+    local name, since = part:match("^(.-):(%d+)$")
+    local k = name and (utf8txt(name, 40):match("^[^%-%s]+") or ""):lower() or ""
+    if k ~= "" and #since <= 12 and n < MAX_SHARERS and not out[k] then out[k], n = tonumber(since), n + 1 end
+  end
+  return out
+end
 -- Taverne (1.10.0) : TB;<saison>;<début de saison>;<prochain versement>;<prénom>+<prénom>[?]:<solde>:<duels>,… et
 -- TC;<comptés>;<refusés>;<depuis>, hors du compte de END, seulement quand la guilde a allumé la Taverne (docs/addon-format.md).
 -- g.tavern = { season, seasonStart, nextGrant, list = { { names, balance, duels, dup } } (un joueur par entrée, ordre du site),
@@ -385,6 +396,9 @@ function F.ParseFRG(text)
     elseif cur and f[1] == "U" and count == nil then
       -- Suivi des consommables (1.7.9), hors du compte de END : sa présence dit « activé par la guilde »
       cur.tracking, cur.sharers = true, sharers(f[2])
+    elseif cur and f[1] == "PV" and count == nil then
+      -- Suivi JcJ (1.14.0), hors du compte de END : sa présence dit « ouvert par la guilde »
+      cur.pvp = pvpPlayers(f[2])
     elseif cur and f[1] == "H" and count == nil then
       -- Banquiers (1.6.4), hors du compte de END : prénoms
       cur.bankers = people(f[2], 40)

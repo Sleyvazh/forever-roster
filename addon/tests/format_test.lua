@@ -207,6 +207,7 @@ if siteFRG then
       check(v and v.kind == "drop" and v.mapId == 329 and v.where == "Stratholme" and v.npc == "Baron Rivendare", "sample.frg : provenance V de la cape")
       check(grp.sources[8345] and grp.sources[8345].mapId == nil and grp.sources[8345].profession == "Leatherworking", "sample.frg : provenance d'artisanat")
       -- Suivi des consommables (1.7.9) : ligne U de l'échantillon (Thalwen et Greta Coulé)
+      check(grp.pvp and grp.pvp.thalwen == 1798800000 and grp.pvp.greta == 1798700000 and not grp.pvp.brindille, "sample.frg : ligne PV")
       check(grp.tracking == true and grp.sharers.thalwen and grp.sharers.greta and not grp.sharers.brindille, "sample.frg : ligne U")
     else
       check(next(grp.bisLists) == nil and next(grp.sources) == nil and not grp.tracking, "sample.frg : groupe sans BiS ni suivi des consommables")

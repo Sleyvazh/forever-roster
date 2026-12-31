@@ -208,6 +208,30 @@ eq(ns.Pvp.Record().w, 0, "nouvelle saison : compteurs à zéro") eq(#ns.Pvp.Char
 W.season = 0 fire("PLAYER_ENTERING_WORLD", true, false) eq(ns.Pvp.Season(), 2, "saison pas encore donnée : la dernière connue")
 start() for _ = 1, 1001 do play("w", 0) end eq(#ns.Pvp.Char().games, 1000, "1 000 parties au plus") eq(ns.Pvp.Record().w, 1001, "les totaux restent")
 
+-- Envoi au site (1.14.0) : seulement si le site cite le perso (PV) ; par paquets de 200 ; les mêmes lignes sont relues par pvp.test.ts
+start() W.score = { killingBlows = 1, deaths = 2, honorableKills = 9, damageDone = 1200, healingDone = 38200, honorGained = 400 }
+local me, since = "Tournicoti-Forever EU", nil
+ns.Group = { PvpSince = function(name) return name == me and since or nil end }
+local function text(lines) local o = {} for i, l in ipairs(lines) do local f = {} for k, v in ipairs(l) do f[k] = tostring(v) end o[i] = table.concat(f, ";") end return table.concat(o, "\n") end
+W.party = { "Tharok" } fire("GROUP_ROSTER_UPDATE") play("w", 100, 412) play("l", 25, 168, 529) local t0 = ns.Pvp.Char().games[1].t
+eq(#ns.Pvp.SummaryLines(me) + #ns.Pvp.GameLines(me), 0, "pas activé sur le site : rien ne part") eq(ns.Pvp.Stamp(me), "", "ni dans l'empreinte")
+since = 100
+eq(text(ns.Pvp.SummaryLines(me)), "PR;1;5;5850;14;14;750,1650,2700,3900,5250,6750,8400,10200,12150,14250,16600,19100,21750,24750\nPB;1;0;489:1:0:0,529:0:1:0\nPM;489;Goulet des Chanteguerres\nPM;529;Bassin d'Arathi", "résumé")
+local lines, lastT = ns.Pvp.GameLines(me)
+eq(text({ lines[1] }), "PG;" .. t0 .. ";1;489;w;840;;100;412;1;2;1200;38200;0", "une partie, sans le nom des joueurs du groupe") eq(#lines, 2, "les deux parties") check(not text(lines):find("Tharok"), "groupe jamais envoyé")
+eq(ns.Pvp.Stamp(me), "pvp;100", "activation dans l'empreinte") ns.Pvp.Sent(me, lastT) eq(#ns.Pvp.GameLines(me), 0, "déjà envoyées") eq(#ns.Pvp.GameLines(me, true), 2, "Tout renvoyer")
+enter() finish(0) eq(#ns.Pvp.GameLines(me), 0, "points pas encore connus : la partie attend") eq(ns.Pvp.Stamp(me), "pvp;100;~", "l'attente est dans l'empreinte") leave(100, 0) eq(ns.Pvp.Stamp(me), "pvp;100", "puis plus") check(ns.Pvp.More(me), "il en reste") eq(#ns.Pvp.GameLines(me), 1, "puis elle part")
+since = 200 eq(#ns.Pvp.GameLines(me), 3, "réactivé sur le site : tout repart") since = nil eq(#ns.Pvp.GameLines(me), 0, "arrêté : plus rien") since = 200
+for _ = 1, 448 do play("w", 0) end
+local seen, stamps = {}, {}
+for i = 1, 3 do
+  local l, last = ns.Pvp.GameLines(me) stamps[i] = ns.Pvp.Stamp(me) eq(#l, i < 3 and 200 or 51, "paquet " .. i)
+  for _, x in ipairs(l) do check(not seen[x[2]], "pas deux fois la même") seen[x[2]] = true end
+  ns.Pvp.MarkOut(me, "s" .. i, last) ns.Pvp.Ack(me, "vieux") eq(ns.Pvp.GameLines(me)[1][2], l[1][2], "vieil accusé ignoré") ns.Pvp.Ack(me, "s" .. i) ns.Pvp.Ack(me, "s" .. i)
+end
+eq(#ns.Pvp.GameLines(me), 0, "tout est parti") check(stamps[1] ~= stamps[2] and stamps[2] ~= stamps[3] and stamps[3] == ns.Pvp.Stamp(me), "chaque paquet change l'empreinte, sauf le dernier")
+ns.Pvp.SetEnabled(false) eq(#ns.Pvp.SummaryLines(me), 0, "onglet coupé en jeu : rien ne part")
+
 -- Marchand, objets visés, déjà obtenus
 start()
 W.shop = { { id = 700, cost = { { "|Hcurrency:1901|h", 7500 }, { "|Hitem:20558|h", 10 } } }, { id = 701, cost = { { "|Hcurrency:1901|h", 4500 }, { "|Hitem:20558|h", 10 } } }, { id = 500, cost = {} } }
@@ -254,9 +278,9 @@ play("w", 0) check(not printed[1]:find("rang 15"), "pas de rang 15")
 start({ noRank = true }) o = open() eq(o.main.title.text, "Rang inconnu", "rang inconnu") eq(o.main.big.text, "", "pas d'estimation sans rang")
 start() o = open(464, 422) check(o.main.goal.y - 38 >= -422, "tout tient à 640 × 480") o = open(1024, 842) check(o.main.goal.y - 38 >= -842, "et en grand")
 ns.Pvp.SetEnabled(false) draw() check(o.off.shown and not o.main.shown, "coupé : page d'explication") click(o.off.go) check(ns.Pvp.Enabled(), "Activer")
-ns.PvpUI.FillOptions({ Header = function() end, Add = function(_, bs) o.switch = bs[1] end }) o.switch[3]() check(ForeverRosterDB.pvp.chat == false, "ligne du chat coupée")
+ns.PvpUI.FillOptions({ Header = function() end, Add = function(_, bs) if bs then o.switch = bs[1] end end }) o.switch[3]() check(ForeverRosterDB.pvp.chat == false, "ligne du chat coupée")
 play("w", 100) eq(#printed, 0, "plus de ligne dans le chat")
-ns.PvpUI.FillOptions({ Header = function() end, Add = function(_, bs) o.switch = bs[1] end }) o.switch[3]() check(ForeverRosterDB.pvp.chat == nil, "et remise")
+ns.PvpUI.FillOptions({ Header = function() end, Add = function(_, bs) if bs then o.switch = bs[1] end end }) o.switch[3]() check(ForeverRosterDB.pvp.chat == nil, "et remise")
 
 -- Anglais
 start({ locale = "enUS" }) o = open() eq(o.main.sub.text, "rank 5", "anglais : rang") eq(o.main.small.text, "or 11 wins in a row", "anglais : victoires") eq(o.games.title.text, "My games", "anglais : parties")

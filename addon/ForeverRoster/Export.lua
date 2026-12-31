@@ -334,6 +334,11 @@ end
 -- Duels de la Taverne (lignes DL, Tavern.lua, 1.10.0) : mes pertes en jetons et celles que je relaie (officier), seulement
 -- dans le bloc du perso connecté, comptées dans son empreinte ; jamais remplacées par relayed : elles restent jusqu'à
 -- l'accusé du site (TC), pas oubliées au Ctrl+C ni à l'accusé de l'appli
+-- Suivi JcJ (Pvp.lua, 1.14.0) : résumé du perso, compté dans son empreinte ; ses parties (PG) s'ajoutent dans block()
+local function keyOf(c)
+  if c == ns.charDB() then return ns.charKey() end
+  for key, v in pairs(ForeverRosterDB.chars or {}) do if v == c then return key end end
+end
 local function linesOf(c, snap, relayed)
   local lines = {}
   for _, l in ipairs(snap.lines or {}) do lines[#lines + 1] = l end
@@ -343,6 +348,7 @@ local function linesOf(c, snap, relayed)
   if ns.Tavern and c == ns.charDB() then ns.safe(N("taverne"), function() for _, l in ipairs(ns.Tavern.Lines()) do lines[#lines + 1] = l end end) end
   ns.safe(N("recherchés"), function() for _, l in ipairs(ns.Group.WantedLines(c)) do lines[#lines + 1] = l end end)
   ns.safe(N("consommables"), function() for _, l in ipairs(ns.Group.ConsumableLines(c)) do lines[#lines + 1] = l end end)
+  ns.safe(N("JcJ"), function() for _, l in ipairs(ns.Pvp.SummaryLines(keyOf(c))) do lines[#lines + 1] = l end end)
   return ns.Format.Compact(lines)
 end
 
@@ -359,14 +365,20 @@ function E.SyncKey()
   return text ~= "" and text or nil
 end
 
-local function block(c, snap)
+-- Rend aussi l'heure de la dernière partie JcJ mise dans le bloc ; all : toutes les parties, depuis la première
+local function block(c, snap, all)
   local h = {}
   for k, v in pairs(snap.header or {}) do h[k] = v end
   h.time, h.addon, h.fullName = snap.at or 0, ns.version, fullName(snap)
-  local lines = linesOf(c, snap)
+  local lines, last = linesOf(c, snap), nil
+  ns.safe(N("JcJ"), function()
+    local games, t = ns.Pvp.GameLines(keyOf(c), all)
+    for _, l in ipairs(games) do lines[#lines + 1] = l end
+    last = t
+  end)
   local key = E.SyncKey()
   if key then lines[#lines + 1] = { "B", key } end
-  return ns.Format.BuildFRC(h, lines)
+  return ns.Format.BuildFRC(h, lines), last
 end
 
 -- Empreinte du contenu d'un perso (sans la date du relevé) : sert à savoir s'il a changé depuis le dernier envoi
@@ -385,6 +397,8 @@ local function signature(c, snap, relayed)
   -- un relevé plus ancien, sans GUID, garde son empreinte
   local guid = snap.header and snap.header.guid
   if guid then parts[#parts + 1] = "guid;" .. guid .. ";" .. fullName(snap) end
+  local okP, pvp = pcall(function() return ns.Pvp.Stamp(keyOf(c)) end)
+  if okP and pvp ~= "" then parts[#parts + 1] = pvp end
   return hash(table.concat(parts, "\n"))
 end
 
@@ -422,7 +436,7 @@ function E.Build(opts)
   for _, e in ipairs(E.Characters()) do
     local wanted = (opts.onlyCurrent and e.current) or (not opts.onlyCurrent and (opts.all or e.char.sentSig ~= signature(e.char, e.snap)))
     if wanted then
-      blocks[#blocks + 1] = block(e.char, e.snap)
+      blocks[#blocks + 1], e.pvpLast = block(e.char, e.snap, opts.all)
       included[#included + 1] = e
       -- Inscriptions confiées par la guilde mises dans ce bloc (Relay.lua) : clés et clics, oubliées au Ctrl+C
       if e.current and ns.Relay then
@@ -473,7 +487,9 @@ function E.Outbox()
   local out = {}
   for _, e in ipairs(E.Pending()) do
     local sig = signature(e.char, e.snap)
-    out[#out + 1] = { kind = "frc", key = e.key, sig = sig, text = block(e.char, e.snap) }
+    local text, last = block(e.char, e.snap)
+    out[#out + 1] = { kind = "frc", key = e.key, sig = sig, text = text }
+    ns.safe(N("JcJ"), ns.Pvp.MarkOut, e.key, sig, last)
     ns.safe(N("inscriptions"), ns.Group.MarkOut, e.char, sig)
     -- Inscriptions confiées par la guilde (lignes V du perso connecté) : écrites dans ce bloc (Relay.lua)
     if e.current and ns.Relay then ns.safe(N("relais"), ns.Relay.MarkOut, e.key, sig) end
@@ -490,6 +506,11 @@ function E.MarkSent(included)
   for _, e in ipairs(included or {}) do
     e.char.sentSig = signature(e.char, e.snap, e.current and NO_RELAYED or nil)
     e.char.sentAt = time()
+    -- Parties JcJ : le paquet est parti ; s'il en reste, le perso n'est pas à jour
+    ns.safe(N("JcJ"), function()
+      ns.Pvp.Sent(e.key, e.pvpLast)
+      if ns.Pvp.More(e.key) then e.char.sentSig = e.char.sentSig .. "+" end
+    end)
     ns.safe(N("inscriptions"), ns.Group.MarkReceived, e.char, nil)
   end
   if ns.Guild then ns.Guild.MarkSent((included or {}).guilds) end

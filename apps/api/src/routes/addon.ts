@@ -8,6 +8,7 @@ import { signupName, signupsOf } from "../lib/outings";
 import { groupLootSettings, raidReserves, reserveKey, srBonuses } from "../lib/loot";
 import { groupLootCounts } from "../lib/loot-count";
 import { sharingCharacters, trackingOf } from "../lib/consumables";
+import { pvpPlayers } from "../lib/pvp";
 import { tavernExport } from "../lib/tavern";
 import { exportHeals, HEAL_EXPORT_AFTER_MS, HEAL_EXPORT_BEFORE_MS } from "../lib/heals";
 import { journalExportData } from "../lib/journal";
@@ -197,7 +198,9 @@ export async function groupExport(db: Db, groupId: string, userId: string, signe
     // pour tous les membres, signées
     { bisLists, sources, ...(await trackingOf(db, groupId) && { consumableSharers: (await sharingCharacters(db, groupId)).map(c => c.name) }),
       // Taverne (1.10.0) : TB et TC, les mêmes pour tous les membres (le bloc reste signé) ; rien quand elle est coupée
-      ...await tavernExport(db, groupId, new Date(now)).then(tavern => tavern && { tavern }) });
+      ...await tavernExport(db, groupId, new Date(now)).then(tavern => tavern && { tavern }),
+      // Suivi JcJ (1.14.0) : PV, les persos dont le joueur l'a activé ; rien tant qu'il est fermé
+      ...await pvpPlayers(db, groupId).then(pvp => pvp && { pvp }) });
   // Journal de raid (addon 1.12.0) : bloc FRJ à part, même date de génération et mêmes persos (M) que le FRG
   const journal = journalAddonExport(g, Math.floor(now / 1000), await journalExportData(db, groupId, raidRows, new Date(now)), share);
   return { text, journal, name: g.name, raids: raidRows.length, patterns: byItem.size, bis: bis.size };

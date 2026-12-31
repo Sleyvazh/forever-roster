@@ -31,6 +31,7 @@ import { discordGuestRoutes } from "./routes/discord-guests";
 import { groupFeedbackRoutes } from "./routes/group-feedback";
 import { accountConsumablesRoutes, consumablesRoutes } from "./routes/consumables";
 import { tavernRoutes } from "./routes/tavern";
+import { characterPvpRoutes, groupPvpRoutes } from "./routes/pvp";
 import { tavernBetsRoutes } from "./routes/tavern-bets";
 import { tavernGoldRoutes } from "./routes/tavern-gold";
 import { prepRoutes } from "./routes/prep";
@@ -145,6 +146,8 @@ export async function buildApp({ ctx, logger = false, rateLimit: withRateLimit =
   await app.register(journalRoutes, { prefix: "/api" });
   await app.register(consumablesRoutes, { prefix: "/api/groups" });
   await app.register(tavernRoutes, { prefix: "/api/groups" });
+  await app.register(groupPvpRoutes, { prefix: "/api/groups" });
+  await app.register(characterPvpRoutes, { prefix: "/api/characters" });
   await app.register(tavernBetsRoutes, { prefix: "/api/groups" });
   await app.register(tavernGoldRoutes, { prefix: "/api/groups" });
   await app.register(accountConsumablesRoutes, { prefix: "/api/account" });

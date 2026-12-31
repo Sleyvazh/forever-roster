@@ -519,6 +519,90 @@ function P.Estimate(key, rank)
 end
 
 --------------------------------------------------------------------------------------------------------------------
+-- Envoi au site (1.14.0) : seulement pour un perso dont le joueur a activé le suivi dans la Taverne du site (ligne PV), et onglet
+-- allumé ici. Le résumé (PR, PU, PB, PM) part avec le perso ; les parties (PG) par paquets de 200, de la plus ancienne à la plus
+-- récente : c.sent = heure de la dernière partie envoyée. Jamais envoyés : les joueurs du groupe, l'honneur possédé, les objets
+-- visés. Format : docs/addon-format.md
+--------------------------------------------------------------------------------------------------------------------
+local PACK = 200
+-- Perso suivi par le site ? Rend sa sauvegarde ; une nouvelle activation (ou un arrêt) remet l'envoi au début
+local function shared(key)
+  local c = P.Enabled() and key and store().chars[key] or nil
+  if not c then return nil end
+  local since = ns.Group and ns.Group.PvpSince(key) or nil
+  if not since then c.sent, c.sentSince = nil, nil return nil end
+  if c.sentSince ~= since then c.sent, c.sentSince = nil, since end
+  return P.Char(key)
+end
+P.Shared = function(key) return shared(key) ~= nil end
+-- Parties à envoyer (la partie dont les points ne sont pas encore connus attend) ; all : depuis le début
+local function unsent(c, all)
+  local out, from = {}, all and 0 or c.sent or 0
+  for i, g in ipairs(c.games) do
+    local waiting = c.live and c.live.done and i == #c.games
+    if g.t > from and not waiting then out[#out + 1] = g end
+  end
+  return out
+end
+local function sorted(t) local out = {} for k in pairs(t) do out[#out + 1] = k end table.sort(out) return out end
+
+function P.SummaryLines(key)
+  local c, out = shared(key), {}
+  local r = c and P.Rank(key)
+  if not r then return out end
+  local sea, steps = r.season, {}
+  for i = 1, P.MAX_RANK do if not P.Steps()[i] then break end steps[i] = P.Steps()[i] end
+  out[1] = { "PR", sea, r.level, r.total, r.cap, r.max, table.concat(steps, ",") }
+  local ups = {}
+  for _, rank in ipairs(sorted(c.ups[sea] or {})) do local u = c.ups[sea][rank] ups[#ups + 1] = rank .. ":" .. u.t .. ":" .. u.g end
+  if #ups > 0 then out[#out + 1] = { "PU", sea, table.concat(ups, ",") } end
+  local t = c.tot[sea]
+  if t then
+    local maps = {}
+    for _, map in ipairs(sorted(t.bg)) do local b = t.bg[map] maps[#maps + 1] = map .. ":" .. b.w .. ":" .. b.l .. ":" .. b.d end
+    out[#out + 1] = { "PB", sea, t.q, table.concat(maps, ",") }
+    for _, map in ipairs(sorted(t.bg)) do if store().maps[map] then out[#out + 1] = { "PM", map, store().maps[map] } end end
+  end
+  return out
+end
+-- Lignes des parties à envoyer, et l'heure de la dernière
+function P.GameLines(key, all)
+  local c, out, last = shared(key), {}, nil
+  if not c then return out end
+  for _, g in ipairs(unsent(c, all)) do
+    if #out >= PACK then break end
+    out[#out + 1] = { "PG", g.t, g.s, g.m or 0, g.r, g.dur or "", g.wait or "", g.p or "", g.h or "", g.kb or "", g.dt or "", g.dmg or "", g.heal or "", g.cap and 1 or 0 }
+    last = g.t
+  end
+  return out, last
+end
+-- Reste-t-il des parties à envoyer ?
+function P.More(key)
+  local c = shared(key)
+  return c ~= nil and #unsent(c) > 0
+end
+-- Ce qui fait repartir le perso en plus de son résumé : une nouvelle activation, chaque paquet tant qu'il en reste d'autres, et
+-- la fin de l'attente des points (jouée au plafond : ni les points ni le bilan ne changent plus)
+function P.Stamp(key)
+  local c = shared(key)
+  if not c then return "" end
+  return "pvp;" .. c.sentSince .. (#unsent(c) > PACK and ";" .. (c.sent or 0) or "") .. (c.live and c.live.done and ";~" or "")
+end
+function P.Sent(key, last)
+  local c = last and shared(key)
+  if c then c.sent = last end
+end
+-- Roster Companion : paquet écrit dans le bloc d'empreinte sig, puis accusé du site
+function P.MarkOut(key, sig, last)
+  local c = shared(key)
+  if c then c.out = last and { sig = sig, t = last } or nil end
+end
+function P.Ack(key, sig)
+  local c = store().chars[key]
+  if c and c.out and c.out.sig == sig then P.Sent(key, c.out.t) c.out = nil end
+end
+
+--------------------------------------------------------------------------------------------------------------------
 -- Allumer, couper, événements
 --------------------------------------------------------------------------------------------------------------------
 local function capture()
